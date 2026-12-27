@@ -60,7 +60,8 @@ _H = units.parse_unit("W/m2/K")[1]
 _INERTIA = units.parse_unit("kg*m2")[1]
 _SPEEDS = {True: units.SPIN, False: units.SPEED}  # keyed by "the drive turns"
 
-# A size is name: (dimensions, sign, meaning). Sign is "+", "0+" (zero allowed) or "any".
+# A size is name: (dimensions, sign, meaning). Sign is "+", "0+" (zero allowed), "1+" (1 or more)
+# or "any".
 # An option is name: allowed words, or None for any word.
 _WEAR_LIMIT = (_L, "+", "wear depth at which it has failed")
 _FRICTION = {"friction": (_N, "0+", "friction coefficient, if you know better than the table")}
@@ -121,7 +122,7 @@ INTERFACES = {
             "length": (_L, "+", "engaged length of thread"),
             "preload": (_F, "0+", "tightening force in each screw"),
             "count": (_N, "+", "number of screws"),
-            "thread_factor": (_N, "+", "thread strength factor"),
+            "thread_factor": (_N, "1+", "fatigue stress factor of the thread"),
             "thread_friction": (_N, "+", "friction in the threads while tightening"),
             "clamp_friction": (_N, "+", "friction between the clamped parts"),
         },
@@ -192,7 +193,7 @@ MEMBERS = {
             "eye_width": (_L, "+", "width across the eye around a pin hole"),
             "edge": (_L, "+", "material between the pin hole and the end of the part"),
             "k_across": (_N, "+", "buckling length factor out of the plane"),
-            "eye_stress_factor": (_N, "+", "stress concentration at the pin hole"),
+            "eye_stress_factor": (_N, "1+", "stress concentration at the pin hole"),
             "surface_factor": _SURFACE,
             "layer_factor": _LAYER_FACTOR,
         },
@@ -201,7 +202,7 @@ MEMBERS = {
     "shaft": {
         "sizes": {
             "d": (_L, "+", "shaft diameter"),
-            "stress_factor": (_N, "+", "stress concentration factor"),
+            "stress_factor": (_N, "1+", "stress concentration factor"),
             "surface_factor": _SURFACE,
             "layer_factor": _LAYER_FACTOR,
         },
@@ -214,7 +215,7 @@ GEAR_SIZES = {
     "module": (_L, "+", "gear module"),
     "pressure_angle": (units.ANGLE, "+", "pressure angle"),
     "face_width": (_L, "+", "face width"),
-    "fillet_factor": (_N, "+", "stress concentration at the tooth root"),
+    "fillet_factor": (_N, "1+", "stress concentration at the tooth root"),
     "h": _COOL,
 } | _RUBBING
 CONTACT_SIZES = {
@@ -369,6 +370,9 @@ class _Reader:
             return None
         low = v.nominal if v.low is None else v.low
         high = v.nominal if v.high is None else v.high
+        if sign == "1+" and min(v.nominal, low) < 1:
+            self.error(where, "must be 1 or more: a stress factor cannot lower the stress")
+            return None
         if not low <= v.nominal <= high or (v.nominal > 0 and low <= 0):
             self.error(where, "the range must hold the value and stay above zero")
             return None
@@ -1029,7 +1033,7 @@ LABELS = {
     "end_factor": "How the screw ends are held (factor)",
     "preload": "Tightening force per screw",
     "count": "Number of screws",
-    "thread_factor": "Thread strength factor",
+    "thread_factor": "Fatigue stress factor of the thread",
     "thread_friction": "Friction in the threads",
     "clamp_friction": "Friction between the clamped parts",
     "hub_od": "Outside diameter of the hub",

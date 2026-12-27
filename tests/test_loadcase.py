@@ -383,3 +383,19 @@ def test_the_form_covers_the_reader():
         "default": None,
     }
     assert {"name": "PLA", "family": "polymer"} in form["materials"]
+
+
+@pytest.mark.parametrize("value", ['"0.8"', '"3 +/- 2.5"'])
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        ('[joint.weld]\ntype = "screw"', "thread_factor"),
+        ('[part.rod]\ntype = "link"\nfrom = "crank_pin"\nto = "wrist_pin"', "eye_stress_factor"),
+        ('[gear.mesh]\njoint_a = "main_bearing"\njoint_b = "crank_pin"', "fillet_factor"),
+    ],
+)
+def test_a_stress_factor_cannot_lower_the_stress(tmp_path, table, key, value):
+    mech = slider_crank()
+    mech.joints["weld"] = Joint("weld", "fixed", "base", "crank")
+    said = refused(tmp_path, f"no_external_load = true\n{table}\n{key} = {value}\n", mech)
+    assert f"{key}: must be 1 or more" in said

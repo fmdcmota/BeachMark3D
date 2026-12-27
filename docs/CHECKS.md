@@ -502,6 +502,8 @@ life: the Basquin line with alternating and mean
 
 N is the number of wanted stress cycles. Stress cycles are counted on the tension history. Without `pull`, the history is worked out for each of the two senses (the tension is then zero while the force pushes), and the worse one counts, sample by sample. A screw with reserve below 1 is given at most 0.999 of the wanted life, and one with reserve 1 or more at least the wanted life.
 
+A stress factor (`thread_factor`, `eye_stress_factor`, `stress_factor`, `fillet_factor`) multiplies the stress, so it must be 1 or more.
+
 | Assumed value | Default | Range |
 |---|---|---|
 | `thread_factor` Kf | 3.0 | 2.2 to 3.8 |
