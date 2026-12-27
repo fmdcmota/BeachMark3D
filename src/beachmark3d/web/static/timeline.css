@@ -58,25 +58,30 @@
 .tm-peak.under span { bottom: auto; top: 3px; }
 
 /* Whole life: a row for each failure, one time axis, one playhead over all rows. */
-.tm-life { --name: 204px; --share: 68px; position: relative; display: flex; flex-direction: column; height: 100%; }
+.tm-life { --name: clamp(232px, 36cqw, 288px); --share: 76px; position: relative; display: flex; flex-direction: column; height: 100%; }
+/* The rows of the life run from edge to edge, so that the chosen one does too. */
+.tm.life .tm-body { padding-inline: 0; }
+.tm-columns { padding-right: 12px; }
+.tm-notice { padding-left: 12px; }
 .tm-columns { display: flex; justify-content: flex-end; align-items: center; flex: none; height: 18px; white-space: nowrap; }
 .tm-notice { display: flex; flex: none; gap: 12px; height: 18px; margin-right: var(--share); white-space: nowrap; position: relative; z-index: 1; background: var(--panel); }
 .tm-rows { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.tm-row { display: grid; grid-template-columns: var(--name) minmax(0, 1fr) var(--share); align-items: stretch; flex: 1; min-height: 0; max-height: 24px; border-radius: 3px; }
+.tm-row { display: grid; grid-template-columns: var(--name) minmax(0, 1fr) var(--share); align-items: stretch; flex: 1; min-height: 0; max-height: 24px; }
 .tm-row.hovered, .tm-row:hover { background: var(--hover); }
 .tm-row.selected { background: var(--selected); }
-.tm-name { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 8px 0 4px; border: 0; background: none; text-align: left; font-size: 12px; line-height: 16px; }
+.tm-name { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 8px 0 12px; border: 0; background: none; text-align: left; font-size: 12px; line-height: 16px; }
 .tm-name:focus-visible { outline-offset: -2px; }
 .tm-row.selected .tm-name { font-weight: 500; }
-.tm-name .icon { width: 14px; height: 14px; color: var(--text-2); }
+.tm-name .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
+.tm-rank { flex: none; width: 2ch; text-align: right; color: var(--text-2); }
 .tm-lane { position: relative; min-width: 0; cursor: ew-resize; touch-action: pan-y; }
 .tm-lane::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--hair); }
 .tm-span { position: absolute; top: 50%; height: 8px; margin-top: -4px; border-radius: 2px; background: linear-gradient(to right, color-mix(in srgb, var(--text) 14%, transparent), var(--bad)); }
-.tm-no { position: absolute; left: 4px; top: 50%; margin-top: -7px; padding-right: 8px; background: var(--panel); white-space: nowrap; }
+.tm-no { position: absolute; left: 8px; top: 50%; margin-top: -7px; padding-right: 8px; background: var(--panel); white-space: nowrap; }
 .tm-row:hover .tm-no, .tm-row.hovered .tm-no { background: var(--hover); }
 .tm-row.selected .tm-no { background: var(--selected); }
 .tm-median { position: absolute; top: 50%; width: 2px; height: 12px; margin: -6px 0 0 -1px; background: var(--text); }
-.tm-share { align-self: center; justify-self: end; padding-right: 4px; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.tm-share { align-self: center; justify-self: end; padding-right: 12px; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
 .tm-ticks { position: relative; flex: none; height: 16px; margin: 0 var(--share) 0 var(--name); border-top: 1px solid var(--edge); color: var(--text-2); }
 .tm-tick { position: absolute; top: 1px; transform: translateX(-50%); white-space: nowrap; }
 .tm-over-rows { position: absolute; top: 4px; bottom: 16px; left: var(--name); right: var(--share); pointer-events: none; }
@@ -88,10 +93,7 @@
 .old .tm-over, .old .tm-over-fill { display: none; }
 .old .tm-peak.fails { color: var(--text-2); font-weight: 400; box-shadow: 0 0 0 1px var(--text-2) inset; }
 .old .tm-span { background: color-mix(in srgb, var(--text) 18%, transparent); }
-.old .tm-no { position: absolute; left: 4px; top: 50%; margin-top: -7px; padding-right: 8px; background: var(--panel); white-space: nowrap; }
-.tm-row:hover .tm-no, .tm-row.hovered .tm-no { background: var(--hover); }
-.tm-row.selected .tm-no { background: var(--selected); }
-.tm-median { background: var(--text-2); }
+.old .tm-median { background: var(--text-2); }
 .old :is(.tm-share, .tm-value) { color: var(--text-2); }
 
 /* Folded: the chart is a thin strip that is still the slider. */
@@ -101,11 +103,10 @@
 .folded .tm-ticks { margin-top: auto; }
 .folded .tm-over-rows { bottom: 16px; }
 
-@container (min-width: 900px) {
-  .tm-life { --name: 264px; }
-}
 @container (max-width: 599px) {
-  .tm-life { --name: 172px; }
+  .tm-bar { column-gap: 4px; padding: 0 8px; }
+  .tm-time { min-width: 0; }
+  .tm-life { --name: 200px; }
   .tm-tick:nth-child(even) { display: none; }
 }
 @container (max-width: 519px) {
@@ -119,12 +120,12 @@
   .tm-bar { padding: 4px 8px; }
   .tm-bar .select { width: 76px; }
   .tm-body { height: 184px; padding: 0 8px 4px; }
-  .tm-life { --name: 132px; --share: 64px; }
+  .tm-life { --name: 156px; --share: 68px; }
+  .tm-name { padding-left: 4px; gap: 4px; }
   .tm.life:not(.folded) .tm-body { height: auto; }
   .tm-row { flex: none; min-height: 40px; }
   .tm-name .clip { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .tm-notice { flex-direction: column; gap: 0; height: auto; white-space: normal; }
-  .tm-notice .clip { white-space: normal; }
   .tm-head .seg > button { height: 28px; }
   .tm-plot { grid-template-rows: 40px minmax(0, 1fr) 16px; }
   .folded .tm-body { height: 40px; }
