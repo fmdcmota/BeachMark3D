@@ -896,9 +896,9 @@ class _Builder:
 
     def link(self, name: str, body: Body, joints: list[Joint]) -> None:
         found = _extrusion(body)
-        if not found or found[3]:
+        if not found:
             return
-        region, thickness, frame, _ = found
+        region, thickness, frame, cut = found
         centres, radii = [], []
         for joint in joints:
             axis = _axis(self.mech, joint)
@@ -915,15 +915,27 @@ class _Builder:
         width = _bar_width(region, *centres)
         if width and span < 2 * width[0]:
             return  # too stubby to be treated as a bar
+        if cut:
+            question = (
+                f"{name} joins two pins, but has a cut that is not a round hole, so it is not "
+                "measured and nothing in it is checked. If it is a link, what are its sizes?"
+            )
+            self.draft.ask(f"part.{name}.type", question)
+            return
         table = ("part", name)
         put = self.draft.put
         why = f"{name} joins two pins"
         put((*table, "type"), "link", "measured" if width else "guess", why)
         put((*table, "from"), joints[0].name, "design", f"a joint of {name}")
         put((*table, "to"), joints[1].name, "design", f"the other joint of {name}")
-        put((*table, "thickness"), _mm(thickness), "measured", "height of the extrusion")
         solid = _Bar(body, region, frame, thickness / _MM)
         net = width and _net_width(solid, region, centres, radii, width, joints[0].name)
+        why = "height of the extrusion"
+        if net and _PART_WAY in net[2]:
+            why += "; a cut goes part of the way through it, so the bar is thinner there"
+            put((*table, "thickness"), _mm(thickness), "guess", why)
+        else:
+            put((*table, "thickness"), _mm(thickness), "measured", why)
         if net and net[0] > 0:
             put((*table, "width"), _mm(net[0] * _MM), net[1], net[2])
         else:
@@ -932,8 +944,8 @@ class _Builder:
         eyes = _eyes(solid, region, centres, radii)
         keys = ("eye_width", "edge")
         asks = ("wide is the narrower eye", "much material is beyond the hole in an eye")
-        for key, ask, found in zip(keys, asks, eyes or (), strict=False):
-            value, source, why = found
+        for key, ask, found in zip(keys, asks, eyes or (None, None), strict=True):
+            value, source, why = found or (0, "", "")
             if value > 0:
                 put((*table, key), _mm(value * _MM), source, why)
             else:
@@ -1182,7 +1194,7 @@ def _net_width(bar: _Bar, region, centres: list, radii: list, outline: tuple, st
         return bar.lengths(centres[0] + shares[:, None] * along, across, spans, split=True)
 
     step = min(1 / span, 0.05)
-    marks = (bar.marks - centres[0]) @ along / span**2
+    marks = np.round((bar.marks - centres[0]) @ along / span * 4) / 4 / span  # to 0.25 mm
     marks = marks[(marks >= low) & (marks <= high)]
     shares = np.linspace(low, high, math.ceil((high - low) / step) + 1)
     shares = np.unique(np.round(np.concatenate([shares, marks, [0.2, 0.8]]), 5))
@@ -1240,16 +1252,34 @@ def _eyes(bar: _Bar, region: dict, centres: list, radii: list):
     widths, edges = [], []
     for centre, radius, outward in zip(centres, radii, (-u, u), strict=True):
         width = _eye_width(bar, region, centre, radius, outward, across)
-        end = _run_at(region, centre, outward, radius + 0.01)
-        if not (width and end):
+        edge = _eye_edge(bar, region, centre, radius, outward, across)
+        if not (width and edge):
             return None
         widths.append(width)
-        left = bar.lengths(centre[None], outward, np.array([[radius, end[1]]]))
-        edges.append((end[1] - radius, None if left is None else left[0]))
+        edges.append(edge)
     why = "narrowest eye: the hole and twice the lesser side beside it"
     wide = _least(bar, widths, why)
     why = "least material between a hole and the end of the part"
     return wide, _least(bar, edges, why)
+
+
+def _eye_edge(bar: _Bar, region: dict, centre, radius: float, outward, across):
+    """(material the outline leaves past a hole, the least at each depth of the solid or
+    None). The pin can tear out along either of the lines that touch the sides of its hole,
+    so lines near those, and any feature level with the hole, are looked at too."""
+    end = _run_at(region, centre, outward, radius + 0.01)
+    if not end:
+        return None
+    level = (bar.middles - centre) @ across
+    level = level[np.abs(level) < 0.95 * radius]
+    offsets = np.unique(np.round([0.0, -0.9 * radius, 0.9 * radius, *level], 2))
+    starts = centre + offsets[:, None] * across
+    spans = np.array([[math.sqrt(radius**2 - y**2), end[1]] for y in offsets])
+    found = bar.lengths(starts, outward, spans)
+    size = end[1] - radius
+    if found is None:
+        return size, None
+    return size, found[np.argmin(found @ bar.shares)]
 
 
 def _eye_width(bar: _Bar, region: dict, centre, radius: float, outward, across):
@@ -1266,7 +1296,9 @@ def _eye_width(bar: _Bar, region: dict, centre, radius: float, outward, across):
         return found[np.abs(found) < 0.95 * radius]
 
     stations = np.unique(np.round([0.0, *levels(bar.middles)], 2))
-    others = [-0.9 * radius, 0.9 * radius, *levels(bar.marks)]
+    # An arc is drawn with many corners, so those close together are looked at once.
+    grain = 0.1 * radius
+    others = [-0.9 * radius, 0.9 * radius, *(np.round(levels(bar.marks) / grain) * grain)]
     places_ = np.unique(np.round([*stations, *others], 2))
     lines = _runs(region, centre + places_[:, None] * outward, across)
     if not lines:

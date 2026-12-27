@@ -578,6 +578,8 @@ def test_net_width_of_a_bar(tmp_path, extra, width, source):
     draft = suggest(design(tmp_path, parts, LINK))
     assert draft.loadcase["part"]["arm"]["width"] == width
     assert note(draft, "part.arm.width") == source
+    # Where a cut goes part of the way through, the bar is thinner there than it is drawn.
+    assert note(draft, "part.arm.thickness") == source
 
 
 @pytest.mark.parametrize(
@@ -665,6 +667,24 @@ def test_eye_of_the_finished_solid(tmp_path, extra, width, width_from, edge, edg
     assert units.parse(part["edge"], units.LENGTH).si * 1000 == pytest.approx(edge, abs=0.03)
     assert note(draft, "part.arm.eye_width") == width_from
     assert note(draft, "part.arm.edge") == edge_from
+
+
+def test_a_notch_in_the_end_beside_the_line_of_pull(tmp_path):
+    # A 3 mm notch centred 8 along and 3 across from the hole. On the line 0.9 x 3.1 = 2.79
+    # across, it starts 8 - sqrt(1.5^2 - 0.21^2) = 6.515 along, and the hole ends at
+    # sqrt(3.1^2 - 2.79^2) = 1.351: 5.16 mm is left.
+    notch = "n = hole(p.top, at: [108, 3], d: 3)"
+    parts = {"base": rod(), "arm": bar(notch), "out": rod()}
+    part = suggest(design(tmp_path, parts, LINK)).loadcase["part"]["arm"]
+    edge = units.parse(part["edge"], units.LENGTH).si * 1000
+    assert edge == pytest.approx(5.16, abs=0.03)
+
+
+def test_a_bar_with_a_pocket_is_asked_about(tmp_path):
+    pocket = "sketch q on xy(8) { r = rect(20, 16, center: [50, 0]) }\nk = cut(q, depth: 4)"
+    draft = suggest(design(tmp_path, {"base": rod(), "arm": bar(pocket), "out": rod()}, LINK))
+    assert "part" not in draft.loadcase
+    assert any(a["path"] == "part.arm.type" for a in draft.asks)
 
 
 def test_holes_drawn_at_several_places_leave_a_link(tmp_path):

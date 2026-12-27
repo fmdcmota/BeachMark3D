@@ -763,7 +763,7 @@ Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://me
 
 ### Width of a measured link
 
-Where it is measured from a drawing, `width` is that of the narrowest section between the two pin holes, read off the finished solid and taken over the whole length, not only the middle. It is marked as a guess where a cut goes only part of the way through, and where the section sits to one side of the line between the holes, because the bar then bends as well, which no check here adds.
+Where it is measured from a drawing, `width` is that of the narrowest section between the two pin holes, read off the finished solid and taken over the whole length, not only the middle. It is marked as a guess, and so is the thickness, where a cut goes only part of the way through. The width is also a guess where the section sits to one side of the line between the holes, because the bar then bends as well, which no check here adds.
 
 ### Eye tears
 
@@ -778,7 +778,7 @@ reserve = factor * Sy / max(net, sqrt(3) * tear)
 
 `edge` is the material between the pin hole and the end of the part, not the distance from the hole's centre.
 
-Where they are measured from a drawing, w and e are read off the finished solid, so that later cuts count: w on the section across the eye through the centre of the hole, towards each end of it and at any feature or corner level with it, e on the line from the hole towards the end. The pull is taken to divide equally between the two sides of the hole, so w is the hole plus twice the lesser side: a notch or a flat on one side is not made up by material on the other. Where a cut goes only part of the way through the thickness, the size given is the one that keeps the area of what is left, so that (w - d) t and 2 e t are the areas that are there. It is marked as a guess, because the stress is then not even over the depth. So is a size whose shape cannot be checked.
+Where they are measured from a drawing, w and e are read off the finished solid, so that later cuts count: w on the section across the eye through the centre of the hole, towards each end of it and at any feature or corner level with it, e on lines from the hole towards the end, through its centre and near each side of it, taking the least. The pull is taken to divide equally between the two sides of the hole, so w is the hole plus twice the lesser side: a notch or a flat on one side is not made up by material on the other. Where a cut goes only part of the way through the thickness, the size given is the one that keeps the area of what is left, so that (w - d) t and 2 e t are the areas that are there. It is marked as a guess, because the stress is then not even over the depth. So is a size whose shape cannot be checked.
 
 No stress concentration, hoop bending or bearing pressure in the eye. A push into the link is taken not to load the eye. d is the pin diameter or bearing bore of the joint. For a bearing pressed into the eye, the real hole is the outer diameter, so this check is optimistic there.
 
