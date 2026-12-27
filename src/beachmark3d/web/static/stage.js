@@ -1,47 +1,57 @@
-// The viewport and what floats over it: tools, the key, labels and the damage illustration.
+// The model and what belongs to it: the strip of tools above, labels, the key, messages and
+// the status bar below.
 
 import { icon } from "./icons.js";
-import { rampCss, risk, riskLevel } from "./theme.js";
-import { duration, nice } from "./text.js";
+import { rampCss, risk, stateClass } from "./theme.js";
+import { cap, duration, esc, fmt, nice } from "./text.js";
 import { modeName } from "./results.js";
 import { plannedLoads } from "./planned.js";
 import { damageAt } from "./timeline.js";
 import { split } from "./solid.js";
+import { PAINTED, legend } from "./legend.js";
 import { Viewer } from "./viewer.js";
 
-const MODES = [
-  ["solid", "solid", "Solid", "The parts as designed"],
-  ["risk", "risk", "Risk", "Painted by how near each place is to failing"],
-  ["xray", "xray", "See through", "Parts made clear, so that joints and forces show"],
-];
 const SHOWN_TAGS = 5;
+const NO_WEBGL = "This browser cannot draw in 3D (WebGL is off). Results still work; turn on " +
+  "hardware acceleration to see the model.";
 
 export function mountStage({ strip, view: root, status }, app, start) {
   root.append(start);
+  const messages = messageBars(root, app);
   let viewer;
   try {
     viewer = new Viewer(root);
   } catch {
-    const note = `<p class="toast bad" style="position:static;transform:none">This browser cannot draw in 3D
-        (WebGL is off). Results still work; turn on hardware acceleration to see the model.</p>`;
-    start.querySelector(".start-in").insertAdjacentHTML("beforebegin", note);
-    app.on("design", () => {
-      if (start.isConnected) start.outerHTML = `<div class="start">${note}</div>`;
-    });
+    viewer = null;
+  }
+  const bar = statusBar(status, app, () => viewer);
+  app.on("design", () => (start.hidden = true));
+  if (!viewer) {
+    messages.fixed(NO_WEBGL);
     return null;
   }
   const tools = toolbar(strip, app, viewer);
   const key = legend(root);
-  const life = lifeShow(app, viewer, (text) => {
-    stamp.hidden = !text;
-    stamp.textContent = text ?? "";
-  });
+  const life = lifeShow(app, viewer, messages.illustration);
   const canvas = viewer.canvas;
   canvas.hidden = true;
-  const stamp = document.createElement("div");
-  stamp.className = "stamp";
-  stamp.hidden = true;
-  root.append(stamp);
+
+  /** The key lists only what is on screen. */
+  const explain = () => {
+    const { design, stale } = app.state;
+    const { mode, forces, explode } = viewer.options;
+    const painted = !stale && app.state.result && mode === "risk";
+    const loads = forces && !explode && !canvas.hidden ? viewer.loads : null;
+    const turns = design?.joints.find((j) => j.name === viewer.motion?.drive?.joint)?.kind !== "prismatic";
+    key.show({
+      painted: painted && !canvas.hidden ? (app.clock.mode === "life" ? "life" : "risk") : null,
+      arrows: [
+        loads?.applied.some((l) => l.force?.some((f) => Math.hypot(...f) > 0)) && "load",
+        Object.keys(loads?.joints ?? {}).length && "joint",
+        loads?.effort && viewer.motion?.drive && turns && "torque",
+      ].filter(Boolean),
+    });
+  };
 
   const paint = () => {
     const { design, stale } = app.state;
@@ -52,17 +62,20 @@ export function mountStage({ strip, view: root, status }, app, start) {
     viewer.setRisk(places);
     viewer.setGlow(Object.fromEntries(places.filter((p) => p.joint).map((p) => [p.joint, { value: p.value, css: rampCss(p.value) }])));
     viewer.setJointColors(jointColors(app));
-    key.show({ risk: Boolean(result) && viewer.options.mode === "risk", forces: viewer.options.forces && result, life: whole });
+    explain();
+    bar.update();
   };
 
   app.on("design", ({ fresh }) => {
     if (!fresh) return;
-    start.hidden = true;
-    canvas.hidden = tools.hidden = true; // until the parts of this design are drawn
+    canvas.hidden = true; // until the parts of this design are drawn
+    tools.wait(true);
+    explain();
   });
   app.on("solids", ({ changed }) => {
     const { design, result } = app.state;
-    canvas.hidden = tools.hidden = false;
+    canvas.hidden = false;
+    tools.wait(false);
     viewer.setDesign(design, app.solids, { keepView: changed });
     if (result && changed && !app.state.stale) {
       viewer.setMotion(result.motion);
@@ -78,11 +91,13 @@ export function mountStage({ strip, view: root, status }, app, start) {
     if (!design || (result && !stale)) return;
     const applied = plannedLoads(design, loadcase, design.motion);
     viewer.setLoads(applied.length ? { applied } : null);
+    explain();
   };
   app.on("loadcase", plan);
   app.on("motion", (motion) => {
     viewer.setMotion(motion);
     plan();
+    bar.update();
   });
   app.on("result", (what) => {
     const { result, stale } = app.state;
@@ -96,6 +111,7 @@ export function mountStage({ strip, view: root, status }, app, start) {
     }
     if ((!result || stale) && viewer.options.mode === "risk") viewer.setOptions({ mode: "solid", joints: true });
     viewer.setTags(result && !stale ? tags(app) : []);
+    markTags(root, viewer, app.state.selected, "selected");
     life.reset();
     tools.update();
     paint();
@@ -103,12 +119,12 @@ export function mountStage({ strip, view: root, status }, app, start) {
   app.on("select", (ref) => {
     const place = ref?.kind === "mode" ? app.state.result?.places[ref.name] : null;
     const shown = place ? { kind: place.kind === "body" ? "body" : "joint", name: place.kind === "body" ? place.body : place.name } : ref;
+    markTags(root, viewer, ref, "selected");
     viewer.select(shown);
     if (place && shown) viewer.focus(shown.name in jointsOf(app) || shown.kind === "body" ? shown : { name: place.body });
-    markTags(root, ref, "selected");
   });
   app.on("hover", (ref) => {
-    markTags(root, ref, "lit");
+    markTags(root, viewer, ref, "lit");
     const place = ref?.kind === "mode" ? app.state.result?.places[ref.name] : null;
     viewer.hover(place ? { kind: place.kind === "body" ? "body" : "joint", name: place.kind === "body" ? place.body : place.name } : ref);
   });
@@ -117,53 +133,36 @@ export function mountStage({ strip, view: root, status }, app, start) {
     viewer.setTheme();
     viewer.setOptions({});
   });
+  app.on("view", () => {
+    viewer.setOptions({ grid: app.state.view.grid !== false });
+    bar.update();
+  });
   app.on("fit", () => viewer.fit());
+  app.on("picture", () => picture(viewer, app));
   app.on("shown", paint);
 
   let picking = null;
-  addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !picking) return;
-    picking.done(null);
+  const picked = (ref) => {
+    picking.done(ref);
     picking = null;
-    toast(root, null);
+    messages.pick(null);
+  };
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && picking) picked(null);
   });
   app.on("pick", (ask) => {
     picking = ask;
     viewer.setOptions({ joints: true });
-    toast(root, `Click a ${ask.want} in the model, or press Esc to stop`);
+    tools.update();
+    messages.pick(`Click a ${ask.want} in the model, or press Esc to stop`, () => picked(null));
   });
   viewer.on("pick", (ref) => {
-    if (picking) {
-      if (ref?.kind !== picking.want) return;
-      picking.done(ref);
-      picking = null;
-      toast(root, null);
-      return;
-    }
-    app.select(ref);
+    if (!picking) app.select(ref);
+    else if (ref?.kind === picking.want) picked(ref);
   });
   viewer.on("hover", (ref) => app.hover(ref));
 
-  const note = document.createElement("div");
-  note.className = "float fitnote";
-  note.hidden = true;
-  note.innerHTML = `<p></p><button class="btn ghost icon" aria-label="Hide this note">${icon("close")}</button>`;
-  note.querySelector("button").addEventListener("click", () => (note.hidden = true));
-  root.append(note);
-  app.on("overlaps", (found) => {
-    note.hidden = !found.length;
-    const pairs = found.slice(0, 3).map(({ a, b }) => `${nice(a)} and ${nice(b)}`);
-    const more = found.length > 3 ? `, and ${found.length - 3} more pairs` : "";
-    note.firstElementChild.textContent = `Parts run into each other: ${pairs.join(", ")}${more}. The test does not look at this.`;
-  });
-
   let shown = null;
-  app.on("busy", (text) => {
-    if (text || !root.querySelector(".toast.live.bad:not([hidden])")) toast(root, text);
-  });
-  // On the start page nothing else says what went wrong, so there the message stays.
-  app.on("error", (error) => toast(root, error?.message, { bad: true, stay: app.state.design ? 7000 : 0 }));
-
   clockwork(app, (t) => viewer.setPhase(t), () => Boolean(viewer.broken));
   app.on("clock", (change) => {
     if ("t" in change && !app.clock.playing) viewer.setPhase(app.clock.t);
@@ -234,7 +233,7 @@ function spots(app, viewer, hours) {
   for (const row of result.report.ranking) {
     const place = result.places[row.mode];
     if (!place || place.kind === "drive") continue; // a stall says nothing of the joint that turns
-    const value = hours == null ? risk(row.reserve.median) : 0.95 * Math.min(1.05, damageAt(row, hours, wanted));
+    const value = hours == null ? risk(row.reserve.median) : PAINTED * Math.min(1.05, damageAt(row, hours, wanted));
     const id = `${place.kind} ${place.name}`;
     if (value > (worst.get(id)?.value ?? -1)) worst.set(id, { place, value });
   }
@@ -305,24 +304,29 @@ function tags(app) {
       const first = rows[0];
       const el = document.createElement("button");
       const reserve = Math.min(...rows.map((r) => r.reserve.median ?? Infinity));
-      el.className = `tag ${riskLevel(Number.isFinite(reserve) ? reserve : null)}`;
-      el.innerHTML = `<span class="badge"></span><span class="what"></span>`;
-      el.querySelector(".badge").textContent = first.rank;
-      el.querySelector(".what").textContent = modeName(first);
+      const state = stateClass(Number.isFinite(reserve) ? reserve : null);
+      el.className = ["tag", state, first.rank === 1 && "first"].filter(Boolean).join(" ");
+      el.innerHTML = `<span class="num">${first.rank}</span><span class="what">${esc(modeName(first))}</span>`;
       el.dataset.modes = rows.map((r) => r.mode).join(" ");
+      el.dataset.place = `${place.kind} ${place.kind === "body" ? place.body : place.name}`;
+      el.title = `${first.rank}. ${modeName(first)}`;
+      el.setAttribute("aria-label", el.title);
       el.addEventListener("click", () => app.select({ kind: "mode", name: first.mode }));
       el.addEventListener("pointerenter", () => app.hover({ kind: "mode", name: first.mode }));
       el.addEventListener("pointerleave", () => app.hover(null));
-      el.title = el.textContent;
-      el.classList.toggle("short", first.rank > 1);
       return { on: place.on ?? place.body, at: place.at, el, clear: first.rank === 1 };
     });
 }
 
-function markTags(root, ref, name) {
+/** Open the labels of what is selected or under the pointer: a failure, or its part or joint. */
+function markTags(root, viewer, ref, name) {
   for (const el of root.querySelectorAll(".tag[data-modes]")) {
-    el.classList.toggle(name, ref?.kind === "mode" && el.dataset.modes.split(" ").includes(ref.name));
+    const hit = ref?.kind === "mode"
+      ? el.dataset.modes.split(" ").includes(ref.name)
+      : Boolean(ref) && el.dataset.place === `${ref.kind} ${ref.name}`;
+    el.classList.toggle(name, hit);
   }
+  viewer.invalidate(); // a label that opens is wider, and may have to move
 }
 
 // ------------------------------------------------------------------ what the damage looks like
@@ -386,72 +390,93 @@ function lifeShow(app, viewer, say) {
   };
 }
 
-// ------------------------------------------------------------------ tools and key
+// ------------------------------------------------------------------ the strip above the model
 
-function toolbar(root, app, viewer) {
-  const top = document.createElement("div");
-  top.className = "float top";
-  top.hidden = true;
-  const toggle = (name, label) =>
-    `<button class="btn ghost icon" data-toggle="${name}" aria-label="${label}" title="${label}">${icon(name === "forces" ? "force" : name === "joints" ? "joint" : name === "paths" ? "path" : name)}</button>`;
-  top.innerHTML = `
-    <div class="seg" role="group" aria-label="How parts are drawn">${MODES.map(
-      ([id, , text, title]) => `<button data-mode="${id}" title="${title}">${text}</button>`,
-    ).join("")}</div>
-    <span class="sep"></span>
-    ${toggle("forces", "Forces")}${toggle("joints", "Joints")}${toggle("paths", "Paths of the joints")}
-    <span class="sep"></span>
-    <label class="row small" title="Pull the parts apart">${icon("explode")}<input type="range" min="0" max="1" step="0.01" value="0" data-explode aria-label="Pull the parts apart" style="width:74px"></label>
-    ${toggle("section", "Cut the model open")}
-    <span class="row small" data-cut hidden><select class="select" data-axis aria-label="Cut across" style="width:58px"><option value="x">x</option><option value="y" selected>y</option><option value="z">z</option></select><input type="range" min="0" max="1" step="0.005" value="0.5" data-at aria-label="Where to cut" style="width:90px"></span>`;
-  const side = document.createElement("div");
-  side.className = "float side";
-  side.hidden = true;
-  side.innerHTML = [["fit", "Whole model (F)"], ["top", "From above"], ["front", "From the front"], ["right", "From the right"], ["camera", "Save a picture"]]
-    .map(([name, label]) => `<button class="btn ghost icon" data-look="${name}" aria-label="${label}" title="${label}">${icon(name)}</button>`)
-    .join("");
-  root.append(top, side);
+const DRAW = [
+  ["solid", "Solid", "The parts as designed"],
+  ["risk", "Risk", "Painted by how near each place is to failing"],
+  ["xray", "Transparent", "Parts made clear, so that joints and forces show"],
+];
+const SHOW = [
+  ["forces", "Forces", "Arrows for loads, forces at joints and motor torque"],
+  ["joints", "Joints", "Where the joints are, and their axes"],
+  ["paths", "Paths", "The path of each joint through a cycle"],
+];
+const LOOKS = [["fit", "Fit"], ["top", "Top"], ["front", "Front"], ["right", "Right"], ["iso", "Isometric"]];
 
+const toolHtml = (data, text, title = "") =>
+  `<button type="button" class="tool" ${data} title="${title}" aria-pressed="false">${text}</button>`;
+
+function toolbar(strip, app, viewer) {
+  strip.innerHTML = `
+    <div class="group" role="group" aria-label="How parts are drawn">${DRAW.map(
+      ([id, text, title]) => toolHtml(`data-mode="${id}"`, text, title)).join("")}</div>
+    <span class="sep"></span>
+    <div class="group" role="group" aria-label="What is shown">${SHOW.map(
+      ([id, text, title]) => toolHtml(`data-toggle="${id}"`, text, title)).join("")}</div>
+    <span class="sep"></span>
+    <div class="group cuts" role="group" aria-label="Exploded and section views">
+      ${toolHtml("data-apart", "Exploded", "Parts pulled apart")}
+      <input type="range" min="0.05" max="1" step="0.01" value="0.5" data-explode aria-label="How far apart" hidden>
+      ${toolHtml("data-section", "Section", "The model cut open")}
+      <select class="select" data-axis aria-label="Cut across" hidden><option value="x">x</option><option value="y" selected>y</option><option value="z">z</option></select>
+      <input type="range" min="0" max="1" step="0.005" value="0.5" data-at aria-label="Where to cut" hidden>
+    </div>
+    <span class="push"></span>
+    <span class="sep"></span>
+    <div class="group looks" role="group" aria-label="Look from">${LOOKS.map(
+      ([id, text]) => `<button type="button" class="tool" data-look="${id}">${text}</button>`).join("")}</div>
+    <select class="select look" aria-label="Look from"><option value="" hidden>Look</option>${LOOKS.map(
+      ([id, text]) => `<option value="${id}">${text}</option>`).join("")}</select>`;
+
+  const $ = (s) => strip.querySelector(s);
   const o = viewer.options;
-  const cut = () => ({ axis: top.querySelector("[data-axis]").value, at: Number(top.querySelector("[data-at]").value) });
+  const cut = () => ({ axis: $("[data-axis]").value, at: Number($("[data-at]").value) });
+  const look = (name) => (name === "fit" ? viewer.fit() : viewer.look(name));
+  const press = (el, on) => el.setAttribute("aria-pressed", String(on));
+
   const update = () => {
-    for (const b of top.querySelectorAll("[data-mode]")) {
-      b.setAttribute("aria-pressed", String(b.dataset.mode === o.mode));
-      if (b.dataset.mode === "risk") b.disabled = !app.state.result || app.state.stale;
+    const { result, stale } = app.state;
+    for (const b of strip.querySelectorAll("[data-mode]")) {
+      press(b, b.dataset.mode === o.mode);
+      if (b.dataset.mode !== "risk") continue;
+      b.disabled = !result || stale;
+      const why = !result ? "Needs the results of a test" : stale && "The results are out of date. Run the test again";
+      b.title = why || DRAW[1][2];
     }
-    for (const b of top.querySelectorAll("[data-toggle]")) {
-      b.setAttribute("aria-pressed", String(Boolean(o[b.dataset.toggle])));
-    }
-    top.querySelector("[data-cut]").hidden = !o.section;
+    for (const b of strip.querySelectorAll("[data-toggle]")) press(b, Boolean(o[b.dataset.toggle]));
+    press($("[data-apart]"), o.explode > 0);
+    press($("[data-section]"), Boolean(o.section));
+    $("[data-explode]").hidden = !o.explode;
+    $("[data-axis]").hidden = $("[data-at]").hidden = !o.section;
   };
-  top.addEventListener("click", (e) => {
-    const { mode, toggle: name } = e.target.closest("button")?.dataset ?? {};
-    if (mode) viewer.setOptions({ mode });
-    if (name === "section") viewer.setOptions({ section: o.section ? null : cut() });
-    else if (name) viewer.setOptions({ [name]: !o[name] });
-    if (mode || name) app.emit("shown");
+
+  strip.addEventListener("click", (e) => {
+    const data = e.target.closest("button")?.dataset;
+    if (!data) return;
+    if (data.look) return look(data.look);
+    if (data.mode) viewer.setOptions({ mode: data.mode });
+    else if (data.toggle) viewer.setOptions({ [data.toggle]: !o[data.toggle] });
+    else if ("apart" in data) viewer.setOptions({ explode: o.explode ? 0 : Number($("[data-explode]").value) });
+    else viewer.setOptions({ section: o.section ? null : cut() });
     update();
+    app.emit("shown");
   });
-  top.addEventListener("input", (e) => {
+  strip.addEventListener("input", (e) => {
     if (e.target.matches("[data-explode]")) viewer.setOptions({ explode: Number(e.target.value) });
     if (e.target.matches("[data-at], [data-axis]")) viewer.setOptions({ section: cut() });
   });
-  side.addEventListener("click", (e) => {
-    const look = e.target.closest("[data-look]")?.dataset.look;
-    if (look === "fit") viewer.fit();
-    else if (look === "camera") picture(viewer, app);
-    else if (look) viewer.look(look);
+  $(".look").addEventListener("change", ({ target }) => {
+    look(target.value);
+    target.value = "";
   });
-  return {
-    update,
-    get hidden() {
-      return top.hidden;
-    },
-    set hidden(value) {
-      top.hidden = side.hidden = value;
-      update();
-    },
+
+  const wait = (on) => {
+    strip.classList.toggle("waiting", on); // the strip keeps its place while there is no model
+    update();
   };
+  wait(true);
+  return { update, wait };
 }
 
 function picture(viewer, app) {
@@ -461,45 +486,129 @@ function picture(viewer, app) {
   link.click();
 }
 
-function legend(root) {
+// ------------------------------------------------------------------ messages in the view
+
+/** Solid bars along the top of the view: what to click, what went wrong, what is drawn. */
+function messageBars(root, app) {
   const box = document.createElement("div");
-  box.className = "float key";
-  box.hidden = true;
-  const stops = Array.from({ length: 11 }, (_, i) => `${rampCss(i / 10)} ${i * 10}% ${(i + 1) * 9.09}%`).join(",");
+  box.className = "bars";
   box.innerHTML = `
-    <div data-part="risk"><div class="small muted" data-title></div>
-      <div class="scale" style="margin:6px 0 4px;background:linear-gradient(90deg,${stops})"></div>
-      <div class="ends"><span data-low></span><span data-high></span></div>
-      <div class="row unchecked"><i class="swatch"></i>grey: not checked</div></div>
-    <div data-part="forces" class="row" style="flex-wrap:wrap;gap:4px 12px">
-      <span class="row" style="gap:6px"><i class="swatch" style="background:#ff9a3c"></i>load</span>
-      <span class="row" style="gap:6px"><i class="swatch" style="background:#45c4f0"></i>force at a joint</span>
-      <span class="row" style="gap:6px"><i class="swatch" style="background:#b58cff"></i>drive torque</span></div>`;
+    <div class="msg" data-fixed hidden><p></p></div>
+    <div class="msg" data-pick role="status" hidden><p></p><button type="button" class="btn">Cancel</button></div>
+    <div class="msg bad" data-error role="alert" hidden><p></p>
+      <button type="button" class="btn plain square" aria-label="Close" title="Close">${icon("close")}</button></div>
+    <div class="msg busy" data-busy role="status" hidden><p></p></div>
+    <div class="msg" data-illustration role="status" hidden><p></p></div>`;
   root.append(box);
-  const $ = (s) => box.querySelector(s);
+  const say = (name, text) => {
+    const bar = box.querySelector(`[data-${name}]`);
+    bar.hidden = !text;
+    bar.querySelector("p").textContent = text ?? "";
+  };
+  const close = () => say("error", null);
+  box.querySelector("[data-error] button").addEventListener("click", close);
+  let stop = null;
+  box.querySelector("[data-pick] button").addEventListener("click", () => stop?.());
+
+  // An error stays until it is closed, or until something done after it works.
+  let failed = false;
+  app.on("error", (error) => {
+    failed = true;
+    if (app.state.design) say("error", error?.message); // the start page reports its own
+  });
+  app.on("busy", (text) => {
+    say("busy", text);
+    if (text) failed = false;
+    else if (!failed) close();
+  });
+  app.on("design", close);
+  app.on("loadcase", close);
+  app.on("motion", (motion) => motion && close());
+  app.on("result", (what) => what?.ran && close());
+
   return {
-    show({ risk: painted, forces, life }) {
-      box.hidden = !painted && !forces;
-      $("[data-part=risk]").hidden = !painted;
-      $("[data-part=forces]").hidden = !forces;
-      $("[data-title]").textContent = life ? "Damage and heat so far" : "How near to failing";
-      $("[data-low]").textContent = life ? "0%" : "10x or more";
-      $("[data-high]").textContent = life ? "limit" : "fails";
+    fixed: (text) => say("fixed", text),
+    illustration: (text) => say("illustration", text),
+    pick(text, cancel) {
+      stop = cancel;
+      say("pick", text);
     },
   };
 }
 
-function toast(root, text, { bad = false, stay = 0 } = {}) {
-  let box = root.querySelector(".toast.live");
-  if (!box) {
-    box = document.createElement("div");
-    box.className = "toast live";
-    box.setAttribute("role", "status");
-    root.append(box);
+// ------------------------------------------------------------------ the status bar
+
+const JOINTS = {
+  revolute: "turning joint",
+  prismatic: "sliding joint",
+  cylindrical: "turning and sliding joint",
+  pin_slot: "pin in a slot",
+  ball: "ball joint",
+  fixed: "fixed joint",
+};
+
+/** What is selected or under the pointer, in words. */
+function inWords(app, ref) {
+  const { design, result } = app.state;
+  if (!ref || !design) return "";
+  if (ref.kind === "body") {
+    const body = design.bodies.find((b) => b.name === ref.name);
+    return body ? [cap(nice(body.name)), body.material].filter(Boolean).join(", ") : "";
   }
-  clearTimeout(box.timer);
-  box.hidden = !text;
-  box.classList.toggle("bad", bad);
-  box.textContent = text ?? "";
-  if (stay) box.timer = setTimeout(() => (box.hidden = true), stay);
+  if (ref.kind === "joint") {
+    const joint = design.joints.find((j) => j.name === ref.name);
+    if (!joint) return "";
+    const kind = JOINTS[joint.kind] ?? "joint";
+    return `${cap(nice(joint.name))}, ${kind} between ${nice(joint.parent)} and ${nice(joint.child)}`;
+  }
+  const row = ref.kind === "mode" && result?.report.ranking.find((r) => r.mode === ref.name);
+  return row ? `${row.rank}. ${modeName(row)}` : "";
+}
+
+function statusBar(root, app, viewer) {
+  root.innerHTML = `<span class="st-busy" role="status"></span><span class="st-picked clip"></span>
+    <span class="st-notes clip"></span><span class="grow"></span>
+    <span class="st-stale near" role="status"></span><span class="st-samples num"></span><span>mm</span>
+    <span class="st-grid num"></span>`;
+  const $ = (s) => root.querySelector(s);
+  let asked = 0;
+  let used = 0; // how many samples the shown result was made with
+
+  const update = () => {
+    const { busy, hovered, selected, stale, result, design, view } = app.state;
+    $(".st-busy").textContent = busy ?? "";
+    $(".st-picked").textContent = inWords(app, hovered) || inWords(app, selected);
+    $(".st-picked").title = $(".st-picked").textContent;
+    $(".st-stale").textContent = stale && result ? "Results out of date" : "";
+    $(".st-samples").textContent = result && used ? `${fmt(used)} samples` : "";
+    const step = view.grid !== false && design ? viewer()?.step : null;
+    $(".st-grid").textContent = step ? `Grid ${fmt(step)} mm` : "";
+  };
+
+  app.on("busy", (text) => {
+    if (text === "Testing") asked = app.state.view.samples;
+  });
+  app.on("result", (what) => {
+    if (what?.ran) used = asked;
+  });
+  app.on("overlaps", (found) => {
+    const notes = $(".st-notes");
+    notes.replaceChildren();
+    if (!found.length) return;
+    const pair = ({ a, b }) => `${nice(a)} and ${nice(b)}`;
+    const more = found.length > 1 ? `, and ${found.length - 1} more ${found.length > 2 ? "pairs" : "pair"}` : "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "link";
+    button.textContent = `${cap(pair(found[0]))} run into each other${more} (not part of the test)`;
+    button.title = `Parts run into each other: ${found.map(pair).join("; ")}. The test does not look at this.`;
+    button.addEventListener("click", () => app.select({ kind: "body", name: found[0].a }));
+    notes.append(button);
+  });
+  app.on("design", ({ fresh }) => fresh && $(".st-notes").replaceChildren());
+  for (const event of ["design", "solids", "result", "busy", "hover", "select", "view", "loadcase"]) {
+    app.on(event, update);
+  }
+  update();
+  return { update };
 }

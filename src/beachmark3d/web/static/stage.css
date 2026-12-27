@@ -1,0 +1,90 @@
+/* The strip of tools above the model, and what lies on the view: labels, key and messages. */
+
+.center > .strip { flex-direction: row; min-height: 32px; padding: 0 4px; container-type: inline-size; overflow-y: hidden; }
+.center > .strip.waiting > * { visibility: hidden; }
+.center > .strip > .group { display: flex; align-items: center; gap: 2px; }
+.center > .strip > .cuts { flex: 0 1 auto; min-width: 0; }
+.cuts > * { flex: none; }
+.center > .strip .select { height: 24px; padding: 0 2px; }
+.center > .strip .look { width: 56px; }
+.cuts > .select { width: 34px; }
+.center > .strip .cuts input[type="range"] { flex: 0 1 80px; width: 80px; min-width: 40px; margin: 0 4px; }
+.center > .strip > .push { flex: 1; }
+.center > .strip > .push + .sep, .center > .strip > .look { display: none; }
+
+/* Short of room: the views go into one list, and the words stand closer. */
+@container (max-width: 860px) {
+  .center > .strip > .looks { display: none; }
+  .center > .strip > .look { display: block; }
+  .center > .strip .tool { padding: 0 4px; }
+  .center > .strip > .group { gap: 0; }
+  .center > .strip .sep { margin: 0 4px; }
+  .center > .strip .cuts input[type="range"] { margin: 0 2px; }
+}
+/* No room for both sliders: the section's, which is used more finely, stays. */
+@container (max-width: 640px) {
+  @media (min-width: 861px) {
+    .cuts:has([data-at]:not([hidden])) [data-explode] { display: none; }
+  }
+}
+
+.view canvas { display: block; }
+.view canvas:focus-visible { outline-offset: -2px; }
+
+/* Labels on the model. marks.js places them and their leader lines. */
+.labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.leader { position: absolute; top: 0; left: 0; height: 1px; background: var(--text-2); transform-origin: 0 0; }
+.tag { position: absolute; top: 0; left: 0; height: 22px; min-width: 22px; padding: 0 4px; border: 1px solid var(--edge); border-radius: 0; background: var(--view); font-size: 12px; line-height: 20px; white-space: nowrap; }
+button.tag { pointer-events: auto; }
+.tag.first { margin-top: 4px; } /* it stands above its point, where the leader ends lower */
+.tag:not(.first, .lit, .selected) .what { display: none; }
+.tag .what { margin-left: 8px; }
+.tag.lit { border-color: var(--text); }
+.tag.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
+.tag.force { border-color: transparent; color: var(--text) !important; }
+
+/* The key */
+.legend { position: absolute; left: 8px; bottom: 8px; display: grid; gap: 4px; max-width: calc(100% - 16px); padding: 4px 8px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; line-height: 16px; pointer-events: none; }
+.legend .lg-heads { display: flex; justify-content: space-between; font-weight: 600; }
+.legend .lg-scale { width: 240px; }
+.legend .lg-ramp { position: relative; height: 8px; margin-top: 4px; }
+.legend .lg-ramp i { position: absolute; top: 0; bottom: 0; }
+.legend .lg-past { right: 0; }
+.legend .lg-ramp .lg-limit { top: -4px; width: 1px; background: var(--text); }
+.legend .lg-ticks { position: relative; height: 16px; }
+.legend .lg-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.legend .lg-ticks span:first-child { transform: none; }
+.legend .lg-unknown-key { display: flex; align-items: center; gap: 8px; }
+.legend .lg-unknown-key i { width: 12px; height: 8px; background: color-mix(in srgb, var(--text) 30%, var(--panel)); }
+.legend .lg-arrows { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.legend .lg-arrows span { display: flex; align-items: center; gap: 4px; }
+.legend svg { fill: none; stroke: currentColor; stroke-width: 1.25; }
+.legend svg .head { fill: currentColor; stroke: none; }
+
+/* Messages */
+.bars { position: absolute; top: 0; right: 0; left: 0; z-index: 3; }
+.msg { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.msg p { flex: 1; min-width: 0; }
+.msg.bad { color: var(--bad); }
+.msg.bad button { color: var(--text); }
+/* The status bar says what is being done, except where it is not shown. */
+#app:not(.empty) .msg.busy { display: none; }
+
+.status > span { flex: none; }
+.status > .clip { flex: 0 1 auto; min-width: 0; }
+.status > .grow { flex: 1; }
+.status > span:empty:not(.grow) { display: none; }
+.status .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+@media (max-width: 860px) {
+  .center > .strip > .looks { display: flex; }
+  .center > .strip > .look { display: none; }
+  .center > .strip .tool { padding: 0 8px; }
+  .center > .strip .select { height: 36px; }
+  .cuts > .select { width: 44px; }
+  .center > .strip > .cuts { flex: none; }
+  .center > .strip .cuts input[type="range"] { flex: none; width: 96px; }
+  .center > .strip > .push { display: none; }
+  .center > .strip > .push + .sep { display: block; }
+  #app:not(.empty) .msg.busy { display: flex; }
+}
