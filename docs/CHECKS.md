@@ -917,6 +917,8 @@ The lower of the two levels applies. With no samples it says "nominal values onl
 - The result says how far the reserve rose, whether that is enough on its own, and names another failure the change brings below 1.5 (and at least a tenth down).
 - Suggestions are given for the first three failures in the ranking that have one that works, looking no further than the first eight.
 - Advice without a size, such as grease, is not tried.
+- A new module makes the wheels larger, so the shafts must be further apart, and the result says how far. The design's shafts are not moved: the tooth force is scaled to the new base circle and the other loads are left as they were. Meshes that share a wheel get the new module together.
+- A new screw lead also changes how far the nut travels in a turn, with the drive left as it is. A lead finer than the pitch is tried as a single-start thread.
 
 A new size does not change a part's mass or inertia.
 

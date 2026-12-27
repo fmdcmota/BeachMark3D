@@ -2,11 +2,32 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from beachmark3d.api import analyse
+from beachmark3d.checks.base import Context
+from beachmark3d.checks.run import run_checks
+from beachmark3d.library import Library
+from beachmark3d.model import (
+    Body,
+    Drive,
+    Duty,
+    Frame,
+    GearMesh,
+    Interface,
+    Joint,
+    Load,
+    Mechanism,
+    Member,
+    Origin,
+    Value,
+)
+from beachmark3d.ranking import rank
 from beachmark3d.results import Mode, Standing, Suggestion
-from beachmark3d.trial import _away, _Trials, try_changes
+from beachmark3d.sampling import Sampler
+from beachmark3d.solver import solve
+from beachmark3d.trial import _away, _meshes_with, _Trials, try_changes
 
 SAMPLE = Path(__file__).parent.parent / "examples" / "slider_crank"
 
@@ -77,3 +98,148 @@ def test_rounding_goes_away_from_the_present_size():
     assert _away(16.01, 8.0) == 17
     assert _away(0.00683, 0.007) == 0.0068
     assert _away(17.0, 8.0) == 17
+
+
+@pytest.mark.parametrize("size", [-776676.0, 0.0, np.inf, np.nan])
+def test_a_size_that_is_not_positive_and_finite_is_never_suggested(sample, size):
+    assert trial(sample, "crank_pin.bush_wear", longer(size)) == []
+
+
+def value(x, unit=""):
+    return Value(float(x), unit, Origin.USER, "test")
+
+
+def part(name, material="PLA", x=0.0):
+    nothing = dict(com=np.zeros(3), inertia=np.zeros((3, 3)), placement=at(x))
+    return Body(name, material=material, **nothing)
+
+
+def at(x=0.0):
+    return Frame(np.array([x, 0.0, 0.0]), np.eye(3))
+
+
+def worked(mech):
+    """The mechanism as `analyse` works it out, at nominal values, and its trials."""
+    sampler, library = Sampler(0), Library.load()
+    ctx = Context(mech, solve(mech, sampler, library, 72), sampler, library)
+    ranking = rank(ctx, *run_checks(ctx))
+    return ctx, ranking, _Trials(ctx, ranking.standings, 72)
+
+
+def gears(module=1.0):
+    """20 teeth driving 40 of PLA, 0.6 N m on the wheel, with the shafts where they belong."""
+    apart = module * 30e-3
+    dims = dict(teeth_a=value(20), teeth_b=value(40), module=value(module * 1e-3, "mm"))
+    dims |= dict(pressure_angle=value(np.radians(20), "deg"), face_width=value(0.008, "mm"))
+    mesh = GearMesh("mesh", "in", "out", dims, {"a": "PLA", "b": "PLA"})
+    return Mechanism(
+        "gears",
+        bodies={"pinion": part("pinion"), "wheel": part("wheel", x=apart)},
+        joints={
+            "in": Joint("in", "revolute", "world", "pinion"),
+            "out": Joint("out", "revolute", "world", "wheel", at(apart)),
+        },
+        gears={"mesh": mesh},
+        drive=Drive("in", speed=2 * np.pi),
+        loads=[Load("torque", "wheel", value(0.6, "N*m"), kind="moment")],
+        duty=Duty(value(20 * 3600, "h"), value(298.15, "degC")),
+        gravity=np.zeros(3),
+    )
+
+
+def test_larger_teeth_are_tried_with_the_shafts_moved_apart():
+    ctx, ranking, trials = worked(gears())
+    fix = Suggestion("mesh.module", "increase", 1.0, 1.75, "mm", "larger teeth")
+    after = trials.with_size(fix, 1.75)
+    # The same as the gears drawn with their shafts 1.75 x (20 + 40) / 2 = 52.5 mm apart.
+    real = worked(gears(1.75))[1]
+    for s in real.standings:
+        if "tooth" in s.mode.id:
+            assert after[s.mode.id].reserve[0] == pytest.approx(s.mode.reserve[0], rel=1e-6)
+    # Root stress goes as 1/module^2: 0.573 x 1.75^2 = 1.755.
+    assert after["mesh.a_tooth_fatigue"].reserve[0] == pytest.approx(1.755, rel=1e-3)
+    mode = next(s.mode for s in ranking.standings if s.mode.id == "mesh.a_tooth_fatigue")
+    done = trials.of(mode, fix)
+    assert "shafts of mesh must then be 52.5 mm apart, not 30 mm." in done.result
+
+
+def test_wheels_that_share_a_gear_get_the_same_teeth():
+    joints = {n: Joint(n, "revolute", "world", f"{n}_shaft") for n in "abcd"}
+    meshes = [GearMesh("ab", "a", "b"), GearMesh("bc", "b", "c"), GearMesh("dd", "d", "a")]
+    meshes[2].part_b = "other_wheel"  # beside the first wheel on shaft a
+    mech = Mechanism("train", joints=joints, gears={m.name: m for m in meshes})
+    assert _meshes_with(mech, "ab") == ["ab", "bc"]
+    assert _meshes_with(mech, "dd") == ["dd"]
+
+
+def lift(lead=8.0, pitch=2.0):
+    """A screw turning in a nut that lifts 200 N."""
+    dims = dict(d=0.010, length=0.02, lead=lead * 1e-3, pitch=pitch * 1e-3)
+    dims = {k: value(v, "mm") for k, v in dims.items()} | {"friction": value(0.2)}
+    thread = Interface(
+        "ride", "power_screw", dims, {"screw": "1018 steel", "nut": "POM"}, {"must_hold": "yes"}
+    )
+    ride = Joint("ride", "prismatic", "world", "nut", follows="turn", ratio=lead * 1e-3 / 2 / np.pi)
+    return Mechanism(
+        "lift",
+        bodies={"screw": part("screw", "1018 steel"), "nut": part("nut", "POM")},
+        joints={"turn": Joint("turn", "revolute", "world", "screw"), "ride": ride},
+        interfaces={"ride": thread},
+        drive=Drive("turn", "sweep", stop=20 * np.pi, stroke_time=10.0, effort=value(0.7, "N*m")),
+        loads=[
+            Load("w", "nut", value(200, "N"), direction="with_world", vector=np.array([0, 0, -1.0]))
+        ],
+        duty=Duty(value(20 * 3600, "h"), value(298.15, "degC")),
+        gravity=np.zeros(3),
+    )
+
+
+def finer(to=3.9):
+    return Suggestion("ride.lead", "decrease", 8.0, to, "mm", "a finer lead holds better")
+
+
+def test_a_finer_lead_is_tried_with_the_nut_moving_less_each_turn():
+    ctx, ranking, trials = worked(lift())
+    after = trials.with_size(finer(), 3.9)
+    # dm = 10 - 2/2 = 9 mm; lead angle atan(3.9 / 9 pi) = 7.854 deg; friction angle
+    # atan(0.2 / cos 15) = 11.70 deg. T = 200 x 4.5 mm x tan(19.55 deg) = 0.3196 N m.
+    assert after["drive.stall"].figures["peak demand"][0] == pytest.approx(0.3196, rel=1e-3)
+    mode = next(s.mode for s in ranking.standings if s.mode.id == "ride.drives_back")
+    result = trials.of(mode, finer()).result
+    assert "3.9 mm a turn, not 8 mm" in result and "2.1 times as many turns" in result
+    assert "single-start" not in result
+
+
+def test_a_lead_finer_than_the_pitch_is_tried_as_a_single_start_thread():
+    ctx, ranking, trials = worked(lift(pitch=8.0))
+    mode = next(s.mode for s in ranking.standings if s.mode.id == "ride.drives_back")
+    assert "single-start" in trials.of(mode, finer()).result
+
+
+def test_a_change_that_would_clash_with_another_of_that_name_is_dropped():
+    # A joint and a part both called rod, each 5 mm: one can't change without the other.
+    joints = {"rod": Joint("rod", "revolute", "world", "rod")}
+    pin = Interface(
+        "rod",
+        "plain_pin",
+        {"d": value(0.005, "mm"), "length": value(0.02, "mm")},
+        {"pin": "PLA", "bush": "PLA"},
+    )
+    mech = Mechanism(
+        "clash",
+        bodies={"rod": part("rod")},
+        joints=joints | {"end": Joint("end", "revolute", "rod", "tip", at(0.06))},
+        interfaces={"rod": pin},
+        members={"rod": Member("rod", "link", "rod", "end", {"d": value(0.005, "mm")})},
+        drive=Drive("rod", speed=2 * np.pi),
+        loads=[
+            Load("w", "rod", value(5, "N"), point=np.array([0.06, 0, 0]), direction="with_world",
+                 vector=np.array([0, 1.0, 0]))
+        ],
+        duty=Duty(value(10 * 3600, "h"), value(298.15, "degC")),
+        gravity=np.zeros(3),
+    )  # fmt: skip
+    mech.bodies["tip"] = part("tip", x=0.06)
+    ctx, ranking, trials = worked(mech)
+    thicker = Suggestion("rod.d", "increase", 5.0, 8.0, "mm", "a thicker pin")
+    assert trials.with_size(thicker, 8.0) is None

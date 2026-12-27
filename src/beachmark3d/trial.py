@@ -16,7 +16,7 @@ from .checks.fastener import COARSE
 from .checks.run import run_checks
 from .model import Mechanism, Origin, Value
 from .results import Mode, Standing, Suggestion
-from .sampling import Sampler
+from .sampling import NameClash, Sampler
 from .solver import SolveError, solve
 from .units import parse_unit
 
@@ -41,6 +41,42 @@ def _changed(mech: Mechanism, parameter: str, unit: str, size: float) -> Mechani
     return None
 
 
+def _with_lead(mech: Mechanism, where: str, factor: float) -> tuple[Mechanism, float]:
+    """The travel of the thread at joint `where` scaled by `factor`, and its travel before.
+
+    The travel is in m per turn. It is 0 where no motion of the mechanism follows the thread.
+    """
+    joints, travel = dict(mech.joints), 0.0
+    for name, joint in mech.joints.items():
+        if name == where and joint.lead:
+            travel = abs(joint.lead) * 2 * np.pi
+            joints[name] = replace(joint, lead=joint.lead * factor)
+        leader = mech.joints.get(joint.follows)
+        if leader is None or where not in (name, joint.follows):
+            continue
+        slides, leads = joint.kind == "prismatic", leader.kind == "prismatic"
+        if slides != leads:  # one turns and the other slides, as a screw and its nut do
+            travel = abs(joint.ratio if slides else 1 / joint.ratio) * 2 * np.pi
+            joints[name] = replace(joint, ratio=joint.ratio * (factor if slides else 1 / factor))
+    return replace(mech, joints=joints), travel
+
+
+def _meshes_with(mech: Mechanism, first: str) -> list[str]:
+    """Mesh `first` and every mesh tied to it by a shared wheel, which needs the same teeth."""
+
+    def wheels(mesh):
+        ends = ((mesh.joint_a, mesh.part_a), (mesh.joint_b, mesh.part_b))
+        return {part or mech.joints[joint].child for joint, part in ends}
+
+    found, seen = [first], wheels(mech.gears[first])
+    while True:
+        more = [n for n, g in mech.gears.items() if n not in found and wheels(g) & seen]
+        if not more:
+            return found
+        found += more
+        seen = seen.union(*(wheels(mech.gears[n]) for n in more))
+
+
 def _away(size: float, now: float) -> float:
     """`size` to two figures, rounded away from `now`."""
     step = 10.0 ** (np.floor(np.log10(size)) - 1)
@@ -59,27 +95,101 @@ class _Trials:
         self.ctx, self.steps = ctx, steps
         self.before = {s.mode.id: float(s.mode.reserve[0]) for s in standings}
         self.seen: dict[tuple[str, float], dict[str, Mode] | None] = {}
+        self.also: dict[tuple[str, float], str] = {}  # what else the reader has to know
 
     def with_size(self, fix: Suggestion, size: float) -> dict[str, Mode] | None:
         """Every failure mode with that size, or None if the change cannot be made."""
         key = (fix.parameter, size)
         if key not in self.seen:
             mech = _changed(self.ctx.mech, fix.parameter, fix.unit, size)
-            path = None if fix.parameter.endswith(MOVES) else self.ctx.motion.path
             try:
-                self.seen[key] = mech and self._modes(mech, path)
-            except SolveError:
+                self.seen[key], self.also[key] = self._modes(mech, fix) if mech else (None, "")
+            except (SolveError, NameClash):  # a shared name lets only one of two sizes change
                 self.seen[key] = None
         return self.seen[key]
 
-    def _modes(self, mech: Mechanism, path) -> dict[str, Mode]:
+    def _modes(self, mech: Mechanism, fix: Suggestion) -> tuple[dict[str, Mode], str]:
+        where, _, name = fix.parameter.rpartition(".")
+        if where in mech.gears and name == "module":
+            return self._other_module(mech, where)
+        path = None if name in MOVES else self.ctx.motion.path
+        said = []
+        if name == "lead":
+            mech, travel, said = self._other_lead(mech, where)
+            if travel:
+                path = None
         sampler = Sampler(0)
         motion = solve(mech, sampler, self.ctx.library, self.steps, path)
+        said += [f"Note: {n}." for n in motion.notes if n not in self.ctx.motion.notes]
+        return self._checked(mech, motion, sampler), " ".join(said)
+
+    def _checked(self, mech: Mechanism, motion, sampler) -> dict[str, Mode]:
         found, _ = run_checks(Context(mech, motion, sampler, self.ctx.library))
         return {m.id: m for m in found}
 
+    def _other_lead(self, mech: Mechanism, where: str) -> tuple[Mechanism, float, list[str]]:
+        """`mech` with the travel that goes with its new lead at `where`."""
+        new = mech.interfaces[where].dims["lead"].nominal
+        given = self.ctx.mech.interfaces[where].dims
+        joint = self.ctx.mech.joints.get(where)
+        if "lead" in given:
+            old = given["lead"].nominal
+        else:
+            old = abs(joint.lead) * 2 * np.pi
+        mech, travel = _with_lead(mech, where, new / old)
+        said = []
+        if travel:
+            said.append(
+                f"The nut then travels {travel * new / old * 1000:.3g} mm a turn, not "
+                f"{travel * 1000:.3g} mm, "
+                f"so the same travel takes {old / new:.2g} times as many turns."
+            )
+        # A thread cannot advance less in a turn than from one crest to the next.
+        if "pitch" in given and given["pitch"].nominal > new:
+            item = mech.interfaces[where]
+            item = replace(item, dims={**item.dims, "pitch": item.dims["lead"]})
+            mech = replace(mech, interfaces={**mech.interfaces, where: item})
+            said.append("It was tried as a single-start thread, with the pitch equal to the lead.")
+        return mech, travel, said
+
+    def _other_module(self, mech: Mechanism, where: str) -> tuple[dict[str, Mode], str]:
+        """Larger teeth make larger wheels, so the shafts move apart and the teeth push less.
+
+        The shafts cannot be moved in the design, so the loads are those of the design with
+        the tooth force of each changed mesh scaled to the new base circle.
+        """
+        module = mech.gears[where].dims["module"]
+        names = _meshes_with(mech, where)
+        sampler = Sampler(0)
+        motion = solve(self.ctx.mech, sampler, self.ctx.library, self.steps, self.ctx.motion.path)
+        forces, gears, apart = dict(motion.mesh_force), dict(mech.gears), []
+        for gear in motion.path.link.gears:
+            name = gear["name"]
+            if name not in names:
+                continue
+            mesh = gears[name]
+            za, zb = (mesh.dims[k].nominal for k in ("teeth_a", "teeth_b"))
+            count = abs(zb - za) if mesh.internal else za + zb
+            base = module.nominal * za / 2 * np.cos(mesh.dims["pressure_angle"].nominal)
+            forces[name] = forces[name] * (gear["ra"] * np.cos(gear["alpha"]) / base)
+            gears[name] = replace(mesh, dims={**mesh.dims, "module": module})
+            now = gear["ra"] * count / za * 1000
+            apart.append(
+                f"The shafts of {name} must then be {module.nominal * count * 500:.4g} mm "
+                f"apart, not {now:.4g} mm."
+            )
+        said = apart + [
+            "This was tried with the smaller tooth force of the larger wheels. The loads on "
+            "shafts and bearings were left as they are now, which is on the safe side; the "
+            "added weight of the wheels is not counted."
+        ]
+        mech, motion = replace(mech, gears=gears), replace(motion, mesh_force=forces)
+        return self._checked(mech, motion, sampler), " ".join(said)
+
     def of(self, mode: Mode, fix: Suggestion) -> Suggestion | None:
         """The suggestion with what came of it, or None if it does not help."""
+        if not all(x is None or 0 <= x < np.inf for x in (fix.now, fix.to)) or fix.to == 0:
+            return None  # a formula taken outside what it holds for
         if fix.now is None or fix.to is None:
             return fix  # advice without a size, such as grease
         where, _, name = fix.parameter.rpartition(".")
@@ -89,14 +199,15 @@ class _Trials:
             sizes = [s for s in COARSE if s >= fix.to - 1e-9][:3]
         else:  # what was suggested, then further the same way
             sizes = [fix.to]
-            sizes += [_away(fix.now * (fix.to / fix.now) ** p, fix.now) for p in (1.4, 2.2)]
+            if fix.now > 0:
+                sizes += [_away(fix.now * (fix.to / fix.now) ** p, fix.now) for p in (1.4, 2.2)]
         best = None
         for size in sizes:
             best = self._better(best, mode, fix, size)
             if best and best[0] >= NEAR:
                 break
         # The formula ignores what else the size changes, so it can go too far.
-        if best and best[0] > 1.2 * GOAL and not standard:
+        if best and best[0] > 1.2 * GOAL and not standard and fix.now > 0:
             near, far = fix.now, best[1]
             for _ in range(3):
                 size = _away((near * far) ** 0.5, fix.now)
@@ -115,7 +226,9 @@ class _Trials:
         result = f"Tried: the reserve goes from {_fmt(old)} to {_fmt(got)}"
         if got < NEAR:
             result += ", not enough on its own"
-        return replace(fix, to=size, result=f"{result}{self._harm(mode, after)}.")
+        also = self.also[fix.parameter, size]
+        result = f"{result}{self._harm(mode, after)}. {also}".rstrip()
+        return replace(fix, to=size, result=result)
 
     def _better(self, best, mode: Mode, fix: Suggestion, size: float):
         """The better of `best` and this size, each as (reserve, size, every mode)."""
