@@ -844,3 +844,22 @@ def test_a_flat_linkage_in_layers_is_said_with_the_share_of_tilting():
     tilted = 2 * max(np.linalg.norm(e, axis=1).max() for e in ends)
     share = 1 - np.linalg.norm(w[:, :2], axis=1).max() / tilted
     assert f"make up {share:.0%}" in said and share > 0.05
+
+
+def test_a_ramp_over_the_end_of_the_cycle_is_no_peak_that_needs_more_steps():
+    # From 0.5 at the end of one cycle on up to 1 at a tenth of the next: nothing turns at 0.
+    arm = mechanism(
+        [body("arm")],
+        [Joint("hub", "revolute", "world", "arm")],
+        Drive("hub", speed=1.0),
+        loads=[
+            against(
+                "arm",
+                30,
+                point=np.array([0.1, 0, 0]),
+                schedule=[(0, 0.5), (0.1, 1), (0.4, 1), (0.5, 0), (1, 0.5)],
+            )
+        ],
+    )
+    motion = solve(arm, Sampler(0), Library())
+    assert len(motion.time) == 72

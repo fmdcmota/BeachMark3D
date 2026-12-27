@@ -476,15 +476,20 @@ def _missed(mech: Mechanism, steps: int, turns: int) -> list[str]:
         if top == 0:
             continue
         scale = np.interp(fraction, at, value)
-        before, after = np.r_[value[-1], value[:-1]], np.r_[value[1:], value[0]]
-        peak = (value - before) * (value - after) >= 0  # or a dip, or the end of a level run
-        off = np.abs(fraction[None] - at[peak, None])
+        # The corners of the repeating cycle, each once: a ramp that runs on over the end of
+        # one cycle into the next has no peak there.
+        new = np.r_[True, (np.diff(at) != 0) | (np.diff(value) != 0)]
+        when, size = at[new], value[new]
+        if len(size) > 1 and size[-1] == size[0]:
+            when, size = when[:-1], size[:-1]
+        peak = (size - np.roll(size, 1)) * (size - np.roll(size, -1)) >= 0  # or a dip
+        off = np.abs(fraction[None] - when[peak, None])
         near = np.minimum(off, 1 - off) <= turns / steps
-        hit = near & (np.abs(scale[None] - value[peak, None]) <= NEAR_PEAK * top)
+        hit = near & (np.abs(scale[None] - size[peak, None]) <= NEAR_PEAK * top)
         widths = np.diff(at)
         mean = widths @ (value[1:] + value[:-1]) / 2
-        size = widths @ (np.abs(value[1:]) + np.abs(value[:-1])) / 2
-        if not hit.any(axis=1).all() or abs(scale.mean() - mean) > NEAR_MEAN * size:
+        area = widths @ (np.abs(value[1:]) + np.abs(value[:-1])) / 2
+        if not hit.any(axis=1).all() or abs(scale.mean() - mean) > NEAR_MEAN * area:
             out.append(load.name)
     return out
 
