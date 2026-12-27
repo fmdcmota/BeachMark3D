@@ -144,12 +144,38 @@ def _on_axis(body: Body, axis: Frame):
         yield bool(c.hole), float(c.radius), tuple(sorted(float(p @ z) for p in ends))
 
 
+def _others(mech: Mechanism, joint: Joint) -> list[float]:
+    """Where along the axis the other joints between the same parts on this line are."""
+    axis = _axis(mech, joint)
+    z = axis.rot[:, 2]
+
+    def parts(j: Joint) -> set:
+        return {frozenset((j.parent, *_group(mech, j.parent))),
+                frozenset((j.child, *_group(mech, j.child)))}  # fmt: skip
+
+    out = []
+    for other in mech.joints.values():
+        if other is joint or other.kind not in _TURNS or parts(other) != parts(joint):
+            continue
+        frame = _axis(mech, other)
+        offset = frame.origin - axis.origin
+        if abs(frame.rot[:, 2] @ z) >= _PARALLEL:
+            if np.linalg.norm(offset - (offset @ z) * z) <= _ON_AXIS:
+                out.append(float(offset @ z))
+    return out
+
+
 def _surfaces(mech: Mechanism, joint: Joint) -> list[_Surface]:
     axis = _axis(mech, joint)
+    others = _others(mech, joint)
     found: dict[tuple, _Surface] = {}
     for side, root in (("parent", joint.parent), ("child", joint.child)):
         for name in _group(mech, root):
             for hole, radius, span in _on_axis(mech.bodies[name], axis):
+                # A bore belongs to the nearest joint: two hinges on one line each have theirs.
+                middle = (span[0] + span[1]) / 2
+                if hole and any(abs(middle - t) < abs(middle) - 1e-6 for t in others):
+                    continue
                 key = (name, hole, round(radius * 1e6))
                 empty = _Surface(name, side, hole, radius, [])
                 found.setdefault(key, empty).spans.append(span)
@@ -168,27 +194,49 @@ def _apart(a: _Surface, b: _Surface) -> float:
     return min(max(b0 - a1, a0 - b1) for a0, a1 in a.spans for b0, b1 in b.spans)
 
 
+def _clip(span, taken):
+    """What is left of `span` outside the `taken` spans."""
+    left = [span]
+    for low, high in taken:
+        left = [
+            part
+            for a, b in left
+            for part in ((a, min(b, low)), (max(a, high), b))
+            if part[1] - part[0] > 1e-6
+        ]
+    return left
+
+
 def _supports(holder: _Surface, bush: _Surface, surfaces: list[_Surface], drawn: bool):
-    """Lengths of the holder's material just below and just above the bore, or None."""
-    near = [
-        span
-        for s in surfaces
-        if s.side == holder.side and not (drawn and (s is holder or s.radius <= holder.radius))
-        for span in s.spans
-    ]
+    """(whether the pin is held on both sides, the two support lengths if they are plain).
+
+    Both sides means holder material beyond each end of the bore or between the two
+    halves of a split bore, or a drawn pin that runs into both halves.
+    """
+    near = []
+    for s in surfaces:
+        if s.side != holder.side or (drawn and (s is holder or s.radius <= holder.radius)):
+            continue
+        for span in s.spans:
+            # A hole through the holder says nothing about where the bush sits in it.
+            near += _clip(span, bush.spans) if s.hole else [span]
     below = [s for s in near if s[1] <= bush.low + 1e-6]
     above = [s for s in near if s[0] >= bush.high - 1e-6]
-    if not below or not above:
-        return None
-    first, last = max(below, key=lambda s: s[1]), min(above, key=lambda s: s[0])
-    return first[1] - first[0], last[1] - last[0]
+    if below and above:
+        first, last = max(below, key=lambda s: s[1]), min(above, key=lambda s: s[0])
+        return True, (first[1] - first[0], last[1] - last[0])
+    halves = list(zip(bush.spans, bush.spans[1:], strict=False))
+    if drawn and halves:
+        return all(any(min(b, d) > max(a, c) for c, d in holder.spans) for a, b in bush.spans), None
+    between = any(a >= x[1] - 1e-6 and b <= y[0] + 1e-6 for x, y in halves for a, b in near)
+    return between, None
 
 
 def _bore_pair(a: _Surface, b: _Surface, surfaces: list[_Surface]) -> _Pair:
     """Two holes with a separate pin through both: which of them holds it?"""
     if abs(a.d - b.d) > 0.02 * _MM:
         holder, bush = sorted((a, b), key=lambda s: s.d)
-    elif _supports(b, a, surfaces, False):
+    elif _supports(b, a, surfaces, False)[0]:
         holder, bush = b, a
     else:
         holder, bush = a, b  # the parent, unless only the child straddles the other
@@ -320,15 +368,16 @@ class _Builder:
 
     def support(self, table, pair: _Pair, surfaces) -> None:
         holder = pair.holder.body
-        sides = _supports(pair.holder, pair.bush, surfaces, pair.drawn)
-        if sides:
-            why = f"{holder} has material on both sides of the bore"
+        double, sides = _supports(pair.holder, pair.bush, surfaces, pair.drawn)
+        if double:
+            why = f"{holder} holds the pin on both sides"
             self.draft.put((*table, "support"), "double", "measured", why)
-            why = f"the thinner of the two supports in {holder}"
-            self.draft.put((*table, "side"), _mm(min(sides)), "measured", why)
         else:
             why = f"no material of {holder} is seen on both sides of the bore"
             self.draft.put((*table, "support"), "single", "measured", why)
+        if sides:
+            why = f"the thinner of the two supports in {holder}"
+            self.draft.put((*table, "side"), _mm(min(sides)), "measured", why)
 
     def bearing(self, name: str, joint: Joint, surfaces: list[_Surface]) -> bool:
         """A hole the size of a ball bearing's outside, with nothing in it."""
@@ -368,32 +417,33 @@ class _Builder:
         self.draft.put((*table, "type"), "slider", "design", why)
         section = self.section(joint)
         if section:
-            width, length, square = section
-            source = "measured" if square else "guess"
-            why = f"the section of {joint.child} along the slide"
+            width, length, square, cut = section
+            source = "measured" if square and not cut else "guess"
+            ignored = "; other cuts in it were ignored" if cut else ""
+            why = f"the section of {joint.child} along the slide{ignored}"
             if not square:
                 why += "; the wider side is taken as the sliding face"
             self.draft.put((*table, "width"), _mm(width), source, why)
-            why = f"length of {joint.child} along the slide"
-            self.draft.put((*table, "length"), _mm(length), "measured", why)
+            why = f"length of {joint.child} along the slide{ignored}"
+            self.draft.put((*table, "length"), _mm(length), "guess" if cut else "measured", why)
         else:
             self.draft.ask(f"joint.{name}.width", f"How wide are the sliding faces at {name}?")
             question = f"How long is the part of {joint.child} that is guided at {name}?"
             self.draft.ask(f"joint.{name}.length", question)
         self.roles(table, name, [("runner", joint.child), ("rail", joint.parent)])
 
-    def section(self, joint: Joint) -> tuple[float, float, bool] | None:
-        """(width, length, whether the width is unambiguous) of a plain runner."""
+    def section(self, joint: Joint) -> tuple[float, float, bool, bool] | None:
+        """(width, length, width is unambiguous, cuts were ignored) of a plain runner."""
         body = self.mech.bodies.get(joint.child)
         found = body and _extrusion(body)
         if not found:
             return None
-        region, height, frame = found
+        region, height, frame, cut = found
         along = body.placement.rot.T @ _axis(self.mech, joint).rot[:, 2]
         if abs(frame.rot[:, 2] @ along) < _PARALLEL:
             return None
         if region.get("op") == "circle":
-            return 2 * region["r"] * _MM, height, True
+            return 2 * region["r"] * _MM, height, True, cut
         points = _outline(region)
         if points is None:
             return None
@@ -401,7 +451,7 @@ class _Builder:
         if not math.isclose(_area(points), size[0] * size[1], rel_tol=0.01):
             return None
         square = math.isclose(size[0], size[1], rel_tol=0.01)
-        return float(max(size)) * _MM, height, square
+        return float(max(size)) * _MM, height, square, cut
 
     # Gears
 
@@ -426,12 +476,9 @@ class _Builder:
                 internal = self.meshes(a, b)
                 if internal is None:
                     continue
-                if internal and a[2] > b[2]:
-                    a_, b_ = b, a
-                else:
-                    a_, b_ = a, b
+                first, second = sorted((a, b), key=lambda g: g[2])  # the pinion is a
                 count += 1
-                self.mesh(self.free_name(count), a_, b_, internal)
+                self.mesh(self.free_name(count), first, second, internal)
 
     def meshes(self, a, b) -> bool | None:
         """False for a pair of outside gears, True with a ring gear, None if apart."""
@@ -514,12 +561,9 @@ class _Builder:
 
     def link(self, name: str, body: Body, joints: list[Joint]) -> None:
         found = _extrusion(body)
-        if not found:
+        if not found or found[3]:
             return
-        region, thickness, frame = found
-        points = _outline(region)
-        if points is None:
-            return
+        region, thickness, frame, _ = found
         centres, radii = [], []
         for joint in joints:
             axis = _axis(self.mech, joint)
@@ -530,24 +574,31 @@ class _Builder:
             local = (body.placement @ frame).inverse()
             centres.append((local.rot @ axis.origin + local.origin)[:2] / _MM)
             radii.append(min(holes) / _MM)
-        bar = _bar(points, *centres)
-        if not bar:
+        span = np.linalg.norm(centres[1] - centres[0])
+        if span < 1:
             return
-        width, ends = bar
-        edge = min(end - r for end, r in zip(ends, radii, strict=True))
+        width = _bar_width(region, *centres)
+        if width and span < 2 * width:
+            return  # too stubby to be treated as a bar
         table = ("part", name)
         put = self.draft.put
-        why = f"{name} is a straight bar with a hole at each end"
-        put((*table, "type"), "link", "measured", why)
+        why = f"{name} joins two pins"
+        put((*table, "type"), "link", "measured" if width else "guess", why)
         put((*table, "from"), joints[0].name, "design", f"a joint of {name}")
         put((*table, "to"), joints[1].name, "design", f"the other joint of {name}")
-        put((*table, "width"), _mm(width * _MM), "measured", "width of the outline")
         put((*table, "thickness"), _mm(thickness), "measured", "height of the extrusion")
-        if edge > 0 and width > 2 * max(radii):
-            why = "the eye is as wide as the bar"
-            put((*table, "eye_width"), _mm(width * _MM), "measured", why)
+        if width:
+            why = "narrowest width in the middle of the bar"
+            put((*table, "width"), _mm(width * _MM), "measured", why)
+        else:
+            question = f"How wide is {name}? It has a hole or a gap between its eyes."
+            self.draft.ask(f"part.{name}.width", question)
+        eyes = _eyes(region, centres, radii)
+        if eyes:
+            why = "narrowest width across an eye"
+            put((*table, "eye_width"), _mm(eyes[0] * _MM), "measured", why)
             why = "least material between a hole and the end of the part"
-            put((*table, "edge"), _mm(edge * _MM), "measured", why)
+            put((*table, "edge"), _mm(eyes[1] * _MM), "measured", why)
 
     # Drive and the questions for every mechanism
 
@@ -596,19 +647,24 @@ def _is_round(node: dict) -> bool:
 def _solid(node: dict, frame: Frame):
     op = node.get("op")
     if op == "extrude" and node.get("scale", 1) == 1 and not node.get("twist"):
-        return node["region"], node["height"] * _MM, frame @ _frame(node["frame"])
+        return node["region"], node["height"] * _MM, frame @ _frame(node["frame"]), False
     if op == "place":
         return _solid(node["of"], frame @ _frame(node["frame"]))
     if op == "union" and len(node["of"]) == 1:
         return _solid(node["of"][0], frame)
-    if op == "cut" and all(map(_is_round, node["of"][1:])):
-        return _solid(node["of"][0], frame)
+    if op == "cut":
+        base = _solid(node["of"][0], frame)
+        other = not all(map(_is_round, node["of"][1:]))
+        return base and (*base[:3], base[3] or other)
     return None
 
 
 def _extrusion(body: Body):
-    """(region, height in m, frame) if the part is one extrusion, holes aside."""
-    tree = getattr(getattr(body, "shape", None), "tree", None)
+    """(region, height in m, frame, has other cuts) if the part starts as one extrusion.
+
+    "Other cuts" are any that are not round holes; the region does not show them.
+    """
+    tree = getattr(body, "shape", None)
     return _solid(tree, Frame()) if tree else None
 
 
@@ -636,21 +692,109 @@ def _area(points: np.ndarray) -> float:
     return float(abs(x @ np.roll(y, -1) - y @ np.roll(x, -1))) / 2
 
 
-def _bar(points: np.ndarray, first: np.ndarray, second: np.ndarray):
-    """(width, material past each centre) if the outline is a rectangle or slot on them."""
-    span = np.linalg.norm(second - first)
-    if span == 0:
+# Scanning a region
+
+
+def _turn(degrees: float) -> np.ndarray:
+    a = math.radians(degrees)
+    return np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+
+
+def _places(region: dict) -> list:
+    if region["op"] == "repeat":
+        return region["places"]
+    return [[*region.get("at", [0, 0]), region.get("turn", 0)]]
+
+
+def _inside(region: dict, points: np.ndarray) -> np.ndarray | None:
+    """Which points (n by 2, mm) are solid, or None for a region that cannot be tested."""
+    op = region["op"]
+    if op == "circle":
+        return np.linalg.norm(points - region.get("at", [0, 0]), axis=1) <= region["r"]
+    if op == "polygon":
+        a = np.array(region["points"], float)
+        b = np.roll(a, -1, axis=0)
+        x, y = points[:, :1], points[:, 1:]
+        crosses = (a[:, 1] > y) != (b[:, 1] > y)
+        rise = np.where(b[:, 1] == a[:, 1], 1, b[:, 1] - a[:, 1])
+        at = a[:, 0] + (y - a[:, 1]) * (b[:, 0] - a[:, 0]) / rise
+        return (crosses & (x < at)).sum(axis=1) % 2 == 1
+    if op in ("union", "cut", "intersect"):
+        found = [_inside(r, points) for r in region["of"]]
+        if any(f is None for f in found):
+            return None
+        if op == "cut":
+            return found[0] & ~np.any([np.zeros_like(found[0]), *found[1:]], axis=0)
+        return np.all(found, axis=0) if op == "intersect" else np.any(found, axis=0)
+    if op in ("place", "repeat"):
+        found = [_inside(region["of"], (points - [x, y]) @ _turn(t)) for x, y, t in _places(region)]
+        return None if any(f is None for f in found) else np.any(found, axis=0)
+    return None
+
+
+def _reach(region: dict) -> float:
+    """No solid point of the region is farther than this from its origin."""
+    op = region["op"]
+    if op == "circle":
+        return float(np.linalg.norm(region.get("at", [0, 0]))) + region["r"]
+    if op == "polygon":
+        return float(np.linalg.norm(region["points"], axis=1).max())
+    if op in ("union", "cut", "intersect"):
+        return max(map(_reach, region["of"]))
+    if op in ("place", "repeat"):
+        return max(math.hypot(x, y) for x, y, _ in _places(region)) + _reach(region["of"])
+    return _reach(region["of"]) + abs(region.get("by", 0))
+
+
+def _runs(region: dict, start: np.ndarray, direction: np.ndarray) -> list | None:
+    """The solid stretches (from, to) of the line start + t * direction."""
+    far = _reach(region) + float(np.linalg.norm(start)) + 1
+    t = np.linspace(-far, far, 2001)
+    solid = _inside(region, start + t[:, None] * direction)
+    if solid is None:
         return None
-    u = (second - first) / span
-    along = (points - first) @ u
-    across = (points - first) @ np.array([-u[1], u[0]])
-    width, length = np.ptp(across), np.ptp(along)
-    if abs(across.max() + across.min()) > 0.2 * width or length < 2 * width:
-        return None
-    rect, slot = length * width, (length - width) * width + math.pi * width**2 / 4
-    if not any(math.isclose(_area(points), a, rel_tol=0.02) for a in (rect, slot)):
-        return None
-    return float(width), (float(-along.min()), float(along.max() - span))
+    changes = np.flatnonzero(solid[1:] != solid[:-1])
+    low, high = t[changes], t[changes + 1]
+    for _ in range(25):  # close in on each edge
+        middle = (low + high) / 2
+        same = _inside(region, start + middle[:, None] * direction) == solid[changes]
+        low, high = np.where(same, middle, low), np.where(same, high, middle)
+    edges = (low + high) / 2
+    return list(zip(edges[::2], edges[1::2], strict=True))
+
+
+def _run_at(region: dict, start, direction, t: float):
+    return next((r for r in _runs(region, start, direction) or [] if r[0] <= t <= r[1]), None)
+
+
+def _bar_width(region: dict, first: np.ndarray, second: np.ndarray) -> float | None:
+    """Narrowest width over the middle of the bar; None if it has a hole or gap there."""
+    u = (second - first) / np.linalg.norm(second - first)
+    across = np.array([-u[1], u[0]])
+    widths = []
+    for share in np.linspace(0.2, 0.8, 31):
+        runs = _runs(region, first + share * (second - first), across)
+        if not runs or len(runs) != 1 or not runs[0][0] <= 0 <= runs[0][1]:
+            return None
+        widths.append(runs[0][1] - runs[0][0])
+    return float(min(widths))
+
+
+def _eyes(region: dict, centres: list, radii: list) -> tuple[float, float] | None:
+    """(width across an eye, material from a hole to the end), the least of the two ends."""
+    u = (centres[1] - centres[0]) / np.linalg.norm(centres[1] - centres[0])
+    across = np.array([-u[1], u[0]])
+    widths, edges = [], []
+    for centre, radius, outward in zip(centres, radii, (-u, u), strict=True):
+        just = radius + 0.01
+        left = _run_at(region, centre, across, -just)
+        right = _run_at(region, centre, across, just)
+        end = _run_at(region, centre, outward, just)
+        if not (left and right and end):
+            return None
+        widths.append(right[1] - left[0])
+        edges.append(end[1] - radius)
+    return float(min(widths)), float(min(edges))
 
 
 def suggest(mech: Mechanism) -> Draft:

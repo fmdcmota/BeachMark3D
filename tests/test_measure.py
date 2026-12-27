@@ -2,37 +2,22 @@
 
 from __future__ import annotations
 
+import copy
 import math
-from dataclasses import dataclass
+import tomllib
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from beachmark3d import loadcase
+from beachmark3d import loadcase, units
+from beachmark3d.api import analyse_mechanism
 from beachmark3d.measure import suggest
 from beachmark3d.model import Body, Frame, Joint, Mechanism, Origin, Value
+from beachmark3d.partdown import read
+from beachmark3d.partdown.shape import Cylinder
 
-try:
-    from beachmark3d.partdown.shape import Cylinder, Shape
-except ImportError:
-
-    @dataclass
-    class Cylinder:
-        origin: np.ndarray
-        axis: np.ndarray
-        radius: float
-        start: float
-        end: float
-        hole: bool
-        feature: str
-
-    @dataclass
-    class Shape:
-        tree: dict | None
-        gaps: list
-        cylinders: list
-        complete: bool
-        color: str | None
+EXAMPLES = Path(__file__).parents[1] / "examples"
 
 
 def _tilt() -> Frame:
@@ -66,7 +51,7 @@ def build(parts: dict, joints: list, trees: dict | None = None, teeth: dict | No
     for name, (pose, material, cylinders) in parts.items():
         body = Body(name, material=material, placement=TILT @ pose)
         body.cylinders = cylinders
-        body.shape = Shape((trees or {}).get(name), [], cylinders, True, None)
+        body.shape = (trees or {}).get(name)
         for key, number in (teeth or {}).get(name, {}).items():
             unit = "mm" if key == "module" else ""
             si = number / 1000 if key == "module" else number
@@ -99,30 +84,21 @@ def pinned(parent_cylinders, child_cylinders, material="PLA"):
     return mech
 
 
-def toml(value) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, dict):
-        return "{" + ", ".join(f'"{k}" = {toml(v)}' for k, v in value.items()) + "}"
-    if isinstance(value, list):
-        return "[" + ", ".join(map(toml, value)) + "]"
-    return f'"{value}"'
-
-
-def accepted(mech, draft, tmp_path, answers: dict) -> None:
-    """The draft with its asks answered loads."""
-    case = draft.loadcase
+def filled(draft, answers: dict) -> dict:
+    case = copy.deepcopy(draft.loadcase)
     for path, value in answers.items():
         table = case
         *keys, last = path.split(".")
         for key in keys:
             table = table.setdefault(key, {})
         table[last] = value
-    asked = {a["path"] for a in draft.asks}
-    assert set(answers) - {"load"} <= asked
-    path = tmp_path / "case.toml"
-    path.write_text("\n".join(f"{k} = {toml(v)}" for k, v in case.items()), encoding="utf-8")
-    loadcase.apply(mech, path)
+    return case
+
+
+def accepted(mech, draft, answers: dict) -> None:
+    """The draft with its asks answered loads."""
+    assert set(answers) - {"load"} <= {a["path"] for a in draft.asks}
+    loadcase.apply(mech, filled(draft, answers))
 
 
 def drive_answers(body="arm") -> dict:
@@ -150,7 +126,7 @@ def every_value_has_a_note(draft) -> None:
     assert sorted(leaves(draft.loadcase, "")) == sorted(n["path"] for n in draft.notes)
 
 
-def test_shaft_in_bore(tmp_path):
+def test_shaft_in_bore():
     # Shaft 5 mm over z -2..10 in the frame, hole 5.2 mm over z 0..8 in the arm:
     # overlap 0..8 = 8 mm, clearance 0.2 mm.
     mech = pinned([cyl(5, -2, 10, False)], [cyl(5.2, 0, 8, True)])
@@ -168,10 +144,10 @@ def test_shaft_in_bore(tmp_path):
     }
     assert note(draft, "joint.pivot.d") == "measured"
     every_value_has_a_note(draft)
-    accepted(mech, draft, tmp_path, drive_answers())
+    accepted(mech, draft, drive_answers())
 
 
-def test_separate_pin_through_two_bores(tmp_path):
+def test_separate_pin_through_two_bores():
     # Two 4 mm holes, z -6..0 and 0.5..5.5: 0.5 mm apart. Neither straddles, so the pin is
     # taken as held by the frame and the 5 mm bore of the arm turns on it.
     mech = pinned([cyl(4, -6, 0, True)], [cyl(4, 0.5, 5.5, True)])
@@ -183,10 +159,10 @@ def test_separate_pin_through_two_bores(tmp_path):
     for key in ("d", "length", "pin", "pin_fixed_to"):
         assert note(draft, f"joint.pivot.{key}") == "guess"
     assert any(a["path"] == "joint.pivot.pin" for a in draft.asks)
-    accepted(mech, draft, tmp_path, drive_answers())
+    accepted(mech, draft, drive_answers())
 
 
-def test_double_support(tmp_path):
+def test_double_support():
     # The arm's ears are at z -5..-0.1 and 8.1..11 around the frame's bore 0..8: the arm
     # holds the pin, length is the frame's 8 mm, side the thinner ear, 11 - 8.1 = 2.9 mm.
     mech = pinned([cyl(3, 0, 8, True)], [cyl(3, -5, -0.1, True), cyl(3, 8.1, 11, True)])
@@ -194,10 +170,10 @@ def test_double_support(tmp_path):
     joint = draft.loadcase["joint"]["pivot"]
     assert (joint["support"], joint["side"], joint["length"]) == ("double", "2.9 mm", "8 mm")
     assert joint["pin_fixed_to"] == "child"
-    accepted(mech, draft, tmp_path, drive_answers())
+    accepted(mech, draft, drive_answers())
 
 
-def test_two_equal_candidates_are_asked(tmp_path):
+def test_two_equal_candidates_are_asked():
     # 5 mm in 5.2 mm and, further along, 8 mm in 8.2 mm: both have 0.2 mm clearance.
     mech = pinned(
         [cyl(5, 0, 10, False), cyl(8, 10, 14, False)],
@@ -211,7 +187,7 @@ def test_two_equal_candidates_are_asked(tmp_path):
     assert "5 mm (10 mm long" in question
     assert "8 mm (4 mm long" in question
     answers = drive_answers() | {"joint.pivot.d": "5 mm", "joint.pivot.length": "10 mm"}
-    accepted(mech, draft, tmp_path, answers)
+    accepted(mech, draft, answers)
 
 
 def test_off_axis_and_skew_cylinders_are_ignored():
@@ -220,7 +196,7 @@ def test_off_axis_and_skew_cylinders_are_ignored():
     assert "d" not in suggest(mech).loadcase["joint"]["pivot"]
 
 
-def test_bearing_seat(tmp_path):
+def test_bearing_seat():
     # A 22 mm hole with an 8 mm shaft in it: only the 608 has a 22 mm outside.
     mech = pinned([cyl(22, 0, 7, True)], [cyl(8, -3, 15, False)])
     draft = suggest(mech)
@@ -229,10 +205,10 @@ def test_bearing_seat(tmp_path):
     paths = [a["path"] for a in draft.asks]
     assert "joint.pivot.C" in paths
     answers = drive_answers() | {"joint.pivot.C": "3.45 kN", "joint.pivot.C0": "1.37 kN"}
-    accepted(mech, draft, tmp_path, answers)
+    accepted(mech, draft, answers)
 
 
-def test_no_cylinders(tmp_path):
+def test_no_cylinders():
     mech = pinned([], [], material=None)
     draft = suggest(mech)
     assert draft.loadcase == {
@@ -249,7 +225,7 @@ def test_no_cylinders(tmp_path):
     ]
     every_value_has_a_note(draft)
     answers = drive_answers() | {"joint.pivot.d": "5 mm", "joint.pivot.length": "8 mm"}
-    accepted(mech, draft, tmp_path, answers)
+    accepted(mech, draft, answers)
 
 
 def gear_pair(centres, teeth_b):
@@ -269,7 +245,7 @@ def gear_pair(centres, teeth_b):
     return mech
 
 
-def test_gear_pair(tmp_path):
+def test_gear_pair():
     # (15 + 45) x 2 / 2 = 60 mm between centres.
     mech = gear_pair(60, 45)
     draft = suggest(mech)
@@ -281,16 +257,16 @@ def test_gear_pair(tmp_path):
     }
     assert note(draft, "gear.mesh.joint_a") == "design"
     assert any(a["path"] == "gear.mesh.face_width" for a in draft.asks)
-    accepted(mech, draft, tmp_path, drive_answers("big"))
+    accepted(mech, draft, drive_answers("big"))
 
 
-def test_ring_gear(tmp_path):
+def test_ring_gear():
     # (45 - 15) x 2 / 2 = 30 mm; the ring is b.
     mech = gear_pair(30, 45)
     draft = suggest(mech)
     mesh = draft.loadcase["gear"]["mesh"]
     assert (mesh["joint_b"], mesh["internal"]) == ("out", True)
-    accepted(mech, draft, tmp_path, drive_answers("big"))
+    accepted(mech, draft, drive_answers("big"))
 
 
 def test_gears_too_far_apart():
@@ -313,7 +289,7 @@ def extrude(region, height, z):
     return {"op": "extrude", "region": region, "height": height, "frame": frame}
 
 
-def test_link(tmp_path):
+def test_link():
     holes = [{"op": "circle", "r": 2.6, "at": [x, 0]} for x in (0, 60)]
     outline = {"op": "polygon", "points": slot(60, 10)}
     tree = extrude({"op": "cut", "of": [outline, *holes]}, 8, -4)
@@ -345,10 +321,10 @@ def test_link(tmp_path):
         }
     }
     every_value_has_a_note(draft)
-    accepted(mech, draft, tmp_path, drive_answers("rod"))
+    accepted(mech, draft, drive_answers("rod"))
 
 
-def test_slider_section(tmp_path):
+def test_slider_section():
     # A 16 mm square, 30 mm long, extruded along the slide (the design's z).
     square = {"op": "polygon", "points": [[-8, -8], [8, -8], [8, 8], [-8, 8]]}
     mech = build(
@@ -369,7 +345,7 @@ def test_slider_section(tmp_path):
     answers["drive.motor_force"] = "50 N"
     del answers["drive.motor_torque"]
     answers["drive.speed"] = "10 mm/s"
-    accepted(mech, draft, tmp_path, answers)
+    accepted(mech, draft, answers)
 
 
 @pytest.mark.parametrize(("free", "chosen"), [(None, "near"), ("far", "far")])
@@ -388,3 +364,114 @@ def test_drive_guess(free, chosen):
     draft = suggest(mech)
     assert draft.loadcase["drive"] == {"joint": chosen}
     assert note(draft, "drive.joint") == "guess"
+
+
+# The three example designs, against the load cases written for them by hand.
+
+
+def example(name):
+    mech = read(EXAMPLES / name / "main.asm.txt", shapes=True)
+    text = (EXAMPLES / name / "loadcase.toml").read_text(encoding="utf-8")
+    return mech, tomllib.loads(text)
+
+
+def plain(mech, key, value):
+    """A load case value as something that can be compared."""
+    if isinstance(value, str) and value.startswith("="):
+        body, param = value[1:].split(".", 1)
+        return mech.bodies[body].params[param].nominal
+    if key in ("d", "length", "side", "width", "thickness", "face_width", "eye_width", "edge"):
+        return units.parse(value, units.LENGTH).si
+    return value
+
+
+def differences(name) -> set[str]:
+    """Paths that the draft and the written load case both state, and state differently."""
+    mech, written = example(name)
+    draft = suggest(mech).loadcase
+    tables = {("drive",): written["drive"]}
+    for group in ("joint", "part"):
+        tables |= {(group, n): t for n, t in written.get(group, {}).items()}
+    found = set()
+    for path, table in tables.items():
+        mine = draft
+        for key in path:
+            mine = mine.get(key, {})
+        for key in set(mine) & set(table):
+            theirs = table[key]
+            if key == "pin_fixed_to":
+                joint = mech.joints[path[1]]
+                theirs = {joint.parent: "parent", joint.child: "child"}.get(theirs, theirs)
+            a, b = plain(mech, key, mine[key]), plain(mech, key, theirs)
+            if not (math.isclose(a, b) if isinstance(a, float) else a == b):
+                found.add(".".join((*path, key)))
+    # A gear table may have any name, so it is found by the joints it links.
+    for table in written.get("gear", {}).values():
+        ends = (table["joint_a"], table["joint_b"])
+        mine = next(g for g in draft["gear"].values() if (g["joint_a"], g["joint_b"]) == ends)
+        for key in set(mine) & set(table):
+            if plain(mech, key, mine[key]) != plain(mech, key, table[key]):
+                found.add(f"gear.{key}")
+    return found
+
+
+# Where the written load case knows something that the design does not say.
+KNOWN = {
+    "slider_crank": {
+        "joint.main_bearing.pin",  # the shaft is drawn as part of the PLA crank, not as steel
+        "joint.rail.rail",  # a steel rail is fitted; the frame is drawn in PLA
+    },
+    "geared_winch": set(),
+    "hinged_lid": set(),
+}
+
+
+@pytest.mark.parametrize("name", list(KNOWN))
+def test_example_agrees_with_its_load_case(name):
+    assert differences(name) == KNOWN[name]
+
+
+def test_sample_sizes():
+    crank = suggest(example("slider_crank")[0]).loadcase
+    rail, rod = crank["joint"]["rail"], crank["part"]["rod"]
+    assert (rail["width"], rail["length"]) == ("16 mm", "30 mm")
+    # width 10, height 8, bosses of 10 + 4 = 14; past each hole 14/2 - 5.2/2 = 4.4 mm.
+    assert rod == {
+        "type": "link",
+        "from": "crank_pin",
+        "to": "wrist_pin",
+        "thickness": "8 mm",
+        "width": "10 mm",
+        "eye_width": "14 mm",
+        "edge": "4.4 mm",
+    }
+    winch = suggest(example("geared_winch")[0]).loadcase["joint"]
+    # The 22 mm seat with an 8 mm shaft in it is a 608.
+    assert winch["bearing"] == {"type": "rolling_bearing", "d": "8 mm"}
+
+
+def test_slider_crank_runs():
+    mech, _ = example("slider_crank")
+    draft = suggest(mech)
+    case = filled(draft, drive_answers("ram"))
+    context, ranking = analyse_mechanism(mech, case, samples=100)
+    assert ranking.standings
+
+
+def test_bar_with_a_window_is_asked():
+    outline = {"op": "polygon", "points": slot(60, 10)}
+    window = {"op": "polygon", "points": [[20, -2], [40, -2], [40, 2], [20, 2]]}
+    holes = [{"op": "circle", "r": 2.6, "at": [x, 0]} for x in (0, 60)]
+    tree = extrude({"op": "cut", "of": [outline, window, *holes]}, 8, -4)
+    bores = [cyl(5.2, -4, 4, True), cyl(5.2, -4, 4, True, x=60)]
+    mech = build(
+        {"base": (place(), None, []), "rod": (place(), None, bores), "end": (place(60), None, [])},
+        [
+            ("big_end", "revolute", "base", "rod", (0, 0, 0)),
+            ("small_end", "revolute", "rod", "end", (60, 0, 0)),
+        ],
+        trees={"rod": tree},
+    )
+    draft = suggest(mech)
+    assert "width" not in draft.loadcase["part"]["rod"]
+    assert any(a["path"] == "part.rod.width" for a in draft.asks)
