@@ -578,6 +578,30 @@ def test_net_width_at_a_cross_hole(tmp_path, extra, width, source):
     assert note(draft, "part.arm.width") == source
 
 
+def notches(x):
+    """A notch 6 mm deep in each side of the bar at x, which leaves 20 - 2 x 6 = 8 mm."""
+    return "\n".join(
+        f"{name} = hole(p.top, at: [{x}, {y}], d: 6)" for name, y in (("n", 7), ("m", -7))
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra", "width", "source"),
+    [
+        # A neck near either end, outside the middle.
+        (notches(88), "8 mm", "measured"),
+        (notches(8), "8 mm", "measured"),
+        # One notch 8 mm deep: 12 mm of section, all to one side of the line.
+        ("n = hole(p.top, at: [88, 7], d: 10)", "12 mm", "guess"),
+    ],
+)
+def test_net_width_near_an_end(tmp_path, extra, width, source):
+    parts = {"base": rod(), "arm": bar(extra), "out": rod()}
+    draft = suggest(design(tmp_path, parts, LINK))
+    assert draft.loadcase["part"]["arm"]["width"] == width
+    assert note(draft, "part.arm.width") == source
+
+
 # The eyes of that bar are 20 mm across and 8 thick, with 10 - 3.1 = 6.9 mm past each hole.
 @pytest.mark.parametrize(
     ("extra", "width", "width_from", "edge", "edge_from"),

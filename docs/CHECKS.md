@@ -761,6 +761,10 @@ The link is taken as straight and loaded through its joint centres. Initial bend
 
 Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://mechanicalc.com/reference/column-buckling .
 
+### Width of a measured link
+
+Where it is measured from a drawing, `width` is that of the narrowest section between the two pin holes, read off the finished solid and taken over the whole length, not only the middle. It is marked as a guess where a cut goes only part of the way through, and where the section sits to one side of the line between the holes, because the bar then bends as well, which no check here adds.
+
 ### Eye tears
 
 Needs `eye_width` w, `edge` e, `thickness` t and the pin size d at each end joint that is not fixed. Each end is checked. Without `eye_width` and `edge` the eyes are reported as not assessed.

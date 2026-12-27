@@ -881,8 +881,8 @@ class _Builder:
         put((*table, "from"), joints[0].name, "design", f"a joint of {name}")
         put((*table, "to"), joints[1].name, "design", f"the other joint of {name}")
         put((*table, "thickness"), _mm(thickness), "measured", "height of the extrusion")
-        solid = _Bar(body, frame, thickness / _MM)
-        net = width and _net_width(solid, centres, width)
+        solid = _Bar(body, region, frame, thickness / _MM)
+        net = width and _net_width(solid, region, centres, radii, width, joints[0].name)
         if net and net[0] > 0:
             put((*table, "width"), _mm(net[0] * _MM), net[1], net[2])
         else:
@@ -1014,6 +1014,25 @@ def _reach(region: dict) -> float:
     return _reach(region["of"]) + abs(region.get("by", 0))
 
 
+def _corners(region: dict) -> np.ndarray:
+    """The corner points (n by 2) of every polygon in a region."""
+    op = region.get("op")
+    if op == "polygon":
+        return np.array(region["points"], float)
+    if op in ("union", "cut", "intersect"):
+        return np.concatenate([_corners(r) for r in region["of"]])
+    if op in ("place", "repeat"):
+        points = _corners(region["of"])
+        out = []
+        for x, y, turn in places(region):
+            c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            out.append(points @ np.array([[c, s], [-s, c]]) + [x, y])
+        return np.concatenate(out)
+    if op == "offset":
+        return _corners(region["of"])
+    return np.empty((0, 2))
+
+
 def _runs(region: dict, starts: np.ndarray, direction: np.ndarray) -> list | None:
     """The solid stretches (from, to) of each line starts[i] + t * direction."""
     far = _reach(region) + float(np.linalg.norm(starts, axis=1).max()) + 1
@@ -1053,13 +1072,16 @@ class _Bar:
     or has its middle, and each depth counts for the share of the thickness it stands for.
     """
 
-    def __init__(self, body: Body, frame: Frame, thickness: float):
+    def __init__(self, body: Body, region: dict, frame: Frame, thickness: float):
         self.shape, self.frame = body.shape, frame
         boxes = feature_boxes(body.shape)
         local = [(box - frame.origin / _MM) @ frame.rot for box in boxes]
         low = np.array([b.min(0) for b in local]).reshape(-1, 3)
         high = np.array([b.max(0) for b in local]).reshape(-1, 3)
+        # Where a section can be at its least: the middle of each feature, and the corners
+        # of the outline.
         self.middles = (low[:, :2] + high[:, :2]) / 2
+        self.marks = np.concatenate([self.middles, _corners(region)])
         marks = np.concatenate([low[:, 2], (low[:, 2] + high[:, 2]) / 2, high[:, 2]])
         marks = marks[(marks > 0.02) & (marks < thickness - 0.02)]
         marks = np.unique(np.concatenate([[0.0, thickness], np.round(marks, 2)]))
@@ -1071,9 +1093,10 @@ class _Bar:
             shares += [(b - a) / n / thickness] * n
         self.levels, self.shares = np.array(levels), np.array(shares)
 
-    def lengths(self, starts: np.ndarray, way: np.ndarray, spans: np.ndarray):
+    def lengths(self, starts: np.ndarray, way: np.ndarray, spans: np.ndarray, split=False):
         """Solid length (line by depth) of each line starts[i] + t * way with t in spans[i];
-        None if the shape cannot be worked out there."""
+        None if the shape cannot be worked out there. With `split`, what lies each side of
+        t = 0 is told apart: (side, line, depth)."""
         depths = len(self.levels)
 
         def test(line, t):
@@ -1086,46 +1109,79 @@ class _Bar:
         runs = stretches(test, low, high, 0.5, len(starts) * depths)
         if runs is None:
             return None
-        found = [
-            sum(max(0.0, min(b, spans[i // depths, 1]) - max(a, spans[i // depths, 0]))
-                for a, b in run)
-            for i, run in enumerate(runs)
-        ]  # fmt: skip
-        return np.reshape(found, (len(starts), depths))
+
+        def within(low, high):
+            found = [
+                sum(max(0.0, min(b, high[i // depths]) - max(a, low[i // depths]))
+                    for a, b in run)
+                for i, run in enumerate(runs)
+            ]  # fmt: skip
+            return np.reshape(found, (len(starts), depths))
+
+        if split:
+            zero = np.zeros(len(starts))
+            return np.stack([within(spans[:, 0], zero), within(zero, spans[:, 1])])
+        return within(spans[:, 0], spans[:, 1])
 
 
-def _net_width(bar: _Bar, centres: list, outline: tuple):
-    """(width, source, why) of the bar with everything cut from it since the outline."""
+def _net_width(bar: _Bar, region, centres: list, radii: list, outline: tuple, start: str):
+    """(width, source, why) of the narrowest section between the two eyes, with everything
+    cut from the bar since the outline. `outline` is what `_bar_width` found in the middle,
+    and `start` names the joint at the first centre."""
     narrow, wide = outline
     along = centres[1] - centres[0]
-    across = np.array([-along[1], along[0]]) / np.linalg.norm(along)
+    span = float(np.linalg.norm(along))
+    across = np.array([-along[1], along[0]]) / span
+    # From one hole to the other; the sections through a hole belong to its eye.
+    low, high = (radii[0] + 0.01) / span, 1 - (radii[1] + 0.01) / span
 
-    def widths(shares):
-        """Solid width at each station (row) and depth (column)."""
+    def sides(shares):
+        """Solid width each side of the line between the holes (side, station, depth)."""
         spans = np.tile([-wide, wide], (len(shares), 1))
-        return bar.lengths(centres[0] + shares[:, None] * along, across, spans)
+        return bar.lengths(centres[0] + shares[:, None] * along, across, spans, split=True)
 
-    step = min(1 / np.linalg.norm(along), 0.05)
-    features = (bar.middles - centres[0]) @ along / (along @ along)
-    features = features[(features >= 0.2) & (features <= 0.8)]
-    shares = np.linspace(0.2, 0.8, 2 * math.ceil(0.3 / step) + 1)
-    shares = np.unique(np.round(np.concatenate([shares, features]), 5))
-    found = widths(shares)
+    step = min(1 / span, 0.05)
+    marks = (bar.marks - centres[0]) @ along / span**2
+    marks = marks[(marks >= low) & (marks <= high)]
+    shares = np.linspace(low, high, math.ceil((high - low) / step) + 1)
+    shares = np.unique(np.round(np.concatenate([shares, marks, [0.2, 0.8]]), 5))
+    found = sides(shares)
     if found is not None:
-        worst = shares[np.argmin(found @ bar.shares)]
-        fine = widths(np.clip(worst + np.linspace(-step, step, 9), 0.2, 0.8))
-        found = None if fine is None else np.vstack([found, fine])
-    why = "narrowest width in the middle of the bar"
+        worst = shares[np.argmin(found.sum(axis=0) @ bar.shares)]
+        near = np.clip(worst + np.linspace(-step, step, 9), low, high)
+        fine = sides(near)
+        if fine is None:
+            found = None
+        else:
+            shares, found = np.concatenate([shares, near]), np.concatenate([found, fine], axis=1)
     if found is None:
-        return narrow, "guess", why + _UNCHECKED
-    worst = found[np.argmin(found @ bar.shares)]
-    mean = float(worst @ bar.shares)
+        lines = _runs(region, centres[0] + shares[:, None] * along, across)
+        if lines:
+            solid = (sum(max(0.0, min(b, wide) - max(a, -wide)) for a, b in r) for r in lines)
+            narrow = min(narrow, *solid)
+        return narrow, "guess", "narrowest width between the eyes" + _UNCHECKED
+    widths = found.sum(axis=0)
+    means = widths @ bar.shares
+    i = int(np.argmin(means))
+    mean = float(means[i])
+    why, source = "narrowest width between the eyes", "measured"
     if mean > narrow - 0.05:
-        return narrow, "measured", why
-    why += ", less what is cut from it"
-    if np.ptp(worst) < 0.02:
-        return round(mean, 2), "measured", why
-    return round(mean, 2), "guess", why + _PART_WAY
+        mean = narrow
+    else:
+        why += f", {shares[i] * span:.3g} mm along from {start}, less what is cut from the bar"
+        if np.ptp(widths[i]) >= 0.02:
+            why, source = why + _PART_WAY, "guess"
+        mean = round(mean, 2)
+    # Twice the lesser side: what a bar of the same width on both sides would have.
+    even = 2 * (found @ bar.shares).min(axis=0)
+    j = int(np.argmin(even))
+    if even[j] < 0.9 * mean:
+        source = "guess"
+        why += (
+            f"; {shares[j] * span:.3g} mm along from {start} the section sits to one side of "
+            "the line between the holes, so it also bends, which the checks leave out"
+        )
+    return mean, source, why
 
 
 def _eyes(bar: _Bar, region: dict, centres: list, radii: list):
