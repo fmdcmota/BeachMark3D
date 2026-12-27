@@ -19,7 +19,7 @@ python -m pip install .
 beachmark ui
 ```
 
-This opens the app in your browser. Try one of the samples, or drop in your own design. Then:
+This opens the program in a window of its own. `beachmark shortcut` puts it in the Start menu or applications menu (`--desktop` on the desktop too), and from then on no terminal is needed. Try one of the samples, or drop in your own design. Then:
 
 - **Watch it move**, cut it open, pull it apart, or look through it.
 - **Say what it does:** what drives it, what it works against, and how long it should last. Pins, bores, guides and gears are measured from the parts, and the app asks only for the rest.
@@ -28,6 +28,8 @@ This opens the app in your browser. Try one of the samples, or drop in your own 
 - **Apply a suggested change**, or drag a size, and test again.
 
 Everything runs on your computer, and no file leaves it.
+
+The window on Windows is drawn by WebView2, which comes with Windows 11 and with Edge. On Linux it uses WebKitGTK if Python can reach it. Without these the app opens in an Edge, Chrome or Chromium window, or else in your web browser, which `beachmark ui --browser` asks for directly.
 
 The same test from the command line:
 

@@ -110,9 +110,11 @@ All inputs are drawn together, so parts that share a material or a friction valu
 
 ### 9. Form
 
-**Choice:** one Python library, used in two ways: a visual app that runs on the user's own computer (`beachmark ui`), and a command line that writes text, JSON and one self-contained HTML file.
+**Choice:** one Python library, used in two ways: a desktop app that runs on the user's own computer (`beachmark ui`), and a command line that writes text, JSON and one self-contained HTML file.
 **Main reason:** the answer is a place on a moving machine, so it should be shown there. All outputs come from one dictionary, so they cannot disagree. The JSON lists changes as parameter, from, to and reason, so a CAD assistant can apply them.
 **How the app is made:** a small server from Python's standard library, and plain JavaScript modules with [three.js](https://threejs.org) for the view and [Manifold](https://github.com/elalish/manifold) for the solids. Both are kept in the repository, so it installs with `pip`, needs no build step and works offline. It listens only on this computer, refuses requests from other web pages, and keeps nothing: every request carries the design with it.
+
+**The window:** on Windows a Win32 window that Python opens with `ctypes`, filled by the WebView2 runtime that is already installed, so it adds a few tens of kilobytes and no dependency. A packaged browser (Electron and the like) would add about 100 MB. On Linux it is WebKitGTK through the system's bindings, and where neither is there, an installed browser without tabs or address bar.
 **What the picture is:** the shapes, the motion and the forces are worked out. The colours show the calculated reserve of a whole part or joint, spread over its surface near the place that fails. They are not a stress map. Playing the whole life, and a part snapping, are illustrations of the median estimate, and say so.
 **How it is laid out:** parts and setup on the left, the model in the middle with its tools on it and time below, the results on the right. Controls are ink on graphite or bone, and colour is kept for three things: the parts, the scale of reserves, and red or amber for what fails or is close. Nothing is ever green, because an estimate is not a pass. `style.css` holds the colours, sizes and controls of both themes, `icons.js` the icons, and each panel has one script and one style sheet of its own. Every number and unit goes through `text.js`. One font is bundled (35 KB), nothing is fetched from the web, and a test keeps the package under 1 MB.
 
@@ -164,6 +166,7 @@ flowchart LR
 | `trial` | Puts each suggested change into the mechanism and works it out again |
 | `report` | One dictionary, three outputs |
 | `web` | The app: a server for this computer only, the scene to draw, and the page in `web/static` |
+| `desktop` | The window around the app, its icon and its shortcuts |
 
 ### The model, shortened
 
