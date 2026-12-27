@@ -231,6 +231,11 @@ def _joint_loads(ctx: Context) -> list[dict]:
             "sliding": _display(_peak(np.abs(motion.slip[name])), "mm")[0],
             "sliding_unit": "mm/s",
         }
+        # A fixed or sliding joint holds the torque about its axis. On a turning joint it is
+        # only friction and the drive.
+        if ctx.mech.joints[name].kind in ("fixed", "prismatic"):
+            row["torque"] = _peak(np.abs(r[0, :, 5]))
+            row["torque_unit"] = "N*m"
         iface = ctx.mech.interfaces.get(name)
         if iface and "d" in iface.dims:
             rubbing = _peak(np.abs(motion.spin[name])) * iface.dims["d"].nominal / 2
@@ -476,12 +481,13 @@ def _joint_line(j: dict) -> str:
         ("radial", "radial", "N"),
         ("axial", "axial", "N"),
         ("tilting", "tilting", "N*m"),
+        ("torque", "torque", "N*m"),
         ("turning", "turning", "rpm"),
         ("sliding", "sliding", "mm/s"),
         ("rubbing", "surface_speed", "mm/s"),
     )
     # Anything smaller than this is rounding in the solver.
-    parts = [f"{word} {_quantity(j[key], u)}" for word, key, u in named if j.get(key, 0) > 1e-6]
+    parts = [f"{word} {_quantity(j[key], u)}" for word, key, u in named if (j.get(key) or 0) > 1e-6]
     parts = parts or ["no load"]
     line = f"{j['joint']}: {', '.join(parts)}."
     return f"{line} {j['note']}".rstrip()
@@ -1029,6 +1035,7 @@ def _loads_section(d: dict) -> list[str]:
         ("Radial, N", "radial"),
         ("Axial, N", "axial"),
         ("Tilting, N·m", "tilting"),
+        ("Torque, N·m", "torque"),
         ("Turning, rpm", "turning"),
         ("Sliding, mm/s", "sliding"),
         ("Rubbing, mm/s", "surface_speed"),
@@ -1043,7 +1050,9 @@ def _loads_section(d: dict) -> list[str]:
         ]
         rows.append([_e(names.cap(_words(j["joint"]))), *cells])
     if rows:
-        out.append(_html_table(["Joint", *(h for h, _ in named)], rows, tuple(range(1, 7))))
+        out.append(
+            _html_table(["Joint", *(h for h, _ in named)], rows, tuple(range(1, len(named) + 1)))
+        )
     drive = loads["drive"]
     if drive:
         out.append(_p(_words(_drive_line(drive))))

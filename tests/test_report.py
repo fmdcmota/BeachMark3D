@@ -3,11 +3,12 @@ import json
 import re
 
 import numpy as np
+import pytest
 from fakes import context, spread, steady
 
 from beachmark3d import report
 from beachmark3d.checks.run import _tables
-from beachmark3d.model import Gap, Interface, Origin, Value
+from beachmark3d.model import Gap, Interface, Joint, Origin, Value
 from beachmark3d.results import (
     Determinacy,
     Influence,
@@ -208,3 +209,14 @@ def test_nothing_ranked_is_not_a_pass():
     d = report.to_dict(ctx, ranking)
     assert "Nothing could be ranked." in report.to_text(d)
     assert "Nothing could be ranked." in report.to_html(d)
+
+
+@pytest.mark.parametrize("kind", ["fixed", "prismatic"])
+def test_a_joint_that_holds_only_a_torque_is_not_without_load(kind):
+    ctx = context(steady("grip", [0, 0, 0, 0, 0, -10.0]))
+    ctx.mech.joints["grip"] = Joint("grip", kind, "base", "arm")
+    ranking = Ranking("Nothing.", "clear", 1.0, [], [], [])
+    d = report.to_dict(ctx, ranking)
+    assert d["loads"]["joints"][0]["torque"] == 10
+    assert "grip: torque 10 N·m." in report.to_text(d)
+    assert "Torque, N·m" in report.to_html(d)
