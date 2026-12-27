@@ -90,3 +90,25 @@ test("a part may be called what an object already has", async () => {
   assert.equal(app.state.loadcase.joint.constructor.d, "1 mm");
   assert.equal(Object.d, undefined);
 });
+
+const stl = `solid a
+facet normal 0 0 1
+outer loop
+vertex 0 0 0
+vertex 1 0 0
+vertex 0 1 0
+endloop
+endfacet
+endsolid a
+`;
+
+test("a good STL is drawn although another one fits no part", async () => {
+  const app = await start();
+  await app.run();
+  await app.openFiles({ "arm.stl": new File([stl], "arm.stl"), "nobody.stl": new File([stl], "nobody.stl") });
+  assert.match(app.state.error, /nobody/);
+  assert.doesNotMatch(app.state.error, /arm/);
+  assert.deepEqual(Object.keys(app.state.meshes), ["arm"]);
+  assert.ok(app.state.stale);
+  assert.equal(app.solids.get("arm").watertight, false);
+});

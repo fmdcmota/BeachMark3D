@@ -88,13 +88,16 @@ export function createApp() {
         }
         // Meshes dropped on an open design are drawn in place of its parts.
         if (!Object.keys(files).length && Object.keys(meshes).length && app.state.design) {
-          Object.assign(app.state.meshes, meshes);
           const lost = strangers(meshes);
+          const known = Object.entries(meshes).filter(([name]) => !lost.includes(name));
+          if (known.length) {
+            app.state.meshes = { ...app.state.meshes, ...Object.fromEntries(known) };
+            stale(); // a new shape has a new weight
+            await (drawing = draw(app.state.design, true));
+          }
           if (lost.length) {
             throw new Error(`No part is called ${lost.join(" or ")}. Give the STL file the name of the part it shows.`);
           }
-          stale(); // a new shape has a new weight
-          await (drawing = draw(app.state.design, true));
           return;
         }
         if (!Object.keys(files).length) {
