@@ -1,63 +1,99 @@
-/* The test setup: a property sheet. */
-.su { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.su summary { cursor: pointer; list-style: none; }
-.su summary::-webkit-details-marker { display: none; }
-.su summary::before { content: ""; width: 5px; height: 5px; flex: none; border: solid var(--text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-.su details[open] > summary::before { transform: rotate(45deg); }
-
-.su-sheet { padding-bottom: 16px; }
+/* The test setup: a property sheet. Labels in one column, controls in the other. */
+.su { --label: 118px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.su-sheet { padding-bottom: 24px; }
 .su-sheet > * { flex: none; }
-.su-problems { display: grid; gap: 4px; justify-items: start; padding: 8px 12px; color: var(--bad); overflow-wrap: anywhere; }
+.su-empty { padding: 0 16px; }
+.su summary { cursor: pointer; }
 
-/* Sections: a heading that folds, one line above it */
-.su-sec { border-top: 1px solid var(--line); }
-.su-sheet > .su-sec:first-child { border-top: 0; }
-.su-sec > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 12px 0 13px; }
-.su-sec > summary .near { font-size: 12px; }
-.su-sec > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 12px; }
+/* Headings: what is set stands in the column of the controls while the group is closed. */
+.su summary > .su-title { flex: none; width: calc(var(--label) - 24px); }
+.su .su-sum { flex: 1; min-width: 0; font-size: 12px; font-weight: 400; }
+.su details[open] > summary > .su-sum { visibility: hidden; }
+.su summary > :is(.near, .fails) { flex: none; font-size: 12px; font-weight: 500; }
+.su .group > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 16px 12px; }
 
 /* One line per value */
-.su-row { display: grid; grid-template-columns: 40% minmax(0, 1fr); column-gap: 8px; align-items: start; }
-.su-row > label, .su-caption { padding: 4px 0; overflow-wrap: break-word; }
+.su-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); column-gap: 8px; align-items: start; }
+.su-row > label:first-child, .su-label { padding: 5px 0; color: var(--text-2); overflow-wrap: break-word; }
+.su-row > label[data-scrub]:hover { color: var(--text); }
 .su-val { display: flex; flex-direction: column; min-width: 0; }
-.su-row.found { background: var(--selected); outline: 2px solid var(--selected); }
-.su-note { overflow-wrap: anywhere; }
+.su-note { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.su-val > .su-note { padding: 2px 0; }
+.su-guess { color: var(--warn); }
 .su-error { color: var(--bad); }
 .su-error:empty { display: none; }
-.su-q { display: flex; position: relative; }
-.su-q .input:has(+ .su-unit) { padding-right: 36px; }
-.su-q.long .input:has(+ .su-unit) { padding-right: 64px; }
-.su-unit { position: absolute; top: 0; bottom: 0; right: 8px; display: flex; align-items: center; pointer-events: none; }
-.su .input[aria-required="true"]::placeholder { color: var(--warn); font-weight: 600; }
-.su .select { padding: 0 2px; }
-.su .select.near { font-weight: 600; }
-.su .select[aria-invalid="true"] { border-color: var(--bad); }
-.su .select option, .su .select optgroup { background: var(--panel); color: var(--text); font-weight: 400; }
+.su-why { display: none; }
+.su-row:focus-within .su-why { display: block; }
+
+.su .field > input { overflow: hidden; text-overflow: ellipsis; }
+.su .field > input::-webkit-calendar-picker-indicator { display: none !important; }
+.su .field > input[data-ref]:focus ~ .unit, .su .field:focus-within > .su-spread { display: none; }
+.su-spread { flex: none; padding: 0 4px; color: var(--text-2); font-size: 12px; pointer-events: none; }
+.su-axis { flex: none; padding-left: 6px; color: var(--text-2); font-size: 11px; }
+.su-range { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-2); opacity: 0; }
+.su .field:is(:hover, :focus-within) > .su-range, .su-range:is([aria-expanded="true"], :focus-visible) { opacity: 1; }
+.su-range:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--text); }
+.su .input[aria-required="true"]::placeholder, .su .field > input[aria-required="true"]::placeholder { color: var(--warn); opacity: 1; font-weight: 600; }
+.su .select { overflow: hidden; white-space: nowrap; }
+.su .select.near { color: var(--warn); font-weight: 600; }
+.su .select[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--bad); }
+.su-two, .su-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.su-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .su-pick { display: flex; gap: 4px; }
-.su-pick .btn { flex: none; padding: 0 8px; }
-.su-pick .btn[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); }
-.su-radios { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; min-height: 26px; }
-.su .check { align-self: flex-start; }
-.su-add { display: flex; align-items: center; gap: 8px; }
-.su-action { margin-left: -8px; } /* its words stand under the labels */
-.su-adds { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.su-pick-button[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); }
+.su-pick-button[aria-pressed="true"]:hover { background: var(--ink); }
+.su .seg > button { min-width: 0; padding: 0 4px; }
+.su-wide { display: grid; }
+.su-axes { display: grid; gap: 4px; border-radius: 6px; }
+.su-axes > .seg > button:first-child:nth-last-child(2) { flex: 2; }
+.su-axes.wanted { box-shadow: 0 0 0 1px var(--warn); }
+.su-row .check { gap: 8px; font-size: 12px; }
+.su-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; cursor: pointer; }
+.su-add { display: flex; }
+.su-adding { margin-left: -8px; color: var(--text-2); } /* its mark stands on the left edge */
+.su-adding:hover { color: var(--text); }
+.su-adds { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 
-/* Items of a section: space and a hairline between them */
+/* A load: its name is its heading, and can be typed over. */
 .su-item { display: flex; flex-direction: column; gap: 4px; }
-.su-item + .su-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.su-head { display: flex; align-items: center; gap: 4px; min-height: 26px; }
-.su-head .btn.square { margin-right: -4px; }
-.su-head .quiet { font-weight: 400; margin-left: 4px; }
-.su-name { display: block; width: 100%; padding: 4px 0; border: 0; background: none; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
-.su-item.lit .su-head { background: var(--hover); }
-.su-item.selected .su-head { background: var(--selected); }
+.su-item + .su-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.su-head { display: flex; align-items: center; gap: 2px; min-height: 28px; }
+.su-head > .icon { margin-right: 2px; color: var(--text-2); }
+.su-name { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font-weight: 600; text-overflow: ellipsis; }
+.su-name:hover { box-shadow: inset 0 0 0 1px var(--edge-2); }
+.su-name:focus { outline: 0; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.su-name::placeholder { color: var(--text); }
+.su-remove { opacity: 0; }
+.su-item:is(:hover, :focus-within) .su-remove { opacity: 1; }
+@media (hover: none) { .su-remove { opacity: 1; } }
 
-.su-more > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; padding-left: 4px; }
+/* A joint, a gear pair or a part: a fold inside its group */
+.su-fold > summary { display: flex; align-items: center; gap: 8px; height: 30px; margin: 0 -8px; padding: 0 8px; border-radius: 5px; }
+.su-fold > summary > .icon { color: var(--text-2); }
+.su-fold > summary > .su-title { flex: 0 1 auto; width: auto; min-width: calc(var(--label) - 24px); font-weight: 500; }
+.su-fold > summary > .su-sum { flex-basis: 0; }
+.su-fold > summary::after, .su-more > summary > .icon { transition: transform 0.15s; }
+.su-fold > summary::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 0 0 auto; border: solid var(--text-2); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
+.su-fold:not([open]) > summary::after { margin-top: 0; transform: rotate(-45deg); }
+.su-fold > summary:hover, .su-fold.lit > summary { background: var(--hover); }
+.su-fold.selected > summary { background: var(--selected); }
+.su-fold > summary:focus-visible { outline-offset: -2px; }
+.su-fold > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 12px; }
+.su-more > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; font-weight: 500; }
+.su-more > summary > .quiet { font-size: 12px; font-weight: 400; }
+.su-more:not([open]) > summary > .icon { transform: rotate(-90deg); }
 .su-more > .su-body { display: flex; flex-direction: column; gap: 4px; }
+
+/* What a suggested change wrote lights up once. */
+.su-flash { animation: su-flash 1.5s ease-out; }
+@keyframes su-flash { 0%, 30% { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
 
 @media (max-width: 860px) {
   .su, .su-sheet { flex: none; } /* as tall as what is in them, so that the page scrolls */
-  .su-row > label, .su-caption { padding: 11px 0; }
-  .su-radios, .su .check, .su-head, .su-more > summary, .su-sec > summary { min-height: 40px; }
-  .su-name { min-height: 40px; }
+  .su-row > label:first-child, .su-label { padding: 11px 0; }
+  .su-toggle, .su-head, .su-more > summary, .su-row .check { min-height: 40px; }
+  .su-fold > summary { height: 40px; }
+  .su-name { height: 40px; font-size: 16px; }
+  .su-range { width: 36px; height: 36px; opacity: 1; }
+  .su-remove { opacity: 1; }
 }

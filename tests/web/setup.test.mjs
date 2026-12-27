@@ -2,16 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  display,
+  driveSummary,
   gearSizes,
   getPath,
   joinPath,
   linkProblem,
+  loadSummary,
   parseQuantity,
+  problemList,
   problemText,
   progress,
   quotePath,
   requiredPaths,
   resolveRef,
+  said,
   setPath,
   shownText,
   splitPath,
@@ -253,4 +258,47 @@ test("a reserve without limit stays unlimited, and any limit beats it", () => {
   ] } });
   assert.equal(out.joint.get("a"), Infinity);
   assert.equal(out.joint.get("b"), 40);
+});
+
+test("a range is typed in words or in two ends, and shown behind the value", () => {
+  assert.deepEqual(parseQuantity("25 (15 to 35)", "degC"), { kind: "number", number: 25, unit: "degC", low: 15, high: 35 });
+  assert.equal(parseQuantity("25 (15 or 35)", "degC").kind, "bad");
+  const stored = storedText("25 (15 to 35)", "degC");
+  assert.deepEqual(stored, { value: "25 degC", low: "15 degC", high: "35 degC" });
+  const shown = display(stored, "degC");
+  assert.deepEqual([shown.rest, shown.spread, shown.full, shown.unit], ["25", "15 to 35", "25 (15 to 35)", "degC"]);
+  // A bare spread takes the field's unit too, and a share stays a share.
+  assert.equal(storedText("30 +/- 5", "N"), "30 N +/- 5 N");
+  assert.equal(storedText("30 +/- 10%", "N"), "30 N +/- 10%");
+  const spread = display("30 N +/- 5 N", "N");
+  assert.deepEqual([spread.rest, spread.spread, spread.full], ["30", "± 5", "30 +/- 5"]);
+});
+
+test("a value that follows the design shows its number at rest", () => {
+  const design = { bodies: [{ name: "crank", params: [{ name: "pin_d", value: 5, unit: "mm" }] }] };
+  const shown = display("=crank.pin_d", "mm", design);
+  assert.deepEqual([shown.rest, shown.full, shown.ref], ["5", "=crank.pin_d", "crank.pin_d"]);
+  assert.equal(said("=crank.pin_d", "mm", design), "5 mm");
+});
+
+test("a closed group says what is set", () => {
+  const design = { joints: [{ name: "main_bearing", kind: "revolute" }] };
+  assert.equal(driveSummary({ joint: "main_bearing", speed: "60 rpm", motor_torque: "0.8 N*m" }, design),
+    "main bearing, 60 rpm, 0.8 N·m");
+  assert.equal(loadSummary({ load: [{ name: "press force", force: "30 N" }] }), "press force 30 N");
+  assert.equal(loadSummary({ no_external_load: true }), "nothing pushes on it");
+});
+
+test("problems are listed by the names and words of the fields", () => {
+  const app = { state: {
+    loadcase: { load: [{ name: "press force" }], joint: { crank_pin: { type: "plain_pin" } } },
+    schema,
+    problems: ["[[load]] 1 (press force): body is missing. Valid: a, b",
+      "[[load]] 1 (press force).force: cannot read 'abc'", "[joint.crank_pin].d: needs a unit",
+      "loadcase.toml was not used: [drive]: speed is missing"],
+  } };
+  const found = problemList(app);
+  assert.deepEqual(found.map((p) => p.path), ["load.0.body", "load.0.force", "joint.crank_pin.d", null]);
+  assert.deepEqual(found.map((p) => p.label), ["Press force, Acts on", "Press force, Force", "Crank pin, D", ""]);
+  assert.deepEqual(found.slice(0, 2).map((p) => p.text), ["Choose the part it acts on", "'abc' is not a number"]);
 });
