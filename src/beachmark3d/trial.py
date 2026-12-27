@@ -41,7 +41,7 @@ def _changed(mech: Mechanism, parameter: str, unit: str, size: float) -> Mechani
     return None
 
 
-def _with_lead(mech: Mechanism, where: str, factor: float) -> tuple[Mechanism, float]:
+def with_lead(mech: Mechanism, where: str, factor: float) -> tuple[Mechanism, float]:
     """The travel of the thread at joint `where` scaled by `factor`, and its travel before.
 
     The travel is in m per turn. It is 0 where no motion of the mechanism follows the thread.
@@ -136,7 +136,7 @@ class _Trials:
             old = given["lead"].nominal
         else:
             old = abs(joint.lead) * 2 * np.pi
-        mech, travel = _with_lead(mech, where, new / old)
+        mech, travel = with_lead(mech, where, new / old)
         said = []
         if travel:
             said.append(

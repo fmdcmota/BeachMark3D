@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from beachmark3d.model import Body, Mechanism
+from beachmark3d.model import Body, Joint, Mechanism
 from beachmark3d.web import service
 from beachmark3d.web.edits import edits
 
@@ -330,3 +330,18 @@ def test_a_change_that_cannot_be_made_here_says_so():
     given["part"]["press.rod"]["thick"] = "4 mm"
     place = {"path": ["part", "press.rod", "thick"], "value": "6 mm"}
     assert edits(change, given, mech) == {"edits": [place]}
+
+
+def test_a_change_that_moves_other_parts_is_left_to_the_files():
+    mech = Mechanism("vice")
+    mech.gears["reduction"] = object()
+    change = {"parameter": "reduction.module", "to": 2.5, "unit": "mm"}
+    given = {"gear": {"reduction": {"module": "2 mm"}}}
+    assert "shafts moved" in edits(change, given, mech)["manual"]
+    mech.interfaces["nut"] = object()
+    mech.joints["nut"] = Joint("nut", "cylindrical", "frame", "jaw", lead=0.001)
+    change = {"parameter": "nut.lead", "to": 4, "unit": "mm"}
+    given = {"joint": {"nut": {"lead": "8 mm"}}}
+    assert "travel" in edits(change, given, mech)["manual"]
+    mech.joints["nut"].lead = None
+    assert edits(change, given, mech)["edits"][0]["value"] == "4 mm"

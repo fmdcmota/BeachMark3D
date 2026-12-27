@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ..model import Mechanism
+from ..trial import with_lead
 
 _TABLES = {"joint": "interfaces", "gear": "gears", "contact": "contacts", "part": "members"}
 
@@ -21,6 +22,10 @@ def edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
     value = f"{change['to']:g} {change['unit']}".strip()
     if change["parameter"] in ("drive.motor_torque", "drive.motor_force"):
         return {"edits": [{"path": ["drive", key], "value": value}]}
+    if key == "module":
+        return {"manual": "Larger teeth need the shafts moved. Change both in the design's files."}
+    if key == "lead" and with_lead(mech, where, 1.0)[1]:
+        return {"manual": "The nut's travel goes with the lead. Change both in the design's files."}
     table = next((t for t, group in _TABLES.items() if where in getattr(mech, group)), None)
     given = loadcase.get(table, {}).get(where)
     if not isinstance(given, dict):
