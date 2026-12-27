@@ -210,6 +210,7 @@ class Load:
     vector: np.ndarray | None = None
     schedule: list[tuple[float, float]] | None = None
     source: str = ""
+    pull_of: str = ""  # the tied joint whose belt or rack force this load is
 
 
 @dataclass

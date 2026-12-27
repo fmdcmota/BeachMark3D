@@ -477,7 +477,7 @@ class _Reader:
             self.error("[[load]]", "write each load as [[load]] with double brackets")
             return []
         out = []
-        keys = ("name", "body", "at", "force", "moment", "direction", "schedule")
+        keys = ("name", "body", "at", "force", "moment", "direction", "schedule", "pull_of")
         given = {
             e.get("name") for e in raw if isinstance(e, dict) and isinstance(e.get("name"), str)
         }
@@ -541,8 +541,14 @@ class _Reader:
             if body and size and at is None and kind == "force":
                 why = f"no `at`, so it is taken to act at the origin of {body}"
                 self.gaps.append(Gap(f"load '{name}'", why))
+            pull_of = self.text(t, "pull_of", where)
+            tied = [n for n, j in self.mech.joints.items() if j.follows]
+            if pull_of:
+                self.known(pull_of, tied, f"{where}.pull_of", "joint that follows another")
             if body and size:
-                out.append(Load(name, body, size, point, kind, direction, vector, schedule, where))
+                load = Load(name, body, size, point, kind, direction, vector, schedule, where)
+                load.pull_of = pull_of or ""
+                out.append(load)
         return out
 
     def grounded(self) -> list[str]:

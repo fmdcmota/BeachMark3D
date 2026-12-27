@@ -905,6 +905,12 @@ A power screw's Fz here is the thread force, one term for each nut. Here λ = at
 
 **Loads that equilibrium does not fix.** Where the split between joints depends on stiffness, each joint's stiffness is varied from 1/3 to 3 times in 16 draws, besides the nominal draw with all alike. The solver reports for each joint the largest change as a share of the joint's peak load, capped at 100%. Above 2% the result carries a note.
 
+## Belts, chains and racks
+
+A `follows` between two turning joints, or between a turning joint and a slide that runs across its axis, passes a torque on but says nothing of pulleys or a pinion. The force that carries it, and the pre-tension of a belt, load the bearings on both sides and cannot be worked out. On each side the bearing or guide in line with the tied joint, and a shaft or link there, is listed as not assessed. A result there that fails in more than 5% of samples all the same is kept, with a note. So is the motor's stall check where those bearings add friction. The confidence is then never "clear". Joints in line that turn alike (ratio 1) count as one shaft, and need no force.
+
+To have a side assessed, give the force as a `[[load]]` on the part with `pull_of = "<the joint that follows>"`. Two slides tied to each other are not looked at.
+
 ## Ranking
 
 A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.

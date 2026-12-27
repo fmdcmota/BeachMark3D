@@ -138,7 +138,7 @@ class _Trials:
         return self._checked(mech, motion, sampler), " ".join(said)
 
     def _checked(self, mech: Mechanism, motion, sampler) -> dict[str, Mode]:
-        found, _ = run_checks(Context(mech, motion, sampler, self.ctx.library))
+        found, _ = run_checks(Context(mech, motion, sampler, self.ctx.library), leave_out=False)
         return {m.id: m for m in found}
 
     def _other_lead(self, mech: Mechanism, where: str) -> tuple[Mechanism, float, list[str]]:

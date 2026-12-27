@@ -62,6 +62,25 @@ class Applied:
     couple: np.ndarray  # (n, T, 3)
 
 
+@dataclass(frozen=True)
+class Side:
+    """One end of a belt, chain or rack."""
+
+    joint: str  # the tied joint on this side
+    joints: tuple[str, ...]  # those that hold the same part against the pull
+    bodies: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Pull:
+    """A `follows` that passes on a drive, as a belt or rack does. Its force is unknown."""
+
+    follower: str
+    leader: str
+    rack: bool  # one side slides
+    sides: tuple[Side, ...]
+
+
 @dataclass
 class Motion:
     """One cycle of motion, and the loads at every joint."""
@@ -96,6 +115,7 @@ class Motion:
     # (turning joint, sliding joint) of each screw that no joint is seen to hold along its
     # axis, so that the thrust is in no joint's load
     unheld: list[tuple[str, str]] = field(default_factory=list)
+    pulls: list[Pull] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -132,6 +152,8 @@ class Mode:
     limits: list[str] = field(default_factory=list)  # why the formula may not hold here
     inputs: list[str] = field(default_factory=list)  # sampler keys it used
     fixes: list[Suggestion] = field(default_factory=list)
+    # What was missing from the calculation. A pass is then not reported, only this.
+    partial: NotAssessed | None = None
 
 
 @dataclass(frozen=True)
@@ -143,6 +165,7 @@ class NotAssessed:
     reason: str
     needs: tuple[str, ...] = ()
     names: tuple[str, ...] = ()  # the parts or joints it is about, where `where` is a group
+    loads_missing: bool = False  # a load is left out, so other results may be wrong too
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile

@@ -71,6 +71,9 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
     level = 0 if sure >= 0.9 else 1 if sure >= 0.65 else 2
     if survive <= 0.5:
         level = max(level, 0 if share >= CLEAR else 1 if share >= LEANING else 2)
+    lacking = any(e.loads_missing for e in not_assessed)
+    if lacking:
+        level = max(level, 1)  # never "clear" with a load left out
     confidence = "nominal values only" if n == 1 else LEVELS[level]
 
     first_after = None
@@ -112,6 +115,8 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         verdict += "."
     if not_assessed:
         verdict += f" {_missing(len(not_assessed))}"
+    if lacking:
+        verdict += " Some loads are missing from these results, so they may be worse than shown."
 
     influences = _influences(ctx, modes, use, leads, survives)
     return Ranking(

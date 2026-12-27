@@ -37,7 +37,20 @@ def _tables() -> dict:
     }
 
 
-def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
+# Interfaces whose checks rest on the load that the joint carries.
+BEARINGS = ("plain_pin", "rolling_bearing", "slider", "press_fit")
+
+
+# A result with something missing is still shown if it fails in more samples than this.
+FAILS_ANYWAY = 0.05
+
+
+def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[NotAssessed]]:
+    """Every failure mode, and what was not assessed.
+
+    A result that passes although something was missing from it is left out, and listed as
+    not assessed. `leave_out=False` keeps it, to compare one size with another.
+    """
     mech, tables = ctx.mech, _tables()
     modes: list[Mode] = []
     missed: list[NotAssessed] = []
@@ -68,6 +81,7 @@ def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
 
     _drive(ctx, modes, missed)
     _screws_held(ctx, missed)
+    _pulls(ctx, modes, missed)
     _unchecked(mech, missed)
 
     for mode in modes:
@@ -77,7 +91,63 @@ def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
                 "The load on this joint is not fixed by equilibrium alone. It moves by "
                 f"{det.moves} with how stiff the joints are, which was varied between samples."
             )
+    if leave_out:
+        modes = _without_false_passes(modes, missed)
     return modes, _merge(missed)
+
+
+def _without_false_passes(modes: list[Mode], missed: list[NotAssessed]) -> list[Mode]:
+    kept = []
+    for mode in modes:
+        if mode.partial is None:
+            kept.append(mode)
+        elif np.mean(mode.reserve < 1) <= FAILS_ANYWAY:
+            missed.append(mode.partial)
+        else:
+            mode.limits.append(f"{mode.partial.reason}.")
+            kept.append(mode)
+    return kept
+
+
+def _pulls(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
+    """A belt, chain or rack pulls on the bearings at both ends, and by how much is unknown."""
+    mech = ctx.mech
+    bearings = {n for n, i in mech.interfaces.items() if i.kind in BEARINGS}
+    stall = []
+    for pull in ctx.motion.pulls:
+        what = "rack or drum" if pull.rack else "belt or chain"
+        for side in pull.sides:
+            if any(
+                load.pull_of == pull.follower and load.body in side.bodies for load in mech.loads
+            ):
+                continue
+            gap = NotAssessed(
+                side.joint,
+                f"the force of the {what}",
+                f"{pull.follower} follows {pull.leader}, as over a {what}, and the force that "
+                "carries the drive between them is not in the loads. It cannot be worked out "
+                "without the sizes, so results here that pass are left out",
+                (
+                    f"a [[load]] with that force on {side.bodies[0]}, "
+                    f'with pull_of = "{pull.follower}"',
+                ),
+                loads_missing=True,
+            )
+            sized = [j for j in side.joints if j in bearings]
+            missed.extend(replace(gap, where=j) for j in sized or [side.joint])
+            stall += gap.needs if sized else ()
+            for mode in modes:
+                if mode.where in sized or mode.where in side.bodies and mode.where in mech.members:
+                    mode.partial = replace(gap, where=mode.where)
+    for mode in modes:
+        if mode.id == "drive.stall" and stall:
+            mode.partial = NotAssessed(
+                "drive",
+                "motor stalls",
+                "a belt or rack force that is not in the loads also adds friction in the "
+                "bearings, so the motor needs more than was found",
+                tuple(dict.fromkeys(stall)),
+            )
 
 
 def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:

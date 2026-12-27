@@ -28,7 +28,7 @@ from .kinematics import (
     thread_problem,
 )
 from .model import GROUND, Mechanism, Origin, Value
-from .results import Applied, Determinacy, MissingInput, Motion
+from .results import Applied, Determinacy, MissingInput, Motion, Pull, Side
 from .sampling import Sampler
 
 __all__ = ["Path", "SolveError", "solve", "trace"]
@@ -926,6 +926,11 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         notes=notes,
         thread_force=_thread_forces(link, s_map, lam),
         unheld=link.unheld,
+        pulls=[
+            Pull(follower, leader, rack, tuple(Side(*s) for s in sides))
+            for k, follower, leader, rack, sides in link.pulls()
+            if np.abs(lam[0, :, k]).max() > 1e-9
+        ],
     )
 
 

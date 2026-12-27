@@ -139,3 +139,70 @@ def test_a_screw_that_nothing_holds_along_its_axis_is_said(tmp_path):
     except api.InputError:
         pytest.skip("a screw free to slide cannot be solved")
     assert entries(ranking, "turn", "holds the screw")
+
+
+# A motor drives a drum at half speed over a belt, with 2 N m on the drum.
+PIN = dict(type="plain_pin", d="8 mm", length="10 mm", pin="mild steel", bush="PLA")
+BELT = [
+    "joint motor_axle = revolute(base.a, motor.a, same_way: true, at: 0 deg, free: true)",
+    "joint drum_axle = revolute(base.d, drum.a, same_way: true, at: 0 deg, "
+    "follows: motor_axle, ratio: 0.5)",
+]
+RACK = [
+    "joint motor_axle = revolute(base.a, motor.a, same_way: true, at: 0 deg, free: true)",
+    slide("bed", "drum", "base.across", "motor_axle", "per_turn: 62.832 mm"),
+]
+WIND = dict(name="winding", body="drum", moment="2 N*m", direction="against_motion")
+MOTOR = dict(joint="motor_axle", speed="60 rpm", motor_torque="2 N*m")
+
+
+def belt(tmp_path, *pulls):
+    return analyse(
+        tmp_path,
+        ["motor", "drum"],
+        BELT,
+        drive=MOTOR,
+        load=[WIND, *pulls],
+        joint={"motor_axle": PIN, "drum_axle": PIN},
+    )
+
+
+def test_the_bearings_of_a_belt_are_not_passed_without_its_pull(tmp_path):
+    _, modes, ranking = belt(tmp_path)
+    for joint in ("motor_axle", "drum_axle"):
+        assert f"{joint}.bush_pressure" not in modes
+        (gap,) = entries(ranking, joint, "belt")
+        assert gap.loads_missing and 'pull_of = "drum_axle"' in gap.needs[0]
+    assert "drive.stall" not in modes
+
+
+def test_a_pull_given_as_a_load_is_assessed(tmp_path):
+    # 2 N m on an 80 mm pulley is 50 N, which presses an 8 x 10 mm pin with 0.625 MPa
+    def pull(body, way):
+        return dict(
+            name=f"pull {body}",
+            body=body,
+            at="a",
+            force="50 N",
+            direction=[way, 0, 0],
+            pull_of="drum_axle",
+        )
+
+    _, modes, ranking = belt(tmp_path, pull("motor", 1), pull("drum", -1))
+    for joint in ("motor_axle", "drum_axle"):
+        figure = modes[f"{joint}.bush_pressure"].figures["edge pressure"][0]
+        assert figure == pytest.approx(50 / (0.008 * 0.010), rel=1e-6)
+    assert not any(n.loads_missing for n in ranking.not_assessed)
+
+
+def test_a_rack_is_missing_its_force_on_the_pinion_and_on_the_slide(tmp_path):
+    _, modes, ranking = analyse(
+        tmp_path,
+        ["motor", "drum"],
+        RACK,
+        drive=MOTOR,
+        load=[press("drum", "100 N")],
+        joint={"motor_axle": PIN},
+    )
+    assert "motor_axle.bush_pressure" not in modes
+    assert entries(ranking, "motor_axle", "rack") and entries(ranking, "bed", "rack")

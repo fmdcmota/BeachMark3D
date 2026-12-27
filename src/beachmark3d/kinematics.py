@@ -291,6 +291,52 @@ class Linkage:
                 unheld.append((self.joints[t].name, self.joints[s].name))
         return out, unheld
 
+    def pulls(self):
+        """The `follows` rows that a belt, chain or rack would carry.
+
+        (row, follower, leader, whether one of them slides, the two sides). A side is
+        (joint, joints that hold that part against the pull, parts that carry it).
+        """
+        rigid, out = self._rigid(), []
+        frames = [self._frames(self.start, i) for i in range(len(self.joints))]
+
+        def inline(a, b, coaxial):
+            z = frames[a][0][:, 2]
+            off = frames[b][3] - frames[a][3]
+            if abs(z @ frames[b][0][:, 2]) < 0.999:
+                return False
+            return not coaxial or np.linalg.norm(off - z * (z @ off)) < 1e-6
+
+        def side(e):
+            moving = self.ends[e][1] if self.ends[e][1] != self.n else self.ends[e][0]
+            bolted = {rigid[moving]}
+            joints = [
+                j.name
+                for k, j in enumerate(self.joints)
+                if self.linear(k) == self.linear(e)
+                and j.kind != "fixed"
+                and bolted & {rigid[g] for g in self.ends[k][:2]}
+                and inline(e, k, not self.linear(e))
+            ]
+            bodies = tuple(b for b, g in self.group.items() if rigid[g] in bolted and b != GROUND)
+            return self.joints[e].name, tuple(joints), bodies
+
+        for k, row in enumerate(self.rows):
+            if row[0] != "follows":
+                continue
+            i, h = row[1:3]
+            slides = self.linear(i), self.linear(h)
+            if all(slides):
+                continue
+            if any(slides):
+                if inline(i, h, False):
+                    continue  # along the axis: a screw
+            elif inline(i, h, True) and abs(self.joints[i].ratio - 1) < 1e-9:
+                continue  # one shaft, or a coupling in line
+            names = self.joints[i].name, self.joints[h].name
+            out.append((k, *names, any(slides), (side(i), side(h))))
+        return out
+
     def screw_point(self, x, s):
         """The point on the screw's axis level with the nut on sliding joint `s`."""
         ep, _, _, pt = self._frames(x, self.threads[s][0])
