@@ -381,6 +381,39 @@ def _best(surfaces: list[_Surface]) -> list[_Pair]:
     return out
 
 
+def _thinned(body: Body, axis: Frame, pair: _Pair) -> tuple[float, float] | None:
+    """(share of its round section that is solid, place along the axis) where a drawn pin
+    has least in or beside the bore that turns on it: a groove, a cross hole or a bore of
+    its own. None if it is whole there."""
+    holder, bush = pair.holder, pair.bush
+    # Each stretch of the bore and a little beyond. The very ends of a pin are left out, as
+    # they are often chamfered.
+    ranges = [
+        (max(a - 0.5 * _MM, holder.low + _MM), min(b + 0.5 * _MM, holder.high - _MM))
+        for a, b in bush.spans
+    ]
+    ranges = [(a, b) for a, b in ranges if b > a]
+    if not body.shape or not ranges:
+        return None
+    z = axis.rot[:, 2]
+    # Points spread evenly over the disc.
+    n = np.arange(150)
+    u, v = _ring(z, 1.0, np.array([0.0, math.pi / 2]))
+    r = 0.98 * holder.radius * np.sqrt((n + 0.5) / len(n))
+    disc = (r * np.cos(2.39996 * n))[:, None] * u + (r * np.sin(2.39996 * n))[:, None] * v
+    t = np.concatenate(
+        [np.linspace(a, b, math.ceil((b - a) / (0.25 * _MM)) + 1) for a, b in ranges]
+    )
+    at = axis.origin + t[:, None, None] * z + disc
+    found = _solid_at([body], at.reshape(-1, 3))
+    if found is None:
+        return None
+    share = found.reshape(len(t), -1).mean(axis=1)
+    share[share == 0] = 1  # a gap between two stubs carries no pin at all
+    i = int(np.argmin(share))
+    return (float(share[i]), float(t[i])) if share[i] < 0.97 else None
+
+
 # Solids along a slide or round a gear
 
 
@@ -564,7 +597,15 @@ class _Builder:
         if pair.drawn:
             fit = f"{d} shaft of {holder.body} in a {_mm(bush.d)} hole of {bush.body}"
             self.put_size((*table, "type"), "plain_pin", "measured", fit, unsure)
-            self.put_size((*table, "d"), d, "measured", fit, unsure)
+            body = self.mech.bodies[holder.body]
+            if thin := _thinned(body, _axis(self.mech, self.mech.joints[name]), pair):
+                why = (
+                    f"{fit}; but only {100 * thin[0]:.0f}% of the pin's round section is solid "
+                    "there or beside it, and the checks take a solid round pin"
+                )
+                self.draft.put((*table, "d"), d, "guess", why)
+            else:
+                self.put_size((*table, "d"), d, "measured", fit, unsure)
             why = "overlap of the bore and shaft, where they are at least three quarters round"
             self.put_size((*table, "length"), _mm(pair.length), "measured", why, unsure)
             gap = max(0.0, bush.d - holder.d)

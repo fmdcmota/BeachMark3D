@@ -422,6 +422,24 @@ def test_later_cuts_shorten_a_bore(tmp_path, arm, length):
     assert sizes(mech)[0]["length"] == length
 
 
+@pytest.mark.parametrize(
+    ("cut_away", "source"),
+    [
+        ("", "measured"),
+        # A groove to 7 mm in the middle of the bore leaves half of the section.
+        ("sketch g on xy(5) { q = circle(d: 14) - circle(d: 7) }\nu = cut(g, depth: 2)", "guess"),
+        # A tube with a 7 mm bore has 1 - 0.7^2 = 51%.
+        ("sketch g on xy(20) { q = circle(d: 7) }\nu = cut(g, depth: 40)", "guess"),
+    ],
+)
+def test_a_pin_that_is_not_solid_round_is_a_guess(tmp_path, cut_away, source):
+    pin = rod(10) + "\n" + cut_away
+    mech = design(tmp_path, {"base": pin, "arm": plate(8, "- circle(d: 10.2)")}, HINGE)
+    joint, draft = sizes(mech)
+    assert joint["d"] == "10 mm"
+    assert note(draft, "joint.pivot.d") == source
+
+
 def test_groove_shortens_a_shaft(tmp_path):
     # An 8 bore over z 0..8: all of it bears on a plain shaft.
     mech = design(tmp_path, {"base": rod(10), "arm": plate(8, "- circle(d: 10.2)")}, HINGE)
