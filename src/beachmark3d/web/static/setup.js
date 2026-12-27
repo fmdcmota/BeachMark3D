@@ -5,7 +5,7 @@ import { icon } from "./icons.js";
 import {
   KINDS, display, driveSummary, dutySummary, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath,
   linkProblem, loadSummary, parseQuantity, problemText, progress, resolveRef, setPath, shownText,
-  splitPath, storedText, unitDims,
+  splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
 } from "./setup-fields.js";
 import { cap, esc, nice, unit as shownUnit } from "./text.js";
 import { sizeName } from "./tree.js";
@@ -35,7 +35,8 @@ const mentioned = (name) => (name === "world" ? "the ground" : nice(name));
 
 export function mount(root, app) {
   const fresh = () => ({ open: {}, edited: new Set(), sweep: null, custom: new Set(), loads: null,
-    ends: null, ranges: new Set(), lifeUnit: null, flash: new Set() });
+    ends: null, ranges: new Set(), lifeUnit: null, flash: new Set(), kinds: {},
+    moving: [] });
   const ui = { ...fresh(), design: null, pick: false, hovered: null };
   let pending = null;
   let missing = new Set(); // paths still to be answered, as of this drawing
@@ -579,10 +580,18 @@ export function mount(root, app) {
 
   function placeFaults() {
     faults = new Map();
-    for (const text of app.state.problems ?? []) {
+    // What was refused when the motion was drawn counts until the setup changes.
+    for (const text of [...(app.state.problems ?? []), ...ui.moving]) {
       // A file that was not used says nothing about the fields as they are now.
       const path = text.includes("was not used:") ? null : linkProblem(text);
       if (path) faults.set(path, [...(faults.get(path) ?? []), text]);
+    }
+    // The server's words for a range here do not say that the range is what is wrong.
+    if (faults.has("drive.speed") && isSpread(lc().drive?.speed)) {
+      faults.set("drive.speed", ["The speed takes one value, without a range or a spread"]);
+    }
+    if (isSpread(lc().duty?.life)) {
+      faults.set("duty.life", ["The running time takes one value, without a range or a spread"]);
     }
   }
 
@@ -666,7 +675,6 @@ export function mount(root, app) {
         closed = fold;
       }
       ui.flash.add(closed ? closed.dataset.key : path);
-      ui.edited.add(path);
     }
     if (!changed.length) return;
     render();
@@ -740,8 +748,8 @@ export function mount(root, app) {
       // The number stays as typed and takes the newly chosen unit.
       if (read.kind === "number") set("duty.life", `${read.number} ${ui.lifeUnit}`);
     },
-    "load-kind": (el) => editLoad(Number(el.dataset.load), ({ force, moment, ...rest }) =>
-      ({ ...rest, [el.dataset.value]: el.dataset.value === "force" ? force : moment })),
+    "load-kind": (el) => editLoad(Number(el.dataset.load), (load) =>
+      switchKind(load, el.dataset.value, (ui.kinds[load.name ?? el.dataset.load] ??= {}))),
     axis: (el) => direct(Number(el.dataset.load), (_, onPart) => {
       const vector = axisVector(el.dataset.value);
       return onPart ? { part: vector } : vector;
@@ -862,7 +870,7 @@ export function mount(root, app) {
       else if (lc().drive?.sweep) set("drive.sweep", undefined);
       return;
     }
-    write(path, value);
+    write(path, keepBound(getPath(lc(), path), value));
   }
 
   function bound(el) {
@@ -966,12 +974,18 @@ export function mount(root, app) {
   });
   app.on("loadcase", (change) => {
     // A change that names no field came from elsewhere: Apply, undo or redo.
+    ui.moving = [];
     if (!change && !ui.fresh && ui.design) flashChanged(shownValues());
     else later();
     ui.fresh = false;
   });
   app.on("result", later);
-  app.on("error", () => {
+  app.on("motion", (motion) => {
+    if (motion) ui.moving = [];
+    later();
+  });
+  app.on("error", (error) => {
+    if (!app.state.problems?.length) ui.moving = error?.problems ?? [];
     if (app.state.errorIn !== "test") return later();
     const first = (app.state.problems ?? []).map(linkProblem).find(Boolean);
     if (first) goto(first, false);

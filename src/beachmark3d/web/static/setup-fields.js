@@ -157,6 +157,7 @@ export function display(stored, unit = "", design = null) {
   if (stored && typeof stored === "object") {
     const { low, high } = stored;
     if ((low ?? high) != null) {
+      // Only a range with both ends can be typed; one end alone stands behind the number.
       spread = low == null ? `up to ${short(high)}` : high == null ? `from ${short(low)}` : `${short(low)} to ${short(high)}`;
       if (low != null && high != null) tail = ` (${spread})`;
     }
@@ -174,6 +175,32 @@ export function display(stored, unit = "", design = null) {
   if (!found) return out;
   const own = !found.unit || found.unit === unit;
   return { ...out, rest: `${found.value}${own ? "" : ` ${found.unit}`}`, unit: own ? unit : "", ref: shown.text.slice(1).trim() };
+}
+
+/** Whether a value comes with a range or a spread, where only one number may be taken. */
+export const isSpread = (stored) =>
+  typeof stored === "object" ? stored != null && (stored.low ?? stored.high) != null : /\+\/-|±/.test(stored ?? "");
+
+/** What to store when `value` is typed over `stored`: a bound that stands alone is not in the field, so it stays. */
+export function keepBound(stored, value) {
+  const one = typeof stored === "object" && stored && (stored.low == null) !== (stored.high == null);
+  if (!one || typeof value !== "string" || /\+\/-|±|^=/.test(value)) return value;
+  const { low, high } = stored;
+  return low == null ? { value, high } : { value, low };
+}
+
+/** A load turned into a force or a moment. `kept` holds what each kind had, for the way back. */
+export function switchKind(load, kind, kept = {}) {
+  const { force, moment, ...rest } = load;
+  const was = "moment" in load ? "moment" : "force";
+  kept[was] = load[was];
+  return { ...rest, [kind]: kept[kind] };
+}
+
+/** A value with its unit and whatever range it has, for a line of words. */
+export function spoken(stored, unit = "", design = null) {
+  const { spread } = display(stored, unit, design);
+  return [said(stored, unit, design), spread && `(${spread})`].filter(Boolean).join(" ");
 }
 
 /** A value with its unit, for the line that sums up a closed group. */

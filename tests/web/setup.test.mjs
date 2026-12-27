@@ -4,6 +4,10 @@ import { test } from "node:test";
 import {
   display,
   driveSummary,
+  isSpread,
+  keepBound,
+  spoken,
+  switchKind,
   gearSizes,
   getPath,
   joinPath,
@@ -24,7 +28,7 @@ import {
   unitDims,
 } from "../../src/beachmark3d/web/static/setup.js";
 import {
-  jointReserve, meshReserve, niceStep, partReserves, reserveCell, rowRef, sizeName, worstReserves,
+  jointReserve, meshReserve, niceStep, partReserves, reserveCell, rowRef, shownSize, sizeName, useName, worstReserves,
 } from "../../src/beachmark3d/web/static/tree.js";
 
 test("paths are read and written without changing the original", () => {
@@ -325,4 +329,37 @@ test("a size is named in a sentence by its part and its label", () => {
   assert.equal(sizeName(app, "rod", "thick"), "the rod's thickness");
   assert.equal(sizeName(app, "rod", "bore"), "the rod's M3 bore");
   assert.equal(sizeName(app, "rod", "eye_od"), "the rod's eye od");
+});
+
+test("a size shows what the server drew, unless it was typed or has just been taken back", () => {
+  assert.equal(shownSize(undefined, 7, 5, false), 7);
+  assert.equal(shownSize("9 mm", 7, 5, false), 9);
+  assert.equal(shownSize(undefined, 9, 6, true), 6);
+  assert.equal(useName("leg[2]"), "leg");
+  assert.equal(useName("stand.foot"), "stand.foot");
+});
+
+test("a load keeps its force while it is a moment", () => {
+  const kept = {};
+  const moment = switchKind({ name: "press", force: "30 N" }, "moment", kept);
+  assert.equal(moment.moment, undefined);
+  assert.deepEqual(switchKind({ ...moment, moment: "2 N*m" }, "force", kept), { name: "press", force: "30 N" });
+  assert.equal(switchKind({ force: "30 N" }, "moment", kept).moment, "2 N*m");
+});
+
+test("a range on the speed is seen and said in words", () => {
+  const speed = { value: "60 rpm", low: "50 rpm", high: "70 rpm" };
+  assert.ok(isSpread(speed));
+  assert.ok(isSpread("60 rpm +/- 5 rpm"));
+  assert.ok(!isSpread("60 rpm"));
+  assert.equal(spoken(speed, "rpm"), "60 rpm (50 to 70)");
+});
+
+test("a least value on its own is shown and kept", () => {
+  const stored = { value: "0.8 N*m", low: "0.6 N*m" };
+  assert.equal(display(stored, "N*m").spread, "from 0.6");
+  assert.equal(display(stored, "N*m").full, "0.8");
+  assert.deepEqual(keepBound(stored, "0.9 N*m"), { value: "0.9 N*m", low: "0.6 N*m" });
+  assert.equal(keepBound(stored, undefined), undefined);
+  assert.equal(keepBound({ ...stored, high: "1 N*m" }, "0.9 N*m"), "0.9 N*m");
 });

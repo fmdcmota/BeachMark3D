@@ -3,7 +3,7 @@ import { fillRange } from "./controls.js";
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { makeMaterial } from "./material.js";
-import { joinPath } from "./setup-fields.js";
+import { joinPath, spoken } from "./setup-fields.js";
 import { cap, esc, fmt, nice, prose, quantity, times, unit as printed } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 
@@ -137,13 +137,26 @@ export function rowRef(ref, places) {
   return { kind: place.kind === "mesh" ? "mesh" : "joint", name: place.name };
 }
 
+/** The name a part is used under: the copies of one use are changed together. */
+export const useName = (body) => body.replace(/\[\d+\]$/, "");
+
+/**
+ * The value of a size as shown: what was typed, or else what the server drew. After a change is
+ * taken back, and until the parts are read again, the drawn value is still the changed one.
+ */
+export function shownSize(typed, drawn, designed, reverted) {
+  if (typed === undefined) return reverted && designed !== undefined ? designed : drawn;
+  return Number.isNaN(parseFloat(typed)) ? typed : parseFloat(typed);
+}
+
 const isGround = (joint) => joint.parent === "world" && joint.name.endsWith(".ground");
 const partName = (name) => (name === "world" ? "Ground" : nice(name));
 const dashed = (words) => `<span class="unknown">${words}</span>`;
 
 export function mount(root, app) {
   const hidden = new Set();
-  const designed = new Map(); // "part size" -> its value before any change made here
+  const designed = new Map(); // "use size" -> its value without any change made here
+  const reverted = new Set(); // changes taken back that the parts have not been read for
   const colours = new Map(); // part -> the colour it has in the model
   const flash = new Set(); // "part size" changed from elsewhere, by Apply or undo
   let seen = {}; // the changes of sizes as last drawn
@@ -155,7 +168,8 @@ export function mount(root, app) {
   const design = () => app.state.design;
   // Looked up as a Map, because a part or a size may be called "constructor".
   const held = (object, key) => (Object.hasOwn(object ?? {}, key) ? object[key] : undefined);
-  const changes = (body) => new Map(Object.entries(held(app.state.params, body) ?? {}));
+  const changes = (body) => new Map(Object.entries({
+    ...held(app.state.params, useName(body)), ...held(app.state.params, body) }));
   const current = (kind, name) =>
     app.state.selected?.kind === kind && app.state.selected.name === name;
 
@@ -164,8 +178,7 @@ export function mount(root, app) {
     (design()?.bodies ?? []).forEach((body, i) => {
       colours.set(body.name, `#${makeMaterial(body, i).userData.color.getHexString()}`);
       for (const p of body.params ?? []) {
-        const key = `${body.name} ${p.name}`;
-        if (!designed.has(key) && !changes(body.name).has(p.name)) designed.set(key, p.value);
+        if (!changes(body.name).has(p.name)) designed.set(`${useName(body.name)} ${p.name}`, p.value);
       }
     });
   }
@@ -175,15 +188,20 @@ export function mount(root, app) {
 
   function size(body, p) {
     const typed = changes(body.name).get(p.name);
-    const before = designed.get(`${body.name} ${p.name}`) ?? p.value;
-    const number = parseFloat(typed);
-    const value = typed === undefined ? before : Number.isNaN(number) ? typed : number;
+    const key = `${useName(body.name)} ${p.name}`;
+    const before = designed.get(key);
+    const value = shownSize(typed, p.value, before, reverted.has(key));
     const id = `tree-${body.name}.${p.name}`;
     const no = app.state.refused;
-    const refused = no?.part === body.name && no.param === p.name ? no : null;
+    const refused = useName(no?.part ?? "") === useName(body.name) && no.param === p.name ? no : null;
     const title = sizeTitle(p.name, p.label);
     const data = `data-param="${esc(p.name)}" data-body="${esc(body.name)}" data-unit="${esc(p.unit)}"`;
-    const back = esc(quantity(before, p.unit));
+    const back = before === undefined ? "the design's value" : esc(quantity(before, p.unit));
+    if (body.editable === false) {
+      return `<div class="tree-size" data-key="${esc(id)}"><span title="${esc(title)}">${esc(title)}</span><span></span>
+        <span class="tree-fixed num">${esc(typeof value === "number" ? fmt(value) : value)}
+          <span class="unit">${esc(printed(p.unit ?? ""))}</span></span><span></span></div>`;
+    }
     const slider = p.low != null && p.high != null
       ? `<input type="range" class="range" data-key="slide" ${data} aria-label="${esc(title)}" min="${p.low}" max="${p.high}"
           step="${niceStep(p.low, p.high)}" value="${esc(value)}">`
@@ -193,9 +211,9 @@ export function mount(root, app) {
       aria-label="Undo the change of ${esc(title)}, back to ${back}">${icon("undo")}</button>`;
     return `<div class="tree-size" data-key="${esc(id)}">
       <label for="${esc(id)}" data-key="label" data-scrub title="${esc(title)}">${esc(title)}</label>
-      <span class="quiet small num" data-key="was">${typed === undefined ? "" : esc(fmt(before))}</span>
-      <span class="field ${flash.has(`${body.name} ${p.name}`) ? "tree-flash" : ""}" data-key="field"><input class="num" type="${typeof value === "number" ? "number" : "text"}" step="any"
-        data-key="number" id="${esc(id)}" ${data} value="${esc(value)}">${
+      <span class="quiet small num" data-key="was">${typed === undefined || before === undefined ? "" : esc(fmt(before))}</span>
+      <span class="field ${flash.has(key) ? "tree-flash" : ""}" data-key="field"><input class="num" type="${typeof value === "number" ? "number" : "text"}" step="any"
+        data-key="number" id="${esc(id)}" ${data} ${refused ? 'aria-invalid="true"' : ""} value="${esc(value)}">${
   `<span class="unit">${esc(printed(p.unit ?? ""))}</span>`}</span>
       <span class="tree-after" data-key="after">${undo}</span>${slider}${
   refused ? `<p class="problem small" data-key="refused">${esc(refused.message)}</p>` : ""}</div>`;
@@ -219,7 +237,9 @@ export function mount(root, app) {
       ? `<div class="tree-all" data-key="all"><button type="button" class="link small" data-undo-all="${esc(body.name)}">Undo all</button></div>`
       : "";
     return `<div class="tree-detail" role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="detail">
-      ${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${measured(body)}</div>`;
+      ${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${body.editable === false && body.params?.length
+  ? `<p class="tree-facts quiet small" data-key="fixed">Fixed here: change these in the files of the sub-assembly ${
+    esc(nice(body.name.slice(0, body.name.lastIndexOf("."))))}.</p>` : ""}${measured(body)}</div>`;
   }
 
   // `first` for a name that starts its cell or line.
@@ -237,9 +257,11 @@ export function mount(root, app) {
   function driven(joint) {
     const drive = app.state.loadcase?.drive ?? {};
     if (drive.joint === joint.name) {
-      const sweep = drive.sweep && `${drive.sweep.join(" to ")}${drive.stroke_time ? ` in ${drive.stroke_time}` : ""}`;
-      const pace = sweep ?? drive.speed;
-      return `Motor${pace ? `, ${esc(prose(pace))}` : ", speed not given"}`;
+      const [speed, span] = joint.kind === "prismatic" ? ["mm/s", "mm"] : ["rpm", "deg"];
+      const sweep = drive.sweep && [drive.sweep.map((end) => spoken(end, span, design())).join(" to "),
+        spoken(drive.stroke_time, "s", design())].filter(Boolean).join(" in ");
+      const pace = sweep || spoken(drive.speed, speed, design());
+      return `Motor${pace ? `, ${esc(pace)}` : ", speed not given"}`;
     }
     return joint.follows ? `Follows ${esc(nice(joint.follows))}` : "The rest of the mechanism";
   }
@@ -291,7 +313,7 @@ export function mount(root, app) {
       second: nice(body.material ?? "no material"),
       cell: worst ? reserveCell(body.name, reserves, worst.gaps, app.state.stale) : "",
       cls: `${off ? "off" : ""} ${!current("body", body.name)
-        && (body.params ?? []).some((p) => flash.has(`${body.name} ${p.name}`)) ? "tree-flash" : ""}`,
+        && (body.params ?? []).some((p) => flash.has(`${useName(body.name)} ${p.name}`)) ? "tree-flash" : ""}`,
       eye: `<button type="button" class="tree-eye" data-eye="${esc(body.name)}" aria-pressed="${off}"
         aria-label="${esc(label)}" data-tip="${off ? "Show" : "Hide"}">${icon(off ? "eye-off" : "eye")}</button>`,
     });
@@ -436,10 +458,18 @@ export function mount(root, app) {
   /** Put sizes back as drawn, and leave the keyboard on the first of them. */
   function undo(body, names) {
     const input = root.querySelector(`[id="${CSS.escape(`tree-${body}.${names[0]}`)}"]`);
-    for (const name of names) app.setParam(body, name, undefined);
+    for (const name of names) takeBack(body, name);
     seen = app.state.params;
     render();
     input?.focus(); // the button is gone
+  }
+
+  /** Take a change back, from the use and from the copy itself. */
+  function takeBack(body, name) {
+    for (const at of new Set([useName(body), body])) {
+      if (held(app.state.params, at)?.[name] !== undefined) app.setParam(at, name, undefined);
+    }
+    reverted.add(`${useName(body)} ${name}`);
   }
 
   root.addEventListener("click", (event) => {
@@ -481,9 +511,17 @@ export function mount(root, app) {
     }
     if (!el.dataset.param || el.value === "") return;
     const { body, param, unit } = el.dataset;
-    app.setParam(body, param, `${el.value} ${unit}`.trim());
+    reverted.delete(`${useName(body)} ${param}`);
+    app.setParam(useName(body), param, `${el.value} ${unit}`.trim());
     seen = app.state.params;
     render();
+  });
+  // A field left empty goes back to the design; what cannot be read as a number is marked.
+  root.addEventListener("change", (event) => {
+    const el = event.target;
+    if (!el.dataset.param || el.value !== "") return;
+    if (el.validity.badInput) el.setAttribute("aria-invalid", "true");
+    else undo(el.dataset.body, [el.dataset.param]);
   });
   let hovered = null;
   const hover = (ref) => {
@@ -540,9 +578,10 @@ export function mount(root, app) {
       hidden.clear(); // the view shows every part of a design just opened
       seen = app.state.params;
       flash.clear();
+      designed.clear(); // the files may have changed
       filter = "";
-      if (!Object.keys(app.state.params ?? {}).length) designed.clear();
     }
+    reverted.clear();
     note();
     render();
   });
@@ -552,7 +591,10 @@ export function mount(root, app) {
     for (const body of new Set([...Object.keys(seen ?? {}), ...Object.keys(now)])) {
       const [was, is] = [held(seen, body) ?? {}, held(now, body) ?? {}];
       for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
-        if (held(was, name) !== held(is, name)) flash.add(`${body} ${name}`);
+        if (held(was, name) === held(is, name)) continue;
+        flash.add(`${useName(body)} ${name}`);
+        if (held(is, name) === undefined) reverted.add(`${useName(body)} ${name}`);
+        else reverted.delete(`${useName(body)} ${name}`);
       }
     }
     seen = now;
@@ -566,7 +608,7 @@ export function mount(root, app) {
     if (!change) changedElsewhere();
     render();
   });
-  for (const event of ["result", "solids", "overlaps"]) app.on(event, render);
+  for (const event of ["result", "solids", "overlaps", "error"]) app.on(event, render);
   note();
   render();
 }
