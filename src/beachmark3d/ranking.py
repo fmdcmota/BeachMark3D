@@ -8,6 +8,8 @@ from .checks.base import Context
 from .results import Influence, Mode, NotAssessed, Ranking, Standing
 
 SHUFFLES = 200
+CLEAR, LEANING = 0.7, 0.45  # share of samples in which the first failure has to lead
+LEVELS = ("clear", "leaning", "too close to call")
 
 
 def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ranking:
@@ -34,11 +36,16 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
     nearest = np.where(np.isinf(reserve.min(axis=0)), len(modes), reserve.argmin(axis=0))
     leads = np.where(survives, nearest, first)
 
+    # Who leads is judged among the samples on the likelier side: those where something
+    # fails, or those where nothing does. Mixing them would let a failure that is often near,
+    # but seldom happens, pass for the one that happens first.
     period = ctx.motion.period
+    survive = float(np.mean(survives))
+    among = survives if survive > 0.5 else ~survives
     standings = [
         Standing(
             mode,
-            lead_share=float(np.mean(leads == i)),
+            lead_share=float(np.mean(leads[among] == i)),
             fail_share=float(np.mean(fails[i])),
             reserve=_range(reserve[i]),
             life=_range(cycles[i] * period),
@@ -46,38 +53,55 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         for i, mode in enumerate(modes)
     ]
     standings.sort(key=lambda s: (-s.lead_share, -s.fail_share, s.reserve[1]))
-    survive = float(np.mean(survives))
 
     leader = standings[0]
-    share = leader.lead_share
-    confidence = "clear" if share >= 0.7 else "leaning" if share >= 0.45 else "too close to call"
-    if n == 1:
-        confidence = "nominal values only"
-
-    close = confidence == "too close to call" and len(standings) > 1
+    share, sure = leader.lead_share, max(survive, 1 - survive)
+    wanted = ctx.mech.duty.life.nominal
     label = _label(leader.mode)
+    close = len(standings) > 1 and share < LEANING
+    other = f"{_label(standings[1].mode)}" if close else ""
+    # How sure the claim in the verdict is, as a place in LEVELS.
+    level = 0 if sure >= 0.9 else 1 if sure >= 0.65 else 2
     if survive <= 0.5:
-        i = modes.index(leader.mode)
-        when = cycles[i][(leads == i) & ~survives] * period
-        time = f", {_duration(_range(when)[1])}" if when.size else ""
-        if close:
-            other = standings[1]
-            verdict = (
-                f"Too close to call which fails first: {label}{time} "
-                f"({_share(share, n, 'leads ')}), or {_label(other.mode)} "
-                f"({_share(other.lead_share, n)})."
-            )
+        level = max(level, 0 if share >= CLEAR else 1 if share >= LEANING else 2)
+    confidence = "nominal values only" if n == 1 else LEVELS[level]
+
+    if survive <= 0.5 or (sure < 0.65 and n > 1):
+        failing = f"something fails within the wanted {_length(wanted)}"
+        if n > 1:
+            failing += f" in {_percent(1 - survive)} of samples"
+        if survive > 0.5:
+            verdict = f"It could go either way: {failing}. Nearest its limit is {label}"
+            verdict += f", or {other}." if close else "."
         else:
-            verdict = f"Most likely to fail first: {label}{time} ({_share(share, n, 'leads ')})."
+            time = leader.life[1]
+            if time > wanted:  # it lasts in most samples, so take those where it comes first
+                time = _range(
+                    cycles[modes.index(leader.mode)][(leads == modes.index(leader.mode)) & among]
+                    * period
+                )[1]
+            if sure < 0.65 and n > 1:
+                verdict = f"It could go either way: {failing}. First to fail is then most likely "
+            elif close:
+                verdict = "Too close to call which fails first: "
+            else:
+                verdict = "Most likely to fail first: "
+            verdict += f"{label}, {_duration(time)}"
+            if n > 1:
+                verdict += f" (first in {_percent(share)} of the samples where something fails)"
+            if close:
+                verdict += f", or {other} ({_percent(standings[1].lead_share)})"
+            verdict += "."
+            if sure >= 0.65 and n > 1:
+                verdict += f" {failing[0].upper()}{failing[1:]}."
     else:
-        life = _length(ctx.mech.duty.life.nominal)
-        verdict = f"Nothing assessed is likely to fail within the wanted {life}"
-        verdict += f" ({_share(survive, n, 'survives ')})"
+        with_values = "with nominal values only" if n == 1 else f"in {_percent(survive)} of samples"
+        verdict = f"Nothing assessed is likely to fail within the wanted {_length(wanted)}"
+        verdict += f" (survives {with_values})"
         if share:
             verdict += f"; nearest its limit is {label}, which {_margin(leader.reserve[1])}"
         if share and close:
-            other = standings[1]
-            verdict += f", or {_label(other.mode)}, which {_margin(other.reserve[1])}"
+            verdict += f", or {other}, which {_margin(standings[1].reserve[1])}"
         verdict += "."
     if not_assessed:
         verdict += f" {_missing(len(not_assessed))}"
@@ -142,11 +166,8 @@ def _label(mode: Mode) -> str:
     return f"{mode.title} ({mode.where})"
 
 
-def _share(share: float, n: int, verb: str = "") -> str:
-    if n == 1:
-        return f"{verb}with nominal values only"
-    percent = "more than 99%" if 0.99 < share < 1 else f"{share:.0%}"
-    return f"{verb}in {percent} of samples"
+def _percent(share: float) -> str:
+    return "more than 99%" if 0.99 < share < 1 else f"{share:.0%}"
 
 
 def _length(seconds: float) -> str:

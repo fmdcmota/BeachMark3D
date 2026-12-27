@@ -49,7 +49,8 @@ def _case():
     ctx.mech.duty.ambient = ambient
     ctx.sampler.draw("elbow.wear_rate", wear)
     ctx.sampler.draw("elbow.friction", spread(0.3, 0.2, 0.5))
-    fix = Suggestion("elbow.length", "increase", 6.0, 12.0, "mm", "halves the pressure")
+    did = "Tried: the reserve goes from 0.7 to 1.4."
+    fix = Suggestion("elbow.length", "increase", 6.0, 12.0, "mm", "halves the pressure", did)
     standings = [
         _standing(
             "elbow", "bush", "wear", "bush wears past its limit", (0.4, 0.7, 1.3),
@@ -89,7 +90,7 @@ def test_json_is_strict_with_unbounded_values_flagged():
     assert abs(joint["surface_speed"] - 6 * np.pi) < 1e-4
     assert "not unique" in joint["note"]
     assert set(again["changes"][0]) == {
-        "parameter", "change", "from", "to", "unit", "why", "mode",
+        "parameter", "change", "from", "to", "unit", "why", "result", "mode",
     }  # fmt: skip
 
 
@@ -120,11 +121,23 @@ def test_order_and_same_figures_everywhere():
         ]
         at = [out.index(s) for s in order]
         assert at == sorted(at)
-    for figure in ("62%", "80%", "0.7 (0.4 to 1.3)", "70 h (40 to never)", "from 6 to 12 mm"):
+    for figure in ("62%", "80%", "0.7 (0.4 to 1.3)", "70 h (40 h to never)", "from 6 to 12 mm"):
         assert figure in text and figure in html
     assert d["ranking"][0]["lead_share"] == 0.62
     assert max(len(line) for line in text.splitlines()) <= 100
     assert "\x1b" not in text
+
+
+def test_a_change_comes_with_what_it_did():
+    d = _case()
+    for out in (report.to_text(d), report.to_html(d)):
+        assert "goes from 0.7 to 1.4." in " ".join(out.split())
+
+
+def test_a_failure_that_seldom_comes_in_time_shows_its_worst_time():
+    row = _case()["ranking"][0]["life"]
+    row |= {"beyond_wanted": True, "early": True, "low": 0.05}
+    assert report._life(row) == "beyond the wanted life (3 min at worst)"
 
 
 def test_html_escapes_names_and_loads_nothing():

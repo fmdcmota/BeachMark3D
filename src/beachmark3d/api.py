@@ -8,7 +8,7 @@ from pathlib import Path
 from .checks.base import Context
 from .model import Mechanism
 from .results import Ranking
-from .sampling import Sampler
+from .sampling import NameClash, Sampler
 
 
 class InputError(Exception):
@@ -45,6 +45,7 @@ def analyse(
     from .library import Library
     from .ranking import rank
     from .solver import SolveError, solve
+    from .trial import try_changes
 
     mech = read_design(design)
     try:
@@ -56,8 +57,13 @@ def analyse(
     sampler = Sampler(samples, seed)
     try:
         motion = solve(mech, sampler, library, steps)
+        motion.notes.extend(warnings)
+        ctx = Context(mech, motion, sampler, library)
+        modes, missed = run_checks(ctx)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
-    motion.notes.extend(warnings)
-    ctx = Context(mech, motion, sampler, library)
-    return ctx, rank(ctx, *run_checks(ctx))
+    except NameClash as error:
+        raise InputError(str(error)) from error
+    ranking = rank(ctx, modes, missed)
+    try_changes(ctx, ranking.standings, steps)
+    return ctx, ranking

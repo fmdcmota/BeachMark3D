@@ -19,13 +19,15 @@ from .results import Influence, Mode, Ranking, Standing
 from .units import UnitError, parse_unit
 
 LEGEND = (
-    "Leads: share of samples in which it fails first or, if nothing fails, is nearest to it. "
-    "Fails: share in which it fails within the wanted life. Reserve: how many times larger the "
-    "loads could be before it does."
+    "Leads: {leads}. Fails: share of samples in which it fails within the wanted life. Reserve: "
+    "how many times larger the loads could be before it does."
 )
+LEADS = {
+    True: "share of the samples with a failure in which it comes first",
+    False: "share of the samples with no failure in which it is nearest to failing",
+}
 DISCLAIMER = "Estimate for comparing designs, not a certification."
 SHOWN = 8  # ranking rows before "Everything else that was checked"
-FIXED_MODES = 3  # leading failures whose changes are listed
 EFFECT = 0.05  # smallest shift of the ranking that counts as an effect
 
 _FROM = {
@@ -71,6 +73,7 @@ def _row(rank: int, s: Standing, wanted: float) -> dict:
     m = s.mode
     life = _range(s.life, "h", "never")
     life["beyond_wanted"] = bool(s.life[1] > wanted)
+    life["early"] = bool(s.life[0] < wanted)  # the 5th percentile
     return {
         "rank": rank,
         "mode": m.id,
@@ -86,7 +89,6 @@ def _row(rank: int, s: Standing, wanted: float) -> dict:
 
 
 def _changes(standings: list[Standing]) -> list[dict]:
-    modes = [s.mode for s in standings[:SHOWN] if s.mode.fixes][:FIXED_MODES]
     return [
         {
             "parameter": f.parameter,
@@ -95,9 +97,10 @@ def _changes(standings: list[Standing]) -> list[dict]:
             "to": _num(f.to),
             "unit": f.unit,
             "why": f.why,
+            "result": f.result,
             "mode": m.id,
         }
-        for m in modes
+        for m in [s.mode for s in standings]
         for f in m.fixes
     ]
 
@@ -183,7 +186,7 @@ def _joint_loads(ctx: Context) -> list[dict]:
         if shared and det.matters:
             row["note"] = (
                 f"This load is not unique. It is shared with {', '.join(others) or 'the drive'}. "
-                f"How stiff each joint is moves it by up to {_pct(det.spread)}."
+                f"How stiff each joint is moves it by {det.moves}."
             )
         out.append(row)
     return out
@@ -249,6 +252,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "confidence": ranking.confidence,
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
+        "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
         "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
         "units": {
             "share": "fraction of samples, 0 to 1",
@@ -304,12 +308,19 @@ def _reserve(r: dict) -> str:
 
 
 def _life(r: dict) -> str:
-    if r["beyond_wanted"]:
-        return "beyond the wanted life"
     if r["high"] == 0:
         return "on the first cycle"
-    lo, mid, hi = (_bound(r, k, "never", "never") for k in ("low", "median", "high"))
-    return f"{mid} h ({lo} to {hi})"
+    if r["beyond_wanted"]:
+        if not r["early"]:
+            return "beyond the wanted life"
+        low = "first cycle" if r["low"] == 0 else _hours(r["low"])
+        return f"beyond the wanted life ({low} at worst)"
+    lo, mid, hi = ("never" if r["never"][k] else _hours(r[k]) for k in ("low", "median", "high"))
+    return f"{mid} ({lo} to {hi})"
+
+
+def _hours(x: float) -> str:
+    return f"{_fmt(x)} h" if x >= 1 or x == 0 else f"{_fmt(60 * x)} min"
 
 
 def _change(c: dict) -> str:
@@ -321,6 +332,12 @@ def _change(c: dict) -> str:
     return f"{text} {c['unit']}".rstrip()
 
 
+def _advice(c: dict) -> str:
+    """One suggested change as a line of the report."""
+    why = c["why"].rstrip(".")
+    return f"{_change(c)}: {why[:1].lower()}{why[1:]}. {c['result']}".rstrip() + f" [{c['mode']}]"
+
+
 def _value(i: dict) -> str:
     text = f"{_fmt(i['value'])} {i['unit']}".rstrip()
     if i["low"] is not None or i["high"] is not None:
@@ -328,6 +345,10 @@ def _value(i: dict) -> str:
         high = i["value"] if i["high"] is None else i["high"]
         text += f" (range {_fmt(low)} to {_fmt(high)})"
     return text
+
+
+def _origin(i: dict) -> str:
+    return f"{i['from']}, {i['note']}" if i["note"] else i["from"]
 
 
 def _switch(i: dict) -> str:
@@ -432,7 +453,7 @@ def to_text(d: dict) -> str:
     out += [f"Confidence: {d['confidence']}", d["disclaimer"], ""]
 
     out += [f"RANKING (wanted life {life})"]
-    out += _wrap(LEGEND, "", "")
+    out += _wrap(d["legend"], "", "")
     out += _text_rows(d["ranking"][:SHOWN]) if d["ranking"] else ["  Nothing could be ranked."]
     if len(d["ranking"]) > SHOWN:
         out += ["", "Everything else that was checked"]
@@ -448,7 +469,7 @@ def to_text(d: dict) -> str:
 
     out += ["", "WHAT TO CHANGE"]
     for c in d["changes"]:
-        out += _wrap(f"{_change(c)}: {c['why']} [{c['mode']}]")
+        out += _wrap(_advice(c))
     if not d["changes"]:
         out.append("  No change is suggested.")
 
@@ -456,14 +477,14 @@ def to_text(d: dict) -> str:
     matters = [i for i in d["inputs"] if i["has_effect"]]
     quiet = [i for i in d["inputs"] if i["assumed"] and not i["has_effect"]]
     for i in matters:
-        out += _wrap(f"{i['key']} = {_value(i)}; {i['from']}. {_switch(i)}")
+        out += _wrap(f"{i['key']} = {_value(i)}; {_origin(i)}. {_switch(i)}")
     if not matters:
         out.append("  No single input moves the ranking measurably.")
     if len(quiet) >= 6:
         out.append(f"  {len(quiet)} more assumptions have no measurable effect (see HTML or JSON).")
     else:
         for i in quiet:
-            out += _wrap(f"{i['key']} = {_value(i)}; {i['from']}. No measurable effect.")
+            out += _wrap(f"{i['key']} = {_value(i)}; {_origin(i)}. No measurable effect.")
 
     out += ["", "LOADS FOUND (peaks over one cycle, nominal)"]
     for line in _load_lines(d["loads"]):
@@ -511,7 +532,7 @@ def _ul(items: list[str]) -> str:
 
 
 def _html_table(head: list[str], rows: list[list[str]]) -> str:
-    th = "".join(f"<th>{escape(h)}</th>" for h in head)
+    th = "".join(f'<th scope="col">{escape(h)}</th>' for h in head)
     body = "".join(
         "<tr>"
         + "".join(
@@ -603,12 +624,12 @@ def to_html(d: dict) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{escape(d['design'])}: what breaks first</title>",
         f"<style>{_CSS}</style></head><body>",
-        f'<p class="quiet">{escape(d["design"])}</p>',
+        f"<h1>{escape(d['design'])}</h1>",
         f'<p class="verdict">{escape(d["verdict"])}</p>',
         f"<p>Confidence: <strong>{escape(d['confidence'])}</strong></p>",
         f'<p class="quiet">{escape(d["disclaimer"])}</p>',
         "<h2>Ranking</h2>",
-        f'<p class="quiet">Wanted life {escape(life)}. {escape(LEGEND)}</p>',
+        f'<p class="quiet">Wanted life {escape(life)}. {escape(d["legend"])}</p>',
     ]
     if rows:
         out.append(_html_rows(rows[:SHOWN]))
@@ -617,7 +638,7 @@ def to_html(d: dict) -> str:
                 "<details><summary>Everything else that was checked</summary>"
                 f"{_html_rows(rows[SHOWN:])}</details>"
             )
-        out += ["<h2>Reserve, median and 5 to 95 range</h2>", _chart(rows)]
+        out += ["<h2>Reserve, median and 5 to 95 range</h2>", _chart(rows[:SHOWN])]
     else:
         out.append("<p>Nothing could be ranked.</p>")
 
@@ -638,7 +659,7 @@ def to_html(d: dict) -> str:
 
     out.append("<h2>What to change</h2>")
     if d["changes"]:
-        out.append(_ul([f"{_change(c)}: {c['why']} [{c['mode']}]" for c in d["changes"]]))
+        out.append(_ul([_advice(c) for c in d["changes"]]))
     else:
         out.append("<p>No change is suggested.</p>")
 
