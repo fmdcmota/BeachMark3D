@@ -362,3 +362,56 @@ test("a setup is unsaved from the first change until it is saved", async () => {
   await app.exportToml();
   assert.equal(app.unsaved(), false);
 });
+
+test("another design replaces an unsaved setup only when told to", async () => {
+  const app = await start();
+  app.setLoadcase("drive.speed", "99 rpm");
+  server.toml = () => ({ text: "[drive]" });
+  let choice = "cancel";
+  app.askUnsaved = async () => choice;
+  const other = () => app.openDesign({ "other.asm.txt": "y" }, { main: "other.asm.txt" });
+  assert.equal(await other(), false);
+  assert.equal(app.state.loadcase.drive.speed, "99 rpm");
+  choice = "save";
+  assert.equal(await other(), true);
+  assert.deepEqual(saved, ["Thing setup.toml"]);
+});
+
+test("a part file that cannot be read leaves the open design as it was", async () => {
+  const app = await start();
+  server.open = (p) => {
+    const answer = opened(p);
+    answer.design.gaps = [{ where: "arm", reason: "arm.part.txt:3: the closing '}' is missing" }];
+    return answer;
+  };
+  await app.openFiles({ "arm.part.txt": "half" });
+  assert.equal(app.state.error, "arm.part.txt could not be read: line 3, the closing '}' is missing. The design is as it was.");
+  assert.equal(app.state.files["arm.part.txt"], undefined);
+});
+
+test("a part whose mass is given is still measured, for where the mass sits", async () => {
+  server.open = (p) => {
+    const answer = opened(p);
+    answer.design.bodies[0].mass_g = 9;
+    return answer;
+  };
+  const app = createApp();
+  await app.openDesign({ "main.asm.txt": "x" }, { main: "main.asm.txt" });
+  await app.run();
+  const [, { masses }] = calls.find(([action]) => action === "run");
+  assert.deepEqual(masses.arm.com.map(Math.round), [3, 5, 5]);
+});
+
+test("a film is made with the clock paused and the app told to hold still", async () => {
+  const app = await start();
+  app.clock.set({ playing: true });
+  const told = [];
+  app.on("filming", (on) => told.push(on));
+  await app.exportFilm(async () => {
+    assert.equal(app.clock.playing, false);
+    assert.equal(app.state.filming, true);
+    return new Blob([], { type: "video/webm" });
+  });
+  assert.deepEqual(told, [true, false]);
+  assert.equal(app.clock.playing, true);
+});
