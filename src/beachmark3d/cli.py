@@ -33,6 +33,21 @@ def _write(path: str | Path, text: str) -> None:
         part.unlink(missing_ok=True)
 
 
+def _gap(gap) -> str:
+    return f"  ! {gap.where}: {gap.reason}. {gap.effect}".rstrip()
+
+
+def _say_unread(design: str) -> None:
+    """A mistake in the design can make the load case look wrong, so it is said first."""
+    try:
+        gaps = read_design(design).gaps
+    except InputError:
+        return  # the design is what stopped the run, and the message says so
+    if gaps:
+        said = ["beachmark: not all of the design could be read, which may be the cause:"]
+        print("\n".join(said + [_gap(g) for g in gaps]), file=sys.stderr)
+
+
 def _init(args) -> int:
     from .loadcase import template
     from .measure import suggest
@@ -68,7 +83,7 @@ def _show(args) -> int:
         if body.name != GROUND:
             print(f"  part {body.name:19} {body.material or 'no material'}")
     for gap in mech.gaps:
-        print(f"  ! {gap.where}: {gap.reason}. {gap.effect}".rstrip())
+        print(_gap(gap))
     for said in open_loops(mech):
         print(f"  ! {said}")
     return 0
@@ -77,9 +92,13 @@ def _show(args) -> int:
 def _run(args) -> int:
     from . import report
 
-    ctx, ranking = analyse(
-        args.design, args.loadcase, samples=args.samples, steps=args.steps, seed=args.seed
-    )
+    try:
+        ctx, ranking = analyse(
+            args.design, args.loadcase, samples=args.samples, steps=args.steps, seed=args.seed
+        )
+    except InputError:
+        _say_unread(args.design)
+        raise
     result = report.to_dict(ctx, ranking)
     piped = args.json == "-"
     if piped and hasattr(sys.stdout, "reconfigure"):

@@ -88,3 +88,13 @@ def test_ctrl_c_while_writing_leaves_no_half_file(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr("os.replace", stop)
     assert main([*RUN, *QUICK, "--html", str(out)]) == 130
     assert out.read_text(encoding="utf-8") == "old" and list(tmp_path.iterdir()) == [out]
+
+
+def test_a_mistake_in_the_design_is_said_before_the_load_case(tmp_path, capsys):
+    shutil.copytree(FOLDER, tmp_path, dirs_exist_ok=True)
+    main_file = tmp_path / "main.asm.txt"
+    text = main_file.read_text(encoding="utf-8").replace("rod.part", "rood.part")
+    main_file.write_text(text, encoding="utf-8")
+    assert main(["run", str(main_file), str(tmp_path / "loadcase.toml")]) == 2
+    said = capsys.readouterr().err
+    assert said.index("'rood.part' is not beside") < said.index("problems in")
