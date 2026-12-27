@@ -12,17 +12,42 @@ from pathlib import Path
 import numpy as np
 
 from ..model import GROUND, Body, Frame, Gap, Joint, Mechanism
-from ..units import ANGLE, LENGTH, NONE, Quantity, UnitError
+from ..units import (
+    ANGLE,
+    DENSITY,
+    FORCE,
+    LENGTH,
+    MASS,
+    NONE,
+    POWER,
+    SPEED,
+    SPIN,
+    STRESS,
+    TEMPERATURE,
+    TIME,
+    TORQUE,
+    Quantity,
+    UnitError,
+)
 from ..units import parse as parse_quantity
 from .expressions import Leftover, Parser, evaluate, make_frame, si
-from .part import FACES, Part, face_frame, limits, part_file, read_part
+from .part import (
+    FACES,
+    MOST_PARTS,
+    Budget,
+    Part,
+    face_frame,
+    limits,
+    part_file,
+    read_part,
+)
 from .shape import part_shape
-from .tokens import PartdownError, load, tokens
+from .tokens import PartdownError, Refused, follow, load, tokens
 
 _JOINTS = ("fixed", "revolute", "prismatic", "cylindrical")
 _CLOSURES = ("fixed", "revolute", "prismatic", "pin_slot", "rides", "ball")
 _MIRRORS = {"yz": 0, "xz": 1, "xy": 2}
-_LIMIT = 1000  # component instances, so that a bad count cannot exhaust memory
+_LIMIT = 1000  # frames from one spin, so that a bad count cannot exhaust memory
 
 
 class ParamError(PartdownError):
@@ -51,11 +76,15 @@ class Reader:
         self.params = params or {}  # use name -> {parameter: text or Quantity}
         self.shapes = shapes
         self.changed: set[str] = set()  # use names whose parameters were changed
+        self.chain: tuple[Path, ...] = ()  # the assembly files being read
+        self.budget = Budget()
 
     def gap(self, where: str, reason: str, effect: str, source: str) -> None:
         self.mech.gaps.append(Gap(where, reason, effect, source))
 
     def assembly(self, path: Path, statements: list, scope: Scope, overrides: dict, depth: int):
+        above = self.chain
+        self.chain = follow(above, path)
         for line, text in statements:
             source = f"{path.name}:{line}"
             toks = tokens(text)
@@ -98,6 +127,7 @@ class Reader:
                     scope.env.pop(name, None)
                     effect += f"; '{name}' and what depends on it is unknown"
                 self.gap(scope.prefix + name, reason, effect, source)
+        self.chain = above
 
     @staticmethod
     def parse(toks: list) -> tuple[str, tuple, Parser]:
@@ -154,6 +184,7 @@ class Reader:
             if copies or mirror:
                 raise ValueError("copies and mirror of an assembly are not supported")
             path = part_file(folder, evaluate(args[0], scope.env))
+            self.budget.spend()
             _, kind, _, statements = load(path)
             if kind != "assembly":
                 raise ValueError("this file is not an assembly")
@@ -167,16 +198,22 @@ class Reader:
         if function != "part":
             raise ValueError(f"use of '{function}' is not supported")
         count = 1 if copies is None else int(si(evaluate(copies, scope.env), NONE))
-        if not 0 <= count <= _LIMIT - len(self.mech.bodies):
-            raise ValueError("too many copies")
+        if count < 0:
+            raise ValueError("the number of copies must not be below zero")
+        if count > MOST_PARTS - len(self.mech.bodies):
+            raise Refused(
+                f"{source}: the design has more than {MOST_PARTS} parts, which is the most "
+                "that can be analysed; use fewer copies or open one assembly at a time"
+            )
         names = [full] if count == 1 else [f"{full}[{i}]" for i in range(count)]
         scope.uses[name] = names
         try:
             path = part_file(folder, evaluate(args[0], scope.env))
-            part = read_part(path, values)
+            part = read_part(path, values, budget=self.budget)
             if changes:
-                part = read_part(path, values | _changed(name, part, changes, source))
-        except ParamError:
+                values |= _changed(name, part, changes, source)
+                part = read_part(path, values, budget=self.budget)
+        except (ParamError, Refused):
             raise
         except (PartdownError, ValueError) as error:
             self.gap(full, str(error), "the body has no frames or material", source)
@@ -197,7 +234,7 @@ class Reader:
                 com=part.com,
                 made_by=part.made_by,
                 frames=dict(part.frames),
-                params=dict(part.params),
+                params=_with_units(part),
                 source=path.name if path else source,
                 param_info=dict(part.declared),
             )
@@ -502,6 +539,44 @@ def _mirrored_shape(shape, axis: int):
         tree = {"op": "mirror", "of": tree, "normal": normal, "offset": 0.0}
     cylinders = [replace(c, origin=c.origin * flip, axis=c.axis * flip) for c in shape.cylinders]
     return replace(shape, tree=tree, cylinders=cylinders)
+
+
+# The units a parameter is shown and changed in, by what it measures.
+_UNITS = {
+    LENGTH: "mm",
+    ANGLE: "deg",
+    MASS: "g",
+    TIME: "s",
+    TEMPERATURE: "degC",
+    FORCE: "N",
+    TORQUE: "N*m",
+    STRESS: "MPa",
+    POWER: "W",
+    SPEED: "mm/s",
+    SPIN: "rpm",
+    DENSITY: "kg/m3",
+}
+
+
+def _unit_of(dims) -> str:
+    """A unit for `dims`, such as 'g' or 'mm^2'. None is needed for a plain number."""
+    if dims in _UNITS:
+        return _UNITS[dims]
+    names = ("mm", "g", "s", "K", "deg")
+    up = [(n, p) for n, p in zip(names, dims, strict=True) if p > 0]
+    down = [(n, -p) for n, p in zip(names, dims, strict=True) if p < 0]
+    text = "*".join(n if p == 1 else f"{n}^{p}" for n, p in up)
+    return text + "".join(f"/{n}" if p == 1 else f"/{n}^{p}" for n, p in down)
+
+
+def _with_units(part: Part) -> dict:
+    """The part's parameters, each with a unit for what it measures."""
+    out = dict(part.params)
+    for name in part.declared:
+        value = part.env.get(name)
+        if name in out and isinstance(value, Quantity) and not out[name].unit:
+            out[name] = replace(out[name], unit=_unit_of(value.dims))
+    return out
 
 
 def _is_param(toks: list) -> bool:

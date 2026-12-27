@@ -8,16 +8,18 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
 from ..model import Frame, Gap, Origin, Value
 from ..units import ANGLE, DENSITY, LENGTH, MASS, NONE, Quantity
 from .expressions import Leftover, Parser, evaluate, make_frame, si, vector
-from .tokens import load, tokens
+from .tokens import PartdownError, Refused, follow, load, tokens
 
 FACES = ("top", "bottom", "start", "end")
+MOST_PARTS = 500  # in one design
+MOST_USES = 2000  # files read one for another, so that a few small files cannot multiply
 
 # Sketch axes u, v and the plane normal, in part coordinates.
 _PLANES = {
@@ -45,11 +47,41 @@ class Part:
     gaps: list[Gap] = field(default_factory=list)
 
 
+@dataclass
+class Budget:
+    """How many more files a design may use."""
+
+    left: int = MOST_USES
+
+    def spend(self) -> None:
+        self.left -= 1
+        if self.left < 0:
+            raise Refused(
+                f"the design uses files more than {MOST_USES} times, one inside another; "
+                "use each part fewer times"
+            )
+
+
+def inside(folder: Path, name: str) -> Path | None:
+    """`folder / name` if it stays in `folder`, or else None."""
+    # Windows rules on every platform: no drive, share or leading slash. They are refused
+    # before the disk is asked, since looking at a share already reaches its server.
+    spelled = PureWindowsPath(name)
+    if spelled.drive or spelled.root or ".." in spelled.parts:
+        return None
+    try:
+        stays = (folder / name).resolve().is_relative_to(folder.resolve())
+    except (OSError, ValueError):
+        return None
+    return folder / name if stays else None
+
+
 def part_file(folder: Path, name: str) -> Path:
-    """The file a `use` names, which must stay inside `folder`."""
-    if Path(name).is_absolute() or ".." in Path(name).parts:
-        raise ValueError(f"'{name}' points outside the design folder")
-    for candidate in (folder / name, folder / f"{name}.txt"):
+    """The file a `use` or `import` names, which must stay inside `folder`."""
+    for spelled in (name, f"{name}.txt"):
+        candidate = inside(folder, spelled)
+        if candidate is None:
+            raise ValueError(f"'{name}' points outside the design folder")
         if candidate.is_file():
             return candidate
     raise ValueError(f"the file '{name}' is not beside the design")
@@ -73,7 +105,16 @@ def face_frame(part: Part, feature: str, face: str, at=None, x=None) -> Frame:
     return make_frame(point + normal * (upper if high else lower), z, u if x is None else x)
 
 
-def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
+def read_part(
+    path: Path,
+    overrides: dict,
+    depth: int = 0,
+    chain: tuple[Path, ...] = (),
+    budget: Budget | None = None,
+) -> Part:
+    budget = budget or Budget()
+    budget.spend()
+    chain = follow(chain, path)
     version, kind, _, statements = load(path)
     part = Part()
     if kind != "part":
@@ -82,6 +123,7 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
     sketches: dict[str, tuple] = {}  # name -> (axes, offset) or None
     gears: list[tuple] = []  # (arguments, options, source)
     unused = set(overrides)
+    used: dict[str, str] = {}  # `use` name -> file
     for line, text in statements:
         source = f"{path.name}:{line}"
         toks = tokens(text)
@@ -92,6 +134,9 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
         # A solid that is assigned again loses its faces until the new step is read.
         assigns = len(toks) > 2 and toks[1][1] == "="
         old = part.caps.pop(word, None) if assigns else None
+        for file in _imports(toks, used):
+            # Drawing reads these later; one that uses itself must be refused first.
+            _walk(path.parent, file, depth, chain, budget)
         try:
             if word == "param":
                 unused.discard(name)
@@ -108,8 +153,9 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
                 if depth >= 8:
                     raise ValueError("parts are used inside each other too deeply")
                 values = {k: (evaluate(n, part.env), source) for k, n in options.items()}
+                used[name] = evaluate(args[0], part.env)
                 sub = read_part(
-                    part_file(path.parent, evaluate(args[0], part.env)), values, depth + 1
+                    part_file(path.parent, used[name]), values, depth + 1, chain, budget
                 )
                 part.env[name] = sub.env
             elif word == "material":
@@ -157,6 +203,8 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
                 _sketch(part, sketches, gears, toks, source)
             elif assigns and toks[2][1] == "extrude":
                 _extrude(part, sketches, word, Parser(toks, 2))
+        except Refused:
+            raise
         except Exception as error:  # one bad statement must not stop the import
             if word == "frame":
                 part.failed[name] = str(error)
@@ -188,6 +236,28 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
     if len(gears) == 1:
         _gear(part, *gears[0])
     return part
+
+
+def _imports(toks: list, used: dict[str, str]):
+    """The files named by `import(...)` and `import: ...` in a statement."""
+    for i in range(len(toks) - 2):
+        if toks[i][:2] == ("name", "import") and toks[i + 1][1] in ("(", ":"):
+            kind, text, _ = toks[i + 2]
+            file = text if kind == "str" else used.get(text)
+            if isinstance(file, str):
+                yield file
+
+
+def _walk(folder: Path, file: str, depth: int, chain: tuple, budget: Budget) -> None:
+    """Follow an imported part, only to refuse a design that cannot be drawn in good time."""
+    if depth >= 8 or not file.lower().removesuffix(".txt").endswith(".part"):
+        return
+    try:
+        read_part(part_file(folder, file), {}, depth + 1, chain, budget)
+    except Refused:
+        raise
+    except (PartdownError, ValueError):
+        pass  # the drawing says what is wrong with it
 
 
 def _forget(part: Part, feature: str, step: str, stem: str, source: str) -> None:

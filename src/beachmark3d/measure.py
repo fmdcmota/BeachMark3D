@@ -144,25 +144,46 @@ def _on_axis(body: Body, axis: Frame):
         yield bool(c.hole), float(c.radius), tuple(sorted(float(p @ z) for p in ends))
 
 
+def _welded(mech: Mechanism) -> dict[str, str]:
+    """Body -> one name for all that moves with it, as `_group` has it but found at once."""
+    up: dict[str, str] = {}
+
+    def top(body: str) -> str:
+        while body in up:
+            body = up[body] = up.get(up[body], up[body])
+            if up[body] == body:
+                del up[body]
+        return body
+
+    for j in mech.joints.values():
+        if j.kind == "fixed" and not j.closure and j.name not in mech.interfaces:
+            if GROUND not in (j.parent, j.child) and top(j.parent) != top(j.child):
+                up[top(j.parent)] = top(j.child)
+    return {body: top(body) for body in mech.bodies}
+
+
 def _others(mech: Mechanism, joint: Joint) -> list[float]:
     """Where along the axis the other joints between the same parts on this line are."""
     axis = _axis(mech, joint)
     z = axis.rot[:, 2]
+    welded = _welded(mech)
 
     def parts(j: Joint) -> set:
-        return {frozenset((j.parent, *_group(mech, j.parent))),
-                frozenset((j.child, *_group(mech, j.child)))}  # fmt: skip
+        return {welded.get(j.parent, j.parent), welded.get(j.child, j.child)}
 
-    out = []
-    for other in mech.joints.values():
-        if other is joint or other.kind not in _TURNS or parts(other) != parts(joint):
-            continue
-        frame = _axis(mech, other)
-        offset = frame.origin - axis.origin
-        if abs(frame.rot[:, 2] @ z) >= _PARALLEL:
-            if np.linalg.norm(offset - (offset @ z) * z) <= _ON_AXIS:
-                out.append(float(offset @ z))
-    return out
+    mine = parts(joint)
+    frames = [
+        _axis(mech, other)
+        for other in mech.joints.values()
+        if other is not joint and other.kind in _TURNS and parts(other) == mine
+    ]
+    if not frames:
+        return []
+    offsets = np.array([f.origin for f in frames]) - axis.origin
+    along = offsets @ z
+    same = np.abs(np.array([f.rot[:, 2] for f in frames]) @ z) >= _PARALLEL
+    same &= np.linalg.norm(offsets - np.outer(along, z), axis=1) <= _ON_AXIS
+    return along[same].tolist()
 
 
 def _surfaces(mech: Mechanism, joint: Joint) -> list[_Surface]:

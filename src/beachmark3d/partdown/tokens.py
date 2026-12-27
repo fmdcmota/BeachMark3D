@@ -14,20 +14,46 @@ class PartdownError(Exception):
         self.message, self.file, self.line = message, file, line
 
 
+class Refused(PartdownError):
+    """A design that is refused as a whole, not read around."""
+
+    def __init__(self, message: str):
+        Exception.__init__(self, message)
+        self.message = message
+
+
+def follow(chain: tuple[Path, ...], path: Path) -> tuple[Path, ...]:
+    """The files that lead to `path`, and `path`, which must not be one of them already."""
+    path = path.resolve()
+    if path in chain:
+        names = " -> ".join(p.name for p in (*chain[chain.index(path) :], path))
+        raise Refused(f"{path.name} uses itself: {names}")
+    return (*chain, path)
+
+
 _STRING = r'"(?:\\.|[^"\\])*"'
-_COMMENT = re.compile(rf"({_STRING})|//.*")
+# A quote that is never closed is taken whole. Left to be tried again at each later
+# quote, a long line of them would take quadratic time.
+_COMMENT = re.compile(rf'({_STRING}|"(?:(?!//).)*+)|//.*')
+_QUOTED = re.compile(rf'({_STRING})|(".*+)')
 _HEADER = re.compile(rf"\s*partdown\s+(\d+)\s+(part|assembly)\s+({_STRING})\s*\{{")
 _TOKEN = re.compile(
     rf"(?P<num>(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)"
     r"(?:\s*(?P<unit>(?:kg/m3|g/mm3|g/cm3|mm|cm|deg|rad|kg|g|m|inch|MPa|GPa)(?![\w])))?"
     rf"|(?P<str>{_STRING})|(?P<name>[A-Za-z_]\w*)|(?P<op>\.\.|[<>=!]=|\S)"
 )
+# After a quote that is never closed no later one can be, so strings are not looked for.
+_UNQUOTED = re.compile(_TOKEN.pattern.replace(rf"(?P<str>{_STRING})", r"(?P<str>(?!))"))
 
 
 def tokens(text: str) -> list[tuple[str, str, str | None]]:
     """(kind, text, unit) triples; kind is num, str, name or op."""
     out = []
-    for m in _TOKEN.finditer(text):
+    pattern, end = _TOKEN, 0
+    while m := pattern.search(text, end):
+        end = m.end()
+        if m["op"] == '"':
+            pattern = _UNQUOTED
         if m["num"]:
             out.append(("num", m["num"], m["unit"]))
         elif m["str"]:
@@ -60,7 +86,7 @@ def load(path: Path) -> tuple[int, str, str, list[tuple[int, str]]]:
         if not held:
             start = number
         held.append(line.strip())
-        bare = re.sub(_STRING, '""', line)
+        bare = _QUOTED.sub(lambda m: m[2] or '""', line)
         depth += sum(map(bare.count, "([{")) - sum(map(bare.count, ")]}"))
         if depth < 0:
             raise PartdownError("unmatched closing bracket", path.name, number)

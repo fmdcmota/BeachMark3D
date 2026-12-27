@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .model import GROUND, Body, Mechanism, Origin, Value
+from .partdown.part import inside
 
 _TIMEOUT = 60  # s
 
@@ -21,8 +22,12 @@ _TIMEOUT = 60  # s
 def _part_file(body: Body, design_dir: Path) -> Path | None:
     # `source` is the part file, perhaps followed by ":line".
     for name in (re.sub(r":\d+$", "", body.source), f"{body.name}.part.txt", f"{body.name}.part"):
-        path = design_dir / name
-        if name and path.is_file():
+        # A full path is taken too, where it is spelled as one inside the design folder.
+        full = Path(name)
+        if full.is_absolute() and full.is_relative_to(design_dir.resolve()):
+            name = str(full.relative_to(design_dir.resolve()))
+        path = inside(design_dir, name)
+        if name and path and path.is_file():
             return path
     return None
 
