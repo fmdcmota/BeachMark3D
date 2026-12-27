@@ -12,7 +12,7 @@ import numpy as np
 
 from .checks.base import Context
 from .model import GROUND, Mechanism, Origin, Value
-from .results import Ranking
+from .results import NotAssessed, Ranking
 from .sampling import NameClash, Sampler
 
 
@@ -216,6 +216,7 @@ def analyse_mechanism(
         motion.notes.extend([*(notes or []), *warnings])
         ctx = Context(mech, motion, sampler, library)
         modes, missed = run_checks(ctx)
+        _say_open(mech, missed)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except NameClash as error:
@@ -277,6 +278,18 @@ def _other_down(ctx: Context, steps: int) -> str:
         f"Which way is down was not given and changes this: with weight along {way} instead "
         f"of -z, {then}. Give [gravity] if -z is not down."
     )
+
+
+def _say_open(mech: Mechanism, missed: list[NotAssessed]) -> None:
+    """A table without a type is not used, and the report says which and what to do."""
+    why = (
+        "its type is still open in the load case: take out the # in front of a guess to "
+        "agree, or choose one"
+    )
+    for i, found in enumerate(missed):
+        if found.where in mech.open_joints and found.title == "moving joint":
+            missed[i] = replace(found, reason=why)
+    missed += [NotAssessed(n, "bar checks", why, (f"[part.{n}].type",)) for n in mech.open_parts]
 
 
 def _without_mass(mech: Mechanism, loadcase: dict | Path) -> None:

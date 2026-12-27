@@ -110,3 +110,13 @@ def test_a_link_is_round_or_flat_not_both(tmp_path):
     design = pulled_bar(tmp_path)
     with pytest.raises(InputError, match="either d, or width and thickness"):
         run(tmp_path, design, PULL + 'd = "10 mm"\nwidth = "10 mm"\nthickness = "2 mm"\n')
+
+
+def test_a_type_left_open_in_a_draft_does_not_stop_the_run(tmp_path):
+    design = machine(tmp_path, "")
+    tables = '[joint.hub]\nd = "5 mm"\n[part.arm]\nfrom = "hub"\nwidth = "5 mm"\n'
+    found = run(tmp_path, design, SWEEP + tables)
+    open_ = {n["where"] for n in found["not_assessed"] if "type is still open" in n["reason"]}
+    assert open_ == {"hub", "arm"}
+    with pytest.raises(InputError, match="unknown key 'typ'"):
+        run(tmp_path, design, SWEEP + '[joint.hub]\ntyp = "plain_pin"\n')

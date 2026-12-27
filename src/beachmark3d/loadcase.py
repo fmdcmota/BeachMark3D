@@ -234,6 +234,13 @@ def _key(name: str) -> str:
     return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else f'"{name}"'
 
 
+def _any_key(kinds: dict, *more: str) -> list[str]:
+    """Every key that a table of some kind may hold, for one whose kind is not said."""
+    groups = ("sizes", "options", *more)
+    found = (key for spec in kinds.values() for group in groups for key in spec[group])
+    return ["type", *dict.fromkeys(found)]
+
+
 class _Reader:
     def __init__(self, mech: Mechanism):
         self.mech = mech
@@ -241,6 +248,8 @@ class _Reader:
         self.gaps: list[Gap] = []  # assumptions for the report
         self.load_names: list[tuple[str, str]] = []  # (where, name)
         self.checked: set[str] = set()  # joints the load case gives a table
+        self.open_joints: list[str] = []  # tables whose type is still to be chosen
+        self.open_parts: list[str] = []
 
     def error(self, where: str, text: str) -> None:
         self.errors.append(f"{where}: {text}")
@@ -703,9 +712,12 @@ class _Reader:
         t = self.table(raw, where)
         if not self.known(joint, self.mech.joints, where, "joint"):
             return None
+        if "type" not in t:  # a draft whose guess nobody has agreed to
+            self.keys(t, _any_key(INTERFACES, "roles"), where)
+            self.open_joints.append(joint)
+            return None
         kind = self.text(t, "type", where)
         if kind is None:
-            self.error(where, f"type is missing: choose one of {', '.join(INTERFACES)}")
             return None
         if not self.known(kind, INTERFACES, f"{where}.type", "interface type"):
             return None
@@ -824,6 +836,10 @@ class _Reader:
             return {}, None
         spec = MEMBERS.get(kind, {"sizes": {}, "options": {}})
         member_keys = ["from", "to", *spec["sizes"], *spec["options"]] if kind else []
+        if "type" not in t:  # as for a joint
+            member_keys = ["from", "to", *_any_key(MEMBERS)]
+            if t.keys() & set(member_keys):
+                self.open_parts.append(name)
         self.keys(t, ["type", "layers", "mass", "com", "inertia", "material", *member_keys], where)
 
         change: dict = {}
@@ -939,7 +955,8 @@ def apply(mech: Mechanism, source) -> Mechanism:
     mech.gaps.extend(r.gaps)
     if gravity is not None:
         mech.gravity, mech.down_given = gravity, True
-    mech.interfaces.update(interfaces)
+    mech.interfaces.update({n: i for n, i in interfaces.items() if i})
+    mech.open_joints, mech.open_parts = r.open_joints, r.open_parts
     mech.gears.update(gears)
     mech.contacts.update(contacts)
     for name, (change, member) in parts.items():

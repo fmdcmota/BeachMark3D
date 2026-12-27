@@ -161,7 +161,7 @@ def test_template(tmp_path):
     said = str(caught.value)
     for missing in ("joint is missing", "speed", "life is missing", "no load given"):
         assert missing in said
-    assert said.count("type is missing") == 4
+    assert "type is" not in said  # an open type leaves the joint unassessed
 
 
 def test_every_name_the_checks_read_is_accepted():

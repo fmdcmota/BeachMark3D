@@ -245,6 +245,9 @@ class Mechanism:
     down_given: bool = False  # which is otherwise assumed, and said so
     gaps: list[Gap] = field(default_factory=list)
     fits: list[tuple[str, str, str]] = field(default_factory=list)  # kind, body, body
+    # Joints and parts that the load case has a table for but has not given a type.
+    open_joints: list[str] = field(default_factory=list)
+    open_parts: list[str] = field(default_factory=list)
     source: str = ""
     schema: int = SCHEMA_VERSION
 
