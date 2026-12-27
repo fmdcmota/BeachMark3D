@@ -2,6 +2,7 @@
 
 import { joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
+import { nice } from "./text.js";
 import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
@@ -21,6 +22,7 @@ async function call(action, payload) {
   if (answer.ok) return answer;
   const error = new Error(answer.error ?? "Something went wrong.");
   error.problems = answer.problems ?? [];
+  error.field = answer.field;
   throw error;
 }
 
@@ -46,6 +48,7 @@ export function createApp() {
   let reading = null; // the read of the design that is under way
   let testing = null; // the job of the test that is under way
   const jobs = new Set(); // what the app is busy with, the newest last
+  const drawable = new Set(); // bodies that have been drawn since the design was opened
 
   const app = {
     state: {
@@ -54,6 +57,7 @@ export function createApp() {
       overlaps: [], standIn: false,
       draft: {}, // the load case as measured from the parts, or as the files give it
       typed: new Set(), // the paths of the load case that were typed or applied
+      refused: null, // {part, param, message} of a size that cannot be used
       stale: false, error: null, problems: [], view: { samples: 400, tab: "setup" },
     },
     solids,
@@ -171,6 +175,7 @@ export function createApp() {
       testing = null;
       solids.clear();
       drawn.clear();
+      drawable.clear();
       const draft = answer.draft ?? {};
       const kept = keep ? follow(app.state.loadcase, app.state.draft, draft, app.state.typed) : null;
       if (!keep) app.state.typed = new Set();
@@ -179,7 +184,7 @@ export function createApp() {
         loadcase: kept ?? loadcase ?? structuredClone(draft), draft,
         asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
         schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
-        error: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
+        error: null, refused: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
       });
       app.clock.set({ mode: "cycle", t: 0, life: 0, playing: false });
       app.emit("design", { fresh: true });
@@ -325,6 +330,7 @@ export function createApp() {
     app.state.error = error.message;
     app.state.errorIn = during;
     app.state.problems = error.problems ?? [];
+    if (error.field) app.state.refused = { ...error.field, message: error.message };
     app.emit("error", error);
   }
 
@@ -403,12 +409,16 @@ export function createApp() {
     Object.assign(state, {
       design: answer.design, schema: answer.schema, draft, loadcase,
       asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
-      error: null,
+      error: null, refused: null, problems: answer.problems ?? [],
     });
     await (drawing = draw(answer.design, true));
     app.emit("design", { fresh: false });
     if (followed) app.emit("loadcase");
     preview();
+    const lost = answer.design.bodies.find((b) => drawable.has(b.name) && !solids.has(b.name));
+    if (!lost) return;
+    const error = new Error(`The part ${nice(lost.name)} cannot be drawn with these sizes.`);
+    throw Object.assign(error, { field: { part: lost.name } });
   }
 
   const meshOf = (body, meshes = app.state.meshes) =>
@@ -433,6 +443,9 @@ export function createApp() {
         if (mesh) solids.set(body.name, fromMesh(mesh.positions, mesh.index));
         else if (body.shape) solids.set(body.name, build(body.shape));
         else solids.delete(body.name);
+        // A shape that a size has shrunk to nothing counts as not drawn.
+        if (solids.get(body.name)?.volume > 0) drawable.add(body.name);
+        else if (!mesh && drawable.has(body.name)) solids.delete(body.name);
       } catch (error) {
         solids.delete(body.name);
         body.shape_gaps = [...(body.shape_gaps ?? []), { what: error.message, effect: "the part is not drawn" }];

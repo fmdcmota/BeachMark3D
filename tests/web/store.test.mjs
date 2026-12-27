@@ -199,3 +199,24 @@ test("a good STL is drawn although another one fits no part", async () => {
   assert.ok(app.state.stale);
   assert.equal(app.solids.get("arm").watertight, false);
 });
+
+test("a part that a new size leaves undrawn is named, and not tested", async () => {
+  const app = await start();
+  app.setParam("arm", "width", "0 mm");
+  await app.run();
+  assert.equal(sent("run").length, 0);
+  assert.match(app.state.error, /arm/);
+  assert.equal(app.state.refused.part, "arm");
+  app.setParam("arm", "width", "4 mm");
+  await app.run();
+  assert.equal(sent("run").length, 1);
+  assert.equal(app.state.refused, null);
+});
+
+test("problems of an earlier test go when the design is read again", async () => {
+  const app = await start();
+  app.state.problems = ["[joint.pin].d: too big"];
+  app.setParam("arm", "width", "8 mm");
+  await wait(200);
+  assert.deepEqual(app.state.problems, []);
+});

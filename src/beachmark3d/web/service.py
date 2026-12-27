@@ -68,6 +68,8 @@ def handle(action: str, payload: dict) -> dict:
         return {"ok": True, **todo(payload)}
     except loadcases.LoadCaseError as error:
         return _refusal(str(error).split(":\n")[0], error.errors)
+    except SizeError as error:
+        return {**_refusal(str(error)), "field": error.field}
     except InputError as error:
         message = str(error)
         return _refusal(message.split(":\n")[0] if error.problems else message, error.problems)
@@ -81,6 +83,14 @@ def handle(action: str, payload: dict) -> dict:
             f"Something went wrong inside BeachMark3D ({type(error).__name__}). "
             "The details are in the window that runs it."
         )
+
+
+class SizeError(InputError):
+    """A size that no part can have. `field` says which one."""
+
+    def __init__(self, message: str, part: str, param: str):
+        super().__init__(message)
+        self.field = {"part": part, "param": param}
 
 
 def _refusal(message: str, problems: list[str] | None = None) -> dict:
@@ -207,8 +217,33 @@ def _design(payload: dict, shapes: bool = False):
     """(mechanism, folder, main, mains) for the files in `payload`."""
     files = _files(payload)
     main, mains = _main(files, payload.get("main"))
+    params = _params(payload)
     with _folder(files) as folder:
-        yield _read(folder, main, _params(payload), shapes), folder, main, mains
+        mech = _read(folder, main, params, shapes)
+        _check_sizes(mech, folder, main, params)
+        yield mech, folder, main, mains
+
+
+def _check_sizes(mech: Mechanism, folder: Path, main: str, params: dict) -> None:
+    """Refuse a changed size at or below zero where the design has one above it. Angles,
+    and sizes whose stated range reaches down to the value, are left alone."""
+    low = []
+    for use, changes in params.items():
+        body = mech.bodies.get(use)
+        for name in changes if body else ():
+            value = body.params.get(name)
+            if value is None or value.unit == "deg" or value.nominal > 0:
+                continue
+            label, least, _ = body.param_info.get(name, ("", None, None))
+            if least is None or least > 0 or value.nominal < least:
+                low.append((use, name, label or name))
+    if not low:
+        return
+    designed = partdown.read(folder / main, shapes=False).bodies
+    for use, name, label in low:
+        value = designed[use].params.get(name)
+        if value is not None and value.nominal > 0:
+            raise SizeError(f"{label} of {use.replace('_', ' ')} must be above zero", use, name)
 
 
 # The draft load case

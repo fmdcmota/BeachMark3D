@@ -248,6 +248,19 @@ def test_the_report_page_is_of_the_run_it_comes_with(sample):
     assert got["report"]["samples"] == 150 and "150" in page and len(page) < 500_000
 
 
+@pytest.mark.parametrize(
+    ("part", "param", "value"),
+    [("crank", "cheek", "-5 mm"), ("crank", "cheek", "0 mm"), ("rod", "width", "0 mm")],
+)
+def test_sizes_at_or_below_zero_are_refused(sample, part, param, value):
+    for action in ("open", "run"):
+        got = service.handle(
+            action, payload(sample, params={part: {param: value}}, loadcase=sample["loadcase"])
+        )
+        assert not got["ok"] and "must be above zero" in got["error"]
+        assert got["field"] == {"part": part, "param": param}
+
+
 def test_load_case_problems_are_listed(sample):
     bad = {"duty": {"life": "5"}, "drive": {"joint": "nope", "speed": "60 rpm"}}
     got = service.handle("run", payload(sample, loadcase=bad))
