@@ -80,11 +80,16 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._answer(status, {"ok": False, "error": why, "problems": []})
 
+    def _hosts(self) -> list[str]:
+        """The names this server goes by. A browser leaves out port 80."""
+        port = self.server.server_address[1]
+        ends = [f":{port}", ""] if port == 80 else [f":{port}"]
+        return [host + end for host in ("127.0.0.1", "localhost") for end in ends]
+
     def _ours(self) -> bool:
         """Whether the request names this server, which stops another site's page using a
         name of its own that points here."""
-        port = self.server.server_address[1]
-        if self.headers.get("Host", "").lower() in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        if self.headers.get("Host", "").lower() in self._hosts():
             return True
         self._refuse(403, "this app only answers on 127.0.0.1 and localhost")
         return False
@@ -104,8 +109,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._ours():
             return
         origin = self.headers.get("Origin")
-        port = self.server.server_address[1]
-        if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+        if origin and origin not in [f"http://{host}" for host in self._hosts()]:
             self._refuse(403, "requests from other sites are not answered")
             return
         path = urlsplit(self.path).path

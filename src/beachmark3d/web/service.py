@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import tempfile
+import tomllib
 import traceback
 import zipfile
 from contextlib import contextmanager
@@ -49,7 +50,11 @@ _MOST_FILES = 500
 _MOST_TEXT = 32 * 1024 * 1024  # characters, all files of one design
 _DESIGN_FILE = re.compile(r"\.(asm|part)(\.txt)?$|\.(json|toml)$", re.IGNORECASE)
 _ASSEMBLY = re.compile(r"\.asm(\.txt)?$", re.IGNORECASE)
-_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(10))}
+_RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+_RESERVED |= {f"{p}{i}" for p in ("COM", "LPT") for i in "0123456789¹²³"}
+_LOADCASE_KEYS = frozenset(
+    "drive duty load no_external_load gravity joint gear contact part".split()
+)
 
 
 def handle(action: str, payload: dict) -> dict:
@@ -95,7 +100,7 @@ def _safe(name) -> str:
     bad = bad or any(
         re.search(r'[<>:"|?*\x00-\x1f]', p)
         or p.rstrip(" .") != p
-        or p.split(".")[0].upper() in _RESERVED
+        or p.split(".")[0].rstrip(" ").upper() in _RESERVED
         for p in parts
     )
     if bad:
@@ -209,9 +214,21 @@ def _design(payload: dict, shapes: bool = False):
 # The draft load case
 
 
+def _is_loadcase(text: str) -> bool:
+    """Whether a .toml file is meant as a load case. One that cannot be read may be."""
+    try:
+        return not _LOADCASE_KEYS.isdisjoint(tomllib.loads(text.removeprefix("\ufeff")))
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return True
+
+
 def _given_loadcase(folder: Path, main: str) -> tuple[Path | None, str]:
     """The load case file among those given, or why none of several was taken."""
-    tomls = sorted(folder.rglob("*.toml"))
+    tomls = [
+        p
+        for p in sorted(folder.rglob("*.toml"))
+        if _is_loadcase(p.read_text(encoding="utf-8", errors="replace"))
+    ]
     if len(tomls) <= 1:
         return next(iter(tomls), None), ""
     beside = (folder / main).parent
@@ -314,7 +331,9 @@ def _move(payload: dict) -> dict:
     # Without a load case the gears are guessed, and guessing needs the shapes.
     files = payload.get("files")
     guess = not isinstance(data, dict) and isinstance(files, dict)
-    guess = guess and not any(str(n).lower().endswith(".toml") for n in files)
+    guess = guess and not any(
+        str(n).lower().endswith(".toml") and _is_loadcase(str(text)) for n, text in files.items()
+    )
     with _design(payload, shapes=guess) as (mech, folder, main, _):
         data = data if isinstance(data, dict) else _draft(mech, folder, main)[0]
         mech.gears.update(loadcases.gear_meshes(mech, data))
@@ -429,12 +448,13 @@ def _unpack(payload: dict) -> dict:
     files, total = {}, 0
     with archive:
         for entry in archive.infolist():
-            if entry.is_dir():
+            # Other files are passed over before their names are judged.
+            if entry.is_dir() or not _DESIGN_FILE.search(entry.filename):
+                continue
+            folders = entry.filename.replace("\\", "/").split("/")
+            if any(p not in (".", "..") and p.startswith((".", "__MACOSX")) for p in folders):
                 continue
             safe = _safe(entry.filename)
-            hidden = any(p.startswith((".", "__MACOSX")) for p in safe.split("/"))
-            if hidden or not _DESIGN_FILE.search(safe):
-                continue
             total += entry.file_size
             if total > _MOST_TEXT or len(files) >= _MOST_FILES:
                 raise InputError(f"{name} holds too much to be a design")

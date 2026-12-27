@@ -631,8 +631,9 @@ class _Reader:
             self.error(f"{where}.{key}", f"is not used for a {kind}; remove it")
         self.keys({k: v for k, v in t.items() if k not in unused}, accepted, where)
         ends = {self.mech.joints[joint].parent: "parent", self.mech.joints[joint].child: "child"}
-        if t.get("pin_fixed_to") in ends:  # a part's name is easier to get right
-            t = t | {"pin_fixed_to": ends[t["pin_fixed_to"]]}
+        fixed_to = t.get("pin_fixed_to")
+        if isinstance(fixed_to, str) and fixed_to in ends:  # a part's name is easier to get right
+            t = t | {"pin_fixed_to": ends[fixed_to]}
         options = self.options(t, spec["options"], where)
         return Interface(
             joint,
@@ -846,6 +847,9 @@ def apply(mech: Mechanism, source) -> Mechanism:
     mech.gears.update(gears)
     mech.contacts.update(contacts)
     for name, (change, member) in parts.items():
+        body = mech.bodies[name]
+        if change.get("material", body.material) != body.material:
+            body.params.pop("density", None)  # the design's density is the old material's
         for key, value in change.items():
             setattr(mech.bodies[name], key, value)
         if member:
