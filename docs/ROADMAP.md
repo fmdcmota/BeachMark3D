@@ -4,13 +4,13 @@
 
 The smallest release that another developer would find useful: point it at an assembly and a load case, and get a ranked list of failures with its assumptions.
 
-**In:** an app that draws the mechanism, moves it, asks for what the design does not say, and shows the likely failures on the parts. Partdown 2 and 3 joints, loop closures and gear facts. Plain pins, sliders, ball and roller bearings, spur gears, links, shafts, screws, lead screws, press fits and given cam contacts. Friction that depends on load. Text, JSON and HTML reports.
+**In:** an app in its own window that draws the mechanism, moves it, asks for what the design does not say, and shows the likely failures on the parts. Sizes can be changed, tested again and saved. Exploded and section views, pictures and short films. Eight example mechanisms, six of them on the start page. Partdown 2 and 3 joints, loop closures and gear facts. Plain pins, sliders, ball and roller bearings, spur gears (external and ring), links, shafts, screws, lead screws, press fits and given cam contacts. Friction that depends on load. Text, JSON and HTML reports.
 
 **Left out, and why:**
 
 | Left out | Why |
 |---|---|
-| Fillets, shells and lofts in the picture | Need a CAD kernel. They are listed as gaps, and an STL can stand in for the drawing of a part |
+| Shells, lofts and most fillets in the picture | Need a CAD kernel. They are listed as gaps, and an STL can stand in for the drawing of a part |
 | Wear and backlash that change the motion | The picture of the whole life is an illustration of the median estimate |
 | FEA | 3D Builds already tests single parts. The missing piece is the loads |
 | Impact, backlash and motors that slow under load | The motion is prescribed, so they need a different solver |
@@ -41,7 +41,7 @@ Each is meant to fit in one sitting.
    *Done when* 100 public parts are compared, and every difference above 1% is explained by a listed gap or fixed.
 2. **Place frames on simple faces and holes.** Resolve `axis(hole, at: face)` and `place(face, at: ...)` where the face belongs to a plain extrude.
    *Done when* the share of resolved joints rises on the public designs and no frame is off by more than 1 µm in a hand-made test part.
-3. **Weigh the parts on the command line too.** The app takes mass, centre and inertia from the drawn solids. `beachmark run` needs PartUp or typed values. Work them out for plain extrusions and turned shapes in Python.
+3. **Weigh the parts on the command line too.** The app takes mass, centre and inertia from the drawn solids. `beachmark run` needs PartUp, typed values or a setup saved in the app. Work them out for plain extrusions and turned shapes in Python.
    *Done when* five shapes match hand results to 0.1%, and any other shape is still reported as missing.
 4. **Export from build123d.** A script that turns a build123d assembly with joints into the neutral JSON.
    *Done when* a slider-crank drawn in build123d gives the same ranking as the sample.
