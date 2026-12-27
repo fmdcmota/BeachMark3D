@@ -13,7 +13,7 @@ import numpy as np
 
 from ..model import Member
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from .base import Context, default, goodman, overload_cycles
+from .base import Context, default, goodman, overload_cycles, stress_cycles
 
 POINTS = np.arange(36) * 2 * np.pi / 36  # round the surface of a round section
 TARGET = 1.5  # the nominal reserve that suggested sizes aim for
@@ -247,6 +247,27 @@ def _link_notes(ctx: Context, member: Member, loads: Sections) -> list[str]:
     return []
 
 
+def _surface(
+    ctx: Context, member: Member, material, ultimate: np.ndarray, keys: list[str]
+) -> tuple[np.ndarray | float, list[str]]:
+    """Marin surface factor of a metal part, (n,), and what to say about it."""
+    if material.kind != "metal":
+        return 1.0, []
+    notes = []
+    if ctx.prop(material, "E")[0] < 150e9:
+        notes.append("The surface factor is fitted to steels.")
+    a, b = FINISH[member.options.get("finish", "machined")]
+    ka = np.minimum(a * (ultimate / 1e6) ** b, 1.0)
+    if "finish" in member.options and "surface_factor" not in member.dims:
+        return ka, notes
+    keys.append(f"{member.body}.surface_factor")
+    why = (
+        f"the {member.kind} surface is taken as machined; set `finish` if it is ground or "
+        "hot rolled"
+    )
+    return ctx.optional(member, "surface_factor", default(float(ka[0]), "", why)), notes
+
+
 def link_yield(ctx: Context, member: Member) -> Mode:
     """Yielding of the link."""
     loads = section_loads(ctx, member)
@@ -293,16 +314,26 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
     material = _material(ctx, member)
     keys = list(loads.keys)
     sigma, tau = _section(ctx, member, loads, keys)
-    fatigue = _strength(ctx, material, "fatigue_1e6", keys)[:, None, None]
+    fatigue = _strength(ctx, material, "fatigue_1e6", keys)
     slope = _strength(ctx, material, "fatigue_slope", keys)[:, None, None]
-    ultimate = _strength(ctx, material, "ultimate", keys)[:, None, None]
+    ultimate = _strength(ctx, material, "ultimate", keys)
     factor = _layers(ctx, member, material, loads, keys)
+    surface, finish_notes = _surface(ctx, member, material, ultimate, keys)
     low, high = sigma.min(axis=1), sigma.max(axis=1)  # (n, k, p)
     weak = np.where(high > 0, factor[:, None, None], 1.0)
-    reserve, life = goodman(low, high, fatigue * weak, slope, ultimate * weak, ctx.cycles_wanted)
+    count = stress_cycles(np.moveaxis(sigma, 1, 0))  # (n, k, p)
+    reserve, life = goodman(
+        low,
+        high,
+        (fatigue * surface)[:, None, None] * weak,
+        slope,
+        ultimate[:, None, None] * weak,
+        ctx.cycles_wanted * count,
+    )
+    life = life / count
     worst = np.unravel_index(np.argmin(reserve[0]), reserve[0].shape)
     reserve, life = reserve.min(axis=(1, 2)), life.min(axis=(1, 2))
-    notes = loads.notes + _link_notes(ctx, member, loads)
+    notes = loads.notes + _link_notes(ctx, member, loads) + finish_notes
     if np.sqrt(3) * tau[0].max() > 0.3 * np.abs(sigma[0]).max():
         notes.append("Shear and torsion are not small here and the fatigue check leaves them out.")
     fixes = []
@@ -321,7 +352,7 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
         reserve,
         life,
         "Goodman on the normal stress at each outer point, Basquin line through the "
-        "strength at 1e6 cycles (Shigley ch. 6)",
+        "strength at 1e6 cycles, Marin surface factor for metals (Shigley ch. 6)",
         figures={
             "alternating stress": (float((high[0][worst] - low[0][worst]) / 2), "MPa"),
             "mean stress": (float((high[0][worst] + low[0][worst]) / 2), "MPa"),
@@ -394,14 +425,44 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
     )
 
 
+def _has_eyes(member: Member) -> bool:
+    return "eye_width" in member.dims and "edge" in member.dims
+
+
+def _eye_loads(ctx: Context, member: Member, loads: Sections, keys: list[str]):
+    """Per pinned end: pin diameter (n,), load on the eye and its sideways part, (n, T)."""
+    motion = ctx.motion
+    rot = motion.rot[member.body]
+    span = motion.joint_pos[member.end][0] - motion.joint_pos[member.start][0]
+    axis = rot @ (rot[0].T @ span / np.linalg.norm(span))  # (T, 3)
+    ends = []
+    for joint, outward in ((member.start, -1.0), (member.end, 1.0)):
+        if ctx.mech.joints[joint].kind == "fixed":
+            continue
+        iface = ctx.mech.interfaces.get(joint)
+        if iface is None:
+            raise MissingInput(f"the pin size at {joint} is not given", [f"{joint}.d"])
+        d = ctx.dim(iface, "d", "the pin diameter")
+        keys.append(f"{joint}.d")
+        force = loads.ends[joint]
+        pull = outward * np.einsum("ntj,tj->nt", force, axis)
+        side = np.linalg.norm(force - (outward * pull)[..., None] * axis, axis=-1)
+        # A push into the body of the link does not load the eye's ligaments.
+        ends.append((d, np.hypot(np.maximum(pull, 0), side), side))
+    if not ends:
+        raise MissingInput("neither end of the link has a pin", [f"{member.body}.eye_width"])
+    return ends
+
+
 def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     """Tearing of the eyes."""
-    if "eye_width" not in member.dims or "edge" not in member.dims:
+    if not _has_eyes(member):
         return NotAssessed(
             member.body,
-            f"the eyes of {member.body} tear",
-            "the eyes were not checked; give eye_width (width across the eye) and edge "
-            "(material between the hole and the end of the part)",
+            f"the eyes of {member.body} tear or crack",
+            "the eyes were not checked for tearing or for cracking from repeated load; give "
+            "eye_width (width across the eye) and edge (material between the hole and the "
+            "end of the part)",
             (f"{member.body}.eye_width", f"{member.body}.edge"),
         )
     loads = section_loads(ctx, member)
@@ -413,31 +474,14 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     strength = _strength(ctx, material, "yield_strength", keys)
     factor = _layers(ctx, member, material, loads, keys)
 
-    motion = ctx.motion
-    rot = motion.rot[member.body]
-    span = motion.joint_pos[member.end][0] - motion.joint_pos[member.start][0]
-    axis = rot @ (rot[0].T @ span / np.linalg.norm(span))  # (T, 3)
     worst = []  # per end: (reserve, net stress, tear stress, force, pin d)
-    for joint, outward in ((member.start, -1.0), (member.end, 1.0)):
-        if ctx.mech.joints[joint].kind == "fixed":
-            continue
-        iface = ctx.mech.interfaces.get(joint)
-        if iface is None:
-            raise MissingInput(f"the pin size at {joint} is not given", [f"{joint}.d"])
-        d = ctx.dim(iface, "d", "the pin diameter")
-        keys.append(f"{joint}.d")
-        force = loads.ends[joint]
-        pull = outward * np.einsum("ntj,tj->nt", force, axis)
-        side = force - (outward * pull)[..., None] * axis
-        # A push into the body of the link does not load the eye's ligaments.
-        load = np.hypot(np.maximum(pull, 0), np.linalg.norm(side, axis=-1)).max(axis=1)
+    for d, history, _ in _eye_loads(ctx, member, loads, keys):
+        load = history.max(axis=1)
         net = load / (np.maximum(width - d, 1e-9) * t)
         tear = load / (2 * edge * t)
         with np.errstate(divide="ignore"):
             reserve = strength * factor / np.maximum(net, np.sqrt(3) * tear)
         worst.append((reserve, net, tear, load, d))
-    if not worst:
-        raise MissingInput("neither end of the link has a pin", [f"{member.body}.eye_width"])
     reserve = np.min([w[0] for w in worst], axis=0)
     _, net, tear, load, d = min(worst, key=lambda w: w[0][0])
     fixes = []
@@ -472,10 +516,93 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     )
 
 
+def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
+    """Cracking of the eyes."""
+    if not _has_eyes(member):
+        return None  # link_eye lists the gap
+    loads = section_loads(ctx, member)
+    material = _material(ctx, member)
+    keys = list(loads.keys)
+    width = _size(ctx, member, "eye_width", keys)
+    t = _size(ctx, member, "thickness", keys)
+    fatigue = _strength(ctx, material, "fatigue_1e6", keys)
+    slope = _strength(ctx, material, "fatigue_slope", keys)
+    ultimate = _strength(ctx, material, "ultimate", keys)
+    factor = _layers(ctx, member, material, loads, keys)
+    keys.append(f"{member.body}.eye_stress_factor")
+    why = "stress concentration at a pin-loaded hole, times the net section stress"
+    kt = ctx.optional(member, "eye_stress_factor", default(3.5, "", why, 2.5, 5.0))
+
+    worst = []  # per end: (reserve, life, lowest stress, highest stress, pin d, sideways share)
+    for d, history, side in _eye_loads(ctx, member, loads, keys):
+        per_newton = kt / (np.maximum(width - d, 1e-9) * t)
+        low, high = history.min(axis=1) * per_newton, history.max(axis=1) * per_newton
+        count = stress_cycles(history.T)
+        reserve, life = goodman(
+            low, high, fatigue * factor, slope, ultimate * factor, ctx.cycles_wanted * count
+        )
+        share = side[0].max() / max(history[0].max(), 1e-30)
+        worst.append((reserve, life / count, low, high, d, share))
+    reserve = np.min([w[0] for w in worst], axis=0)
+    life = np.min([w[1] for w in worst], axis=0)
+    _, _, low, high, d, share = min(worst, key=lambda w: w[0][0])
+    notes = list(loads.notes)
+    if share > 0.3:
+        notes.append(
+            "The load on the eye is partly sideways. Only its size is followed, so a "
+            "sideways load that reverses is not counted as a swing."
+        )
+    fixes = []
+    if reserve[0] < TARGET:
+        now = member.dims["eye_width"].nominal
+        to = d[0] + (now - d[0]) * TARGET / reserve[0]
+        fixes = [_fix(member, "eye_width", now, to, "more material beside the hole")]
+        fixes += _layer_fix(member, factor)
+    return Mode(
+        f"{member.body}.eye_fatigue",
+        member.body,
+        member.body,
+        "fatigue",
+        f"an eye of {member.body} cracks from repeated load",
+        reserve,
+        life,
+        "net section stress F/((w-d)t) x stress concentration, Goodman on a Basquin line "
+        "through the strength at 1e6 cycles",
+        figures={
+            "alternating stress": (float((high[0] - low[0]) / 2), "MPa"),
+            "mean stress": (float((high[0] + low[0]) / 2), "MPa"),
+        },
+        limits=notes,
+        inputs=keys,
+        fixes=fixes,
+    )
+
+
 def _shaft_factor(ctx: Context, member: Member, keys: list[str]) -> np.ndarray:
     keys.append(f"{member.body}.stress_factor")
     why = "a modest step, groove or cross hole is assumed somewhere on the shaft"
     return ctx.optional(member, "stress_factor", default(1.5, "", why, 1.0, 2.5))
+
+
+def _shear_scale(ctx: Context, material, factor: np.ndarray, keys: list[str]) -> np.ndarray:
+    """What to multiply a shaft's torsion stress by, when its strength is scaled by `factor`.
+
+    Torsion shears planes along and across the axis alike, so a printed shaft has its
+    layers in full shear whichever way it was printed.
+    """
+    if not material.printed:
+        return np.ones_like(factor)
+    ratio = np.minimum(_strength(ctx, material, "layer_ratio", keys), 1.0)
+    return np.maximum(factor / ratio, 1.0)
+
+
+def _shear_notes(scale: np.ndarray, tau: np.ndarray) -> list[str]:
+    if scale[0] <= 1.001 or not np.any(tau[0]):
+        return []
+    return [
+        "Torsion shears the layers however the shaft is printed, so the torsion stress is "
+        "raised to allow for the weaker bond between them."
+    ]
 
 
 def de_goodman(sigma_a, sigma_m, tau_a, tau_m, kf, kfs):
@@ -510,7 +637,8 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
     kf = _shaft_factor(ctx, member, keys)[:, None, None]
     bending = 32 * np.hypot(loads.M2, loads.M3) / (np.pi * d**3)
     sigma = 4 * np.abs(loads.N) / (np.pi * d**2) + bending
-    tau = 16 * np.abs(loads.T) / (np.pi * d**3)
+    scale = _shear_scale(ctx, material, factor, keys)
+    tau = 16 * np.abs(loads.T) / (np.pi * d**3) * scale[:, None, None]
     stress = kf * np.sqrt(sigma**2 + 3 * tau**2)
     with np.errstate(divide="ignore"):
         reserve = strength * factor / stress.max(axis=(1, 2))
@@ -528,20 +656,10 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
             "yield strength": (float(strength[0]), "MPa"),
             "layer factor": (float(factor[0]), ""),
         },
-        limits=_shaft_notes(member, loads),
+        limits=_shaft_notes(member, loads) + _shear_notes(scale, loads.T),
         inputs=keys,
         fixes=_shaft_fix(member, reserve),
     )
-
-
-def _surface(ctx: Context, member: Member, ultimate: np.ndarray, keys: list[str]) -> np.ndarray:
-    a, b = FINISH[member.options.get("finish", "machined")]
-    ka = np.minimum(a * (ultimate / 1e6) ** b, 1.0)
-    if "finish" in member.options and "surface_factor" not in member.dims:
-        return ka
-    keys.append(f"{member.body}.surface_factor")
-    why = "the shaft surface is taken as machined; set `finish` if it is ground or hot rolled"
-    return ctx.optional(member, "surface_factor", default(float(ka[0]), "", why))
 
 
 def shaft_fatigue(ctx: Context, member: Member) -> Mode:
@@ -551,18 +669,15 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     keys = list(loads.keys)
     sigma, _ = _section(ctx, member, loads, keys)  # (n, T, k, p), turning with the shaft
     d = ctx.dim(member, "d", "the diameter")[:, None, None]
-    tau = 16 * loads.T / (np.pi * d**3)
     fatigue = _strength(ctx, material, "fatigue_1e6", keys)
     slope = _strength(ctx, material, "fatigue_slope", keys)[:, None, None]
     ultimate = _strength(ctx, material, "ultimate", keys)
     factor = _layers(ctx, member, material, loads, keys)
+    scale = _shear_scale(ctx, material, factor, keys)
+    tau = 16 * loads.T / (np.pi * d**3) * scale[:, None, None]
     kf = _shaft_factor(ctx, member, keys)[:, None, None]
-    notes = _shaft_notes(member, loads)
-    surface = 1.0
-    if material.kind == "metal":
-        surface = _surface(ctx, member, ultimate, keys)
-        if ctx.prop(material, "E")[0] < 150e9:
-            notes = notes + ["The surface factor is fitted to steels."]
+    surface, finish_notes = _surface(ctx, member, material, ultimate, keys)
+    notes = _shaft_notes(member, loads) + _shear_notes(scale, loads.T) + finish_notes
 
     high, low = sigma.max(axis=1), sigma.min(axis=1)  # (n, k, p)
     twist_high, twist_low = tau.max(axis=1)[..., None], tau.min(axis=1)[..., None]
@@ -574,18 +689,28 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
         kf,
         kf,
     )
-    # One stress cycle for each turn, or for each cycle of the mechanism if that is more.
+    # One stress cycle for each turn, or for each swing of the stress at a point on the
+    # shaft if that is more, as in a rocking shaft. A swing that is small beside that of
+    # the other stress is not counted.
     spins = [np.abs(ctx.motion.spin[j]).mean() for j in (member.start, member.end)]
-    turns = max(1.0, max(spins) * ctx.motion.period / (2 * np.pi))
+    turns = max(spins) * ctx.motion.period / (2 * np.pi)
+    bend = np.moveaxis(sigma, 1, 0)  # (T, n, k, p)
+    twist = np.moveaxis(tau, 1, 0)[..., None]
+    swing_bend, swing_twist = np.ptp(bend, axis=0), np.sqrt(3) * np.ptp(twist, axis=0)
+    count = np.maximum(
+        np.where(swing_bend >= swing_twist / 2, stress_cycles(bend), 1),
+        np.where(swing_twist >= swing_bend / 2, stress_cycles(twist), 1),
+    )
+    count = np.maximum(count, turns)  # (n, k, p)
     reserve, life = goodman(
         mean - alt,
         mean + alt,
         (fatigue * surface * factor)[:, None, None],
         slope,
         (ultimate * factor)[:, None, None],
-        ctx.cycles_wanted * turns,
+        ctx.cycles_wanted * count,
     )
-    life = life / turns
+    life = life / count
     worst = np.unravel_index(np.argmin(reserve[0]), reserve[0].shape)
     reserve, life = reserve.min(axis=(1, 2)), life.min(axis=(1, 2))
     fixes = _shaft_fix(member, reserve)
@@ -611,5 +736,5 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     )
 
 
-LINK = [link_yield, link_fatigue, link_buckling, link_eye]
+LINK = [link_yield, link_fatigue, link_buckling, link_eye, eye_fatigue]
 SHAFT = [shaft_yield, shaft_fatigue]

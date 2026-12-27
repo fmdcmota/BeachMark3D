@@ -8,10 +8,18 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..results import Mode, Suggestion
-from .base import Context, default, end_forces, goodman, overload_cycles
+from ..results import Mode, NotAssessed, Suggestion
+from .base import (
+    WARM_UP,
+    Context,
+    default,
+    end_forces,
+    goodman,
+    heating,
+    overload_cycles,
+    stress_cycles,
+)
 
-WARM_UP = 600.0  # s of running until a bush that overheats has got hot
 ROUND = np.linspace(0, 2 * np.pi, 72, endpoint=False)
 _ONE_END = (
     "It is not said how the pin is held. It is taken as held at one end only, the worse case."
@@ -98,27 +106,49 @@ def _limit_pressure(ctx: Context, material) -> tuple[np.ndarray, str]:
 
 def bush_pressure(ctx: Context, item) -> Mode:
     d, length, (top, low) = _pin(ctx, item)
-    _, bush_side, _ = _side(ctx, item)
-    (bush,) = _materials(ctx, item, "bush")
+    fixed, bush_side, _ = _side(ctx, item)
+    pin, bush = _materials(ctx, item, "pin", "bush")
     load = np.max([np.linalg.norm(w, axis=-1) for w in _edge(top, low)], axis=0).max(axis=1)
     p = load / (d * length)
     allowed, names = _limit_pressure(ctx, bush)
+    keys = [f"{bush.name}.{n}" for n in names]
+    side, title = bush_side, "bush is crushed by the pin"
+    # the two faces carry the same pressure, so the weaker one gives way
+    if {"pressure_limit", "yield_strength"} & pin.props.keys():
+        other, names = _limit_pressure(ctx, pin)
+        if other[0] < allowed[0]:
+            side, title = fixed, "pin is crushed by the bush"
+        allowed = np.minimum(allowed, other)
+        keys += [f"{pin.name}.{n}" for n in names if f"{pin.name}.{n}" not in keys]
     with np.errstate(divide="ignore"):
         reserve = allowed / p
     r, length0 = reserve[0], length[0]
     return Mode(
         f"{item.joint}.bush_pressure",
         item.joint,
-        _part(ctx, item.joint, bush_side),
+        _part(ctx, item.joint, side),
         "overload",
-        "bush is crushed by the pin",
+        title,
         reserve,
         overload_cycles(reserve),
         "Edge pressure F/(dL) + 6M/(dL^2), straight-line pressure along the pin",
         {"edge pressure": (p[0], "MPa"), "allowed pressure": (allowed[0], "MPa")},
         [],
-        _keys(item, "d", "length") + [f"{bush.name}.{n}" for n in names],
+        _keys(item, "d", "length") + keys,
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "spreads the load"),
+    )
+
+
+def pin_thrust(ctx: Context, item) -> NotAssessed | None:
+    reaction = ctx.motion.reaction[item.joint][0]
+    thrust = np.abs(reaction[:, 2]).max()
+    if thrust <= max(0.05 * np.linalg.norm(reaction[:, :2], axis=-1).max(), 0.1):
+        return None
+    return NotAssessed(
+        item.joint,
+        "the faces that take the thrust",
+        f"Up to {thrust:.3g} N of thrust acts along the pin. The pressure, wear and heat "
+        "on the faces that take it are not worked out",
     )
 
 
@@ -218,13 +248,13 @@ def pin_fatigue(ctx: Context, item) -> Mode:
     points = ROUND[::2]  # 36 points round the pin
     along = force @ np.stack([np.cos(points), np.sin(points)])  # (n, T, 36)
     scale = (32 * arm / (np.pi * d**3))[:, None]
-    # one stress cycle per mechanism cycle, or per turn if the joint turns more often
+    # a point sees as many stress cycles as its stress swings, and at least one per turn
     turns = max(1.0, np.abs(ctx.motion.spin[item.joint]).mean() * ctx.motion.period / (2 * np.pi))
-    wanted = ctx.cycles_wanted * turns
+    count = np.maximum(stress_cycles(np.moveaxis(along, 1, 0)), turns)  # (n, 36)
+    wanted = ctx.cycles_wanted * count
     strength = [ctx.prop(pin, n)[:, None] for n in ("fatigue_1e6", "fatigue_slope", "ultimate")]
     reserve, life = goodman(along.min(axis=1) * scale, along.max(axis=1) * scale, *strength, wanted)
-    life = np.where((reserve < 1) & (life >= wanted), 0.0, life)  # above ultimate
-    reserve, life = reserve.min(axis=1), life.min(axis=1) / turns
+    reserve, life = reserve.min(axis=1), (life / count).min(axis=1)
     amplitude = (np.ptp(along[0], axis=0) / 2).max() * scale[0, 0]
     r, d0 = reserve[0], d[0]
     return Mode(
@@ -263,10 +293,16 @@ def _worn(ctx: Context, limit: np.ndarray, depth: np.ndarray):
     return cycles / ctx.cycles_wanted, cycles
 
 
-def bush_wear(ctx: Context, item) -> Mode:
-    d, length, (top, low) = _pin(ctx, item)
-    _, bush_side, assumed = _side(ctx, item)
+def _wear(ctx: Context, item, worn_name: str) -> Mode | None:
+    """Wear of the bush or of the pin, whichever `worn_name` says."""
     pin, bush = _materials(ctx, item, "pin", "bush")
+    surface, mate = (bush, pin) if worn_name == "bush" else (pin, bush)
+    # The wear rate of a pair belongs to the softer side: the plastic, if only one is.
+    if mate.kind == "polymer" and surface.kind != "polymer":
+        return None
+    d, length, (top, low) = _pin(ctx, item)
+    fixed, bush_side, assumed = _side(ctx, item)
+    side = bush_side if worn_name == "bush" else fixed
     k, rate = ctx.wear_rate(item, pin.name, bush.name)
     d_nom = item.dims["d"].nominal
     limit = _wear_limit(
@@ -275,23 +311,24 @@ def bush_wear(ctx: Context, item) -> Mode:
         0.1 * d_nom,
         0.05 * d_nom,
         0.15 * d_nom,
-        "bush counts as worn out at a depth of 0.1 x pin diameter (0.05 to 0.15)",
+        "a pin joint counts as worn out at a depth of 0.1 x pin diameter (0.05 to 0.15)",
     )
-    force = _seen_from(ctx, item.joint, bush_side, _equivalent(top, low))
+    # in the worn part's own axes: a load that is still there wears one spot
+    force = _seen_from(ctx, item.joint, side, _equivalent(top, low))
     speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2  # (n, T)
     dt = ctx.motion.period / speed.shape[1]
-    # Archard with a cosine pressure over half the bore, peak p0 = 4F/(pi d L)
+    # Archard with a cosine pressure over half the circle, peak p0 = 4F/(pi d L)
     pressed = np.maximum(force @ np.stack([np.cos(ROUND), np.sin(ROUND)]), 0)  # (n, T, 72)
     worn = np.einsum("ntp,nt->np", pressed, speed) * dt
     depth = k * 4 / (np.pi * d * length) * worn.max(axis=1)
     reserve, cycles = _worn(ctx, limit, depth)
     r, length0 = reserve[0], length[0]
     return Mode(
-        f"{item.joint}.bush_wear",
+        f"{item.joint}.{worn_name}_wear",
         item.joint,
-        _part(ctx, item.joint, bush_side),
+        _part(ctx, item.joint, side),
         "wear",
-        "bush wears past its limit",
+        f"{worn_name} wears past its limit",
         reserve,
         cycles,
         "Archard depth = k x sum of p x sliding distance, p = 4F/(pi d L) cos(angle)",
@@ -302,20 +339,32 @@ def bush_wear(ctx: Context, item) -> Mode:
     )
 
 
-def _temperature(ctx: Context, item, power: np.ndarray, area: np.ndarray, part, material):
-    """Reserve, cycles and figures for friction power leaving through `area`."""
+def bush_wear(ctx: Context, item) -> Mode | None:
+    return _wear(ctx, item, "bush")
+
+
+def pin_wear(ctx: Context, item) -> Mode | None:
+    return _wear(ctx, item, "pin")
+
+
+def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materials):
+    """Reserve, cycles and figures for friction power leaving through a thermal resistance.
+
+    `resistance(h)` is in K/W, (n,). The lowest service temperature of `materials` counts.
+    """
     h = ctx.optional(
         item,
         "h",
         default(10.0, "W/m2K", "cooling by still to gently moving open air", 5.0, 25.0),
     )
     ambient = ctx.sampler.draw("duty.ambient", ctx.mech.duty.ambient)
-    hot = ctx.prop(material, "max_temp")
-    rise = power / (h * area)
-    with np.errstate(divide="ignore"):
-        reserve = np.maximum(hot - ambient, 0) / rise
-    warm = min(WARM_UP / ctx.motion.period, 0.99 * ctx.cycles_wanted)
-    cycles = np.where(reserve < 1, warm, np.inf)
+    # materials without a limit are left out; if none has one, the first is reported
+    rated = {m.name: m for m in materials if "max_temp" in m.props} or {
+        materials[0].name: materials[0]
+    }
+    hot = np.min([ctx.prop(m, "max_temp") for m in rated.values()], axis=0)
+    rise = power * resistance(h)
+    reserve, cycles = heating(ctx, np.maximum(hot - ambient, 0), rise)
     figures = {
         "friction power": (power[0], "W"),
         "temperature rise": (rise[0], "K rise"),
@@ -326,7 +375,7 @@ def _temperature(ctx: Context, item, power: np.ndarray, area: np.ndarray, part, 
         "An enclosed joint runs hotter.",
     ]
     if reserve[0] < 1:
-        notes.append(f"It takes about {WARM_UP / 60:.0f} minutes of running to heat up.")
+        notes.append(f"It takes about {WARM_UP / 60:.0f} minutes of running to get fully hot.")
     return Mode(
         f"{item.joint}.overheating",
         item.joint,
@@ -335,37 +384,94 @@ def _temperature(ctx: Context, item, power: np.ndarray, area: np.ndarray, part, 
         "bearing surface overheats",
         reserve,
         cycles,
-        "Temperature rise = mean friction power / (h x housing area)",
+        "Temperature rise = mean friction power x thermal resistance, "
+        "conduction through the plastic or bush wall and then convection",
         figures,
         notes,
-        [f"{material.name}.max_temp", f"{item.joint}.h", "duty.ambient"],
+        [*(f"{name}.max_temp" for name in rated), f"{item.joint}.h", "duty.ambient"],
     )
+
+
+def _longer(joint: str, role: str, now: float, conductance, needed, reserve: float) -> list:
+    """A longer bearing that reaches `needed` W/K, found by bisection up to 5 times `now`."""
+    if reserve >= 1.5:
+        return []
+    low, high = now, 5 * now
+    if conductance(high) < needed:
+        why = "A longer one is not enough: use a material that conducts heat better, or grease."
+        return [Suggestion(f"{joint}.{role}", "replace", None, None, "", why)]
+    for _ in range(40):
+        mid = (low + high) / 2
+        low, high = (mid, high) if conductance(mid) < needed else (low, mid)
+    return _bigger(joint, "length", now, high, reserve, "more area to cool")
+
+
+def _holder(ctx: Context, item, side: str, bush):
+    """The material that conducts the pin's heat away, and what was assumed."""
+    body = ctx.mech.bodies.get(_part(ctx, item.joint, side))
+    found = ctx.library.get(body.material) if body and body.material else None
+    if found:
+        return found, []
+    note = (
+        "The material of the part that holds the pin is not known. "
+        "It is taken to conduct heat like the bush."
+    )
+    return bush, [note]
 
 
 def overheating(ctx: Context, item) -> Mode:
     d, length, (top, low) = _pin(ctx, item)
-    _, bush_side, _ = _side(ctx, item)
+    fixed, bush_side, _ = _side(ctx, item)
     pin, bush = _materials(ctx, item, "pin", "bush")
     mu, friction = ctx.friction(item, pin.name, bush.name)
     normal = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
     speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2
     # The solver's friction: the force acts on the friction circle.
     power = mu / np.sqrt(1 + mu**2) * (normal * speed).mean(axis=1)
-    # Housing: a cylinder of diameter 3d round the pin. Curved face 3 pi d L, plus two end
-    # rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each. A metal pin also carries heat into the
-    # parts that hold it, so their length counts too.
-    warm = length
-    sides = []
-    if pin.kind == "metal":
-        warm = length + _held(ctx, item) * (2 if item.options.get("support") == "double" else 1)
-        sides = _keys(item, "side")
-    area = 3 * np.pi * d * warm + 4 * np.pi * d**2
-    mode = _temperature(ctx, item, power, area, _part(ctx, item.joint, bush_side), bush)
-    mode.inputs += [*_keys(item, "d", "length"), *sides, friction]
-    r, length0 = mode.reserve[0], length[0]
+    # Housing: a cylinder of diameter 3d. Each path is conduction through its wall,
+    # ln(3)/(2 pi k L), then convection from the curved face 3 pi d L and from end
+    # rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each.
+    k = ctx.prop(bush, "conductivity")
+    inputs = [*_keys(item, "d", "length"), friction, f"{bush.name}.conductivity"]
+    metal = pin.kind == "metal"
+    ends = (2 if metal else 4) * np.pi * d**2
+    notes, pin_side = [], None
+    if metal:
+        # A metal pin also takes heat to the parts that hold it. The drop along the
+        # pin itself is neglected. No heat is taken to leave through a plastic pin.
+        holder, notes = _holder(ctx, item, fixed, bush)
+        k_held = ctx.prop(holder, "conductivity")
+        held = _held(ctx, item) * (2 if item.options.get("support") == "double" else 1)
+        inputs += [*_keys(item, "side"), f"{holder.name}.conductivity"]
+
+        def pin_side(h):
+            area = 3 * np.pi * d * held + 2 * np.pi * d**2
+            return np.log(3) / (2 * np.pi * k_held * held) + 1 / (h * area)
+
+    def bush_path(h, span):
+        area = 3 * np.pi * d * span + ends
+        return np.log(3) / (2 * np.pi * k * span) + 1 / (h * area)
+
+    def resistance(h):
+        through = 1 / bush_path(h, length)
+        return 1 / (through + 1 / pin_side(h) if pin_side else through)
+
+    part = _part(ctx, item.joint, bush_side)
+    mode = _temperature(ctx, item, power, resistance, part, (bush, pin))
+    mode.inputs += list(dict.fromkeys(inputs))
+    mode.limits += notes
+    r = mode.reserve[0]
     if r > 0:
-        longer = length0 + area[0] * (1.5 / r - 1) / (3 * np.pi * d[0])
-        mode.fixes = _bigger(item.joint, "length", length0, longer, r, "more area to cool")
+        h = ctx.sampler.records[f"{item.joint}.h"].samples
+        other = 1 / pin_side(h)[0] if pin_side else 0.0
+        mode.fixes = _longer(
+            item.joint,
+            "bush",
+            length[0],
+            lambda span: 1 / bush_path(h, span)[0] + other,
+            1.5 / (r * resistance(h)[0]),
+            r,
+        )
     return mode
 
 
@@ -376,9 +482,14 @@ def pv(ctx: Context, item) -> Mode:
     force = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
     speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2
     value = (force * speed).mean(axis=1) / (d * length)
-    with np.errstate(divide="ignore"):
-        reserve = ctx.prop(bush, "pv_limit") / value
-    warm = min(WARM_UP / ctx.motion.period, 0.99 * ctx.cycles_wanted)
+    notes = []
+    rated, peak = bush.props.get("speed_limit"), speed[0].max()
+    if rated and peak > rated.nominal:
+        notes = [
+            f"The rubbing speed reaches {peak:.3g} m/s, above the {rated.nominal:.3g} m/s "
+            f"limit for {bush.name}."
+        ]
+    reserve, cycles = heating(ctx, ctx.prop(bush, "pv_limit"), value)
     r, length0 = reserve[0], length[0]
     return Mode(
         f"{item.joint}.pv",
@@ -387,10 +498,10 @@ def pv(ctx: Context, item) -> Mode:
         "heat",
         "bush is past its pressure x speed rating",
         reserve,
-        np.where(reserve < 1, warm, np.inf),
+        cycles,
         "Cycle mean of F/(dL) x sliding speed against the material's PV limit",
         {"PV": (value[0], "MPa m/s")},
-        [],
+        notes,
         _keys(item, "d", "length") + [f"{bush.name}.pv_limit"],
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "lowers the pressure"),
     )
@@ -475,15 +586,40 @@ def slider_heat(ctx: Context, item) -> Mode:
     power = mu * (normal * np.abs(ctx.motion.slip[item.joint])).mean(axis=1)
     # runner: a square sleeve of side 2w and length L round a rail of side w. Four
     # outer faces 8 w L, plus two ends of (2w)^2 - w^2 = 3 w^2 each.
-    area = 8 * width * length + 6 * width**2
-    mode = _temperature(ctx, item, power, area, _part(ctx, item.joint, "child"), runner)
-    mode.inputs += [*_keys(item, "width", "length"), friction]
-    r, length0 = mode.reserve[0], length[0]
+    # The wall is w/2 thick and its mid-line is a square of side 1.5 w, 6 w round:
+    # R = (w/2) / (k 6 w L) = 1 / (12 k L), then convection from the outside.
+    k = ctx.prop(runner, "conductivity")
+
+    def path(h, span):
+        area = 8 * width * span + 6 * width**2
+        return 1 / (12 * k * span) + 1 / (h * area)
+
+    part = _part(ctx, item.joint, "child")
+    mode = _temperature(ctx, item, power, lambda h: path(h, length), part, (runner, rail))
+    mode.inputs += [*_keys(item, "width", "length"), friction, f"{runner.name}.conductivity"]
+    r = mode.reserve[0]
     if r > 0:
-        longer = length0 + area[0] * (1.5 / r - 1) / (8 * width[0])
-        mode.fixes = _bigger(item.joint, "length", length0, longer, r, "more area to cool")
+        h = ctx.sampler.records[f"{item.joint}.h"].samples
+        mode.fixes = _longer(
+            item.joint,
+            "runner",
+            length[0],
+            lambda span: 1 / path(h, span)[0],
+            1.5 / (r * path(h, length)[0]),
+            r,
+        )
     return mode
 
 
-PLAIN_PIN = [bush_pressure, pin_shear, pin_bending, pin_fatigue, bush_wear, overheating, pv]
+PLAIN_PIN = [
+    bush_pressure,
+    pin_shear,
+    pin_bending,
+    pin_fatigue,
+    bush_wear,
+    pin_wear,
+    pin_thrust,
+    overheating,
+    pv,
+]
 SLIDER = [slider_pressure, slider_wear, slider_heat]

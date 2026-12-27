@@ -1,16 +1,18 @@
 import numpy as np
 import pytest
-from fakes import Library, context, exact, steady, steel
+from fakes import Library, context, exact, plastic, steady, steel
 
 from beachmark3d.checks.base import goodman
 from beachmark3d.checks.member import (
     de_goodman,
+    eye_fatigue,
     link_buckling,
     link_eye,
     link_fatigue,
     link_yield,
     section_loads,
     shaft_fatigue,
+    shaft_yield,
 )
 from beachmark3d.model import Interface, Joint, Member
 from beachmark3d.results import Applied, MissingInput, NotAssessed
@@ -20,13 +22,22 @@ LENGTH = 0.1
 ALONG_X = np.array([[0.0, 0, 1], [1, 0, 0], [0, 1, 0]])
 
 
-def bar(at_start, at_end, *, material="steel", length=LENGTH, dims=None, library=None, rot=None):
+def bar(
+    at_start,
+    at_end,
+    *,
+    material="steel",
+    length=LENGTH,
+    dims=None,
+    library=None,
+    rot=None,
+    steps=72,
+):
     """`arm` from joint `a` (arm is the child) to joint `b` (arm is the parent).
 
     `at_start` and `at_end` are wrenches on the arm in world axes.
     """
-    motion = steady("a", np.zeros(6))
-    steps = len(motion.time)
+    motion = steady("a", np.zeros(6), steps=steps)
     turn = np.broadcast_to(np.eye(3), (steps, 3, 3)) if rot is None else rot
     motion.rot["arm"] = turn.copy()
     motion.pos["arm"] = np.zeros((steps, 3))
@@ -112,13 +123,13 @@ def test_eye():
     assert mode.reserve[0] == pytest.approx(350 / (np.sqrt(3) * 100 / 3))
 
 
-def test_shaft_with_a_central_load_fixed_in_space():
-    steps, d, force = 72, 0.01, 200.0
-    angle = np.arange(steps) * 2 * np.pi / steps
+def central_load(angle, d=0.01, force=200.0):
+    """A shaft turned through `angle` (T,) about its axis, under a load fixed in space."""
+    steps = len(angle)
     c, s, o, i = np.cos(angle), np.sin(angle), np.zeros(steps), np.ones(steps)
     turning = np.stack([i, o, o, o, c, -s, o, s, c], -1).reshape(steps, 3, 3)
     held = [0, 0, force / 2, 0, 0, 0]
-    ctx, member = bar(held, held, dims={"d": d}, rot=turning)
+    ctx, member = bar(held, held, dims={"d": d}, rot=turning, steps=steps)
     for joint in "ab":
         ctx.motion.joint_rot[joint] = np.tile(ALONG_X, (steps, 1, 1))
         sense = 1 if joint == "a" else -1
@@ -129,6 +140,12 @@ def test_shaft_with_a_central_load_fixed_in_space():
     ctx.motion.applied["arm"] = [Applied("weight", (), middle, push, np.zeros_like(push))]
     member.kind = "shaft"
     member.dims["stress_factor"] = exact(1.0)
+    return ctx, member
+
+
+def test_shaft_with_a_central_load_fixed_in_space():
+    steps, d, force = 72, 0.01, 200.0
+    ctx, member = central_load(np.arange(steps) * 2 * np.pi / steps, d, force)
     member.options["finish"] = "ground"
     mode = shaft_fatigue(ctx, member)
     alternating = 32 * (force * LENGTH / 4) / (np.pi * d**3)
@@ -155,3 +172,123 @@ def test_de_goodman_published_example():
     alt, mean = de_goodman(sigma, 0.0, 0.0, tau, 1.58, 1.39)
     reserve, _ = goodman(mean - alt, mean + alt, 29.3 * ksi, 10.0, 105 * ksi, 1e6)
     assert reserve == pytest.approx(1.622, abs=2e-3)
+
+
+def pulsed(repeats, peak):
+    """A link pulled from nothing to `peak` and back, `repeats` times in each cycle."""
+    steps = 72 * repeats
+    ctx, member = axial(peak, steps=steps)
+    share = (1 - np.cos(2 * np.pi * repeats * np.arange(steps) / steps)) / 2
+    for joint in "ab":
+        ctx.motion.reaction[joint] = ctx.motion.reaction[joint] * share[None, :, None]
+    ctx.motion.period = float(repeats)  # each swing still takes 1 s
+    return ctx, member
+
+
+@pytest.mark.parametrize("repeats", [1, 20])
+def test_link_fatigue_counts_every_swing(repeats):
+    mode = link_fatigue(*pulsed(repeats, 4500.0))
+    # 0 to 90 MPa: 45 alternating on 45 mean. Machined surface on 450 MPa steel.
+    ka = 4.51 * 450**-0.265
+    swings = 1e6 * (220 * ka * (1 - 45 / 450) / 45) ** 10
+    assert mode.cycles[0] * repeats == pytest.approx(swings)  # each swing takes 1 s
+    assert mode.reserve[0] == pytest.approx(1 / (45 / (220 * ka) + 45 / 450))
+
+
+def test_rocking_shaft_counts_every_swing():
+    def rocked(repeats):
+        steps = 72 * repeats
+        phase = 2 * np.pi * repeats * np.arange(steps) / steps
+        ctx, member = central_load(np.pi / 4 * np.sin(phase))
+        ctx.motion.period = float(repeats)
+        ctx.motion.spin["a"] = np.pi / 4 * 2 * np.pi * np.cos(phase)
+        return shaft_fatigue(ctx, member)
+
+    once, often = rocked(1), rocked(20)
+    assert often.cycles[0] * 20 == pytest.approx(once.cycles[0])
+    assert often.reserve[0] == pytest.approx(once.reserve[0])
+
+
+def test_link_surface_finish():
+    ctx, member = bar([0] * 6, [0] * 6)
+    wave = np.cos(ctx.motion.drive + 2 * np.pi * ctx.motion.time)[None, :, None]
+    for joint in "ab":
+        ctx.motion.reaction[joint] = np.tile([-1000.0, 0, 0, 0, 0, 0], (1, 72, 1)) * wave
+    mode = link_fatigue(ctx, member)
+    # Reversed 20 MPa, machined.
+    assert mode.reserve[0] == pytest.approx(220 * 4.51 * 450**-0.265 / 20)
+    assert "arm.surface_factor" in mode.inputs
+    member.options["finish"] = "ground"
+    assert link_fatigue(ctx, member).reserve[0] == pytest.approx(220 * 1.58 * 450**-0.085 / 20)
+
+
+def eyes(ctx, member):
+    member.dims |= {"eye_width": exact(0.012, "mm"), "edge": exact(0.003, "mm")}
+    for joint in "ab":
+        ctx.mech.interfaces[joint] = Interface(joint, "plain_pin", {"d": exact(0.006, "mm")})
+
+
+@pytest.mark.parametrize("repeats", [1, 20])
+def test_eye_fatigue(repeats):
+    ctx, member = pulsed(repeats, 1000.0)
+    assert eye_fatigue(ctx, member) is None  # link_eye lists the gap
+    assert "crack" in link_eye(ctx, member).reason
+    eyes(ctx, member)
+    mode = eye_fatigue(ctx, member)
+    # 1000 N on 6 x 5 mm is 33.3 MPa; 3.5 times that, from nothing to the peak.
+    half = 3.5 * 1000 / 30 / 2
+    assert mode.id == "arm.eye_fatigue"
+    assert mode.reserve[0] == pytest.approx(1 / (half / 220 + half / 450))
+    swings = 1e6 * (220 * (1 - half / 450) / half) ** 10
+    assert mode.cycles[0] * repeats == pytest.approx(swings)
+
+
+def test_eye_fatigue_ignores_a_push():
+    ctx, member = axial(-1000.0)
+    eyes(ctx, member)
+    assert eye_fatigue(ctx, member).reserve[0] > 1e6
+
+
+@pytest.mark.parametrize("build", [[1, 0, 0], [0, 0, 1], None])
+def test_printed_shaft_in_torsion(build):
+    pla = plastic(layer_ratio=0.33)
+    twist = [0, 0, 0, 1.0, 0, 0]
+    ctx, member = bar(
+        twist, [-x for x in twist], material="plastic", dims={"d": 0.01}, library=Library(pla)
+    )
+    member.kind = "shaft"
+    member.dims["stress_factor"] = exact(1.0)
+    if build:
+        ctx.mech.bodies["arm"].build_dir = np.array(build, float)
+    tau = 16 * 1.0 / (np.pi * 0.01**3) / 1e6  # 5.09 MPa
+    # The layers carry the whole shear whichever way the shaft was printed.
+    assert shaft_yield(ctx, member).reserve[0] == pytest.approx(
+        0.33 * 40 / np.sqrt(3) / (tau * 1.0), rel=1e-6
+    )
+    # Steady torque: Goodman leaves only the mean against the ultimate strength.
+    assert shaft_fatigue(ctx, member).reserve[0] == pytest.approx(
+        0.33 * 50 / (np.sqrt(3) * tau), rel=1e-6
+    )
+
+
+def test_fatigue_reserve_and_life_agree():
+    rng = np.random.default_rng(3)
+    failed = 0
+    for _ in range(300):
+        pull = rng.uniform(-30e3, 30e3)
+        swing = rng.uniform(0, 30e3)
+        ctx, member = axial(1.0, steps=24)
+        wave = pull + swing * np.sin(2 * np.pi * np.arange(24) / 24)
+        for joint in "ab":
+            ctx.motion.reaction[joint] = ctx.motion.reaction[joint] * wave[None, :, None]
+        ctx.mech.duty.life = exact(10 ** rng.uniform(0, 8), "h")
+        eyes(ctx, member)
+        shaft = Member("arm", "shaft", "a", "b", {"d": exact(rng.uniform(0.005, 0.02), "mm")})
+        for mode in (
+            link_fatigue(ctx, member),
+            eye_fatigue(ctx, member),
+            shaft_fatigue(ctx, shaft),
+        ):
+            assert (mode.reserve[0] < 1) == (mode.cycles[0] < ctx.cycles_wanted)
+            failed += mode.reserve[0] < 1
+    assert 100 < failed < 800  # both sides of the limit were tried

@@ -2,8 +2,10 @@
 
 import numpy as np
 import pytest
+from fakes import context, spread, steady
 
-from beachmark3d.checks.base import goodman, stress_cycles
+from beachmark3d.checks.base import goodman, heating, stress_cycles
+from beachmark3d.sampling import NameClash, Sampler
 
 
 def test_life_and_reserve_agree_on_either_side_of_the_strength():
@@ -32,3 +34,23 @@ def test_stress_cycles_in_one_cycle_of_the_mechanism():
         axis=1,
     )
     assert stress_cycles(history).tolist() == [1, 20, 5, 1, 1]
+
+
+def test_a_short_run_can_end_before_it_gets_hot():
+    # 95% of the way in 600 s is a time constant of 200 s. 50 K against 25 K allowed gets there
+    # after 200 ln 2 = 138.6 s. A run of 100 s reaches 50 (1 - exp(-0.5)) = 19.67 K.
+    final = np.array([50.0, 20.0, 0.0])
+    reserve, cycles = heating(context(steady("j", [0] * 6), samples=2, life=1e6), 25.0, final)
+    assert reserve == pytest.approx([0.5, 1.25, np.inf])
+    assert cycles == pytest.approx([138.63, np.inf, np.inf], rel=1e-4)
+    reserve, cycles = heating(context(steady("j", [0] * 6), samples=2, life=100.0), 25.0, final)
+    assert reserve[0] == pytest.approx(25 / 19.67, rel=1e-3)
+    assert cycles[0] == pytest.approx(138.63, rel=1e-4)  # after the end
+
+
+def test_two_inputs_cannot_share_a_name():
+    sampler = Sampler(10)
+    first = sampler.draw("arm.width", spread(1.0, 0.9, 1.1))
+    assert sampler.draw("arm.width", spread(1.0, 0.9, 1.1)) is first
+    with pytest.raises(NameClash, match=r"arm\.width"):
+        sampler.draw("arm.width", spread(2.0, 1.9, 2.1))

@@ -10,9 +10,11 @@ from beachmark3d.checks.fastener import (
     press_split,
     screw_backdrive,
     screw_bending,
+    screw_core,
     screw_fatigue,
     screw_loosening,
     screw_overload,
+    screw_shear_fatigue,
     screw_strip,
     thread_pressure,
     thread_wear,
@@ -51,8 +53,12 @@ def test_screw_shear_preload_and_pull():
     item = screw(d=0.010, length=0.010, preload=10000, count=2, pitch=0.0015)
     ctx = ctx_for(item, [4000, 0, 6000, 0, 0, 0])
     k = screw_overload(ctx, item).reserve[0]
-    # At reserve: (10000 + 3000 k)^2 + 3 (2000 k)^2 = (350e6 * 57.99e-6)^2.
-    assert np.hypot(10000 + 3000 * k, np.sqrt(3) * 2000 * k) == pytest.approx(20296.5, rel=1e-3)
+    # Tightening torque 10000 * (0.16*1.5 + 0.58*0.14*9.02572) = 9729.0 N mm, ds = 8.59271 mm,
+    # tau = 16 T / (pi ds^3) = 78.10 MPa; half remains, as a force 39.05 * 57.99 = 2264.5 N.
+    # At reserve: (10000 + 3000 k)^2 + 3 (2000 k)^2 + 3 * 2264.5^2 = (350e6 * 57.99e-6)^2.
+    assert (10000 + 3000 * k) ** 2 + 3 * (2000 * k) ** 2 + 3 * 2264.5**2 == pytest.approx(
+        20296.5**2, rel=1e-3
+    )
     away = screw(options={"pull": "negative"}, d=0.010, length=0.010)
     assert screw_strip(ctx_for(away, [0, 0, 6000, 0, 0, 0]), away).reserve[0] == np.inf
 
@@ -82,7 +88,7 @@ def test_missing_preload_unusual_size_loosening_and_bending():
     with pytest.raises(MissingInput) as err:
         screw_overload(ctx_for(odd, [0, 0, 1, 0, 0, 0]), odd)
     assert err.value.needs == ["j.pitch"]
-    assert len(SCREW) == 5
+    assert len(SCREW) == 6
 
 
 def test_screw_fatigue_with_preload():
@@ -165,3 +171,83 @@ def test_press_fit_lame_by_hand():
     with pytest.raises(MissingInput):
         press_slip(ctx, iface("press_fit", mats, d=0.008, hub_od=0.016, length=0.01))
     assert len(PRESS_FIT) == 2
+
+
+def test_screw_fatigue_counts_every_load_peak():
+    item = screw(d=0.010, length=0.010, preload=10000)
+    runs = []
+    for period, peaks in ((1.0, 5), (0.2, 1)):
+        motion = steady("j", [0, 0, 0, 0, 0, 0], steps=100, period=period)
+        turn = 2 * np.pi * peaks * np.arange(100) / 100
+        motion.reaction["j"][..., 2] = 6000 * (1 - np.cos(turn))
+        ctx = context(motion, life=1e7, interfaces=(item,))
+        m = screw_fatigue(ctx, item)
+        runs.append((m.reserve[0], m.cycles[0] * period))
+    assert runs[0] == pytest.approx(runs[1])
+    assert runs[0][0] < 1
+
+
+def test_tightening_torsion_yields_a_screw_that_tension_alone_would_not():
+    # M8x1.25, yield 370 MPa, 11.5 kN preload and 1 kN load.
+    lib = Library(steel(yield_strength=370e6))
+    item = screw(d=0.008, length=0.01, preload=11500)
+    ctx = ctx_for(item, [0, 0, 1000, 0, 0, 0], library=lib)
+    # At = pi/4 6.827257^2 = 36.6085 mm2, sigma = 314.13 MPa. d2 = 7.188101 mm,
+    # T = 11500 (0.16*1.25 + 0.58*0.14*7.188101) = 9012.2 N mm, tau = 16 T/(pi ds^3) = 144.23.
+    tight = np.hypot(314.13, np.sqrt(3) * 144.23)  # 401.3 MPa
+    m = screw_overload(ctx, item)
+    assert m.figures["tightening stress"][0] == pytest.approx(tight * 1e6, rel=1e-4)
+    assert m.reserve[0] == pytest.approx(370 / tight, rel=1e-4)
+    assert m.reserve[0] < 1 and m.cycles[0] == 0
+    lower = next(f for f in m.fixes if f.parameter == "j.preload")
+    assert (lower.change, lower.unit) == ("decrease", "N")
+    # 11500 * 0.75 * 370 / 401.34 = 7951 N, rounded down to three figures.
+    assert lower.to == 7950
+
+
+def test_screw_shear_fatigue_only_when_a_changing_shear_slips_the_joint():
+    held = screw(d=0.010, length=0.010, preload=10000)
+    # Friction 0.2 on 10 kN carries 2 kN.
+    ctx = ctx_for(held, [3000, 0, 0, 0, 0, 0])
+    assert screw_shear_fatigue(ctx, held) is None  # steady
+    ctx.motion.reaction["j"][:, :36, 0] = 0
+    assert "slips" in screw_shear_fatigue(ctx, held).reason
+    ctx.motion.reaction["j"][..., 0] *= 0.5
+    assert screw_shear_fatigue(ctx, held) is None  # 1.5 kN is carried by friction
+    bare = screw(d=0.010, length=0.010)
+    assert screw_shear_fatigue(ctx, bare).needs == ("j.preload",)
+
+
+def test_power_screw_core_takes_torque_and_compression():
+    item = power(d=0.010, lead=0.002, length=0.015)
+    lib = Library(steel(yield_strength=370e6), mu=0.15)
+    ctx = ctx_for(item, [0, 0, 13000, 0, 0, 0], library=lib)
+    # mu/cos 15 = 0.15529; dm = 9 mm; T = 13000*4.5 (2 + pi*0.15529*9)/(pi*9 - 0.15529*2)
+    # = 13372 N mm. Core 7.54626 mm: sigma = 290.66, tau = 158.49, von Mises 399.8 MPa.
+    m = screw_core(ctx, item)
+    assert m.id == "j.screw_core"
+    assert m.figures["torque"][0] == pytest.approx(13.372, rel=1e-3)
+    assert m.reserve[0] == pytest.approx(370 / 399.8, rel=1e-3)
+
+
+def test_suggestions_round_in_the_direction_of_the_change():
+    pom = plastic("pom", E=2.8e9, nu=0.38, yield_strength=5e6)
+    lib = Library(steel(), pom)
+    mats = {"shaft": "steel", "hub": "pom"}
+    item = iface("press_fit", mats, d=0.008, hub_od=0.016, length=0.01, interference=7e-6)
+    ctx = ctx_for(item, [0, 0, 1, 0, 0, 0], library=lib)
+    m = press_split(ctx, item)
+    (fix,) = m.fixes
+    exact_size = 0.007 * m.reserve[0] / 1.5
+    assert fix.to <= exact_size < fix.to * 1.01
+
+
+def test_plastic_hub_on_metal_shaft_warns_about_heat():
+    lib = Library(steel(), plastic("pom"))
+    mats = {"shaft": "steel", "hub": "pom"}
+    size = dict(d=0.008, hub_od=0.016, length=0.01)
+    # 88e-6 * 8 mm * 30 K = 0.02112 mm, 42% of 0.05 mm and more than 0.02 mm.
+    for interference, lost in ((0.05e-3, "42%"), (0.02e-3, "all")):
+        item = iface("press_fit", mats, interference=interference, **size)
+        ctx = ctx_for(item, [0, 0, 100, 0, 0, 0], library=lib)
+        assert any(f"take away {lost} of" in s for s in press_slip(ctx, item).limits)

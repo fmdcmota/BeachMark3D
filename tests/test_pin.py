@@ -75,23 +75,70 @@ def test_overhung_load():
     assert shear.figures["force"][0] == pytest.approx(180)
 
 
-def test_heat_and_pv():
-    # P = mu / sqrt(1 + mu^2) F v = 0.28735 * 30 * 0.015708 = 0.13541 W
-    # The steel pin also warms the part that holds it, taken as 4 mm thick:
-    # A = 3 pi d (8 + 4 mm) + 4 pi d^2 = 8.7965e-4 m2; rise = P/(10 A) = 15.393 K
-    # room: 328.15 - 295.15 = 33 K
-    mode = run(pin.overheating, iface(), [30, 0, 0, 0, 0, 0])
-    assert mode.reserve[0] == pytest.approx(33 / 15.3934, rel=1e-4)
-    assert mode.figures["temperature rise"][0] == pytest.approx(15.3934, rel=1e-4)
+def conducting(**props):
+    return Library(plastic(conductivity=0.13, **props), steel(conductivity=51.0))
+
+
+def test_heat_from_a_metal_pin():
+    # d = 6 mm, L = 8 mm, k = 0.13, h = 10, pin held 4 mm (half the bush) in plastic.
+    # bush side: ln3/(2 pi 0.13 0.008) = 168.12 K/W, A = 3 pi d L + 2 pi d^2
+    #   = 6.7858e-4 m2 gives 147.37 K/W, R1 = 315.49
+    # pin side: ln3/(2 pi 0.13 0.004) = 336.25, A = 4.5239e-4 m2 gives 221.05, R2 = 557.30
+    # R = 1/(1/R1 + 1/R2) = 201.45 K/W
+    # P = 0.3/sqrt(1.09) x 30 N x 2 pi x 3 mm/s = 0.16249 W; rise = 32.733 K
+    mode = run(pin.overheating, iface(d=6e-3), [30, 0, 0, 0, 0, 0], library=conducting())
+    assert mode.figures["temperature rise"][0] == pytest.approx(32.733, rel=1e-4)
+    assert mode.reserve[0] == pytest.approx(33 / 32.733, rel=1e-4)
     assert np.isinf(mode.cycles[0])
-    hot = run(pin.overheating, iface(), [300, 0, 0, 0, 0, 0], life=60.0)
+    # 1.5 needs 22 K: R = 135.40, so 1/R1 = 1/135.40 - 1/557.30, R1 = 178.85 K/W.
+    # At L = 15.5 mm R1 = 86.78 + 91.15 = 177.93, at 15 mm 89.67 + 93.61 = 183.3.
+    (fix,) = mode.fixes
+    assert (fix.parameter, fix.to) == ("j.length", 15.5)
+    hot = run(pin.overheating, iface(d=6e-3), [300, 0, 0, 0, 0, 0], library=conducting(), life=60.0)
     assert hot.reserve[0] < 1
     assert hot.cycles[0] < 60  # fewer than wanted, although warm-up is 600 s
+    # 300 N is beyond any length: the pin side and 5 L together give too little
+    (fix,) = hot.fixes
+    assert (fix.change, fix.now, fix.to) == ("replace", None, None)
+
+
+def test_heat_from_a_plastic_pin():
+    # no heat leaves through the pin: A = 3 pi d L + 4 pi d^2 = 9.0478e-4 m2
+    # R = 168.12 + 110.52 = 278.64 K/W; rise = 0.16249 x 278.64 = 45.276 K
+    item = iface(d=6e-3)
+    item.materials["pin"] = "plastic"
+    mode = run(pin.overheating, item, [30, 0, 0, 0, 0, 0], library=conducting())
+    assert mode.figures["temperature rise"][0] == pytest.approx(45.276, rel=1e-4)
+
+
+def test_heat_with_an_unknown_holder():
+    class Unnamed(Library):
+        def get(self, name):
+            return None if name == "resin" else super().get(name)
+
+    lib = Unnamed(plastic(conductivity=0.13), steel(conductivity=51.0))
+    motion = steady("j", [30, 0, 0, 0, 0, 0], spin=RPM60)
+    item = iface(d=6e-3)
+    ctx = context(motion, interfaces=(item,), library=lib)
+    ctx.mech.bodies["arm"].material = "resin"
+    mode = pin.overheating(ctx, item)
+    assert mode.figures["temperature rise"][0] == pytest.approx(32.733, rel=1e-4)
+    assert any("holds the pin" in text for text in mode.limits)
+    with pytest.raises(MissingInput):  # no conductivity
+        run(pin.overheating, iface(), [30, 0, 0, 0, 0, 0])
+
+
+def test_pv_and_speed():
     with pytest.raises(MissingInput):  # this plastic has no PV limit
         run(pin.pv, iface(), [30, 0, 0, 0, 0, 0])
-    lib = Library(plastic(pv_limit=1e5), steel())
+    lib = Library(plastic(pv_limit=1e5, speed_limit=0.3), steel())
     mode = run(pin.pv, iface(), [30, 0, 0, 0, 0, 0], library=lib)
     assert mode.reserve[0] == pytest.approx(1e5 / (30 / 4e-5 * 0.0157080), rel=1e-4)
+    assert mode.limits == []
+    # v = 2 pi x 2.5 mm/s = 0.0157 m/s, above a limit of 0.01
+    lib = Library(plastic(pv_limit=1e5, speed_limit=0.01), steel())
+    (note,) = run(pin.pv, iface(), [30, 0, 0, 0, 0, 0], library=lib).limits
+    assert "0.0157 m/s" in note and "0.01 m/s" in note
 
 
 def test_missing_wear_rate_and_default_limit():
@@ -123,8 +170,10 @@ def test_slider():
     assert wear.figures["depth per cycle"][0] == pytest.approx(3e-10)
     assert wear.cycles[0] == pytest.approx(0.2e-3 / 3e-10)
     assert pin.slider_pressure(ctx, item).reserve[0] == pytest.approx(40e6 / 150e3)
-    # P = 0.3*30*0.1 = 0.9 W; A = 8 w L + 6 w^2 = 2.2e-3 m2; rise = 40.91 K
-    assert pin.slider_heat(ctx, item).reserve[0] == pytest.approx(33 / 40.909, rel=1e-4)
+    # P = 0.3*30*0.1 = 0.9 W; A = 8 w L + 6 w^2 = 2.2e-3 m2 gives 45.455 K/W,
+    # the wall 1/(12 x 0.13 x 0.02) = 32.051 K/W; rise = 0.9 x 77.506 = 69.755 K
+    ctx = context(motion, interfaces=(item,), library=conducting())
+    assert pin.slider_heat(ctx, item).reserve[0] == pytest.approx(33 / 69.755, rel=1e-4)
 
 
 def test_joints_with_the_same_materials_share_the_wear_rate():
@@ -142,3 +191,63 @@ def test_joints_with_the_same_materials_share_the_wear_rate():
     ratio = np.quantile(second / first, [0.05, 0.95])
     # Two independent scatters of 1.5 each.
     assert ratio == pytest.approx([1.5 ** -(2**0.5), 1.5 ** (2**0.5)], rel=0.1)
+
+
+def test_fatigue_counts_every_swing():
+    # The load swings once per 1 s cycle, or 20 times in a cycle of 20 s: the same thing.
+    wave = 30 * np.cos(2 * np.pi * np.arange(72) / 72)
+    results = []
+    for repeats in (1, 20):
+        motion = steady("j", [0, 0, 0, 0, 0, 0], steps=72 * repeats, period=float(repeats))
+        motion.reaction["j"][..., 0] = np.tile(wave, repeats)
+        item = iface(support="single")
+        results.append((pin.pin_fatigue(context(motion, interfaces=(item,)), item), repeats))
+    (once, _), (many, period) = results
+    # 10.267 MPa fully reversed, 3600 cycles, as in the pin stress test above
+    assert many.reserve[0] == pytest.approx(386.144 / 10.2674, rel=1e-3)
+    assert many.reserve[0] == pytest.approx(once.reserve[0])
+    assert many.cycles[0] * period == pytest.approx(once.cycles[0])
+
+
+def test_thrust_is_not_passed():
+    assert run(pin.pin_thrust, iface(), [30, 0, 1.4, 0, 0, 0]) is None  # under 5% of 30 N
+    assert run(pin.pin_thrust, iface(), [0, 0, 0.05, 0, 0, 0]) is None  # under 0.1 N
+    found = run(pin.pin_thrust, iface(), [0, 0, 500, 0, 0, 0])
+    assert found.where == "j" and "500 N" in found.reason
+
+
+def test_the_weaker_surface_counts():
+    # plastic pin in a steel bush: 30 N/(5 mm x 8 mm) = 0.75 MPa against 40 MPa
+    item = iface()
+    item.materials = {"pin": "plastic", "bush": "steel"}
+    mode = run(pin.bush_pressure, item, [30, 0, 0, 0, 0, 0])
+    assert mode.reserve[0] == pytest.approx(40 / 0.75)
+    assert (mode.title, mode.part) == ("pin is crushed by the bush", "arm")
+    usual = run(pin.bush_pressure, iface(), [30, 0, 0, 0, 0, 0])
+    assert (usual.title, usual.part) == ("bush is crushed by the pin", "base")
+    # the plastic's 328.15 K counts, not the steel's: room is 33 K
+    hot = run(pin.overheating, item, [30, 0, 0, 0, 0, 0], library=conducting())
+    assert hot.figures["highest service temperature"][0] == pytest.approx(328.15)
+
+
+def test_the_plastic_side_wears():
+    # plastic pin, d = L = 10 mm, 1000 N, one turn: a load still on the pin wears
+    # 4 k F / L = 8e-9 m a cycle. Swept right round it, the mean of max(0, cos) is 1/pi.
+    def turning(fixed_to, **materials):
+        item = iface(d=10e-3, length=10e-3, pin_fixed_to=fixed_to)
+        item.materials = materials
+        return item
+
+    load = [1000, 0, 0, 0, 0, 0]
+    pla_pin = {"pin": "plastic", "bush": "steel"}
+    still = run(pin.pin_wear, turning("parent", **pla_pin), load)
+    swept = run(pin.pin_wear, turning("child", **pla_pin), load)
+    assert still.figures["depth per cycle"][0] == pytest.approx(8e-9, rel=1e-6)
+    ratio = still.figures["depth per cycle"][0] / swept.figures["depth per cycle"][0]
+    assert ratio == pytest.approx(np.pi, rel=1e-3)
+    assert (still.id, still.part) == ("j.pin_wear", "base")
+    assert run(pin.bush_wear, turning("parent", **pla_pin), load) is None
+    assert run(pin.pin_wear, iface(), load) is None  # steel pin in a plastic bush
+    for name in ("plastic", "steel"):
+        both = turning("parent", pin=name, bush=name)
+        assert run(pin.pin_wear, both, load) and run(pin.bush_wear, both, load)

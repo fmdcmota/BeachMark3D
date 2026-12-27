@@ -72,8 +72,8 @@ def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
         det = ctx.motion.determinate.get(mode.where)
         if det and det.matters:
             mode.limits.append(
-                "The load on this joint is not fixed by equilibrium alone. It moves by up to "
-                f"{det.spread:.0%} with how stiff the joints are, which was varied between samples."
+                "The load on this joint is not fixed by equilibrium alone. It moves by "
+                f"{det.moves} with how stiff the joints are, which was varied between samples."
             )
     return modes, _merge(missed)
 
@@ -124,6 +124,7 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     joint = mech.joints.get(drive.joint) if drive else None
     linear = joint is not None and joint.kind == "prismatic"
     jammed = motion.jammed.any(axis=1)
+    limit_name = "drive.motor_force" if linear else "drive.motor_torque"
     frictions = [k for k in ctx.sampler.records if k.endswith(".friction")]
 
     if drive is None or drive.effort is None:
@@ -132,7 +133,7 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 "drive",
                 "motor stalls",
                 "the torque or force the motor can give is not given",
-                ("drive.motor_torque",),
+                (limit_name,),
             )
         )
     else:
@@ -150,7 +151,7 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             scale = parse_unit(unit)[0]
             fixes.append(
                 Suggestion(
-                    "drive.motor_torque",
+                    limit_name,
                     "increase",
                     float(have[0] / scale),
                     _round_up(1.5 * peak[0] / scale),
@@ -239,6 +240,18 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
                 "fixed joints",
                 "strength of fixed joints",
                 f"{len(fixed)} fixed joint(s) have no screw or press fit given: {_names(fixed)}",
+            )
+        )
+
+    toothed = mech.unmeshed_gears()
+    if toothed:
+        missed.append(
+            NotAssessed(
+                "gears",
+                "gear teeth",
+                f"{_names(toothed)} have gear teeth, but the load case does not say which gears "
+                "run together, so tooth loads are left out",
+                ("[gear.NAME] with joint_a and joint_b",),
             )
         )
 

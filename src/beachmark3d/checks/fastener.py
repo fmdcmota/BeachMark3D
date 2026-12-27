@@ -6,10 +6,10 @@ import numpy as np
 
 from ..model import Interface, Origin, Value
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from .base import Context, default, goodman, overload_cycles
+from .base import Context, default, goodman, overload_cycles, stress_cycles
 
 # ISO 261 coarse series: nominal diameter and pitch, mm.
-_COARSE = {
+COARSE = {
     1.6: 0.35,
     2: 0.4,
     2.5: 0.45,
@@ -38,10 +38,16 @@ def _ratio(capacity, demand) -> np.ndarray:
 
 
 def _fix(reserve, parameter, now, to, why, change="increase", unit="mm") -> list[Suggestion]:
-    if reserve[0] >= _TARGET or not np.isfinite(to):
+    if reserve[0] >= _TARGET or not 0 < to < np.inf:
         return []
     scale = 1000 if unit == "mm" else 1
-    return [Suggestion(parameter, change, now * scale, round(float(to) * scale, 2), unit, why)]
+    # Three figures, rounded the way of the change so that it is never undone.
+    size = float(to) * scale
+    step = 10.0 ** (np.floor(np.log10(size)) - 2)
+    round_to = np.ceil if change == "increase" else np.floor
+    nudge = -1e-9 if change == "increase" else 1e-9
+    size = float(f"{round_to(size / step + nudge) * step:.3g}")
+    return [Suggestion(parameter, change, now * scale, size, unit, why)]
 
 
 def _layers(ctx: Context, joint: str, material) -> tuple[np.ndarray | float, list[str], list[str]]:
@@ -76,14 +82,14 @@ def _screw(ctx: Context, item: Interface):
     if "pitch" in item.dims:
         p = ctx.dim(item, "pitch", "the thread pitch")
     else:
-        mm = next((s for s in _COARSE if abs(s * 1e-3 - d[0]) < 1e-6), None)
+        mm = next((s for s in COARSE if abs(s * 1e-3 - d[0]) < 1e-6), None)
         if mm is None:
             raise MissingInput(
                 f"{d[0] * 1000:g} mm is not a standard metric size, so the pitch is not known",
                 [f"{j}.pitch"],
             )
         why = f"ISO coarse pitch assumed for M{mm:g}"
-        p = ctx.optional(item, "pitch", default(_COARSE[mm] * 1e-3, "mm", why))
+        p = ctx.optional(item, "pitch", default(COARSE[mm] * 1e-3, "mm", why))
     count = ctx.optional(item, "count", default(1.0, "", "one screw assumed"))
     fz = ctx.motion.reaction[j][..., 2]
     pull = item.options.get("pull")
@@ -102,23 +108,44 @@ def _screw(ctx: Context, item: Interface):
     return d, p, count, tension / count[:, None], held, at, keys
 
 
+def _tightening(ctx: Context, item: Interface, d, p, preload):
+    """Shear stress left in the screw by the tightening torque (VDI 2230), and its key."""
+    if not np.any(preload > 0):
+        return np.zeros_like(d), []
+    mu = ctx.optional(
+        item,
+        "thread_friction",
+        default(
+            0.14, "", "friction in the threads while tightening, dry or lightly oiled", 0.1, 0.2
+        ),
+    )
+    torque = preload * (0.16 * p + 0.58 * mu * (d - 0.649519 * p))
+    return 16 * torque / (np.pi * (d - 0.938194 * p) ** 3), [f"{item.joint}.thread_friction"]
+
+
 def screw_overload(ctx: Context, item: Interface):
     j = item.joint
-    d, _, count, tension, preload, at, keys = _screw(ctx, item)
+    d, p, count, tension, preload, at, keys = _screw(ctx, item)
     mat = ctx.material(item.materials.get("screw"), j, "screw")
     factor, lkeys, limits = _layers(ctx, j, mat)
     strength = ctx.prop(mat, "yield_strength") * factor
     react = ctx.motion.reaction[j]
     shear = np.hypot(react[..., 0], react[..., 1]) / count[:, None]
-    # Load multiple k with (preload + k T)^2 + 3 (k V)^2 = (Sy At)^2.
+    tau, tkeys = _tightening(ctx, item, d, p, preload)
+    tight = np.hypot(preload / at, np.sqrt(3) * tau)
+    # In service half of the tightening torsion is taken to remain (VDI 2230). Load multiple
+    # k with (preload + k T)^2 + 3 (k V)^2 + 3 (tau At/2)^2 = (Sy At)^2.
     cap, held = (strength * at)[:, None], preload[:, None]
+    twist = (tau * at / 2)[:, None]
     a = tension**2 + 3 * shear**2
     b = 2 * held * tension
+    c = held**2 + 3 * twist**2 - cap**2
     with np.errstate(divide="ignore", invalid="ignore"):
-        k = (-b + np.sqrt(np.maximum(b**2 - 4 * a * (held**2 - cap**2), 0))) / (2 * a)
-        k = np.where(held >= cap, cap / held, np.where(a > 0, k, np.inf))
-    reserve = k.min(axis=-1)
-    stress = np.sqrt((preload[:, None] + tension) ** 2 + 3 * shear**2).max(axis=-1) / at
+        k = (-b + np.sqrt(np.maximum(b**2 - 4 * a * c, 0))) / (2 * a)
+        k = np.where(a > 0, k, np.inf)
+        # A screw that yields while being tightened fails whatever the working load.
+        reserve = np.where(tight >= strength, strength / tight, k.min(axis=-1))
+    stress = np.sqrt((held + tension) ** 2 + 3 * shear**2 + 3 * twist**2).max(axis=-1) / at
     limits.append(
         "The stiffness of the clamped parts is ignored: the screw takes the whole load on top "
         "of its preload, which errs on the safe side."
@@ -126,7 +153,21 @@ def screw_overload(ctx: Context, item: Interface):
     if np.any(_peak(react[..., 5]) > 0.05 * _peak(react[..., 2]) * d):
         limits.append("The twisting moment about the screw axis is not included.")
     need = d[0] * np.sqrt(_TARGET / max(reserve[0], 1e-9))
-    bigger = next((s * 1e-3 for s in _COARSE if s * 1e-3 >= need), np.inf)
+    bigger = next((s * 1e-3 for s in COARSE if s * 1e-3 >= need), np.inf)
+    fixes = _fix(reserve, f"{j}.d", d[0], bigger, "a larger screw has more stress area")
+    figures = {"stress": (stress[0], "MPa"), "stress area": (at[0], "mm2")}
+    if tkeys:
+        figures["tightening stress"] = (tight[0], "MPa")
+        if tight[0] > 0.75 * strength[0]:
+            fixes += _fix(
+                reserve,
+                f"{j}.preload",
+                preload[0],
+                preload[0] * 0.75 * strength[0] / tight[0],
+                "tightening then reaches 75% of yield",
+                "decrease",
+                "N",
+            )
     return Mode(
         f"{j}.screw_overload",
         j,
@@ -135,11 +176,12 @@ def screw_overload(ctx: Context, item: Interface):
         "screw yields",
         reserve,
         overload_cycles(reserve),
-        "von Mises of tension and shear on the ISO 898 tensile stress area against yield",
-        {"stress": (stress[0], "MPa"), "stress area": (at[0], "mm2")},
+        "von Mises on the ISO 898 tensile stress area against yield: preload with the full "
+        "tightening torsion, then working tension and shear with half of it (VDI 2230)",
+        figures,
         limits,
-        keys + lkeys + [f"{mat.name}.yield_strength"],
-        _fix(reserve, f"{j}.d", d[0], bigger, "a larger screw has more stress area"),
+        keys + tkeys + lkeys + [f"{mat.name}.yield_strength"],
+        fixes,
     )
 
 
@@ -193,10 +235,8 @@ def screw_fatigue(ctx: Context, item: Interface):
         "thread_factor",
         default(3.0, "", "fatigue stress factor of a thread", 2.2, 3.8),
     )
-    # A reversing load with no known pull direction loads the screw twice per cycle.
-    fz = ctx.motion.reaction[j][0, :, 2]
-    twice = item.options.get("pull") is None and fz.min() < -0.05 * _peak(fz) < 0 < fz.max()
-    per_cycle = 2 if twice else 1
+    # One mechanism cycle can hold many load peaks, and a reversal with no known pull two.
+    per_cycle = stress_cycles(tension.T)
     wanted = ctx.cycles_wanted * per_cycle
     steady = preload / at
     mean = (tension.max(axis=-1) + tension.min(axis=-1)) / 2 / at
@@ -216,7 +256,7 @@ def screw_fatigue(ctx: Context, item: Interface):
         np.maximum(life, ctx.cycles_wanted),
     )
     need = d[0] / np.sqrt(max(reserve[0], 1e-9) / _TARGET)
-    bigger = next((s * 1e-3 for s in _COARSE if s * 1e-3 >= need), np.inf)
+    bigger = next((s * 1e-3 for s in COARSE if s * 1e-3 >= need), np.inf)
     return Mode(
         f"{j}.screw_fatigue",
         j,
@@ -244,6 +284,36 @@ def screw_loosening(ctx: Context, item: Interface):
     reason = "the shear on the joint reverses, which can unscrew it; no formula covers this"
     needs = () if "preload" in item.dims else (f"{item.joint}.preload",)
     return NotAssessed(item.joint, "screw works loose", reason, needs)
+
+
+def screw_shear_fatigue(ctx: Context, item: Interface):
+    j = item.joint
+    force = ctx.motion.reaction[j][0, :, :3]
+    swing = np.ptp(force[:, :2], axis=0).max()
+    if swing <= max(0.05 * np.linalg.norm(force, axis=-1).max(), 1e-6):
+        return None
+    title = "screws crack from repeated sideways load"
+    if "preload" not in item.dims:
+        reason = (
+            "without the preload the clamp cannot be shown to stop the joint slipping, and "
+            "if it slips the screws carry the repeated load"
+        )
+        return NotAssessed(j, title, reason, (f"{j}.preload",))
+    _, _, count, tension, preload, _, _ = _screw(ctx, item)
+    mu = ctx.optional(
+        item,
+        "clamp_friction",
+        default(0.2, "", "friction between the clamped faces, dry", 0.1, 0.35),
+    )
+    react = ctx.motion.reaction[j]
+    shear = np.hypot(react[..., 0], react[..., 1]) / count[:, None]
+    grip = mu[:, None] * np.maximum(preload[:, None] - tension, 0)
+    if np.mean(np.any(shear > grip, axis=-1)) <= 0.05:
+        return None
+    reason = (
+        "the joint slips, so the screws carry the repeated sideways load; this is not worked out"
+    )
+    return NotAssessed(j, title, reason)
 
 
 def screw_bending(ctx: Context, item: Interface):
@@ -404,6 +474,46 @@ def screw_buckling(ctx: Context, item: Interface):
     )
 
 
+def screw_core(ctx: Context, item: Interface):
+    j = item.joint
+    d, lead, pitch, dm, keys = _thread(ctx, item)
+    screw = ctx.material(item.materials.get("screw"), j, "screw")
+    nut = ctx.material(item.materials.get("nut"), j, "nut")
+    mu, friction = ctx.friction(item, screw.name, nut.name)
+    sy = ctx.prop(screw, "yield_strength")
+    core = d - 1.226869 * pitch  # ISO minor diameter
+    load = _peak(ctx.motion.reaction[j][..., 2])
+    flank = mu / _COS_FLANK
+    room = np.pi * dm - flank * lead
+    # A thread this steep and rough cannot be turned at all.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        torque = np.where(room > 0, load * dm / 2 * (lead + np.pi * flank * dm) / room, np.inf)
+        sigma = load / (np.pi / 4 * core**2)
+        tau = 16 * torque / (np.pi * core**3)
+    stress = np.hypot(sigma, np.sqrt(3) * tau)
+    reserve = _ratio(sy, stress)
+    return Mode(
+        f"{j}.screw_core",
+        j,
+        "screw",
+        "overload",
+        "screw yields in its core",
+        reserve,
+        overload_cycles(reserve),
+        "von Mises of compression and raising torque on the core diameter (Shigley ch.8)",
+        {"stress": (stress[0], "MPa"), "torque": (torque[0], "N m")},
+        ["Collar friction is not counted in the torque."],
+        keys + [friction, f"{screw.name}.yield_strength"],
+        _fix(
+            reserve,
+            f"{j}.d",
+            d[0],
+            d[0] * np.sqrt(_TARGET / max(reserve[0], 1e-9)),
+            "a thicker screw has a larger core",
+        ),
+    )
+
+
 def screw_backdrive(ctx: Context, item: Interface):
     j = item.joint
     if item.options.get("must_hold") != "yes":
@@ -462,7 +572,7 @@ def _press(ctx: Context, item: Interface):
 
 def press_slip(ctx: Context, item: Interface):
     j = item.joint
-    d, _, _, _, pressure, shaft, hub, keys = _press(ctx, item)
+    d, _, delta, _, pressure, shaft, hub, keys = _press(ctx, item)
     length = ctx.dim(item, "length", "the length of the fit")
     mu, friction = ctx.friction(item, shaft.name, hub.name)
     limits = ["Radial and tilting loads, which can also work the fit loose, are not included."]
@@ -474,6 +584,14 @@ def press_slip(ctx: Context, item: Interface):
         )
         pressure = pressure * relax
         keys.append(f"{j}.relaxation")
+        if shaft.kind == "metal":
+            # Typical handbook thermal expansion, per K: plastics 100e-6, steel 12e-6.
+            growth = (100e-6 - 12e-6) * d[0] * 30
+            lost = "all" if growth >= delta[0] else f"{100 * growth / delta[0]:.0f}%"
+            limits.append(
+                f"Warming by 30 K would take away {lost} of the interference, because the "
+                "plastic hub expands more than the metal shaft."
+            )
     elif shaft.kind == "polymer":
         limits.append("Creep of the plastic shaft, which loosens the fit, is not included.")
     react = ctx.motion.reaction[j]
@@ -536,6 +654,13 @@ def press_split(ctx: Context, item: Interface):
     )
 
 
-SCREW = [screw_overload, screw_strip, screw_fatigue, screw_loosening, screw_bending]
-POWER_SCREW = [thread_pressure, thread_wear, screw_buckling, screw_backdrive]
+SCREW = [
+    screw_overload,
+    screw_strip,
+    screw_fatigue,
+    screw_loosening,
+    screw_shear_fatigue,
+    screw_bending,
+]
+POWER_SCREW = [thread_pressure, thread_wear, screw_buckling, screw_backdrive, screw_core]
 PRESS_FIT = [press_slip, press_split]

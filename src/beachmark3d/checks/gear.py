@@ -8,7 +8,7 @@ import numpy as np
 
 from ..model import GearMesh
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from .base import Context, default, goodman, overload_cycles
+from .base import WARM_UP, Context, default, goodman, heating, overload_cycles
 from .contact import line_contact
 
 # Lewis form factor Y, 20 degree full depth (Shigley table 14-2). The rack is 0.485.
@@ -27,10 +27,9 @@ def form_factor(teeth: np.ndarray) -> np.ndarray:
 
 
 def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
-    force = ctx.motion.mesh_force.get(mesh.name)
-    if force is None:
+    signed = ctx.motion.mesh_force.get(mesh.name)  # the sign says which flank carries it
+    if signed is None:
         raise MissingInput("the tooth force could not be solved", [f"{mesh.name}.mesh_force"])
-    force = np.abs(force)
     za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
     zb = ctx.dim(mesh, "teeth_b", "the number of teeth of gear b")
     m = ctx.dim(mesh, "module", "the module")
@@ -70,7 +69,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     return SimpleNamespace(
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
         alpha=alpha, width=width, d=d, revs=revs, mate_spin=mate_spin,
-        force=np.abs(force), kv=kv, ratios=ratios, keys=keys, limits=limits,
+        force=np.abs(signed), signed=signed, kv=kv, ratios=ratios, keys=keys, limits=limits,
         part=getattr(mesh, f"part_{side}") or ctx.mech.joints[joint[side]].child,
     )  # fmt: skip
 
@@ -92,11 +91,16 @@ def _contact_ratios(za, zb, m, alpha, internal):
     return a, b
 
 
-def _engagements(g) -> float:
-    """Loadings of the busiest tooth in one cycle of the mechanism."""
-    if g.revs < 1:
+def _engagements(ctx: Context, g) -> float:
+    """Passes of the busiest tooth through the mesh in one cycle of the mechanism, at least 1."""
+    spin = ctx.motion.spin[g.joint]
+    angle = np.concatenate([[0.0], np.cumsum(spin)]) * ctx.motion.period / spin.size
+    teeth = (np.arange(72) + 0.5) * 2 * np.pi / 72  # positions round the gear, rad
+    turn = np.floor((angle[:, None] - teeth) / (2 * np.pi))
+    count = max(float(np.abs(np.diff(turn, axis=0)).sum(axis=0).max()), 1.0)
+    if g.revs < 1 - 1e-6 and count == 1:
         g.limits.append("The gear turns less than once per cycle; its busiest teeth count once.")
-    return max(g.revs, 1.0)
+    return count
 
 
 def _not_turning(g, title):
@@ -222,16 +226,19 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
         default(1.45, "", "stress concentration at the tooth root, for fatigue", 1.3, 1.6),
     )
     stress = kf * nominal
+    # A load that reverses bends the tooth both ways: the root under the larger peak also
+    # sees the smaller peak as compression. Each engagement is counted as one such swing.
+    one = np.max(np.maximum(g.kv * g.signed, 0), axis=1)
+    two = np.max(np.maximum(-g.kv * g.signed, 0), axis=1)
+    back = stress * np.minimum(one, two) / np.maximum(np.maximum(one, two), 1e-30)
     factor = _strength_factor(ctx, g)
     ultimate = ctx.prop(g.mat, "ultimate") * factor
     fatigue = ctx.prop(g.mat, "fatigue_1e6") * factor
     slope = ctx.prop(g.mat, "fatigue_slope")
     g.keys += [f"{mesh.name}.fillet_factor"]
     g.keys += [f"{g.mat.name}.{p}" for p in ("ultimate", "fatigue_1e6", "fatigue_slope")]
-    count = _engagements(g)
-    reserve, life = goodman(
-        np.zeros_like(stress), stress, fatigue, slope, ultimate, ctx.cycles_wanted * count
-    )
+    count = _engagements(ctx, g)
+    reserve, life = goodman(-back, stress, fatigue, slope, ultimate, ctx.cycles_wanted * count)
     life = np.where(stress >= ultimate, 0.0, life)
     return _mode(
         g,
@@ -240,9 +247,11 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
         "tooth cracks at the root",
         reserve,
         life / count,
-        "Lewis stress with fillet factor, 0 to peak, Goodman on a Basquin line",
+        "Lewis stress with fillet factor, from the peak on one flank to the peak on the other "
+        "(0 if the load never reverses), Goodman on a Basquin line",
         {
             "peak root stress": (float(stress[0]), "MPa"),
+            "reverse root stress": (float(back[0]), "MPa"),
             "engagements per cycle": (float(count), ""),
         },
         "A wider tooth carries the load with less stress.",
@@ -259,11 +268,16 @@ def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
     """Power lost between the teeth at each step, (n, T) in W, and the key of the friction."""
     g = _setup(ctx, mesh, "a")
     a, b = (g.mat, g.mate)
-    pair = ctx.library.pair(a.name, b.name, "dry")
-    if pair is None:
-        raise MissingInput(f"no friction data for {a.name} on {b.name}", [f"{mesh.name}.a"])
-    key = f"{pair.key}.friction"
-    mu = ctx.sampler.draw(key, pair.mu)
+    if "friction" in mesh.dims:
+        key, value = f"{mesh.name}.friction", mesh.dims["friction"]
+    else:
+        pair = ctx.library.pair(a.name, b.name, "dry")
+        if pair is None:
+            raise MissingInput(
+                f"no friction data for {a.name} on {b.name}", [f"{mesh.name}.friction"]
+            )
+        key, value = f"{pair.key}.friction", pair.mu
+    mu = ctx.sampler.draw(key, value)
     lost = mu * _loss_factor(g.za, g.zb, *g.ratios, mesh.internal)
     speed = np.abs(ctx.motion.spin[mesh.joint_a]) * (g.za * g.m / 2)[:, None]
     return lost[:, None] * g.force * np.cos(g.alpha)[:, None] * speed, key
@@ -349,13 +363,16 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
         start, end = rho - mate * pb, rho + own * pb
     active = (end**2 - np.maximum(start, 0) ** 2) / (g.d * np.cos(g.alpha))
 
-    # Average force over the gear's travel: each tooth in turn meets the whole cycle.
+    # A flank wears only while it carries the load, so take the flank with more of it.
+    # Average over the gear's travel: each tooth in turn is taken to meet the whole cycle,
+    # so the worse flank gets its share of the travel on every one of its passes.
     weight = np.abs(ctx.motion.spin[g.joint])
-    force = g.force @ weight / weight.sum()
-    if g.force[0].max() > 1.2 * force[0]:
+    flanks = [np.maximum(way * g.signed, 0) @ weight / weight.sum() for way in (1, -1)]
+    force = np.maximum(*flanks)
+    if g.force[0].max() > 1.2 * (g.force[0] @ weight) / weight.sum():
         g.limits.append("The load varies; teeth that always meet the peak wear faster.")
     depth = k * force * hv * pb / (g.width * active)
-    count = _engagements(g)
+    count = _engagements(ctx, g)
     limit = ctx.optional(
         mesh,
         "wear_limit",
@@ -382,6 +399,81 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     )
 
 
+def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
+    """Mean temperature rise of a plastic gear from the friction between the teeth."""
+    g = _setup(ctx, mesh, side)
+    if g.mat.kind != "polymer":
+        return None
+    if not np.any(ctx.motion.spin[mesh.joint_a]):
+        if g.mate_spin <= 1e-9 and g.revs <= 1e-9:
+            return None
+        return NotAssessed(
+            mesh.name,
+            f"gear {side} ({g.part}) teeth overheat",
+            "The first gear does not turn on its joint, so the sliding speed is not known.",
+        )
+    power, friction = tooth_friction(ctx, mesh)
+    loss = power.mean(axis=1)
+    h = ctx.optional(
+        mesh,
+        "h",
+        default(25.0, "W/m2K", "cooling of a gear turning in open air", 10.0, 50.0),
+    )
+    area = np.pi * g.d**2 / 2 + np.pi * g.d * g.width  # two faces and the rim
+    ambient = ctx.sampler.draw("duty.ambient", ctx.mech.duty.ambient)
+    hot = ctx.prop(g.mat, "max_temp")
+    rise = 0.5 * loss / (h * area)
+    reserve, cycles = heating(ctx, np.maximum(hot - ambient, 0), rise)
+    g.limits.append(
+        "Half of the friction loss is taken to heat each gear, even beside a metal one, "
+        "and to leave through its faces and rim into open air."
+    )
+    g.limits.append("The tooth flanks run hotter than the gear's average, which is used here.")
+    if reserve[0] < 1:
+        g.limits.append(f"It takes about {WARM_UP / 60:.0f} minutes of running to get fully hot.")
+
+    fixes = []
+    if reserve[0] < 1.5:
+        wider = np.inf
+        if reserve[0] > 0:
+            wider = g.width[0] + area[0] * (1.5 / reserve[0] - 1) / (np.pi * g.d[0])
+        if wider <= 16 * g.m[0]:
+            to = float(np.ceil(wider * 2000) / 2)
+            why = "More surface to cool."
+            fixes = [
+                Suggestion(
+                    f"{mesh.name}.face_width",
+                    "increase",
+                    float(g.width[0] * 1000),
+                    to,
+                    "mm",
+                    why,
+                )
+            ]
+        else:
+            why = "A wider face cannot cool it enough. Grease the teeth or use a metal gear."
+            fixes = [Suggestion(f"{mesh.name}.{side}", "replace", None, None, "", why)]
+
+    return Mode(
+        id=f"{mesh.name}.{side}_tooth_overheating",
+        where=mesh.name,
+        part=g.part,
+        kind="heat",
+        title=f"gear {side} teeth overheat",
+        reserve=reserve,
+        cycles=cycles,
+        method="Temperature rise = half the mean tooth friction power / (h x gear surface)",
+        figures={
+            "friction power": (float(loss[0]), "W"),
+            "temperature rise": (float(rise[0]), "K rise"),
+            "highest service temperature": (float(hot[0]), "degC"),
+        },
+        limits=g.limits,
+        inputs=g.keys + [friction, f"{g.mat.name}.max_temp", f"{mesh.name}.h", "duty.ambient"],
+        fixes=fixes,
+    )
+
+
 def _for_gear(check, side):
     def run(ctx: Context, mesh: GearMesh):
         return check(ctx, mesh, side)
@@ -393,5 +485,5 @@ def _for_gear(check, side):
 GEAR = [
     _for_gear(check, side)
     for side in "ab"
-    for check in (bending_yield, bending_fatigue, flank_contact, tooth_wear)
+    for check in (bending_yield, bending_fatigue, flank_contact, tooth_wear, tooth_overheating)
 ]

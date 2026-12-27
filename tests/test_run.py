@@ -85,6 +85,22 @@ def test_missing_motor_torque(monkeypatch):
     assert ("drive.motor_torque",) in [m.needs for m in missed]
 
 
+def test_a_motor_that_slides_is_asked_for_a_force(monkeypatch):
+    ctx = setup(monkeypatch, [])
+    ctx.mech.joints["j"].kind = "prismatic"
+    ctx.mech.drive = Drive("j", speed=1.0)
+    _, missed = run.run_checks(ctx)
+    assert ("drive.motor_force",) in [m.needs for m in missed]
+
+
+def test_gears_that_nobody_described_are_listed(monkeypatch):
+    ctx = setup(monkeypatch, [])
+    ctx.mech.bodies["arm"].params["gear.teeth"] = 20.0
+    _, missed = run.run_checks(ctx)
+    (gears,) = [m for m in missed if m.title == "gear teeth"]
+    assert "arm" in gears.reason and "[gear.NAME]" in gears.needs[0]
+
+
 def test_everything_unchecked_is_listed(monkeypatch):
     def missing(ctx, item):
         """Link breaks."""

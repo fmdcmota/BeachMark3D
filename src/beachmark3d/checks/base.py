@@ -17,6 +17,8 @@ from ..model import Interface, Mechanism, Origin, Value
 from ..results import MissingInput, Motion
 from ..sampling import Z95, Sampler
 
+# Running time until a rubbing joint is 95% of the way to its final temperature, s.
+WARM_UP = 600.0
 # Wear of two joints with the same materials still differs by up to about this much.
 WEAR_SCATTER = 1.5
 
@@ -124,6 +126,18 @@ def end_forces(reaction: np.ndarray, length: np.ndarray) -> tuple[np.ndarray, np
 def overload_cycles(reserve: np.ndarray) -> np.ndarray:
     """Overload happens on the first cycle or not at all."""
     return np.where(reserve < 1, 0.0, np.inf)
+
+
+def heating(ctx: Context, allowed, final) -> tuple[np.ndarray, np.ndarray]:
+    """Reserve and cycles for something that warms up towards `final`, against `allowed`.
+
+    It climbs as 1 - exp(-3 t / WARM_UP), so a short run can end before it gets hot.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = np.where(final > 0, allowed / final, np.inf)
+        reserve = share / -np.expm1(-3 * ctx.mech.duty.life.nominal / WARM_UP)
+        time = np.where(share < 1, -WARM_UP / 3 * np.log1p(-np.minimum(share, 1)), np.inf)
+    return reserve, time / ctx.motion.period
 
 
 def goodman(

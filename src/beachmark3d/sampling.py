@@ -24,6 +24,10 @@ class Record:
     samples: np.ndarray
 
 
+class NameClash(ValueError):
+    """Two different inputs have one name, so one would silently get the other's value."""
+
+
 class Sampler:
     def __init__(self, samples: int = 400, seed: int = 1):
         self.n = samples + 1
@@ -40,6 +44,12 @@ class Sampler:
         `low` and `high` at the 5th and 95th percentiles.
         """
         if key in self.records:
+            old = self.records[key].value
+            if (old.nominal, old.low, old.high) != (value.nominal, value.low, value.high):
+                raise NameClash(
+                    f"two different inputs are both called {key}. Two things in the design or "
+                    "the load case share a name; rename one of them"
+                )
             return self.records[key].samples
         out = np.full(self.n, float(value.nominal))
         if value.nominal > 0 and (value.low is not None or value.high is not None):
