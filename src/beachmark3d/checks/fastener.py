@@ -228,7 +228,7 @@ def screw_fatigue(ctx: Context, item: Interface):
     j = item.joint
     if "preload" not in item.dims:
         return NotAssessed(j, "screw fatigue", "needs the preload of the screw", (f"{j}.preload",))
-    d, _, _, tension, preload, at, keys = _screw(ctx, item)
+    d, _, count, tension, preload, at, keys = _screw(ctx, item)
     mat = ctx.material(item.materials.get("screw"), j, "screw")
     factor, lkeys, limits = _layers(ctx, j, mat)
     fatigue = ctx.prop(mat, "fatigue_1e6") * factor
@@ -239,21 +239,35 @@ def screw_fatigue(ctx: Context, item: Interface):
         "thread_factor",
         default(3.0, "", "fatigue stress factor of a thread", 2.2, 3.8),
     )
-    # One mechanism cycle can hold many load peaks, and a reversal with no known pull two.
-    per_cycle = stress_cycles(tension.T)
-    wanted = ctx.cycles_wanted * per_cycle
     steady = preload / at
-    mean = (tension.max(axis=-1) + tension.min(axis=-1)) / 2 / at
-    amp = (tension.max(axis=-1) - tension.min(axis=-1)) / 2 / at * kf
-    # The factor acts on the alternating part only, as in Shigley's bolted joints.
-    _, life = goodman(steady + mean - amp, steady + mean + amp, fatigue, slope, ultimate, wanted)
-    allowed = np.minimum(fatigue * (wanted / 1e6) ** (-1 / slope), ultimate)
-    reserve = np.where(
-        steady >= ultimate,
-        ultimate / np.maximum(steady, 1e-9),
-        _ratio(1 - steady / ultimate, amp / allowed + mean / ultimate),
-    )
-    life = life / per_cycle
+
+    def fatigued(tension):
+        """Reserve, life in mechanism cycles and alternating stress, for this tension."""
+        # One mechanism cycle can hold many load peaks.
+        per_cycle = stress_cycles(tension.T)
+        wanted = ctx.cycles_wanted * per_cycle
+        mean = (tension.max(axis=-1) + tension.min(axis=-1)) / 2 / at
+        amp = (tension.max(axis=-1) - tension.min(axis=-1)) / 2 / at * kf
+        # The factor acts on the alternating part only, as in Shigley's bolted joints.
+        low, high = steady + mean - amp, steady + mean + amp
+        _, life = goodman(low, high, fatigue, slope, ultimate, wanted)
+        allowed = np.minimum(fatigue * (wanted / 1e6) ** (-1 / slope), ultimate)
+        reserve = np.where(
+            steady >= ultimate,
+            ultimate / np.maximum(steady, 1e-9),
+            _ratio(1 - steady / ultimate, amp / allowed + mean / ultimate),
+        )
+        return reserve, life / per_cycle, amp
+
+    if item.options.get("pull"):
+        reserve, life, amp = fatigued(tension)
+    else:
+        # Either sense may stretch the screw, so each is followed and the worse one counts.
+        # The size of the force alone would hide its passage through zero in a reversal.
+        fz = ctx.motion.reaction[j][..., 2] / count[:, None]
+        both = [fatigued(np.maximum(sense * fz, 0)) for sense in (1, -1)]
+        second = both[1][0] < both[0][0]
+        reserve, life, amp = (np.where(second, b, a) for a, b in zip(*both, strict=True))
     cycles = np.where(
         reserve < 1,
         np.minimum(life, 0.999 * ctx.cycles_wanted),

@@ -206,3 +206,48 @@ def test_a_rack_is_missing_its_force_on_the_pinion_and_on_the_slide(tmp_path):
     )
     assert "motor_axle.bush_pressure" not in modes
     assert entries(ranking, "motor_axle", "rack") and entries(ranking, "bed", "rack")
+
+
+# One M5 screw holds a head on a slide dragged out and back against 1500 N.
+SCREW = dict(
+    type="screw", d="5 mm", length="8 mm", preload="2000 N", screw="mild steel", nut="aluminium"
+)
+DRAG = dict(joint="travel", sweep=["0 mm", "50 mm"], stroke_time="1 s")
+
+
+def puller(tmp_path, **screw):
+    table = {k: v for k, v in (SCREW | screw).items() if v is not None}
+    (tmp_path / "block.part.txt").write_text(
+        'partdown 3\npart "Block" {\n'
+        "  frame a = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])\n"
+        "  frame face = place(origin: [10 mm, 0, 0], z: [1, 0, 0], x: [0, 1, 0])\n}\n"
+    )
+    path = tmp_path / "puller.asm.txt"
+    path.write_text(
+        'partdown 3\nassembly "Puller" {\n'
+        '  use base = part("block.part")\n  use slide = part("block.part")\n'
+        '  use head = part("block.part")\n'
+        "  joint travel = prismatic(base.a, slide.a, same_way: true, at: 0 mm, free: true)\n"
+        "  joint bolt = fixed(slide.face, head.a, same_way: true)\n}\n"
+    )
+    case = dict(
+        drive=DRAG,
+        duty={"life": "100 h"},
+        gravity=False,
+        load=[press("head", "1500 N")],
+        joint={"bolt": table},
+    )
+    ctx, ranking = api.analyse_mechanism(api.read_design(path), case, samples=0)
+    return ctx, {s.mode.id: s.mode for s in ranking.standings}, ranking
+
+
+@pytest.mark.parametrize("pull", [None, "positive", "negative"])
+def test_a_reversing_load_tires_a_screw_whichever_way_it_sits(tmp_path, pull):
+    _, modes, _ = puller(tmp_path, **({"pull": pull} if pull else {}))
+    # Tension 0 to 1500 N, At = 14.18 mm2, 180 000 cycles, Kf = 3
+    at = np.pi / 4 * (5 - 0.938194 * 0.8) ** 2
+    steady, swing = 2000 / at, 1500 / at / 2
+    allowed = 220 * (180_000 / 1e6) ** (-1 / 11.8)
+    by_hand = (1 - steady / 440) / (3 * swing / allowed + swing / 440)
+    assert by_hand == pytest.approx(0.91, abs=0.005)
+    assert reserve(modes, "bolt.screw_fatigue") == pytest.approx(by_hand, rel=0.01)

@@ -500,7 +500,7 @@ reserve = Su At / P    if P / At >= Su
 life: the Basquin line with alternating and mean
 ```
 
-N is the number of wanted stress cycles. Stress cycles are counted on the tension history, so a reversing load with no `pull` given is counted twice. A screw with reserve below 1 is given at most 0.999 of the wanted life, and one with reserve 1 or more at least the wanted life.
+N is the number of wanted stress cycles. Stress cycles are counted on the tension history. Without `pull`, the history is worked out for each of the two senses (the tension is then zero while the force pushes), and the worse one counts, sample by sample. A screw with reserve below 1 is given at most 0.999 of the wanted life, and one with reserve 1 or more at least the wanted life.
 
 | Assumed value | Default | Range |
 |---|---|---|
