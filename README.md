@@ -16,6 +16,14 @@ You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS.
 git clone https://github.com/fmdcmota/BeachMark3D
 cd BeachMark3D
 python -m pip install .
+beachmark ui
+```
+
+This opens the app in your browser. Try one of the samples, or drop in your own design: you see it move, you say what drives it and what it works against, and the test draws the loads and the likely failures on the parts. Everything runs on your computer, and no file leaves it.
+
+The same test from the command line:
+
+```
 beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.toml --html report.html
 ```
 
