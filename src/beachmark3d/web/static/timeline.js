@@ -36,8 +36,11 @@ export function damageAt(mode, hours, wanted = Infinity) {
   }
   if (kind === "heat") {
     const warmth = (h) => -Math.expm1((-3 * h * 3600) / HEAT_S);
-    // The leading failure reaches its limit at the time that the answer gives.
-    if ("overall" in life) return life.median > 0 ? warmth(hours) / warmth(life.median) : 1;
+    // The leading failure reaches its limit at the time that the answer gives. That time is of
+    // the samples that fail, so it stands for the typical case only when they are half or more.
+    if ("overall" in life && mode.fail_share >= 0.5) {
+      return life.median > 0 ? warmth(hours) / warmth(life.median) : 1;
+    }
     return (load * warmth(hours)) / warmth(wanted);
   }
   return load;

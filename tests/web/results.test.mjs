@@ -98,6 +98,9 @@ test("the leading failure has one time, that of the samples where it comes first
   near(damageAt(top, first, 200), 1);
   near(lifeBar(top, 600).median, logPosition(first, 1 / 3600, 600));
   assert.equal(duration(first), headline(report).then.replace(/^.*about /, ""));
+  // Where most samples hold, the typical one goes by its reserve, like the other rows.
+  const rare = { ...top, fail_share: 0.26, reserve: { median: 1.5 } };
+  near(damageAt(rare, 200, 200), 1 / 1.5);
   // Asked again, nothing changes.
   assert.equal(settle(report).ranking[0].life.median, first);
 });
