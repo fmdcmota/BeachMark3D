@@ -3,6 +3,8 @@
 import { rampCss, risk } from "./theme.js";
 
 const RAMP = 200; // px; the block for "fails" follows it
+// The grey that material.js paints what has no figure: 0.42 in linear light.
+const GREY = Math.round(255 * (1.055 * 0.42 ** (1 / 2.4) - 0.055));
 export const PAINTED = 0.95; // how far up the ramp a part at its limit is painted in the whole-life view
 
 const arrow = (d, head = "", width = 24) =>
@@ -23,7 +25,7 @@ const SCALES = {
     line: risk(1),
     over: "fails",
   },
-  life: { title: "Damage", ticks: [[0, "0%"], [PAINTED, "limit"]], line: PAINTED, over: "" },
+  life: { title: "Share of limit used", ticks: [[0, "0%"], [PAINTED / 2, "50%"], [PAINTED, "100%"]], line: PAINTED, over: "" },
 };
 
 export function legend(root) {
@@ -34,7 +36,7 @@ export function legend(root) {
   box.hidden = true;
   box.innerHTML = `
     <div class="lg-scale">
-      <div class="lg-heads"><span class="lg-title"></span><span class="lg-over"></span></div>
+      <div class="lg-title"></div>
       <div class="lg-ramp"><i class="lg-past"></i><i class="lg-limit"></i></div>
       <div class="lg-ticks num"></div>
       <div class="lg-unknown-key"><i></i>not assessed</div>
@@ -46,15 +48,15 @@ export function legend(root) {
   const stops = Array.from({ length: 11 }, (_, i) => `${rampCss(i / 10)} ${(i / 10) * RAMP}px`);
   $(".lg-ramp").style.background = `linear-gradient(90deg, ${stops}) no-repeat 0 0 / ${RAMP}px 100%`;
   $(".lg-past").style.background = rampCss(1);
+  $(".lg-unknown-key i").style.background = `rgb(${GREY}, ${GREY}, ${GREY})`;
 
   const scale = ({ title, ticks, line, over }) => {
     $(".lg-title").textContent = title;
-    $(".lg-over").textContent = over;
     $(".lg-limit").style.left = `${line * RAMP}px`;
     $(".lg-past").style.left = `${line * RAMP}px`;
     $(".lg-ticks").innerHTML = ticks
       .map(([at, text]) => `<span style="left:${at * RAMP}px">${text}</span>`)
-      .join("");
+      .join("") + (over && `<span class="lg-over">${over}</span>`);
   };
 
   return {

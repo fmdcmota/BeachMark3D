@@ -1,40 +1,45 @@
-// The model and what belongs to it: the strip of tools above, labels, the key, messages and
+// The model and what belongs to it: the tools that float over it, labels, the key, messages and
 // the status bar below.
 
-import { icon } from "./icons.js";
+import { fillRange } from "./controls.js";
+import { failureIcon, icon } from "./icons.js";
 import { rampCss, risk, stateClass } from "./theme.js";
-import { cap, duration, esc, fmt, nice } from "./text.js";
+import { cap, esc, fmt, nice, quantity, times } from "./text.js";
 import { modeName } from "./results.js";
 import { plannedLoads } from "./planned.js";
 import { damageAt } from "./timeline.js";
 import { split } from "./solid.js";
 import { PAINTED, legend } from "./legend.js";
 import { Viewer } from "./viewer.js";
+import * as T from "./vendor/three.js";
 
 const SHOWN_TAGS = 5;
-const NO_WEBGL = "This browser cannot draw in 3D (WebGL is off). Results still work; turn on " +
-  "hardware acceleration to see the model.";
+const NO_WEBGL = "The 3D view cannot start because WebGL is off. Results still work. " +
+  "Turn on hardware acceleration to see the model.";
+const BROKEN = "A part breaks here: an illustration from the median estimate";
 
 export function mountStage({ strip, view: root, status }, app, start) {
   root.append(start);
-  const messages = messageBars(root, app);
   let viewer;
   try {
     viewer = new Viewer(root);
   } catch {
     viewer = null;
   }
+  const messages = messageBars(root, app, () => viewer?.invalidate());
   const bar = statusBar(status, app, () => viewer);
   app.on("design", () => (start.hidden = true));
   if (!viewer) {
-    messages.fixed(NO_WEBGL);
+    strip.hidden = true;
+    app.on("design", () => messages.middle(NO_WEBGL));
     return null;
   }
-  const tools = toolbar(strip, app, viewer);
+  const tools = toolbar(strip, root, app, viewer);
   const key = legend(root);
   const life = lifeShow(app, viewer, messages.illustration);
   const canvas = viewer.canvas;
   canvas.hidden = true;
+  arrangeLabels(viewer, root, strip);
 
   /** The key lists only what is on screen. */
   const explain = () => {
@@ -51,6 +56,7 @@ export function mountStage({ strip, view: root, status }, app, start) {
         loads?.effort && viewer.motion?.drive && turns && "torque",
       ].filter(Boolean),
     });
+    viewer.invalidate(); // labels keep clear of the key
   };
 
   const paint = () => {
@@ -58,22 +64,33 @@ export function mountStage({ strip, view: root, status }, app, start) {
     const result = stale ? null : app.state.result; // old colours would pass for new ones
     if (!design) return;
     const whole = app.clock.mode === "life" && result;
-    const places = result ? spots(app, viewer, whole ? app.clock.life : null) : [];
+    const places = result ? spots(design, result, viewer.size, whole ? app.clock.life : null) : [];
     viewer.setRisk(places);
     viewer.setGlow(Object.fromEntries(places.filter((p) => p.joint).map((p) => [p.joint, { value: p.value, css: rampCss(p.value) }])));
     explain();
     bar.update();
   };
 
+  /** Outline what is chosen. A pair is two parts: the second is outlined as if pointed at. */
+  const outline = () => {
+    const { design, result, selected, hovered } = app.state;
+    const [first = null, second = null] = outlined(design, result, selected);
+    viewer.select(first);
+    viewer.hover(outlined(design, result, hovered)[0] ?? second);
+  };
+
   app.on("design", ({ fresh }) => {
     if (!fresh) return;
     canvas.hidden = true; // until the parts of this design are drawn
+    messages.middle("Drawing the parts");
     tools.wait(true);
     explain();
   });
+  app.on("error", () => messages.middle(null));
   app.on("solids", ({ changed }) => {
     const { design, result } = app.state;
     canvas.hidden = false;
+    messages.middle(null);
     tools.wait(false);
     viewer.setDesign(design, app.solids, { keepView: changed });
     if (result && changed && !app.state.stale) {
@@ -83,6 +100,7 @@ export function mountStage({ strip, view: root, status }, app, start) {
       plan();
     }
     paint();
+    outline();
   });
   /** Before a test, or after a change, only the loads that the setup states are known. */
   const plan = () => {
@@ -117,15 +135,14 @@ export function mountStage({ strip, view: root, status }, app, start) {
   });
   app.on("select", (ref) => {
     const place = ref?.kind === "mode" ? app.state.result?.places[ref.name] : null;
-    const shown = place ? { kind: place.kind === "body" ? "body" : "joint", name: place.kind === "body" ? place.body : place.name } : ref;
     markTags(root, viewer, ref, "selected");
-    viewer.select(shown);
-    if (place && shown) viewer.focus(shown.name in jointsOf(app) || shown.kind === "body" ? shown : { name: place.body });
+    outline();
+    const [shown] = outlined(app.state.design, app.state.result, ref);
+    if (place && shown) viewer.focus(shown.kind === "body" || app.state.design.joints.some((j) => j.name === shown.name) ? shown : { name: place.body });
   });
   app.on("hover", (ref) => {
     markTags(root, viewer, ref, "lit");
-    const place = ref?.kind === "mode" ? app.state.result?.places[ref.name] : null;
-    viewer.hover(place ? { kind: place.kind === "body" ? "body" : "joint", name: place.kind === "body" ? place.body : place.name } : ref);
+    outline();
   });
   app.on("visibility", ({ body, visible }) => viewer.setVisible(body, visible));
   app.on("theme", () => {
@@ -142,19 +159,23 @@ export function mountStage({ strip, view: root, status }, app, start) {
 
   let picking = null;
   const picked = (ref) => {
-    picking.done(ref);
+    const ask = picking;
     picking = null;
     messages.pick(null);
+    ask?.done(ref);
   };
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && picking) picked(null);
   });
   app.on("pick", (ask) => {
+    if (picking) return picked(null); // asked again: the button was pressed to stop
     picking = ask;
     viewer.setOptions({ joints: true });
     tools.update();
-    messages.pick(`Click a ${ask.want} in the model, or press Esc to stop`, () => picked(null));
+    messages.pick(ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
+      () => picked(null));
   });
+  app.on("design", ({ fresh }) => fresh && picked(null));
   viewer.on("pick", (ref) => {
     if (!picking) app.select(ref);
     else if (ref?.kind === picking.want) picked(ref);
@@ -166,15 +187,39 @@ export function mountStage({ strip, view: root, status }, app, start) {
   app.on("clock", (change) => {
     if ("t" in change && !app.clock.playing) viewer.setPhase(app.clock.t);
     if (("life" in change || "mode" in change) && app.state.result) {
-      const step = `${app.clock.mode} ${app.clock.life}`;
+      const step = `${app.clock.mode} ${app.clock.life} ${app.state.stale}`;
       if (step === shown) return;
       shown = step;
       paint();
-      life.at(app.clock.mode === "life" ? app.clock.life : null);
+      // Nothing breaks on the strength of a result that is out of date.
+      life.at(app.clock.mode === "life" && !app.state.stale ? app.clock.life : null);
     }
   });
   app.viewer = viewer;
   return viewer;
+}
+
+/** The parts and joints of the model that stand for a ref: none, one, or the two of a pair. */
+export function outlined(design, result, ref) {
+  if (!ref || !design) return [];
+  if (ref.kind === "mode") {
+    const place = result?.places[ref.name];
+    if (!place) return [];
+    return [place.kind === "body" || place.kind === "mesh" ? { kind: "body", name: place.body } : { kind: "joint", name: place.name }];
+  }
+  const bodies = (names) => names.filter((n) => design.bodies.some((b) => b.name === n)).map((name) => ({ kind: "body", name }));
+  if (ref.kind === "mesh") {
+    const mesh = design.meshes.find((m) => m.name === ref.name);
+    return mesh ? bodies(gearsOf(design, mesh).map(([, part]) => part)) : [];
+  }
+  const joint = ref.kind === "joint" && design.joints.find((j) => j.name === ref.name);
+  return joint && joint.kind === "fixed" ? bodies([joint.child, joint.parent]) : [ref];
+}
+
+/** The two gears of a mesh, each as [its joint, its part]. */
+function gearsOf(design, mesh) {
+  const child = (name) => design.joints.find((j) => j.name === name)?.child;
+  return [[mesh.joint_a, mesh.part_a || child(mesh.joint_a)], [mesh.joint_b, mesh.part_b || child(mesh.joint_b)]];
 }
 
 // ------------------------------------------------------------------ playing
@@ -207,10 +252,10 @@ function clockwork(app, draw, stopped) {
 // ------------------------------------------------------------------ risk and labels
 
 /** A joint's place and axis when the cycle begins. */
-function jointAt(app, name) {
-  const track = app.state.result?.motion.joints[name];
+function jointAt(design, result, name) {
+  const track = result.motion.joints[name];
   if (track) return { pos: track.pos[0], axis: axisOf(track.quat[0]) };
-  const joint = jointsOf(app)[name];
+  const joint = design.joints.find((j) => j.name === name);
   return { pos: joint.pos, axis: axisOf(joint.quat) };
 }
 
@@ -221,46 +266,44 @@ function offAxis(point, { pos, axis }) {
   return Math.hypot(...v.map((x, i) => x - along * axis[i]));
 }
 
-const jointsOf = (app) => Object.fromEntries(app.state.design.joints.map((j) => [j.name, j]));
-
-/** Where to paint, and how strongly: by reserve, or by damage after some hours of running. */
-function spots(app, viewer, hours) {
-  const { result } = app.state;
-  const joints = jointsOf(app);
+/** Where to paint, and how strongly: by reserve, or by damage after some hours of running.
+ *  `size` is that of the model, in mm. */
+export function spots(design, result, size, hours) {
   const wanted = result.report.life_wanted.value;
   const worst = new Map();
   for (const row of result.report.ranking) {
     const place = result.places[row.mode];
     if (!place || place.kind === "drive") continue; // a stall says nothing of the joint that turns
     const value = hours == null ? risk(row.reserve.median) : PAINTED * Math.min(1.05, damageAt(row, hours, wanted));
-    const id = `${place.kind} ${place.name}`;
+    // Each gear of a pair has its own reserve.
+    const id = JSON.stringify([place.kind, place.name, place.kind === "mesh" && place.body]);
     if (value > (worst.get(id)?.value ?? -1)) worst.set(id, { place, value });
   }
   const out = [];
-  const size = viewer.size;
   for (const { place, value } of worst.values()) {
-    const mesh = place.kind === "mesh" && app.state.design.meshes.find((m) => m.name === place.name);
+    const mesh = place.kind === "mesh" && design.meshes.find((m) => m.name === place.name);
     if (mesh) {
+      const gears = gearsOf(design, mesh);
+      const own = gears.filter(([, part]) => part === place.body);
       // Every tooth takes its turn, so the whole rim is painted.
-      for (const [name, part] of [[mesh.joint_a, mesh.part_a], [mesh.joint_b, mesh.part_b]]) {
-        const line = jointAt(app, name);
+      for (const [name, part] of own.length ? own : gears) {
+        const line = jointAt(design, result, name);
         const ring = offAxis(place.at, line);
-        out.push({ at: line.pos, axis: line.axis, half: 1, bodies: [part || joints[name].child], core: 0, ring, reach: size * 0.022, value });
+        out.push({ at: line.pos, axis: line.axis, half: 1, bodies: [part], core: 0, ring, reach: size * 0.022, value });
       }
       continue;
     }
-    const joint = place.kind === "body" ? null : joints[place.name];
+    const joint = place.kind === "body" ? null : design.joints.find((j) => j.name === place.name);
     const d = joint?.measured?.d ?? size * 0.03;
     const long = joint?.measured?.length ?? size * 0.03;
-    const whole = place.kind === "body";
     out.push({
       at: place.at,
       joint: joint?.name,
       bodies: joint ? [joint.parent, joint.child] : [place.body],
-      axis: joint ? jointAt(app, place.name).axis : [0, 0, 1],
+      axis: joint ? jointAt(design, result, place.name).axis : [0, 0, 1],
       half: joint ? long / 2 : 0,
       core: joint ? d / 2 : 0,
-      reach: whole ? size * 0.16 : Math.max(size * 0.045, d * 0.9),
+      reach: place.kind === "body" ? size * 0.16 : Math.max(size * 0.045, d * 0.9),
       value,
     });
   }
@@ -270,6 +313,9 @@ function spots(app, viewer, hours) {
 function axisOf([x, y, z, w]) {
   return [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
 }
+
+/** What each label stands for. Names may hold any character, so nothing is joined into text. */
+const labelled = new WeakMap();
 
 /** One label for each place, numbered as in the ranking, worst first. */
 function tags(app) {
@@ -288,14 +334,18 @@ function tags(app) {
     .map(({ place, rows }) => {
       const first = rows[0];
       const el = document.createElement("button");
-      const reserve = Math.min(...rows.map((r) => r.reserve.median ?? Infinity));
-      const state = stateClass(Number.isFinite(reserve) ? reserve : null);
+      el.type = "button";
+      const state = stateClass(first.reserve.median ?? null);
       el.className = ["tag", state, first.rank === 1 && "first"].filter(Boolean).join(" ");
-      el.innerHTML = `<span class="num">${first.rank}</span><span class="what">${esc(modeName(first))}</span>`;
-      el.dataset.modes = rows.map((r) => r.mode).join(" ");
-      el.dataset.place = `${place.kind} ${place.kind === "body" ? place.body : place.name}`;
-      el.title = `${first.rank}. ${modeName(first)}`;
-      el.setAttribute("aria-label", el.title);
+      const reserve = first.reserve.median == null ? "" : `<span class="reserve num">${times(first.reserve.median)}</span>`;
+      el.innerHTML = `<span class="rank num">${first.rank}</span><span class="what">${icon(failureIcon(first.mode))}` +
+        `<span>${esc(modeName(first))}</span>${reserve}</span>`;
+      el.setAttribute("aria-label", `${first.rank}. ${modeName(first)}`);
+      labelled.set(el, {
+        modes: rows.map((r) => r.mode),
+        kind: place.kind,
+        name: place.kind === "body" ? place.body : place.name,
+      });
       el.addEventListener("click", () => app.select({ kind: "mode", name: first.mode }));
       el.addEventListener("pointerenter", () => app.hover({ kind: "mode", name: first.mode }));
       el.addEventListener("pointerleave", () => app.hover(null));
@@ -305,13 +355,118 @@ function tags(app) {
 
 /** Open the labels of what is selected or under the pointer: a failure, or its part or joint. */
 function markTags(root, viewer, ref, name) {
-  for (const el of root.querySelectorAll(".tag[data-modes]")) {
+  for (const el of root.querySelectorAll(".tag")) {
+    const own = labelled.get(el);
+    if (!own) continue;
     const hit = ref?.kind === "mode"
-      ? el.dataset.modes.split(" ").includes(ref.name)
-      : Boolean(ref) && el.dataset.place === `${ref.kind} ${ref.name}`;
+      ? own.modes.includes(ref.name)
+      : ref?.kind === own.kind && ref.name === own.name;
     el.classList.toggle(name, hit);
   }
   viewer.invalidate(); // a label that opens is wider, and may have to move
+}
+
+// ------------------------------------------------------------------ room for the labels
+
+const overlap = (a, b) =>
+  Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) *
+  Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
+
+/** Offsets from the point to the corner of a label, best first. */
+function offsets({ w, h, callout, above }) {
+  const out = [];
+  if (callout) {
+    if (above != null) out.push([-w / 2, above], [-w * 0.15, above], [-w * 0.85, above]);
+    for (const up of [44, 72, 108, 150]) out.push([-w / 2, -up - h], [-24, -up - h], [24 - w, -up - h]);
+    for (const down of [40, 80]) out.push([-w / 2, down], [-24, down], [24 - w, down]);
+    out.push([48, -h / 2], [-48 - w, -h / 2]);
+    return out;
+  }
+  for (const r of [16, 28, 44, 64, 90]) {
+    for (const [x, y] of [[1, -1], [-1, -1], [1, 1], [-1, 1], [0, -1.3], [1.3, 0], [-1.3, 0], [0, 1.3]]) {
+      out.push([x * r + (x > 0 ? 0 : x < 0 ? -w : -w / 2), y * r + (y > 0 ? 0 : y < 0 ? -h : -h / 2)]);
+    }
+  }
+  return out;
+}
+
+/** A place for each label, {x, y, w, h, callout, above, last}, that covers no other label, no
+ *  labelled point and nothing in `blocked`. The offset kept in `last` is tried first, so that a
+ *  label does not jump while the mechanism moves. */
+export function placeLabels(labels, { width, height, blocked }) {
+  const taken = [...blocked, ...labels.map(({ x, y }) => ({ left: x - 5, top: y - 5, w: 10, h: 10 }))];
+  return labels.map((label) => {
+    const { x, y, w, h, last } = label;
+    let best = null;
+    for (const offset of last ? [last, ...offsets(label)] : offsets(label)) {
+      const box = {
+        left: Math.min(Math.max(x + offset[0], 8), width - w - 8),
+        top: Math.min(Math.max(y + offset[1], 8), height - h - 8),
+        w, h, offset,
+      };
+      const cost = taken.reduce((sum, other) => sum + overlap(box, other), 0);
+      if (!best || cost < best.cost) best = { ...box, cost };
+      if (cost === 0) break;
+    }
+    taken.push({ ...best, left: best.left - 4, top: best.top - 4, w: w + 8, h: h + 8 });
+    return best;
+  });
+}
+
+const CUBE = 110; // px kept free at the top right for the view cube
+
+/** Put the failure labels where they cover nothing, after marks.js has drawn the frame. */
+function arrangeLabels(viewer, root, strip) {
+  const draw = viewer.draw.bind(viewer);
+  const kept = new WeakMap(); // label -> the offset it had
+  const point = new T.Vector3();
+  const arrange = () => {
+    const view = root.getBoundingClientRect();
+    const onScreen = () => {
+      point.project(viewer.camera);
+      return [((point.x + 1) / 2) * view.width, ((1 - point.y) / 2) * view.height];
+    };
+    const items = viewer.labels.items.filter((i) => i.line && i.el.style.display !== "none");
+    if (!items.length) return;
+    const blocked = [{ left: view.width - CUBE, top: 0, w: CUBE, h: CUBE }];
+    for (const el of [strip, ...root.querySelectorAll(".substrip, .legend, .msg, .tag.force")]) {
+      const box = el.getBoundingClientRect();
+      if (box.width) blocked.push({ left: box.left - view.left, top: box.top - view.top, w: box.width, h: box.height });
+    }
+    let top = Infinity; // where the design begins
+    const { min, max } = viewer.box ?? {};
+    for (let i = 0; viewer.box && i < 8; i++) {
+      point.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z);
+      top = Math.min(top, onScreen()[1]);
+    }
+    items.sort((a, b) => b.el.classList.contains("first") - a.el.classList.contains("first"));
+    const labels = items.map((item) => {
+      item.where(point);
+      const [x, y] = onScreen();
+      const callout = item.el.classList.contains("first");
+      // A small label is placed by its number alone and opens from there, so it never slides
+      // away from under the pointer.
+      const w = callout ? item.el.offsetWidth : item.el.firstChild.offsetWidth;
+      const h = item.el.offsetHeight;
+      const above = callout && top - h - 16 > 56 && y - top < 220 ? top - h - 16 - y : null;
+      return { x, y, w, h, callout, above, last: kept.get(item.el) };
+    });
+    placeLabels(labels, { width: view.width, height: view.height, blocked }).forEach((box, i) => {
+      const { el, line } = items[i];
+      const { x, y } = labels[i];
+      kept.set(el, box.offset);
+      const left = Math.max(8, Math.min(box.left, view.width - el.offsetWidth - 8));
+      el.style.transform = `translate(${Math.round(left)}px, ${Math.round(box.top)}px)`;
+      const dx = Math.min(Math.max(x, box.left + 8), box.left + box.w - 8) - x;
+      const dy = Math.min(Math.max(y, box.top), box.top + box.h) - y;
+      line.style.width = `${Math.hypot(dx, dy)}px`;
+      line.style.transform = `translate(${x}px, ${y}px) rotate(${Math.atan2(dy, dx)}rad)`;
+    });
+  };
+  viewer.draw = () => {
+    draw();
+    arrange();
+  };
 }
 
 // ------------------------------------------------------------------ what the damage looks like
@@ -326,10 +481,6 @@ function snaps(app, row) {
 /** Breaks the first part to snap once the clock passes its median life. */
 function lifeShow(app, viewer, say) {
   let broken = null;
-  const tell = (row) => {
-    const when = row?.life.median > 0 ? "after" : "on the";
-    say(row ? `${modeName(row)}, ${when} ${duration(row.life.median)}. An illustration from the median estimate.` : null);
-  };
   const crack = (row) => {
     const place = app.state.result.places[row.mode];
     const entry = viewer.bodies.get(place?.body);
@@ -361,7 +512,7 @@ function lifeShow(app, viewer, say) {
         .filter((r) => r.fail_share >= 0.5 && damageAt(r, hours, life_wanted.value) >= 1)
         .sort((a, b) => (a.life.median ?? Infinity) - (b.life.median ?? Infinity));
       const row = gone.find((r) => snaps(app, r));
-      tell(row ?? gone[0]);
+      say(row ? BROKEN : null);
       if ((row?.mode ?? null) === broken) return;
       broken = row?.mode ?? null;
       viewer.mend();
@@ -375,49 +526,56 @@ function lifeShow(app, viewer, say) {
   };
 }
 
-// ------------------------------------------------------------------ the strip above the model
+// ------------------------------------------------------------------ the tools over the model
 
 const DRAW = [
-  ["solid", "Solid", "The parts as designed"],
-  ["risk", "Risk", "Painted by how near each place is to failing"],
-  ["xray", "Transparent", "Parts made clear, so that joints and forces show"],
+  ["solid", "Solid", "solid", "The parts as designed", "1"],
+  ["risk", "Reserve", "heat", "Painted by how near each place is to failing", "2"],
+  ["xray", "Transparent", "glass", "Parts made clear, so that joints and forces show", "3"],
 ];
 const SHOW = [
-  ["forces", "Forces", "Arrows for loads, forces at joints and motor torque"],
-  ["joints", "Joints", "Where the joints are, and their axes"],
-  ["paths", "Paths", "The path of each joint through a cycle"],
+  ["forces", "Forces", "G"],
+  ["joints", "Joints and their axes", "J"],
+  ["paths", "Path of each joint", "P"],
 ];
-const LOOKS = [["fit", "Fit"], ["top", "Top"], ["front", "Front"], ["right", "Right"], ["iso", "Isometric"]];
 
-const toolHtml = (data, text, title = "") =>
-  `<button type="button" class="tool" ${data} title="${title}" aria-pressed="false">${text}</button>`;
+const tool = (data, name, tip, keys) =>
+  `<button type="button" class="tool" ${data} aria-label="${tip}" data-tip="${tip}" data-keys="${keys}">${icon(name)}</button>`;
 
-function toolbar(strip, app, viewer) {
+/** The bar of tools, and under it a second one for what Exploded and Section can be set to, so
+ *  that the first never changes its width. */
+function toolbar(strip, root, app, viewer) {
   strip.innerHTML = `
-    <div class="group" role="group" aria-label="How parts are drawn">${DRAW.map(
-      ([id, text, title]) => toolHtml(`data-mode="${id}"`, text, title)).join("")}</div>
+    <div class="seg" role="group" aria-label="How parts are drawn">${DRAW.map(
+      ([id, text, name, tip, keys]) => `<button type="button" data-mode="${id}" data-tip="${tip}" data-keys="${keys}">` +
+        `${icon(name)}<span>${text}</span></button>`).join("")}</div>
     <span class="sep"></span>
-    <div class="group" role="group" aria-label="What is shown">${SHOW.map(
-      ([id, text, title]) => toolHtml(`data-toggle="${id}"`, text, title)).join("")}</div>
+    ${SHOW.map(([id, tip, keys]) => tool(`data-toggle="${id}"`, id, tip, keys)).join("")}
     <span class="sep"></span>
-    <div class="group cuts" role="group" aria-label="Exploded and section views">
-      ${toolHtml("data-apart", "Exploded", "Parts pulled apart")}
-      <input type="range" min="0.05" max="1" step="0.01" value="0.5" data-explode aria-label="How far apart" hidden>
-      ${toolHtml("data-section", "Section", "The model cut open")}
-      <select class="select" data-axis aria-label="Cut across" hidden><option value="x">x</option><option value="y" selected>y</option><option value="z">z</option></select>
-      <input type="range" min="0" max="1" step="0.005" value="0.5" data-at aria-label="Where to cut" hidden>
-    </div>
-    <span class="push"></span>
+    ${tool("data-apart", "explode", "Exploded view", "E")}
+    ${tool("data-section", "section", "Section", "S")}
     <span class="sep"></span>
-    <div class="group looks" role="group" aria-label="Look from">${LOOKS.map(
-      ([id, text]) => `<button type="button" class="tool" data-look="${id}">${text}</button>`).join("")}</div>
-    <select class="select look" aria-label="Look from"><option value="" hidden>Look</option>${LOOKS.map(
-      ([id, text]) => `<option value="${id}">${text}</option>`).join("")}</select>`;
+    <button type="button" class="tool" data-fit aria-label="Fit" data-tip="Fit the model in the view" data-keys="F">${icon("fit")}</button>`;
 
-  const $ = (s) => strip.querySelector(s);
+  const sub = document.createElement("div");
+  sub.className = "substrip";
+  sub.setAttribute("role", "group");
+  sub.setAttribute("aria-label", "Exploded view and section");
+  sub.innerHTML = `
+    <label class="apart">Apart<input type="range" class="range" min="0.05" max="1" step="0.01" value="0.5" data-explode></label>
+    <span class="sep"></span>
+    <div class="cut">
+      <div class="seg" role="group" aria-label="Cut across">${["x", "y", "z"].map(
+        (a) => `<button type="button" data-axis="${a}" aria-pressed="${a === "y"}">${a.toUpperCase()}</button>`).join("")}</div>
+      <input type="range" class="range" min="0" max="1" step="0.005" value="0.5" data-at aria-label="Where to cut">
+      <button type="button" class="btn plain" data-flip aria-pressed="false" data-tip="Keep the other side">Flip</button>
+    </div>`;
+  root.append(sub);
+
   const o = viewer.options;
-  const cut = () => ({ axis: $("[data-axis]").value, at: Number($("[data-at]").value) });
-  const look = (name) => (name === "fit" ? viewer.fit() : viewer.look(name));
+  const $ = (s) => sub.querySelector(s) ?? strip.querySelector(s);
+  const cut = { axis: "y", flip: false };
+  const section = () => ({ ...cut, at: Number($("[data-at]").value) });
   const press = (el, on) => el.setAttribute("aria-pressed", String(on));
 
   const update = () => {
@@ -425,39 +583,54 @@ function toolbar(strip, app, viewer) {
     for (const b of strip.querySelectorAll("[data-mode]")) {
       press(b, b.dataset.mode === o.mode);
       if (b.dataset.mode !== "risk") continue;
-      b.disabled = !result || stale;
       const why = !result ? "Needs the results of a test" : stale && "The results are out of date. Run the test again";
-      b.title = why || DRAW[1][2];
+      b.setAttribute("aria-disabled", String(Boolean(why)));
+      b.dataset.tip = why || DRAW[1][3];
     }
     for (const b of strip.querySelectorAll("[data-toggle]")) press(b, Boolean(o[b.dataset.toggle]));
     press($("[data-apart]"), o.explode > 0);
     press($("[data-section]"), Boolean(o.section));
-    $("[data-explode]").hidden = !o.explode;
-    $("[data-axis]").hidden = $("[data-at]").hidden = !o.section;
+    for (const b of sub.querySelectorAll("[data-axis]")) press(b, b.dataset.axis === cut.axis);
+    press($("[data-flip]"), cut.flip);
+    $(".apart").hidden = !o.explode;
+    $(".cut").hidden = !o.section;
+    $(".sep").hidden = !(o.explode && o.section);
+    sub.hidden = strip.hidden || !(o.explode || o.section);
+    for (const input of sub.querySelectorAll(".range")) fillRange(input);
+    viewer.invalidate(); // labels keep clear of the bars
   };
 
-  strip.addEventListener("click", (e) => {
-    const data = e.target.closest("button")?.dataset;
-    if (!data) return;
-    if (data.look) return look(data.look);
+  const click = (e) => {
+    const button = e.target.closest("button");
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
+    const data = button.dataset;
+    if ("fit" in data) return viewer.fit();
     if (data.mode) viewer.setOptions({ mode: data.mode });
     else if (data.toggle) viewer.setOptions({ [data.toggle]: !o[data.toggle] });
     else if ("apart" in data) viewer.setOptions({ explode: o.explode ? 0 : Number($("[data-explode]").value) });
-    else viewer.setOptions({ section: o.section ? null : cut() });
+    else if ("section" in data) viewer.setOptions({ section: o.section ? null : section() });
+    else {
+      if (data.axis) cut.axis = data.axis;
+      else cut.flip = !cut.flip;
+      viewer.setOptions({ section: section() });
+    }
     update();
     app.emit("shown");
-  });
-  strip.addEventListener("input", (e) => {
+  };
+  strip.addEventListener("click", click);
+  sub.addEventListener("click", click);
+  sub.addEventListener("input", (e) => {
     if (e.target.matches("[data-explode]")) viewer.setOptions({ explode: Number(e.target.value) });
-    if (e.target.matches("[data-at], [data-axis]")) viewer.setOptions({ section: cut() });
+    if (e.target.matches("[data-at]")) viewer.setOptions({ section: section() });
   });
-  $(".look").addEventListener("change", ({ target }) => {
-    look(target.value);
-    target.value = "";
+  addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || strip.hidden || !/^[123gjpes]$/i.test(e.key)) return;
+    if (e.target.closest?.("input:not([type=range], [type=checkbox], [type=radio]), textarea, select, [contenteditable], .menu")) return;
+    strip.querySelector(`[data-keys="${e.key.toUpperCase()}"]`).click();
   });
 
   const wait = (on) => {
-    strip.classList.toggle("waiting", on); // the strip keeps its place while there is no model
+    strip.hidden = on; // there is nothing to work on yet
     update();
   };
   wait(true);
@@ -473,46 +646,47 @@ function picture(viewer, app) {
 
 // ------------------------------------------------------------------ messages in the view
 
-/** Solid bars along the top of the view: what to click, what went wrong, what is drawn. */
-function messageBars(root, app) {
+/** A slim bar at the foot of the view that comes and goes, and a line in its middle for when
+ *  there is no model to see. */
+function messageBars(root, app, moved) {
+  const middle = document.createElement("p");
+  middle.className = "middle";
+  middle.setAttribute("role", "status");
+  middle.hidden = true;
   const box = document.createElement("div");
   box.className = "bars";
   box.innerHTML = `
-    <div class="msg" data-fixed hidden><p></p></div>
-    <div class="msg" data-pick role="status" hidden><p></p><button type="button" class="btn">Cancel</button></div>
-    <div class="msg bad" data-error role="alert" hidden><p></p>
-      <button type="button" class="btn plain square" aria-label="Close" title="Close">${icon("close")}</button></div>
-    <div class="msg busy" data-busy role="status" hidden><p></p></div>
+    <div class="msg" data-pick role="status" hidden><p></p><button type="button" class="btn plain">Cancel</button></div>
+    <div class="msg bad" data-error role="alert" hidden>${icon("warning")}<p></p>
+      <button type="button" class="btn square" aria-label="Close" data-tip="Close">${icon("close")}</button></div>
     <div class="msg" data-illustration role="status" hidden><p></p></div>`;
-  root.append(box);
+  root.append(middle, box);
   const say = (name, text) => {
     const bar = box.querySelector(`[data-${name}]`);
     bar.hidden = !text;
     bar.querySelector("p").textContent = text ?? "";
+    moved();
   };
   const close = () => say("error", null);
   box.querySelector("[data-error] button").addEventListener("click", close);
   let stop = null;
   box.querySelector("[data-pick] button").addEventListener("click", () => stop?.());
 
-  // An error stays until it is closed, or until something done after it works.
-  let failed = false;
+  // An error stays until it is closed, or until something done after it works. Problems that
+  // the results panel lists one by one are left to it, and the start page reports its own.
   app.on("error", (error) => {
-    failed = true;
-    if (app.state.design) say("error", error?.message); // the start page reports its own
+    if (app.state.design && !app.state.problems?.length) say("error", error?.message);
   });
-  app.on("busy", (text) => {
-    say("busy", text);
-    if (text) failed = false;
-    else if (!failed) close();
-  });
-  app.on("design", close);
-  app.on("loadcase", close);
+  app.on("busy", (text) => text && close());
+  for (const event of ["design", "loadcase"]) app.on(event, close);
   app.on("motion", (motion) => motion && close());
   app.on("result", (what) => what?.ran && close());
 
   return {
-    fixed: (text) => say("fixed", text),
+    middle(text) {
+      middle.textContent = text ?? "";
+      middle.hidden = !text;
+    },
     illustration: (text) => say("illustration", text),
     pick(text, cancel) {
       stop = cancel;
@@ -532,38 +706,52 @@ const JOINTS = {
   fixed: "fixed joint",
 };
 
-/** What is selected or under the pointer, in words. */
-function inWords(app, ref) {
-  const { design, result } = app.state;
+/** Grams: as stated, or what the drawn shape weighs when all of it could be drawn. */
+function grams(app, body) {
+  if (body.mass_g != null) return body.mass_g;
+  const solid = body.shape_complete !== false && body.density ? app.measure(body.name) : null;
+  return solid ? solid.volume_mm3 * body.density * 1e-6 : null;
+}
+
+/** What is selected or under the pointer, in words and figures. */
+export function inWords(app, ref) {
+  const { design, result, stale } = app.state;
   if (!ref || !design) return "";
   if (ref.kind === "body") {
     const body = design.bodies.find((b) => b.name === ref.name);
-    return body ? [cap(nice(body.name)), body.material].filter(Boolean).join(", ") : "";
+    if (!body) return "";
+    const mass = grams(app, body);
+    return [cap(nice(body.name)), body.material && nice(body.material), mass != null && quantity(Number(mass.toPrecision(3)), "g")]
+      .filter(Boolean).join(", ");
   }
   if (ref.kind === "joint") {
     const joint = design.joints.find((j) => j.name === ref.name);
     if (!joint) return "";
     const kind = JOINTS[joint.kind] ?? "joint";
-    return `${cap(nice(joint.name))}, ${kind} between ${nice(joint.parent)} and ${nice(joint.child)}`;
+    const ends = joint.parent === "world" ? `${nice(joint.child)} to the ground` : `${nice(joint.parent)} and ${nice(joint.child)}`;
+    const forces = stale ? null : result?.loads?.joints?.[joint.name]?.force;
+    const peak = forces && Math.max(...forces.map((f) => Math.hypot(...f)));
+    return `${cap(nice(joint.name))}, ${kind} ${joint.parent === "world" ? "of" : "between"} ${ends}` +
+      (peak == null ? "" : `, peak force ${quantity(Number(peak.toPrecision(3)), "N")}`);
+  }
+  if (ref.kind === "mesh") {
+    const mesh = design.meshes.find((m) => m.name === ref.name);
+    return mesh ? `${cap(nice(mesh.name))}, gear pair of ${gearsOf(design, mesh).map(([, part]) => nice(part)).join(" and ")}` : "";
   }
   const row = ref.kind === "mode" && result?.report.ranking.find((r) => r.mode === ref.name);
   return row ? `${row.rank}. ${modeName(row)}` : "";
 }
 
 function statusBar(root, app, viewer) {
-  root.innerHTML = `<span class="st-busy" role="status"></span><span class="st-picked clip"></span>
-    <span class="st-notes clip"></span><span class="grow"></span>
-    <span class="st-stale near" role="status"></span><span class="st-samples num"></span><span>mm</span>
-    <span class="st-grid num"></span>`;
+  root.innerHTML = `<span class="st-picked clip"></span><span class="st-notes clip"></span><span class="grow"></span>
+    <span>mm</span><span class="st-grid num"></span><span class="st-samples num"></span>`;
   const $ = (s) => root.querySelector(s);
 
   const update = () => {
-    const { busy, hovered, selected, stale, result, design, view } = app.state;
-    $(".st-busy").textContent = busy ?? "";
+    const { hovered, selected, stale, result, design, view } = app.state;
     $(".st-picked").textContent = inWords(app, hovered) || inWords(app, selected);
     $(".st-picked").title = $(".st-picked").textContent;
-    $(".st-stale").textContent = stale && result ? "Results out of date" : "";
-    $(".st-samples").textContent = result ? `${fmt(result.report.samples)} samples` : "";
+    $(".st-samples").textContent = result && !stale ? `${fmt(result.report.samples)} samples` : "";
     const step = view.grid !== false && design ? viewer()?.step : null;
     $(".st-grid").textContent = step ? `Grid ${fmt(step)} mm` : "";
   };
@@ -583,7 +771,7 @@ function statusBar(root, app, viewer) {
     notes.append(button);
   });
   app.on("design", ({ fresh }) => fresh && $(".st-notes").replaceChildren());
-  for (const event of ["design", "solids", "result", "busy", "hover", "select", "view", "loadcase"]) {
+  for (const event of ["design", "solids", "result", "hover", "select", "view", "loadcase"]) {
     app.on(event, update);
   }
   update();

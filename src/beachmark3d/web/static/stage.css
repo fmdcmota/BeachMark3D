@@ -1,90 +1,110 @@
-/* The strip of tools above the model, and what lies on the view: labels, key and messages. */
+/* What floats over the model: the tools, labels on the parts, the key and messages. The status
+   bar below. */
 
-.center > .strip { flex-direction: row; min-height: 32px; padding: 0 4px; container-type: inline-size; overflow-y: hidden; }
-.center > .strip.waiting > * { visibility: hidden; }
-.center > .strip > .group { display: flex; align-items: center; gap: 2px; }
-.center > .strip > .cuts { flex: 0 1 auto; min-width: 0; }
-.cuts > * { flex: none; }
-.center > .strip .select { height: 24px; padding: 0 2px; }
-.center > .strip .look { width: 56px; }
-.cuts > .select { width: 34px; }
-.center > .strip .cuts input[type="range"] { flex: 0 1 80px; width: 80px; min-width: 40px; margin: 0 4px; }
-.center > .strip > .push { flex: 1; }
-.center > .strip > .push + .sep, .center > .strip > .look { display: none; }
+.center { container: stage / inline-size; }
 
-/* Short of room: the views go into one list, and the words stand closer. */
-@container (max-width: 860px) {
-  .center > .strip > .looks { display: none; }
-  .center > .strip > .look { display: block; }
-  .center > .strip .tool { padding: 0 4px; }
-  .center > .strip > .group { gap: 0; }
-  .center > .strip .sep { margin: 0 4px; }
-  .center > .strip .cuts input[type="range"] { margin: 0 2px; }
-}
-/* No room for both sliders: the section's, which is used more finely, stays. */
-@container (max-width: 640px) {
-  @media (min-width: 861px) {
-    .cuts:has([data-at]:not([hidden])) [data-explode] { display: none; }
-  }
-}
+/* The tools. style.css places the bar at the top centre. */
+.strip .seg > * { flex: none; }
+.strip .seg > button { width: auto; height: 24px; padding: 0 9px; }
+.seg > button[aria-disabled="true"], .seg > button[aria-disabled="true"]:hover { color: var(--text-2); opacity: 0.45; cursor: default; }
+.strip .tool { padding: 0; }
+.strip .sep { margin: 0 3px; }
+
+.substrip { position: absolute; top: 56px; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); height: 36px; margin: 0 auto; padding: 4px 6px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-weight: 500; }
+.substrip > label, .substrip > .cut { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.substrip > label { padding-left: 6px; color: var(--text-2); }
+.substrip .range { width: 104px; min-width: 48px; }
+.substrip .range::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--raised); }
+.substrip .seg > * { flex: none; }
+.substrip .seg > button { width: 28px; padding: 0; }
+.substrip .sep { margin: 0; }
+.substrip .btn { height: 28px; padding: 0 8px; }
 
 .view canvas { display: block; }
 .view canvas:focus-visible { outline-offset: -2px; }
 
-/* Labels on the model. marks.js places them and their leader lines. */
+/* Labels on the model. marks.js draws them; stage.js finds room for them. */
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.leader { position: absolute; top: 0; left: 0; height: 1px; background: var(--text-2); transform-origin: 0 0; }
-.tag { position: absolute; top: 0; left: 0; height: 22px; min-width: 22px; padding: 0 4px; border: 1px solid var(--edge); border-radius: 0; background: var(--view); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.leader { position: absolute; top: 0; left: 0; height: 1px; background: var(--text); transform-origin: 0 0; }
+.leader::before { content: ""; position: absolute; left: -2.5px; top: -2px; width: 5px; height: 5px; border-radius: 3px; background: var(--text); box-shadow: 0 0 0 1px var(--view); }
+.tag { position: absolute; top: 0; left: 0; display: flex; align-items: center; height: 22px; padding: 0; border: 0; border-radius: 5px; background: var(--raised); color: var(--text); box-shadow: var(--float); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 button.tag { pointer-events: auto; }
-.tag.first { margin-top: 4px; } /* it stands above its point, where the leader ends lower */
-.tag:not(.first, .lit, .selected) .what { display: none; }
-.tag .what { margin-left: 8px; }
-.tag.lit { border-color: var(--text); }
-.tag.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
-.tag.force { border-color: transparent; color: var(--text) !important; }
+.tag .rank { min-width: 22px; padding: 0 6px; text-align: center; font-weight: 600; }
+.tag.fails .rank, .tag.fails .reserve { color: var(--bad); }
+.tag.near .rank, .tag.near .reserve { color: var(--warn); }
+.tag .what { display: none; align-items: center; gap: 6px; padding: 0 8px 0 2px; }
+.tag:is(.first, .lit, .selected) .what { display: flex; }
+.tag .what > span:not(.reserve) { max-width: min(320px, 56vw); overflow: hidden; text-overflow: ellipsis; }
+.tag:is(.lit, .selected) { z-index: 1; }
+.tag.first { height: 30px; border-radius: 8px; font-size: 13px; }
+.tag.first .rank { align-self: stretch; display: grid; place-items: center; min-width: 28px; margin-right: 6px; border-right: 1px solid var(--hair); }
+.tag .reserve { margin-left: 4px; font-weight: 600; }
+.tag.lit { background: color-mix(in srgb, var(--raised) 88%, var(--text)); }
+.tag.selected { background: var(--ink); color: var(--ink-text); }
+.tag.selected :is(.rank, .reserve) { color: inherit; border-color: color-mix(in srgb, var(--ink-text) 20%, transparent); }
+.tag.force { display: block; height: auto; padding: 0 4px; background: none; box-shadow: none; line-height: 18px; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px var(--view), 0 0 2px var(--view), 0 0 4px var(--view); }
 
 /* The key */
-.legend { position: absolute; left: 8px; bottom: 8px; display: grid; gap: 4px; max-width: calc(100% - 16px); padding: 4px 8px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; line-height: 16px; pointer-events: none; }
-.legend .lg-heads { display: flex; justify-content: space-between; font-weight: 600; }
-.legend .lg-scale { width: 240px; }
-.legend .lg-ramp { position: relative; height: 8px; margin-top: 4px; }
+.legend { position: absolute; left: 12px; bottom: 12px; width: 272px; max-width: calc(100% - 24px); padding: 8px 14px 10px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-size: 11px; line-height: 14px; letter-spacing: 0.02em; pointer-events: none; }
+.legend .lg-title { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0; }
+.legend .lg-ramp { position: relative; width: 244px; height: 6px; margin-top: 8px; }
 .legend .lg-ramp i { position: absolute; top: 0; bottom: 0; }
 .legend .lg-past { right: 0; }
-.legend .lg-ramp .lg-limit { top: -4px; width: 1px; background: var(--text); }
-.legend .lg-ticks { position: relative; height: 16px; }
+.legend .lg-ramp .lg-limit { top: -3px; bottom: -3px; width: 1px; background: var(--text); }
+.legend .lg-ticks { position: relative; height: 14px; margin-top: 5px; color: var(--text-2); }
 .legend .lg-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .legend .lg-ticks span:first-child { transform: none; }
-.legend .lg-unknown-key { display: flex; align-items: center; gap: 8px; }
-.legend .lg-unknown-key i { width: 12px; height: 8px; background: color-mix(in srgb, var(--text) 30%, var(--panel)); }
-.legend .lg-arrows { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.legend .lg-arrows span { display: flex; align-items: center; gap: 4px; }
+.legend .lg-ticks .lg-over { right: 0; transform: none; color: var(--bad); font-weight: 600; }
+.legend .lg-unknown-key { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-2); }
+.legend .lg-unknown-key i { width: 14px; height: 6px; }
+.legend .lg-arrows { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.legend .lg-scale:not([hidden]) + .lg-arrows:not([hidden]) { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--hair); }
+.legend .lg-arrows span { display: flex; align-items: center; gap: 5px; }
 .legend svg { fill: none; stroke: currentColor; stroke-width: 1.25; }
 .legend svg .head { fill: currentColor; stroke: none; }
 
-/* Messages */
-.bars { position: absolute; top: 0; right: 0; left: 0; z-index: 3; }
-.msg { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.msg p { flex: 1; min-width: 0; }
-.msg.bad { color: var(--bad); }
-.msg.bad button { color: var(--text); }
-/* The status bar says what is being done, except where it is not shown. */
-#app:not(.empty) .msg.busy { display: none; }
+/* Messages, and the line for a view with nothing in it */
+.bars { position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.msg { display: flex; align-items: center; gap: 10px; min-height: 36px; max-width: min(480px, 100%); padding: 4px 4px 4px 14px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-weight: 500; pointer-events: auto; }
+.msg p { min-width: 0; padding-right: 10px; }
+.msg.bad > .icon { color: var(--bad); }
+.msg.bad p { padding-right: 0; }
+.middle { position: absolute; inset: 0; display: grid; place-content: center; max-width: 360px; margin: auto; padding: 16px; color: var(--text-2); text-align: center; text-wrap: balance; pointer-events: none; }
 
 .status > span { flex: none; }
 .status > .clip { flex: 0 1 auto; min-width: 0; }
+.status > .st-picked { color: var(--text); }
 .status > .grow { flex: 1; }
 .status > span:empty:not(.grow) { display: none; }
 .status .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 
+/* Short of room beside the view cube: the bars move left of it, then lose what they can. */
+@container stage (max-width: 800px) {
+  .strip, .substrip { margin-right: 122px; }
+  .substrip { max-width: calc(100% - 134px); }
+}
+@container stage (max-width: 660px) {
+  .strip .seg > button { padding: 0 7px; }
+  .strip .seg > button .icon { display: none; }
+  .strip .tool { min-width: 28px; }
+  .strip .sep { margin: 0 1px; }
+}
+/* The key and a message cannot stand side by side. */
+@container stage (max-width: 860px) {
+  .view:has(> .legend:not([hidden]) .lg-scale:not([hidden])) > .bars { bottom: 156px; }
+  .view:has(> .legend:not([hidden]) .lg-scale[hidden]) > .bars { bottom: 60px; }
+}
+
 @media (max-width: 860px) {
-  .center > .strip > .looks { display: flex; }
-  .center > .strip > .look { display: none; }
-  .center > .strip .tool { padding: 0 8px; }
-  .center > .strip .select { height: 36px; }
-  .cuts > .select { width: 44px; }
-  .center > .strip > .cuts { flex: none; }
-  .center > .strip .cuts input[type="range"] { flex: none; width: 96px; }
-  .center > .strip > .push { display: none; }
-  .center > .strip > .push + .sep { display: block; }
-  #app:not(.empty) .msg.busy { display: flex; }
+  .strip { flex-wrap: wrap; justify-self: start; max-width: calc(100% - 122px); margin: 8px; overflow: visible; }
+  .strip .seg { flex: 1 0 100%; }
+  .strip .seg > * { flex: 1 1 auto; }
+  .strip .seg > button { height: 36px; }
+  .strip .sep { display: none; }
+  .substrip { top: auto; bottom: 8px; flex-wrap: wrap; height: auto; margin: 0 auto; }
+  .substrip .sep { display: none; }
+  .substrip .btn { height: 36px; }
+  .view:has(> .substrip:not([hidden])) > .legend { display: none; }
+  .tag::after { content: ""; position: absolute; inset: -9px; }
+  .legend { left: 8px; bottom: 8px; }
 }
