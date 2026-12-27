@@ -339,7 +339,7 @@ def test_winch_draft_has_a_gear_table_that_works(tmp_path):
     assert mech.gears["mesh"].joint_a == "motor" and mech.gears["mesh"].dims["teeth_b"].nominal > 0
 
 
-@pytest.mark.parametrize("name", ["slider_crank", "hinged_lid", "geared_winch"])
+@pytest.mark.parametrize("name", sorted(p.name for p in (ROOT / "examples").iterdir()))
 def test_toml_written_reads_back_the_same(name):
     folder = ROOT / "examples" / name
     data = tomllib.loads((folder / "loadcase.toml").read_text(encoding="utf-8"))
