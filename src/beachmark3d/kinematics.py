@@ -89,7 +89,9 @@ def turn_tie(mech: Mechanism, name: str) -> tuple[str, float, list[str]] | None:
                 return turn.name, per / turn.ratio, via
         if up is None or up.name in (name, *via) or not _parallel(mech, here, up):
             return None
-        return None
+        per *= here.ratio
+        via.append(up.name)
+        here = up
 
 
 # The core of a screw is its diameter less this many pitches (ISO minor diameter).
@@ -290,13 +292,21 @@ class Linkage:
         return self.joints[i].kind == "prismatic"
 
     def _ties(self):
-        """(joint, the joint it moves with, ratio) for each `follows` between moving joints."""
+        """(joint, the joint it moves with, ratio) for each `follows` between moving joints.
+
+        A nut that follows another nut is tied to the screw's turn, as it sits on the thread.
+        """
         out = []
         for i, joint in enumerate(self.joints):
             h = self.index.get(joint.follows)
             if h is None:
                 continue
-            out.append((i, h, joint.ratio))
+            ratio = joint.ratio
+            tie = turn_tie(self.mech, joint.name)
+            if tie and tie[2] and tie[0] in self.index:
+                if _parallel(self.mech, joint, self.mech.joints[tie[0]]):
+                    h, ratio = self.index[tie[0]], tie[1]
+            out.append((i, h, ratio))
         return out
 
     def _rigid(self):

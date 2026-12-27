@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..kinematics import nut_lead, screw_nuts, thread_problem
+from ..kinematics import nut_lead, screw_nuts, thread_problem, turn_tie
 from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from ..units import parse_unit
@@ -81,6 +81,7 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
 
     _drive(ctx, modes, missed)
     _screws_held(ctx, missed)
+    _chained_nuts(ctx, modes)
     _pulls(ctx, modes, missed)
     _unchecked(mech, missed)
 
@@ -161,6 +162,25 @@ def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
         elif e.title not in old.title.split("; "):
             out[key] = replace(old, title=f"{old.title}; {e.title}")
     return list(out.values())
+
+
+def _chained_nuts(ctx: Context, modes: list[Mode]) -> None:
+    """Say which nuts were taken as such although they follow another nut, not the screw."""
+    for name, item in ctx.mech.interfaces.items():
+        if item.kind != "power_screw" or name not in ctx.mech.joints:
+            continue
+        for nut in screw_nuts(ctx.mech, name):
+            tie = turn_tie(ctx.mech, nut)
+            if not tie or not tie[2]:
+                continue
+            note = (
+                f"{nut} follows {ctx.mech.joints[nut].follows} along the screw, so it is taken "
+                "as a nut on the thread too. If a bar ties the two instead, the load of both "
+                "is on the one nut, and more than shown."
+            )
+            for mode in modes:
+                if mode.where == name:
+                    mode.limits.append(note)
 
 
 def _screws_held(ctx: Context, missed: list[NotAssessed]) -> None:

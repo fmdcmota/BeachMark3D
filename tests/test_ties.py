@@ -374,3 +374,28 @@ def test_each_thread_of_a_screw_with_two_takes_its_own_lead(tmp_path):
         for lead in (2, 1.5)
     )
     assert ctx.motion.effort[0].max() == pytest.approx(torque, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        slide("right_jaw", "right", "base.c", "left_jaw", "ratio: -1"),
+        slide("right_jaw", "right", "base.c", "turn", "per_turn: -2 mm"),
+    ],
+    ids=["follows the jaw", "follows the screw"],
+)
+def test_a_nut_that_follows_a_nut_is_a_nut(tmp_path, right):
+    ctx, modes, _ = analyse(
+        tmp_path,
+        ["screw", "left", "right"],
+        [TURN, slide("left_jaw", "left", tie="per_turn: 2 mm"), right],
+        drive=dict(SWEEP, motor_torque="2 N*m"),
+        load=[press("left", "500 N"), press("right", "500 N")],
+        joint={"turn": FEED_SCREW},
+    )
+    pressure = modes["turn.thread_pressure"].figures["pressure"][0]
+    # one nut with its own 500 N: 2 F / (pi dm L)
+    assert pressure == pytest.approx(2 * 500 / (np.pi * 0.007 * 0.016), rel=1e-3)
+    assert ctx.motion.effort[0].max() == pytest.approx(0.687, abs=0.001)
+    said = any("right_jaw follows left_jaw" in n for n in modes["turn.thread_pressure"].limits)
+    assert said == ("left_jaw" in right.split("follows: ")[1])
