@@ -134,6 +134,7 @@ class NotAssessed:
     title: str
     reason: str
     needs: tuple[str, ...] = ()
+    names: tuple[str, ...] = ()  # the parts or joints it is about, where `where` is a group
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile

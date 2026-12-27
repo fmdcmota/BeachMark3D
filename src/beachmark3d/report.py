@@ -260,7 +260,13 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         },
         "ranking": [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)],
         "not_assessed": [
-            {"where": n.where, "title": n.title, "reason": n.reason, "needs": list(n.needs)}
+            {
+                "where": n.where,
+                "title": n.title,
+                "reason": n.reason,
+                "needs": list(n.needs),
+                "names": list(n.names or (n.where,)),
+            }
             for n in ranking.not_assessed
         ],
         "changes": _changes(ranking.standings),

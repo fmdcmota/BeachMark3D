@@ -240,6 +240,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
                 "fixed joints",
                 "strength of fixed joints",
                 f"{len(fixed)} fixed joint(s) have no screw or press fit given: {_names(fixed)}",
+                names=tuple(fixed),
             )
         )
 
@@ -267,6 +268,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
                     f"{a} / {b}",
                     f"{kind} fit",
                     f"the {kind} fit between {a} and {b} has no sizes to check",
+                    names=(a, b),
                 )
             )
 
@@ -277,6 +279,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
                 "bodies",
                 "strength of the parts themselves",
                 f"{len(bare)} part(s) were not checked for strength: {_names(bare)}",
+                names=tuple(bare),
             )
         )
 
