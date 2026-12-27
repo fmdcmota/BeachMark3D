@@ -468,7 +468,9 @@ Below 1 the load turns the screw. Collar friction is not counted. Vibration can 
 
 ## Screw (`type = "screw"`)
 
-Sizes: d, `pitch`, `length` engaged, `preload` per screw, `count`, `thread_factor`, `thread_friction`, `clamp_friction`. Roles: `screw`, `nut`. Option `pull` = `positive` or `negative`: the sense of the joint axis that puts the screw in tension. Without it either sense does.
+Sizes: d, `pitch`, `length` engaged, `preload` per screw, `count`, `thread_factor`, `thread_friction`, `clamp_friction`. Roles: `screw`, `nut`. Option `pull` = `positive` or `negative`, see below.
+
+**`pull`** is for a joint whose load stretches the screws one way only. It is the way the **second** part named in the joint is pulled away from the first: `positive` along the joint axis, `negative` against it. The joint axis is +z of the first frame named. With `fixed(base.seat, bar.left)` and z pointing from the base to the bar, a load that pulls the bar off the base is `positive`. Name the two the other way round and the base is the second part, pulled against the axis: `negative`. A load the other way is taken to press the two together and gives the screws no tension. The result names the two parts and the direction, and says how much tension was taken at most and when. Without `pull`, a load either way stretches the screws.
 
 | Assumed value | Default | Range |
 |---|---|---|

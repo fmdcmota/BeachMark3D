@@ -95,12 +95,11 @@ def _screw(ctx: Context, item: Interface):
         why = f"ISO coarse pitch assumed for M{mm:g}"
         p = ctx.optional(item, "pitch", default(COARSE[mm] * 1e-3, "mm", why))
     count = ctx.optional(item, "count", default(1.0, "", "one screw assumed"))
-    fz = ctx.motion.reaction[j][..., 2]
+    fz = ctx.motion.reaction[j][..., 2]  # what the parent puts on the child
     pull = item.options.get("pull")
-    if pull == "positive":
-        tension = np.maximum(fz, 0)
-    elif pull == "negative":
-        tension = np.maximum(-fz, 0)
+    if pull:
+        # The parent holds back a child that is pulled off it, so the signs are opposite.
+        tension = np.maximum(-fz if pull == "positive" else fz, 0)
     else:
         tension = np.abs(fz)
     preload = ctx.dim(item, "preload", "the preload") if "preload" in item.dims else None
@@ -110,6 +109,28 @@ def _screw(ctx: Context, item: Interface):
         keys.append(f"{j}.preload")
     held = np.zeros_like(d) if preload is None else preload
     return d, p, count, tension / count[:, None], held, at, keys
+
+
+def _sense(ctx: Context, item: Interface, tension: np.ndarray) -> list[str]:
+    """Which load was taken to stretch the screws, where only one sense does."""
+    pull = item.options.get("pull")
+    if not pull:
+        return []
+    joint = ctx.mech.joints[item.joint]
+    way = 1 if pull == "positive" else -1
+    axis = way * ctx.motion.joint_rot[item.joint][0, :, 2]
+    said = (
+        f'pull = "{pull}": the screws are stretched while {joint.child} is pulled from '
+        f"{joint.parent} along [{', '.join(f'{round(x, 3) + 0:g}' for x in axis)}] (as at the "
+        "start). A load the other way presses the two together."
+    )
+    at = int(np.argmax(tension[0]))
+    if tension[0, at] > 0:
+        share = ctx.motion.time[at] / ctx.motion.period
+        said += f" Most tension: {tension[0, at]:.3g} N a screw, {share:.0%} into the cycle."
+    else:
+        said += " The load never pulls that way here: check the sense."
+    return [said]
 
 
 def _tightening(ctx: Context, item: Interface, d, p, preload):
@@ -165,6 +186,7 @@ def screw_overload(ctx: Context, item: Interface):
         "The stiffness of the clamped parts is ignored: the screw takes the whole load on top "
         "of its preload, which errs on the safe side."
     )
+    limits += _sense(ctx, item, tension)
     if np.any(_peak(react[..., 5]) > 0.05 * _peak(react[..., 2]) * d):
         limits.append("The twisting moment about the screw axis is not included.")
     need = d[0] * np.sqrt(_TARGET / max(reserve[0], 1e-9))
@@ -220,6 +242,7 @@ def screw_strip(ctx: Context, item: Interface):
     other = screw and screw.props.get("yield_strength")
     if other and other.nominal < nut.props["yield_strength"].nominal:
         limits.append("The screw is weaker than the nut, and its own threads are not checked.")
+    limits += _sense(ctx, item, tension)
     need = length[0] * (preload[0] + _TARGET * peak[0]) / capacity[0]
     return Mode(
         f"{j}.thread_strip",
@@ -288,6 +311,7 @@ def screw_fatigue(ctx: Context, item: Interface):
         np.minimum(life, 0.999 * ctx.cycles_wanted),
         np.maximum(life, ctx.cycles_wanted),
     )
+    limits += _sense(ctx, item, tension)
     need = d[0] / np.sqrt(max(reserve[0], 1e-9) / _TARGET)
     bigger = next((s * 1e-3 for s in COARSE if s * 1e-3 >= need), np.inf)
     return Mode(

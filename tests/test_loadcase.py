@@ -439,3 +439,10 @@ def test_a_force_past_the_largest_is_refused(tmp_path, force):
 def test_schedule_is_explained():
     text = (Path(__file__).parent.parent / "docs" / "CHECKS.md").read_text(encoding="utf-8")
     assert "**Load schedules.**" in text
+
+
+def test_the_draft_says_which_part_pull_is_about():
+    draft = template(read_design(ROOT / "examples" / "geared_winch" / "main.asm.txt"))
+    assert "# Fixed joints: drum_key, wheel_key." in draft
+    assert "# The screws of drum_key are stretched when drum is pulled from shaft:" in draft
+    assert "+z of the first frame in the joint" in draft

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from fakes import Library, context, exact, plastic, steady, steel
 
+from beachmark3d import api
 from beachmark3d.checks.base import Context
 from beachmark3d.checks.fastener import (
     POWER_SCREW,
@@ -66,7 +67,8 @@ def test_screw_shear_preload_and_pull():
     assert (10000 + 3000 * k) ** 2 + 3 * (2000 * k) ** 2 + 3 * 2264.5**2 == pytest.approx(
         20296.5**2, rel=1e-3
     )
-    away = screw(options={"pull": "negative"}, d=0.010, length=0.010)
+    # The base pushes the child along +z, so the child is being pressed onto it.
+    away = screw(options={"pull": "positive"}, d=0.010, length=0.010)
     assert screw_strip(ctx_for(away, [0, 0, 6000, 0, 0, 0]), away).reserve[0] == np.inf
 
 
@@ -327,3 +329,83 @@ def test_plastic_hub_on_metal_shaft_warns_about_heat():
         item = iface("press_fit", mats, interference=interference, **size)
         ctx = ctx_for(item, [0, 0, 100, 0, 0, 0], library=lib)
         assert any(f"take away {lost} of" in s for s in press_slip(ctx, item).limits)
+
+
+def bolted_bar(folder, mirrored, exchanged):
+    """A bar screwed to the base, out along +x, with a block on its far end."""
+
+    def part(name, **frames):
+        z = "-1, 0, 0" if mirrored else "1, 0, 0"
+        lines = [
+            f" frame {key} = place(origin: [{at}], z: [{z}], x: [0, 1, 0])\n"
+            for key, at in frames.items()
+        ]
+        text = f'partdown 3\npart "{name}" {{\n material "mild steel"\n{"".join(lines)}}}\n'
+        (folder / f"{name}.part").write_text(text, encoding="utf-8")
+
+    part("base", axis="0, 0, 200 mm", seat="0, 0, 0")
+    part("wheel", shaft="0, 0, 0")
+    part("bar", left="0, 0, 0", right="100 mm, 0, 0")
+    part("block", seat="0, 0, 0")
+    ends = "bar.left, base.seat" if exchanged else "base.seat, bar.left"
+    lines = [f' use {n} = part("{n}.part")' for n in ("base", "wheel", "bar", "block")]
+    lines += [
+        " joint hub = revolute(base.axis, wheel.shaft, same_way: true, free: true)",
+        f" joint fix1 = fixed({ends}, same_way: true)",
+        " joint fix2 = fixed(bar.right, block.seat, same_way: true)",
+    ]
+    design = folder / "main.asm"
+    design.write_text("\n".join(['partdown 3\nassembly "A" {', *lines, "}"]), encoding="utf-8")
+    return design
+
+
+def screwed(folder, pull, force, mirrored=False, exchanged=False, **load):
+    # The first part named in the screwed joint is the one that stands still.
+    body = "base" if exchanged else "block"
+    case = dict(
+        drive=dict(joint="hub", speed="60 rpm"),
+        duty=dict(life="1000 h"),
+        gravity=False,
+        load=[dict(name="load", body=body, force=force, direction=[1, 0, 0], **load)],
+        joint=dict(
+            fix1=dict(
+                type="screw",
+                d="6 mm",
+                length="10 mm",
+                preload="0 N",
+                pull=pull,
+                screw="mild steel",
+                nut="mild steel",
+            )
+        ),
+    )
+    design = api.read_design(bolted_bar(folder, mirrored, exchanged))
+    _, ranking = api.analyse_mechanism(design, case, samples=0, steps=16)
+    modes = {s.mode.id: s.mode for s in ranking.standings}
+    return modes["fix1.screw_overload"]
+
+
+@pytest.mark.parametrize("exchanged", [False, True])
+@pytest.mark.parametrize("mirrored", [False, True])
+@pytest.mark.parametrize("towards_x", [1, -1])
+@pytest.mark.parametrize("pull", ["positive", "negative"])
+def test_pull_is_the_way_the_second_part_is_pulled_along_the_joint_axis(
+    tmp_path, pull, towards_x, mirrored, exchanged
+):
+    held = [[0, towards_x], [1, towards_x]]
+    mode = screwed(tmp_path, pull, "800 N", mirrored, exchanged, schedule=held)
+    axis = -1 if mirrored else 1
+    stretched = towards_x * axis == (1 if pull == "positive" else -1)
+    at = np.pi / 4 * (6e-3 - 0.938194 * 1e-3) ** 2
+    assert mode.figures["stress"][0] == pytest.approx(800 / at if stretched else 0, abs=1e3)
+    said = next(s for s in mode.limits if s.startswith(f'pull = "{pull}"'))
+    second, first = ("base", "bar") if exchanged else ("bar", "base")
+    way = axis * (1 if pull == "positive" else -1)
+    assert f"while {second} is pulled from {first} along [{way}, 0, 0]" in said
+    assert ("Most tension: 800 N" if stretched else "never pulls that way") in said
+
+
+def test_a_reversing_load_counts_the_side_that_pull_names(tmp_path):
+    swing = [[0.0, -0.4], [0.25, -0.8], [0.5, 1.0], [0.75, 0.2], [1.0, -0.4]]
+    mode = screwed(tmp_path, "positive", "800 N", schedule=swing)
+    assert mode.figures["stress"][0] == pytest.approx(39.76e6, rel=1e-3)

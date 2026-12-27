@@ -1148,7 +1148,7 @@ LABELS = {
     "lubrication": "Lubrication",
     "element": "Ball or roller",
     "must_hold": "Must hold its position unpowered",
-    "pull": "Pull on the screw (unset: either way)",
+    "pull": "Second part pulled along the joint axis (unset: either way)",
     "finish": "Surface finish",
 }
 # The sizes without which the main checks of a kind cannot run.
@@ -1284,6 +1284,36 @@ def _blanks(spec: dict) -> list[str]:
     return lines
 
 
+def _screw_blanks(mech: Mechanism) -> list[str]:
+    """A table for screws, if the design has fixed joints that could be held by them."""
+    fixed = [
+        j
+        for n, j in mech.joints.items()
+        if j.kind == "fixed"
+        and not j.closure
+        and n not in mech.interfaces
+        and n != f"{j.child}.ground"  # made by the reader, not a joint of the design
+    ]
+    if not fixed:
+        return []
+    first = fixed[0]
+    spec = INTERFACES["screw"]
+    names = ", ".join(j.name for j in fixed)
+    lines = [
+        "",
+        f"# Fixed joints: {names}. One held by screws is checked if it has a table like this.",
+        f"# [joint.{_key(first.name)}]",
+        '# type = "screw"',
+        *[line for line in _blanks(spec) if not line.startswith("# pull ")],
+        *[f'# {role} = ""  # material of the {role}' for role in spec["roles"]],
+        f"# The screws of {first.name} are stretched when {first.child} is pulled from "
+        f"{first.parent}:",
+        '# pull = ""  # "positive" if that pull points along +z of the first frame in the joint,',
+        '#            # "negative" if against it. Leave it out if the load can be either way.',
+    ]
+    return lines
+
+
 def _gear_blanks(mech: Mechanism, guess: str) -> list[str]:
     """A gear table to fill in, if two or more parts have teeth."""
     toothed = [n for n, b in mech.bodies.items() if "gear.teeth" in b.params]
@@ -1402,6 +1432,7 @@ def template(mech: Mechanism, draft=None) -> str:
         '# force = ""  # such as "30 N" (or moment = "1 N*m")',
         '# direction = "against_motion"  # or [0, 0, -1] in world axes, or {part = [1, 0, 0]}',
     ]
+    lines += _screw_blanks(mech)
     for name, joint in moving.items():
         kind = _SUGGESTED.get(joint.kind)
         lines += [
