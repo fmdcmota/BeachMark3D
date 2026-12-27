@@ -553,9 +553,53 @@ class Linkage:
         )
         return gear["ref"] + _wrap(np.array(out) - gear["ref"])
 
+    def _geared(self):
+        """Tells whether the teeth alone set the ratio of two joints, and through which meshes.
+
+        They do where the two mesh, or are linked by meshes between joints on one part. On
+        a planet carrier the ratio also depends on what turns the carrier.
+        """
+        trains = []  # (joints, mesh names)
+        for gear in self.gears:
+            a, b = gear["a"], gear["b"]
+            if self.joints[a].parent != self.joints[b].parent:
+                continue
+            joined = [t for t in trains if t[0] & {a, b}]
+            trains = [t for t in trains if t not in joined]
+            trains.append(
+                (
+                    {a, b}.union(*(t[0] for t in joined)),
+                    [n for t in joined for n in t[1]] + [gear["name"]],
+                )
+            )
+
+        def through(i, h):
+            direct = [g["name"] for g in self.gears if {g["a"], g["b"]} == {i, h}]
+            return direct or next((names for joints, names in trains if {i, h} <= joints), [])
+
+        return through
+
+    def check_ratios(self, spin):
+        """Stop where the teeth and a `follows` give two different ratios. `spin` is (T, joints)."""
+        for i, h, ratio, meshes in self.geared:
+            follower, leader = spin[:, i], spin[:, h]
+            said = ratio * leader
+            if np.abs(follower - said).max() <= 0.01 * np.abs(said).max() + 1e-9:
+                continue
+            turns = follower @ leader / (leader @ leader)
+            teeth = "the teeth"
+            if len(meshes) == 1:
+                dims = self.mech.gears[meshes[0]].dims
+                teeth = f"{dims['teeth_a'].nominal:g} and {dims['teeth_b'].nominal:g} teeth"
+            raise SolveError(
+                f"{', '.join(f'[gear.{n}]' for n in meshes)}: {teeth} turn "
+                f"{self.joints[i].name} {turns:.3g} times as fast as {self.joints[h].name}, "
+                f"but the design says {ratio:.3g}; change one of them"
+            )
+
     def _rows(self):
         rows = []
-        coupled = {frozenset((g["a"], g["b"])) for g in self.gears}
+        geared, self.geared = self._geared(), []
         ties = {i: (h, ratio) for i, h, ratio in self._ties()}
         for i, j in enumerate(self.joints):
             translate, rotate = LOCKED[j.kind]
@@ -564,7 +608,10 @@ class Linkage:
                 rows.append(("lead", i))
             if i in ties:
                 h, ratio = ties[i]
-                if frozenset((i, h)) not in coupled:
+                meshes = geared(i, h)
+                if meshes:  # the teeth turn it; `check_ratios` compares the two
+                    self.geared.append((i, h, ratio, meshes))
+                else:
                     rows.append(("follows", i, h, ratio))
             elif j.follows:
                 self.notes.append(f"joint {j.name}: follows {j.follows}, which does not move")

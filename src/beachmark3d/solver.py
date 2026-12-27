@@ -930,6 +930,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         pos[name] = cycle["origin"][:, g] + cycle["rot"][:, g] @ frame.origin
         rot[name] = cycle["rot"][:, g] @ frame.rot
     spin = np.einsum("tij,tj->ti", cycle["spin"], cycle["v"])
+    link.check_ratios(spin)
     slip = np.einsum("tij,tj->ti", cycle["slip"], cycle["v"])
     names = [j.name for j in link.joints]
     if jammed.any():

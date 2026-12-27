@@ -625,3 +625,14 @@ def test_friction_along_a_slot(kind):
     away = np.abs(np.cos(angle)) > 0.1
     np.testing.assert_allclose(motion.effort[0][away], want[away], rtol=1e-3)
     assert np.abs(motion.slip["slot"]).max() == pytest.approx(R * W, rel=2e-3)
+
+
+@pytest.mark.parametrize("ratio", [-0.5, 1 / 3])
+def test_teeth_that_disagree_with_the_design_are_reported(ratio):
+    # 20 and 60 outside teeth turn b -20/60 = -1/3 times as fast as a.
+    mech = gear_pair(20, 60, 0.040)
+    mech.joints["b"].follows, mech.joints["b"].ratio = "a", -1 / 3
+    assert solve(mech, Sampler(0), Library()).spin["b"] == pytest.approx(-1.0, rel=1e-9)
+    mech.joints["b"].ratio = ratio
+    with pytest.raises(SolveError, match="20 and 60 teeth turn b -0.333 times as fast as a"):
+        solve(mech, Sampler(0), Library())
