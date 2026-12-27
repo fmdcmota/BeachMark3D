@@ -409,7 +409,7 @@ export class Viewer {
     const styles = getComputedStyle(this.root);
     const colour = (name) => styles.getPropertyValue(name).trim();
     const stage = (this.stage = STAGE[getTheme()] ?? STAGE.light);
-    this.colours = { accent: colour("--accent") || stage.ink };
+    this.colours = { accent: stage.ink };
     this.renderer.setClearColor(stage.bottom, 1);
     this.pen.rim = stage.rim;
     const back = this.backdrop.material.uniforms;
