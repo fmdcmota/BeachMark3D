@@ -96,6 +96,7 @@ button.tag { pointer-events: auto; }
   .substrip { max-width: calc(100% - 134px); }
 }
 @container stage (max-width: 660px) {
+  .strip { justify-self: start; max-width: calc(100% - 134px); overflow-x: auto; scrollbar-width: none; }
   .strip .seg > button { padding: 0 7px; }
   .strip .seg > button .icon { display: none; }
   .strip .tool { min-width: 28px; }
