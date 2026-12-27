@@ -307,3 +307,32 @@ def test_a_part_imported_many_times_is_read_once(tmp_path, monkeypatch):
     base, arm = mech.bodies["base"], mech.bodies["arm"]
     assert base.shape == arm.shape and base.shape is not arm.shape
     assert len(base.frames) == 1 and base.frames is not arm.frames
+
+
+@pytest.mark.parametrize(
+    ("lines", "said"),
+    [
+        (["joint h = revolute(a.f, b.f)", "close h = revolute(a.g, b.g)"], "two joints are"),
+        (["use a = part(\"a.part\")"], "two parts are"),
+        (["frame a = place(origin: [0, 0, 0])"], "a part and a frame are both"),
+    ],
+)
+def test_one_name_is_not_taken_twice(tmp_path, lines, said):
+    part_text = 'partdown 3\npart "P" {\n frame f = place(origin: [0, 0, 0])\n'
+    part_text += ' frame g = place(origin: [0, 0, 1 mm])\n}\n'
+    for name in ("a.part", "b.part"):
+        (tmp_path / name).write_text(part_text, encoding="utf-8")
+    uses = ['use a = part("a.part")', 'use b = part("b.part")']
+    text = "\n".join(['partdown 3', 'assembly "A" {', *uses, *lines, "}"])
+    (tmp_path / "main.asm").write_text(text, encoding="utf-8")
+    with pytest.raises(PartdownError, match=f"{said} called '.' \\(lines"):
+        read(tmp_path / "main.asm")
+
+
+def test_two_frames_of_one_name_in_a_part(tmp_path):
+    frame = " frame f = place(origin: [0, 0, 0])\n"
+    (tmp_path / "a.part").write_text(f'partdown 3\npart "P" {{\n{frame}{frame}}}\n')
+    text = 'partdown 3\nassembly "A" {\n use a = part("a.part")\n}\n'
+    (tmp_path / "main.asm").write_text(text, encoding="utf-8")
+    with pytest.raises(PartdownError, match="two frames are called 'f' .lines 3 and 4"):
+        read(tmp_path / "main.asm")

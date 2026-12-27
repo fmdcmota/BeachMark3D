@@ -38,6 +38,7 @@ from .part import (
     Part,
     face_frame,
     limits,
+    once,
     part_file,
     read_part,
 )
@@ -85,6 +86,7 @@ class Reader:
     def assembly(self, path: Path, statements: list, scope: Scope, overrides: dict, depth: int):
         above = self.chain
         self.chain = follow(above, path)
+        taken: dict = {}
         for line, text in statements:
             source = f"{path.name}:{line}"
             toks = tokens(text)
@@ -100,6 +102,8 @@ class Reader:
                 name, node, parser = self.parse(toks)
             except (ValueError, IndexError) as error:
                 raise PartdownError(str(error), path.name, line) from error
+            if word in ("use", "frame", "joint", "close"):
+                once(taken, name, word, path.name, line)
             try:
                 if word == "param":
                     value, _ = overrides.get(name, (None, None))

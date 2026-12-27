@@ -128,6 +128,22 @@ def face_frame(part: Part, feature: str, face: str, at=None, x=None) -> Frame:
     return make_frame(point + normal * (upper if high else lower), z, across if x is None else x)
 
 
+# What each word names. Parts and frames share their names, since a joint finds either by one.
+_NAMED = {"use": "part", "frame": "frame", "joint": "joint", "close": "joint"}
+
+
+def once(taken: dict, name: str, word: str, file: str, line: int) -> None:
+    """Refuse a second thing of one name, which would replace the first."""
+    kind = _NAMED[word]
+    first, at = taken.setdefault((kind == "joint", name), (kind, line))
+    if at == line:
+        return
+    both = f"two {kind}s are" if first == kind else f"a {first} and a {kind} are both"
+    raise Refused(
+        f"{file}:{line}: {both} called '{name}' (lines {at} and {line}); give each its own name"
+    )
+
+
 def read_part(
     path: Path,
     overrides: dict,
@@ -162,6 +178,7 @@ def _read_part(
     gears: list[tuple] = []  # (arguments, options, source)
     unused = set(overrides)
     used: dict[str, str] = {}  # `use` name -> file
+    taken: dict = {}
     for line, text in statements:
         source = f"{path.name}:{line}"
         toks = tokens(text)
@@ -169,6 +186,8 @@ def _read_part(
             continue
         word = toks[0][1]
         name = toks[1][1] if len(toks) > 1 else ""
+        if word == "frame":
+            once(taken, name, word, path.name, line)
         # A solid that is assigned again loses its faces until the new step is read.
         assigns = len(toks) > 2 and toks[1][1] == "="
         old = part.caps.pop(word, None) if assigns else None
