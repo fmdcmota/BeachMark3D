@@ -374,6 +374,25 @@ export function createApp() {
       }
     },
 
+    /** Save the film that `make(progress)` gives as a Blob. */
+    async exportFilm(make) {
+      const job = begin("Making the film");
+      let said = 0;
+      const progress = (share) => {
+        const percent = 5 * Math.floor(20 * share);
+        if (percent !== said) job.say(`Making the film, ${(said = percent)}%`);
+      };
+      try {
+        const film = await make(progress);
+        const kind = film.type.includes("mp4") ? "mp4" : "webm";
+        await save(`${fileName(app.state.design.name)}.${kind}`, film, film.type);
+      } catch (error) {
+        fail(error);
+      } finally {
+        job.end();
+      }
+    },
+
     measure(body) {
       const solid = solids.get(body);
       if (!solid || !(solid.volume > 0)) return null;

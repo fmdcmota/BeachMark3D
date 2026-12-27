@@ -130,7 +130,7 @@ const MENUS = {
       ? [{ icon: "part", text: "Changed parts", note: ".zip", run: () => app.exportChanged() }]
       : []),
     { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
-    ...(app.canFilm ? [{ icon: "play", text: "Film…", note: "6 s", run: filmDialog }] : []),
+    ...(app.canFilm ? [{ icon: "play", text: "Film…", note: "8 s", run: filmDialog }] : []),
   ],
   view: () => [
     ...(app.state.design
@@ -258,19 +258,23 @@ function dialog(title, shapes, more, done) {
   box.showModal();
 }
 
+const labelSwitch = () => `<label class="save-labels"><span>Labels</span><input type="checkbox" class="switch" name="labels"${
+  chosen.labels === "on" ? " checked" : ""}></label>`;
+
 const pictureDialog = () =>
   dialog("Save a picture", Object.keys(SHAPES),
     `${choice("background", "Background", { screen: "As on screen", none: "None" })}
-     <label class="save-labels"><span>Labels</span><input type="checkbox" class="switch" name="labels"${
-       chosen.labels === "on" ? " checked" : ""}></label>`,
+     ${labelSwitch()}`,
     ([width, height]) => app.emit("picture", {
       width, height, transparent: chosen.background === "none", labels: chosen.labels === "on",
     }));
 
 const filmDialog = () =>
   dialog("Save a film", ["screen", "square", "wide"],
-    `<p class="quiet">6 seconds, turning round the mechanism while it moves.</p>`,
-    ([width, height]) => app.emit("film", { seconds: 6, width, height }));
+    `${labelSwitch()}<p class="quiet">8 seconds, once round the mechanism while it moves.</p>`,
+    ([width, height]) => app.emit("film", {
+      seconds: 8, width, height, turn: true, labels: chosen.labels === "on",
+    }));
 
 // ---------------------------------------------------------------- nothing open yet
 

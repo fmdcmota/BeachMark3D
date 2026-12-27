@@ -163,6 +163,8 @@ export function mountStage({ strip, view: root, status }, app, start) {
   });
   app.on("fit", () => viewer.fit());
   app.on("picture", (options) => picture(viewer, app, options));
+  app.canFilm = "MediaRecorder" in window && "captureStream" in viewer.canvas;
+  app.on("film", (options) => app.exportFilm((progress) => viewer.record({ ...options, progress })));
   app.on("shown", paint);
 
   let picking = null;
