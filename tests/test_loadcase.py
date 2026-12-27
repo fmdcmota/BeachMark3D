@@ -434,3 +434,8 @@ def test_a_spread_on_the_stroke_time_is_not_dropped(tmp_path):
 def test_a_force_past_the_largest_is_refused(tmp_path, force):
     said = refused(tmp_path, edited('"30 N"', force))
     assert "the largest that can be used is 1e+09 N" in said
+
+
+def test_schedule_is_explained():
+    text = (Path(__file__).parent.parent / "docs" / "CHECKS.md").read_text(encoding="utf-8")
+    assert "**Load schedules.**" in text

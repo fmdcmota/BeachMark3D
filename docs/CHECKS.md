@@ -887,6 +887,8 @@ The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle 
 
 **Speed.** The motion is worked out once for all samples, so `speed` and `stroke_time` take one value and a spread on them is refused. Inertia forces go with the square of the speed, so one factor on the loads cannot stand for it. Run the lowest and highest speed as two cases.
 
+**Load schedules.** A `[[load]]` acts at its full size all cycle unless it has a `schedule`: pairs of [fraction of the cycle, factor on the load], such as `[[0, 0], [0.5, 0], [0.5, 1], [1, 1]]` for a load that acts only in the second half. The fractions run from 0 to 1 and must not fall. The factor runs in a straight line between pairs and holds its first and last value outside them; two pairs at one fraction make a step. A cycle here is one turn of the driven joint, or for a sweep one stroke out and one back, so with gears it repeats with every turn of the drive. 0 is the start of the sweep, or for `speed` the pose drawn in the design. The loads are taken at the solver's steps, so a peak shorter than a step can be missed.
+
 **Gears.** The ratio comes from the teeth. The pitch circles share the real distance between the shafts, and the tooth force acts at the operating pressure angle α_op:
 
 ```
