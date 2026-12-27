@@ -22,11 +22,12 @@ export function mountStage(root, app, start) {
   try {
     viewer = new Viewer(root);
   } catch {
-    start.querySelector(".drop").insertAdjacentHTML(
-      "beforebegin",
-      `<p class="toast bad" style="position:static;transform:none">This browser cannot draw in 3D
-        (WebGL is off). Results still work; turn on hardware acceleration to see the model.</p>`,
-    );
+    const note = `<p class="toast bad" style="position:static;transform:none">This browser cannot draw in 3D
+        (WebGL is off). Results still work; turn on hardware acceleration to see the model.</p>`;
+    start.querySelector(".drop").insertAdjacentHTML("beforebegin", note);
+    app.on("design", () => {
+      if (start.isConnected) start.outerHTML = `<div class="start">${note}</div>`;
+    });
     return null;
   }
   const tools = toolbar(root, app, viewer);
@@ -53,9 +54,13 @@ export function mountStage(root, app, start) {
     key.show({ risk: Boolean(result) && viewer.options.mode === "risk", forces: viewer.options.forces && result, life: whole });
   };
 
+  app.on("design", ({ fresh }) => {
+    if (!fresh) return;
+    start.hidden = true;
+    canvas.hidden = tools.hidden = true; // until the parts of this design are drawn
+  });
   app.on("solids", ({ changed }) => {
     const { design, result } = app.state;
-    start.hidden = true;
     canvas.hidden = tools.hidden = false;
     viewer.setDesign(design, app.solids, { keepView: changed });
     if (result && changed && !app.state.stale) {
