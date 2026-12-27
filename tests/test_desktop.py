@@ -83,17 +83,17 @@ def test_two_copies_use_two_profiles(tmp_path):
         assert again == one
 
 
-def test_the_next_way_is_taken_when_one_does_not_work(monkeypatch, capsys):
+def test_the_next_way_is_taken_when_one_does_not_work(monkeypatch, tmp_path):
     tried = []
 
-    def app_window(way, address, why):
+    def app_window(way, address, why, data):
         tried.append((way, why))
         raise desktop.Unavailable("No browser.")
 
     monkeypatch.setattr(choose, "ways", lambda on, webview2: ["browser", "tab"])
     monkeypatch.setattr(desktop, "_app_window", app_window)
-    monkeypatch.setattr(desktop, "_tab", lambda address, why: tried.append(("tab", why)))
-    desktop._show("http://127.0.0.1:1/", [])
+    monkeypatch.setattr(desktop, "_tab", lambda address, why, shown: tried.append(("tab", why)))
+    desktop._show("http://127.0.0.1:1/", [], tmp_path)
     assert tried == [("browser", "WebView2 is not installed."), ("tab", "No browser.")]
 
 
@@ -112,7 +112,7 @@ def test_what_the_ui_command_opens(monkeypatch, argv, opened):
     monkeypatch.setattr(
         beachmark3d.web.server,
         "serve",
-        lambda port, open_browser, design: seen.append(("serve", open_browser)),
+        lambda port, open_browser, design, settings: seen.append(("serve", open_browser)),
     )
     assert main(argv) == 0 and seen == [opened]
 
@@ -177,6 +177,84 @@ def test_the_shortcut_command(monkeypatch, capsys):
     assert "no shortcut" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("error", [AttributeError("no such function"), OSError("no such file")])
+def test_a_missing_function_or_file_leads_to_the_next_way(monkeypatch, tmp_path, error):
+    tried = []
+
+    def app_window(way, address, why, data):
+        raise error
+
+    monkeypatch.setattr(choose, "ways", lambda on, webview2: ["browser", "tab"])
+    monkeypatch.setattr(desktop, "_app_window", app_window)
+    monkeypatch.setattr(desktop, "_tab", lambda address, why, shown: tried.append(why))
+    desktop._show("http://127.0.0.1:1/", [], tmp_path)
+    assert str(error) in tried[0]
+
+
+def test_a_browser_that_ends_at_once_is_said_to_have_failed(tmp_path):
+    # Python does not know the options of a browser and ends with an error.
+    failure = choose.run_browser(sys.executable, "http://127.0.0.1:1/", tmp_path, least=60)
+    assert failure.startswith("ended at once with code 2")
+    assert choose.run_browser(sys.executable, "http://127.0.0.1:1/", tmp_path, least=0) is None
+
+
+def test_wsl_reads_the_windows_folder_as_utf16(monkeypatch):
+    def run(command, **options):
+        assert "/u" in command
+        out = "C:\\Users\\Jo\u00e3o\\AppData\\Local\r\n".encode("utf-16-le")
+        return subprocess.CompletedProcess(command, 0, out)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert choose._windows_data() == "C:\\Users\\Jo\u00e3o\\AppData\\Local\\BeachMark3D"
+
+    def fail(command, **options):
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(OSError):
+        choose._windows_data()
+
+
+def test_a_folder_that_cannot_be_made_is_replaced(tmp_path):
+    (tmp_path / "file").write_text("")
+    folder, temporary = state.usable_folder({"BEACHMARK3D_HOME": str(tmp_path / "file" / "below")})
+    assert temporary and folder.is_dir()
+    folder.rmdir()
+    assert state.usable_folder({"BEACHMARK3D_HOME": str(tmp_path)}) == (tmp_path, False)
+
+
+@pytest.mark.parametrize("chosen", ["[]", "{}", '"pink"', "3"])
+def test_a_damaged_theme_is_ignored(tmp_path, chosen):
+    (tmp_path / "window.json").write_text(f'{{"chosen": {chosen}, "maximised": true}}')
+    assert state.load(tmp_path) == {"maximised": True}
+
+
+def test_the_window_fits_the_screen_it_is_on():
+    large = [100, 100, 3500, 1900]
+    assert state.place({"rect": large}, SCREEN, 1.0) == (-10, -10, 1930, 1050)
+    assert state.place({"rect": [1500, 600, 2500, 1300]}, SCREEN, 1.0) == (930, 350, 1930, 1050)
+    assert state.least(1.0, SCREEN[0]) == (960, 620)
+    assert state.least(1.75, SCREEN[0]) == (1680, 1040)
+
+
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_link_kept_private_is_copied_out_or_reported(tmp_path, monkeypatch, arrives):
+    from beachmark3d.desktop import outside
+
+    link = tmp_path / "menu" / "BeachMark3D.lnk"
+    hidden = tmp_path / "package" / "BeachMark3D.lnk"
+    for file in (link, hidden):
+        file.parent.mkdir()
+    hidden.write_text("link")
+    real = os.path.realpath
+    monkeypatch.setattr(os.path, "realpath", lambda p: str(hidden) if Path(p) == link else real(p))
+    monkeypatch.setattr(outside, "private", lambda file: not link.is_file())
+    copy = lambda source, target: target.write_bytes(source.read_bytes())  # noqa: E731
+    monkeypatch.setattr(outside, "copy", copy if arrives else lambda source, target: None)
+    assert shortcut._brought_out(link) is arrives
+    assert link.is_file() is arrives and not hidden.exists()
+
+
 # Run apart from the tests, because a window changes how its whole process draws.
 _SMOKE = """
 import sys, threading, time
@@ -186,18 +264,19 @@ from beachmark3d.web.server import make_server
 
 server = make_server()
 threading.Thread(target=server.serve_forever, daemon=True).start()
-window = Window(f"http://127.0.0.1:{server.server_address[1]}/", state.data_folder())
+address = f"http://127.0.0.1:{server.server_address[1]}/"
+window = Window(address, state.data_folder(), key=server.key)
 seen = []
 
 def look():
     end = time.time() + 120
     while time.time() < end and not window.loaded:
         time.sleep(0.05)
-    time.sleep(0.5)
-    script = "document.querySelector('.head') !== null"
-    window.post(lambda: window.web.evaluate(script, seen.append))
-    while time.time() < end and not seen:
-        time.sleep(0.05)
+    # The samples are only there if the page was let in.
+    script = "document.querySelectorAll('.sample').length > 0"
+    while time.time() < end and "true" not in seen:
+        window.post(lambda: window.web.evaluate(script, seen.append))
+        time.sleep(0.2)
     window.post(window.close)
 
 threading.Thread(target=look, daemon=True).start()
@@ -206,7 +285,7 @@ try:
 except Unavailable as reason:
     print(reason)
     sys.exit(3)
-assert seen == ["true"], seen
+assert "true" in seen, seen[-3:]
 """
 
 

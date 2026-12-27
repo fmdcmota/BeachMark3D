@@ -23,16 +23,12 @@ _COLOURS = {
     "light": {"head": "#f1f1ee", "text": "#191a1b", "back": "#cfd0ce"},
     "dark": {"head": "#1c1e20", "text": "#ecebe7", "back": "#0f1011"},
 }
-# Tells the window which theme the page is in, and gives the page Ctrl+O, which a browser
-# would keep for itself. %s is the theme chosen last time, because the page's own memory
-# belongs to its address, and the port differs from run to run.
+# Hands the page the key to the server, tells the window which theme the page is in,
+# and gives the page Ctrl+O, which a browser would keep for itself.
 _SCRIPT = """(() => {
   if (window !== window.top) return;
-  const chosen = %s, key = "beachmark-theme";
-  try {
-    if (chosen === "light" || chosen === "dark") localStorage.setItem(key, chosen);
-    else if (chosen === "system") localStorage.removeItem(key);
-  } catch {}
+  window.beachmarkKey = %s;
+  const key = "beachmark-theme";
   const tell = () => {
     const root = document.documentElement, style = getComputedStyle(root);
     const colour = (name) => style.getPropertyValue(name).trim();
@@ -161,7 +157,9 @@ declare(user32, "GetWindowRect", B, H, c_void_p)
 declare(user32, "GetWindowPlacement", B, H, c_void_p)
 declare(user32, "SetWindowPlacement", B, H, c_void_p)
 declare(user32, "InvalidateRect", B, H, c_void_p, B)
-declare(user32, "SetClassLongPtrW", c_void_p, H, c_int, c_void_p)
+# 32-bit Windows has no SetClassLongPtrW.
+_set_class = "SetClassLongPtrW" if sizeof(c_void_p) == 8 else "SetClassLongW"
+declare(user32, _set_class, c_void_p, H, c_int, c_void_p)
 declare(user32, "GetFocus", H)
 declare(user32, "SetTimer", c_void_p, H, c_void_p, U, c_void_p)
 declare(user32, "KillTimer", B, H, c_void_p)
@@ -172,7 +170,9 @@ declare(user32, "LoadImageW", wintypes.HANDLE, c_void_p, wintypes.LPCWSTR, U, c_
 declare(user32, "LoadCursorW", wintypes.HANDLE, c_void_p, c_void_p)
 declare(user32, "EnumDisplayMonitors", B, c_void_p, c_void_p, c_void_p, wintypes.LPARAM)
 declare(user32, "GetMonitorInfoW", B, c_void_p, c_void_p)
-declare(user32, "SetProcessDpiAwarenessContext", B, c_void_p)
+if hasattr(user32, "SetProcessDpiAwarenessContext"):  # Windows 10 1703
+    declare(user32, "SetProcessDpiAwarenessContext", B, c_void_p)
+declare(user32, "MonitorFromWindow", c_void_p, H, wintypes.DWORD)
 declare(kernel32, "GetModuleHandleW", c_void_p, wintypes.LPCWSTR)
 declare(gdi32, "CreateSolidBrush", wintypes.HBRUSH, wintypes.DWORD)
 declare(gdi32, "DeleteObject", B, c_void_p)
@@ -213,6 +213,21 @@ def _screens() -> list[state.Rect]:
     return [rect for _, rect in sorted(found)] or [(0, 0, 1280, 720)]
 
 
+def _monitor(hwnd: int) -> tuple[state.Rect, state.Rect]:
+    """The whole area and the work area of the screen the window is on."""
+    info = MONITOR(size=sizeof(MONITOR))
+    user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), byref(info))
+    whole, work = info.whole, info.work
+    return (
+        (whole.left, whole.top, whole.right, whole.bottom),
+        (work.left, work.top, work.right, work.bottom),
+    )
+
+
+def confirm(text: str, owner: int) -> bool:
+    return user32.MessageBoxW(owner, text, "BeachMark3D", 0x04 | 0x30 | 0x100) == 6  # No first
+
+
 def ask_save(owner: int, suggested: str) -> str | None:
     """The ordinary "Save as" box of Windows."""
     name = ctypes.create_unicode_buffer(Path(suggested).name, 32768)
@@ -231,8 +246,8 @@ def ask_save(owner: int, suggested: str) -> str | None:
 
 
 class Window:
-    def __init__(self, address: str, data: Path, failed: list[str] | None = None):
-        self.address, self.data = address, data
+    def __init__(self, address: str, data: Path, failed: list[str] | None = None, key: str = ""):
+        self.address, self.data, self.key = address, data, key
         self.server_failed = failed if failed is not None else []
         # Off the screen and without the focus, for tests on a computer that is in use.
         self.background = bool(os.environ.get("BEACHMARK3D_BACKGROUND"))
@@ -244,6 +259,8 @@ class Window:
         self.web: WebView | None = None
         self.unavailable: str | None = None
         self.loaded = False
+        self._asking = False  # whether closing waits for the page or the user
+        self.gone = False  # whether there is no page left to ask
         self._posted: collections.deque = collections.deque()
         self._brush = None
 
@@ -254,7 +271,8 @@ class Window:
         dll = choose.find_webview2()
         if dll is None:
             raise Unavailable("WebView2 is not installed.")
-        user32.SetProcessDpiAwarenessContext(c_void_p(-4))  # sharp on each screen
+        if hasattr(user32, "SetProcessDpiAwarenessContext"):
+            user32.SetProcessDpiAwarenessContext(c_void_p(-4))  # sharp on each screen
         shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
         ole32.CoInitializeEx(None, 2)  # one thread for the window and everything in it
         self._create()
@@ -272,6 +290,8 @@ class Window:
             self.close()
             self._loop()
         finally:
+            if self.hwnd:  # something failed half way
+                self._destroy()
             if interrupted is not None:
                 signal.signal(signal.SIGINT, interrupted)
         if self.unavailable:
@@ -371,7 +391,8 @@ class Window:
         web.on_message(self._told)
         web.on_process_failed(self._process_failed)
         web.on_download(self._download)
-        web.before_each_page(_SCRIPT % json.dumps(self.saved.get("chosen")))
+        web.refuse_permissions()
+        web.before_each_page(_SCRIPT % json.dumps(self.key))
         self._fit()
         web.go(self.address)
         user32.KillTimer(self.hwnd, 2)
@@ -421,7 +442,7 @@ class Window:
         self.saved["chosen"] = chosen
         self._title_bar()
         old, self._brush = self._brush, gdi32.CreateSolidBrush(_colorref(colours["back"]))
-        user32.SetClassLongPtrW(self.hwnd, -10, self._brush)
+        getattr(user32, _set_class)(self.hwnd, -10, self._brush)
         gdi32.DeleteObject(old)
         user32.InvalidateRect(self.hwnd, None, True)
         self.web.paint(self._rgb())
@@ -435,11 +456,41 @@ class Window:
             self.post(lambda: self.die("The part that draws the app has stopped."))
 
     def die(self, why: str) -> None:
+        self.gone = True
         if self.hwnd:
             message(f"{why}\n\nStart BeachMark3D again.", error=True, owner=self.hwnd)
             self.close()
 
     # ------------------------------------------------------------ the window
+
+    def _ask_to_close(self) -> None:
+        """Close, but ask first if the page holds a setup that was not saved."""
+        if self._asking:
+            return
+        self._asking = True
+
+        def answered(value: str | None) -> None:
+            if value == "true":
+                self.post(self._confirm_close)
+            else:
+                self.post(self._destroy)
+
+        user32.SetTimer(self.hwnd, 3, 10000, None)  # a page that does not answer
+        self.web.evaluate("globalThis.beachmarkUnsaved?.() === true", answered)
+
+    def _confirm_close(self) -> None:
+        user32.KillTimer(self.hwnd, 3)
+        if confirm("The setup has changes that are not saved. Close anyway?", self.hwnd):
+            self._destroy()
+        self._asking = False
+
+    def _destroy(self) -> None:
+        if not self.hwnd:
+            return
+        if self.web:
+            self.web.close()
+            self.web = None
+        user32.DestroyWindow(self.hwnd)
 
     def close(self) -> None:
         if self.hwnd:
@@ -453,6 +504,10 @@ class Window:
         if where.show == 1:  # as on screen, also when snapped to a side
             r = wintypes.RECT()
             user32.GetWindowRect(self.hwnd, byref(r))
+        else:  # counted from the work area, which a taskbar at the top or left moves
+            screen, work = _monitor(self.hwnd)
+            x, y = work[0] - screen[0], work[1] - screen[1]
+            r = wintypes.RECT(r.left + x, r.top + y, r.right + x, r.bottom + y)
         if not self.background:
             self.saved["rect"] = [r.left, r.top, r.right, r.bottom]
         else:  # keep the size, not the place off the screen
@@ -496,10 +551,13 @@ class Window:
             self.web.moved()
         elif msg == WM_SETFOCUS and self.web and self.loaded:
             self.web.focus()  # refused before there is a page
+        elif msg == WM_TIMER and wparam == 3:
+            user32.KillTimer(hwnd, 3)
+            self._destroy()
         elif msg == WM_GETMINMAXINFO:
             scale = user32.GetDpiForWindow(hwnd) / 96
             points = (wintypes.POINT * 5).from_address(lparam)
-            points[3].x, points[3].y = (round(side * scale) for side in state.LEAST)
+            points[3].x, points[3].y = state.least(scale, _monitor(hwnd)[1])
         elif msg == WM_DPICHANGED:
             r = wintypes.RECT.from_address(lparam)
             user32.SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x14)
@@ -508,10 +566,10 @@ class Window:
             self._remember()
         elif msg == WM_CLOSE:
             self._remember()
-            if self.web:
-                self.web.close()
-                self.web = None
-            user32.DestroyWindow(hwnd)
+            if self.web and self.loaded and not self.server_failed and not self.gone:
+                self._ask_to_close()
+            else:
+                self._destroy()
             return 0
         elif msg == WM_DESTROY:
             self.hwnd = None  # which ends the loop; no WM_QUIT is left for a later one

@@ -1,5 +1,7 @@
 // Colours with a meaning. Everything else on screen stays neutral.
 
+import { post } from "./api.js";
+
 // Far from failing to failed: steel blue, pale, straw, orange, red. Both ends are the same grey
 // without colour, so wherever it is used the reserve is also written as a number.
 const RAMP = [
@@ -65,6 +67,8 @@ export function setTheme(name) {
   } catch {
     // Private windows may refuse storage. The choice then lasts for this page.
   }
+  // Kept by the program too, because the next run has another address and memory.
+  post("theme", { chosen: name }).catch(() => {});
 }
 
 /** The 3D view itself: the ground it stands on, the grid, and the ink drawn over the model. */

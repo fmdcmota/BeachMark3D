@@ -111,9 +111,10 @@ def _run(args) -> int:
 def _ui(args) -> int:
     try:
         if args.browser or args.no_browser:
+            from .desktop import state
             from .web.server import serve
 
-            serve(port=args.port, open_browser=not args.no_browser, design=args.design)
+            serve(args.port, not args.no_browser, args.design, state.data_folder())
         else:
             from .desktop import open_app
 

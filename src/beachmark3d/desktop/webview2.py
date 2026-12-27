@@ -25,6 +25,9 @@ _SETTINGS = [
 ]
 _EVENT = (c_void_p, c_void_p)  # sender, arguments
 _DONE = (HRESULT, c_void_p)  # outcome, what was made
+_E_FAIL = -2147467259
+_DOWNLOADS, _FILES = 7, 8  # kinds of permission that saving uses
+_ALLOW, _DENY = 1, 2
 
 
 class Color(ctypes.Structure):
@@ -47,6 +50,18 @@ class WebView:
         check(start(True, 0, str(folder), None, self._environment_done.pointer))
 
     def _with_environment(self, outcome: int, environment: int) -> None:
+        try:
+            self._make_controller(outcome, environment)
+        except (OSError, AttributeError):  # printed by nobody: there is no console
+            self.failed(_E_FAIL)
+
+    def _with_controller(self, outcome: int, controller: int) -> None:
+        try:
+            self._make_view(outcome, controller)
+        except (OSError, AttributeError):
+            self.failed(_E_FAIL)
+
+    def _make_controller(self, outcome: int, environment: int) -> None:
         if outcome < 0 or not self.hwnd:
             self.failed(outcome)
             return
@@ -54,7 +69,7 @@ class WebView:
         com(environment, 1)  # AddRef
         com(environment, 3, self.hwnd, self._controller_done.pointer, types=(c_void_p, c_void_p))
 
-    def _with_controller(self, outcome: int, controller: int) -> None:
+    def _make_view(self, outcome: int, controller: int) -> None:
         if outcome < 0 or not controller or not self.hwnd:
             self.failed(outcome)
             return
@@ -113,6 +128,17 @@ class WebView:
             function(kind.value)
 
         self.on(25, gone)
+
+    def refuse_permissions(self) -> None:
+        """No camera, microphone, place, notices or clipboard, and no question about them."""
+
+        def asked(_sender, args):
+            kind = c_int()
+            com(args, 4, byref(kind), types=(c_void_p,))
+            state = _ALLOW if kind.value in (_DOWNLOADS, _FILES) else _DENY
+            com(args, 7, state, types=(c_int,))
+
+        self.on(23, asked)
 
     def on_message(self, function) -> None:
         self.on(34, lambda _sender, args: function(text(args, 5)))

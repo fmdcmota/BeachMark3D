@@ -13,12 +13,16 @@ from beachmark3d.web import server
 FOLDER = Path(__file__).parent.parent / "examples" / "slider_crank"
 
 
+KEYS = {}  # port -> the key its server asks for
+
+
 @pytest.fixture(scope="module")
 def port():
     running = server.make_server(design=FOLDER / "main.asm.txt")
     assert running.server_address[0] == "127.0.0.1"
     thread = threading.Thread(target=running.serve_forever, args=(0.05,))
     thread.start()
+    KEYS[running.server_address[1]] = running.key
     yield running.server_address[1]
     running.shutdown()
     running.server_close()
@@ -35,6 +39,7 @@ def call(port: int, method: str, path: str, body: bytes | None = None, **headers
 
 
 def post(port: int, action: str, payload: dict, **headers):
+    headers = {"X_BeachMark_Key": KEYS.get(port, ""), **headers}
     response, data = call(port, "POST", f"/api/{action}", json.dumps(payload).encode(), **headers)
     return response, json.loads(data)
 
@@ -100,3 +105,29 @@ def test_bodies_over_the_limit_and_bad_json(port):
 def test_ui_command_with_a_missing_design(tmp_path, capsys):
     assert main(["ui", str(tmp_path / "none.asm.txt"), "--no-browser"]) == 2
     assert "there is no file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key", ["", "wrong", "\u00e9"])
+def test_the_design_is_given_to_those_with_the_key_only(port, key):
+    response, answer = post(port, "start", {}, X_BeachMark_Key=key)
+    assert response.status == 403 and "files" not in answer
+
+
+def test_a_ticket_gets_the_key_once_and_the_theme_is_kept(tmp_path):
+    running = server.make_server(settings=tmp_path)
+    threading.Thread(target=running.serve_forever, args=(0.05,), daemon=True).start()
+    at = running.server_address[1]
+    try:
+        ticket = running.ticket()
+        first = post(at, "enter", {"ticket": ticket})[1]
+        assert first == {"ok": True, "key": running.key}
+        for given in ({"ticket": ticket}, {"ticket": []}, {}):
+            assert post(at, "enter", given)[0].status == 403
+        assert b"localStorage.setItem" not in call(at, "GET", "/early.js")[1].split(b"(() =>")[0]
+        KEYS[at] = running.key
+        assert post(at, "theme", {"chosen": "dark"})[0].status == 200
+        post(at, "theme", {"chosen": "); alert(1"})
+        assert b'setItem("beachmark-theme", "dark")' in call(at, "GET", "/early.js")[1]
+    finally:
+        running.shutdown()
+        running.server_close()

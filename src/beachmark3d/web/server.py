@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hmac
 import json
+import secrets
 import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -102,7 +104,10 @@ class _Handler(BaseHTTPRequestHandler):
         if file is None:
             self._send(404, "text/plain; charset=utf-8", b"not found")
             return
-        self._send(200, _TYPES.get(file.suffix, "application/octet-stream"), file.read_bytes())
+        body = file.read_bytes()
+        if file.name == "early.js" and self.server.settings:
+            body = _theme_script(self.server.settings) + body
+        self._send(200, _TYPES.get(file.suffix, "application/octet-stream"), body)
 
     do_HEAD = do_GET
 
@@ -130,10 +135,67 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(400, "the request is not JSON")
             return
         action = path.removeprefix("/api/")
-        if action == "start":
+        if action == "enter":
+            if self.server.redeem(payload.get("ticket") if isinstance(payload, dict) else None):
+                self._answer(200, {"ok": True, "key": self.server.key})
+            else:
+                self._refuse(403, "this address was already used")
+            return
+        given = self.headers.get("X-BeachMark-Key", "").encode("latin-1", "replace")
+        if not hmac.compare_digest(given, self.server.key.encode()):
+            self._refuse(403, "open the app from the address that 'beachmark ui' prints")
+            return
+        if action == "theme":
+            self.server.keep_theme(payload.get("chosen") if isinstance(payload, dict) else None)
+            self._answer(200, {"ok": True})
+        elif action == "start":
             self._answer(200, {"ok": True, **self.server.start})
         else:
             self._answer(200, service.handle(action, payload))
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port: int, start: dict, settings: Path | None):
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.start, self.settings = start, settings
+        # Asked of every call, so that no other program or account reads the design.
+        self.key = secrets.token_urlsafe(16)
+        self._tickets: set[str] = set()
+
+    def ticket(self) -> str:
+        """A word that gets the key, once."""
+        ticket = secrets.token_urlsafe(16)
+        self._tickets.add(ticket)
+        return ticket
+
+    def redeem(self, ticket: object) -> bool:
+        try:
+            self._tickets.remove(ticket)
+        except (KeyError, TypeError):
+            return False
+        return True
+
+    def keep_theme(self, chosen: object) -> None:
+        from ..desktop import state
+
+        if self.settings and chosen in state.THEMES:
+            state.save(self.settings, {**state.load(self.settings), "chosen": chosen})
+
+
+def _theme_script(settings: Path) -> bytes:
+    """Puts back the theme chosen last time. The page's own memory belongs to its address,
+    and the port differs from run to run."""
+    from ..desktop import state
+
+    chosen = state.load(settings).get("chosen")
+    if chosen is None:
+        return b""
+    change = 'removeItem("beachmark-theme")'
+    if chosen != "system":
+        change = f'setItem("beachmark-theme", "{chosen}")'
+    return f"try {{ localStorage.{change}; }} catch {{}}\n".encode()
 
 
 def _static(path: str) -> Path | None:
@@ -148,24 +210,29 @@ def _static(path: str) -> Path | None:
         return None
 
 
-def make_server(port: int = 0, design: str | Path | None = None) -> ThreadingHTTPServer:
-    """A server on 127.0.0.1, not yet serving. `design` is what the app opens first."""
+def make_server(
+    port: int = 0, design: str | Path | None = None, settings: Path | None = None
+) -> _Server:
+    """A server on 127.0.0.1, not yet serving. `design` is what the app opens first, and
+    `settings` the folder where the chosen theme is kept."""
     start = {"files": {}, "main": None}
     if design is not None:
         start["files"], start["main"] = service.folder_files(Path(design))
-    server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
-    server.daemon_threads = True
-    server.start = start
-    return server
+    return _Server(port, start, settings)
 
 
-def serve(port: int = 0, open_browser: bool = True, design: str | Path | None = None) -> None:
+def serve(
+    port: int = 0,
+    open_browser: bool = True,
+    design: str | Path | None = None,
+    settings: Path | None = None,
+) -> None:
     """Run the app until Ctrl+C."""
-    with make_server(port, design) as server:
+    with make_server(port, design, settings) as server:
         address = f"http://127.0.0.1:{server.server_address[1]}/"
-        print(f"BeachMark3D is running at {address}  (Ctrl+C to stop)", flush=True)
+        print(f"BeachMark3D is running at {address}#k={server.key}  (Ctrl+C to stop)", flush=True)
         if open_browser:
-            webbrowser.open(address)
+            webbrowser.open(f"{address}#t={server.ticket()}")
         try:
             server.serve_forever(poll_interval=0.2)
         except KeyboardInterrupt:

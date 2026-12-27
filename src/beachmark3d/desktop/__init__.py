@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import shutil
 import sys
 import threading
 import traceback
@@ -22,17 +23,20 @@ class Unavailable(Exception):
 
 def open_app(design: str | Path | None = None, port: int = 0) -> None:
     """Serve the app and show it, until its window is closed."""
-    with make_server(port, design) as server:
+    data, temporary = state.usable_folder()
+    with make_server(port, design, data) as server:
         failed: list[str] = []
         serving = threading.Thread(target=_serve, args=(server, failed), daemon=True)
         serving.start()
         address = f"http://127.0.0.1:{server.server_address[1]}/"
         try:
             with contextlib.suppress(KeyboardInterrupt):
-                _show(address, failed)
+                _show(address, failed, data, server)
         finally:
             server.shutdown()
             serving.join(5)
+            if temporary:
+                shutil.rmtree(data, ignore_errors=True)
 
 
 def _serve(server, failed: list[str]) -> None:
@@ -42,29 +46,37 @@ def _serve(server, failed: list[str]) -> None:
         failed.append(traceback.format_exc(limit=3))
 
 
-def _show(address: str, failed: list[str]) -> None:
+def _show(address: str, failed: list[str], data: Path, server=None) -> None:
     ways = choose.ways(choose.system(), choose.find_webview2() is not None)
     why = choose.missing(ways)
+    key = server.key if server else ""
     for way in ways:
+        # A browser is handed a ticket that works once, because other accounts of the
+        # computer may read the command line it is started with.
+        entry = f"{address}#t={server.ticket()}" if server else address
         try:
             if way == "webview2":
                 from .window import Window
 
-                Window(address, state.data_folder(), failed).run()
+                Window(address, data, failed, key).run()
             elif way == "gtk":
                 from . import gtk
 
-                gtk.run(address)
+                gtk.run(entry)
             elif way == "tab":
-                _tab(address, why)
+                _tab(entry, why, f"{address}#k={key}" if server else address)
             else:
-                _app_window(way, address, why)
+                _app_window(way, entry, why, data)
             return
         except Unavailable as reason:
             why = str(reason)
+        except (OSError, AttributeError) as error:  # a function or a file that is not there
+            if way == "tab":
+                raise
+            why = f"The window does not start ({error})."
 
 
-def _app_window(way: str, address: str, why: str | None) -> None:
+def _app_window(way: str, address: str, why: str | None, data: Path) -> None:
     """A window of an installed Edge or Chrome, with no tabs and no address bar."""
     browser = choose.find_browser("wsl" if way == "windows-edge" else choose.system())
     if browser is None:
@@ -75,12 +87,14 @@ def _app_window(way: str, address: str, why: str | None) -> None:
         # localhost is what Windows forwards to Linux.
         address = address.replace("127.0.0.1", "localhost")
     try:
-        choose.run_browser(browser, address, state.data_folder(), windows=way == "windows-edge")
+        failure = choose.run_browser(browser, address, data, windows=way == "windows-edge")
     except OSError as error:
         raise Unavailable(f"{browser} does not start: {error.strerror}.") from error
+    if failure:
+        raise Unavailable(f"{browser} {failure}.")
 
 
-def _tab(address: str, why: str | None) -> None:
+def _tab(address: str, why: str | None, shown: str) -> None:
     if why:
         _say(f"{why} BeachMark3D opens in your web browser instead.")
     webbrowser.open(address)
@@ -88,9 +102,9 @@ def _tab(address: str, why: str | None) -> None:
         from .win32 import message
 
         # Without a console this box is the only way to stop the program.
-        message(f"BeachMark3D is running at {address}\n\nPress OK to stop it.")
+        message("BeachMark3D is running in your web browser.\n\nPress OK to stop it.")
         return
-    print(f"BeachMark3D is running at {address}  (Ctrl+C to stop)", flush=True)
+    print(f"BeachMark3D is running at {shown}  (Ctrl+C to stop)", flush=True)
     threading.Event().wait()
 
 

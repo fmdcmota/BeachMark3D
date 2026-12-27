@@ -67,6 +67,9 @@ def run(address: str) -> None:
         "download-started", lambda _c, d: d.connect("decide-destination", save_as)
     )
     window.connect("destroy", Gtk.main_quit)
+    # Closing asks the page first, which holds it open while a setup is not saved.
+    window.connect("delete-event", lambda *_: view.try_close() or True)
+    view.connect("close", lambda *_: window.destroy())
     window.add(view)
     view.load_uri(address)
     window.show_all()

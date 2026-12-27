@@ -1,5 +1,6 @@
 // What the app knows, and the calls that change it. The panels only read it and call these.
 
+import { post } from "./api.js";
 import * as recent from "./recent.js";
 import { joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
@@ -13,12 +14,7 @@ const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size)\b|no_ext
 async function call(action, payload) {
   let answer;
   try {
-    const reply = await fetch(`api/${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    answer = await reply.json();
+    answer = await post(action, payload);
   } catch {
     answer = { ok: false, error: "The program behind this page does not answer. Start it again with 'beachmark ui'." };
   }
@@ -53,6 +49,8 @@ export function createApp() {
   const jobs = new Set(); // what the app is busy with, the newest last
   const drawable = new Set(); // bodies that have been drawn since the design was opened
   const history = { past: [], future: [], last: null, at: 0 }; // for undo and redo
+  let savedAs = ""; // the setup as it was opened or last saved
+  const setupText = () => JSON.stringify([app.state.loadcase, app.state.params]);
 
   const app = {
     state: {
@@ -211,6 +209,8 @@ export function createApp() {
         if (turn !== opened) return false;
         answer.problems = [...new Set([...(problems ?? []), ...(answer.problems ?? [])])];
       }
+      // Parts added to an open design keep what was not saved; anything else starts afresh.
+      const fresh = !keep || setup || setupText() === savedAs;
       ran += 1; // a test still running belongs to the design before
       shown += 1;
       changed = false;
@@ -230,6 +230,7 @@ export function createApp() {
         schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
         error: null, refused: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
       });
+      if (fresh) savedAs = setupText();
       app.clock.set({ mode: "cycle", t: 0, life: 0, playing: false });
       if (designed) Object.assign(app.state, { design: designed, params: {} });
       app.emit("design", { fresh: true });
@@ -330,6 +331,8 @@ export function createApp() {
       await app.run();
     },
 
+    /** Whether something was set since the design was opened or the setup saved. */
+    unsaved: () => Boolean(app.state.design) && setupText() !== savedAs,
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
     undo: () => travel(history.past, history.future),
@@ -345,7 +348,8 @@ export function createApp() {
         const { text } = await call("toml", {
           loadcase, ...design(), sizes: params, measured: masses(), run: { main, name: file, samples },
         });
-        await save(file, text, "application/toml");
+        const written = setupText();
+        if (await save(file, text, "application/toml")) savedAs = written;
       } catch (error) {
         fail(error);
       }
@@ -855,9 +859,10 @@ async function save(name, text, type) {
       const file = await globalThis.showSaveFilePicker({ suggestedName: name });
       const out = await file.createWritable();
       await out.write(blob);
-      return await out.close();
+      await out.close();
+      return true;
     } catch (error) {
-      if (error.name === "AbortError") return; // the box was closed
+      if (error.name === "AbortError") return false; // the box was closed
       // The box is refused once the click is long past, and the link below still saves.
       if (error.name !== "SecurityError") throw error;
     }
@@ -867,4 +872,5 @@ async function save(name, text, type) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  return true;
 }

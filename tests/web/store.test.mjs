@@ -343,3 +343,22 @@ test("one listener that fails does not stop the others", async () => {
   console.error = error;
   assert.deepEqual(heard, [1]);
 });
+
+test("a setup is unsaved from the first change until it is saved", async () => {
+  const app = await start();
+  assert.equal(app.unsaved(), false);
+  app.setLoadcase("joint.pin.length", "12 mm");
+  assert.equal(app.unsaved(), true);
+  app.undo();
+  assert.equal(app.unsaved(), false);
+  app.setLoadcase("joint.pin.length", "12 mm");
+  server.toml = () => ({ text: "x" });
+  globalThis.showSaveFilePicker = async () => {
+    throw Object.assign(new Error("closed"), { name: "AbortError" });
+  };
+  await app.exportToml();
+  assert.equal(app.unsaved(), true);
+  delete globalThis.showSaveFilePicker;
+  await app.exportToml();
+  assert.equal(app.unsaved(), false);
+});

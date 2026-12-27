@@ -447,6 +447,11 @@ function keys() {
   });
 }
 
+// A setup that is not saved is not thrown away without asking: a browser asks before it
+// leaves the page, and the program's own window asks the page before it closes.
+globalThis.beachmarkUnsaved = () => app.unsaved();
+addEventListener("beforeunload", (e) => app.unsaved() && e.preventDefault());
+
 startControls();
 header();
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
