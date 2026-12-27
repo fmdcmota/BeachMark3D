@@ -37,6 +37,9 @@ DRAWS = 16  # stiffness draws besides the nominal equal one
 MOST_TURNS = 200  # of the drive, in one cycle of a geared mechanism
 PER_TURN = 24  # steps for each turn of the fastest shaft, where that is not too many
 MOST_STEPS = 4  # times the steps asked for
+SHARPEST = 1000  # steps a cycle that may be taken to follow a schedule, or 4 times those asked
+NEAR_PEAK = 0.02  # of a schedule's largest value: how near a step comes to each peak and dip
+NEAR_MEAN = 0.05  # and how near the mean over the steps comes to that of the schedule
 LENGTH = 0.01  # m, engaged length of a joint that gives none
 PLAIN = 30  # plain steps tried on the friction before following it up from zero
 STILL = 1e-9  # m/s or rad/s: slower than this is rounding, not motion
@@ -126,9 +129,10 @@ def _turns(link: Linkage) -> int:
 
 
 def _steps(link: Linkage, steps: int, turns: int) -> int:
-    """Enough steps to follow the fastest shaft, at a different angle on each of its turns.
+    """Enough steps to follow the fastest shaft, at a different angle on each of its turns,
+    and to apply every peak and dip of every load's schedule.
 
-    With no common factor between the steps and the turns of a shaft, the steps fall at
+    The steps stay equal, as averages and sums over the cycle rest on that. With no common factor between the steps and the turns of a shaft, the steps fall at
     evenly spaced angles of it, however fast it is.
     """
     drive = link.mech.drive
@@ -136,7 +140,9 @@ def _steps(link: Linkage, steps: int, turns: int) -> int:
     travel = 2 * abs(drive.stop - drive.start) if sweep else 2 * math.pi * turns
     spins = [abs(r) * travel / (2 * math.pi) for r in link.rates.values()]
     fastest = max(spins, default=0.0)
+    sharp = []
     most = MOST_STEPS * steps
+    sharpest = max(SHARPEST, most)
     steps = min(max(steps, math.ceil(PER_TURN * fastest)), most)
     if fastest > most / 8:  # fewer than eight steps a turn
         link.notes.append(
@@ -144,9 +150,50 @@ def _steps(link: Linkage, steps: int, turns: int) -> int:
             "each turn; loads are right, but stress cycles on parts it moves may be undercounted"
         )
     whole = [round(s) for s in spins if s > 0.5 and abs(s - round(s)) < 1e-6]
-    while not sweep and any(math.gcd(steps, s) > 1 for s in whole):
+    first = steps
+    while True:
+        if sweep or all(math.gcd(steps, s) == 1 for s in whole):
+            missed = _missed(link.mech, steps, turns)
+            if not missed:
+                break
+            if steps >= sharpest:
+                raise SolveError(
+                    f"the schedule of load '{missed[0]}' is too sharp to follow with "
+                    f"{sharpest} steps a cycle. Make its peaks wider or flat at the top, "
+                    "or ask for more steps"
+                )
+            sharp = missed
         steps += 1
+    if sharp:
+        link.notes.append(f"{steps} steps a cycle, to follow the schedule of {', '.join(sharp)}")
     return steps
+
+
+def _missed(mech: Mechanism, steps: int, turns: int) -> list[str]:
+    """The loads whose schedule this many equal steps would cut short or weigh wrongly."""
+    fraction = (np.arange(steps) + 0.5) * turns / steps % 1  # as `_cycle` places them
+    out = []
+    for load in mech.loads:
+        if not load.schedule:
+            continue
+        at, value = np.array(load.schedule, float).T
+        # The ends hold their value out to the start and end of the cycle.
+        at, value = np.r_[0.0, at, 1.0], np.r_[value[0], value, value[-1]]
+        top = np.abs(value).max()
+        if top == 0:
+            continue
+        scale = np.interp(fraction, at, value)
+        before, after = np.r_[value[-1], value[:-1]], np.r_[value[1:], value[0]]
+        peak = (value - before) * (value - after) >= 0  # or a dip, or the end of a level run
+        off = np.abs(fraction[None] - at[peak, None])
+        near = np.minimum(off, 1 - off) <= turns / steps
+        hit = near & (np.abs(scale[None] - value[peak, None]) <= NEAR_PEAK * top)
+        widths = np.diff(at)
+        mean = widths @ (value[1:] + value[:-1]) / 2
+        size = widths @ (np.abs(value[1:]) + np.abs(value[:-1])) / 2
+        if not hit.any(axis=1).all() or abs(scale.mean() - mean) > NEAR_MEAN * size:
+            out.append(load.name)
+    return out
 
 
 def _cycle(link: Linkage, steps: int, turns: int) -> dict:

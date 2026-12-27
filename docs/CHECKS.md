@@ -892,6 +892,8 @@ Where a joint load depends on stiffness, the result carries a note saying so.
 
 The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle and finds the load at every joint and the effort at the drive, for every sample. Parts are rigid. It uses 72 steps a cycle by default, more for fast shafts, up to four times as many. A note says when a shaft turns too often for every turn to be followed.
 
+**Schedules.** The steps are all equally long. There are as many as it takes for each peak and dip of each `schedule` to be applied at a step (within 2% of its largest value) and for the mean over the steps to be within 5% of the schedule's own, so that a short peak is neither missed nor given too long. A note gives the number. A schedule that needs more than 1000 steps (or four times those asked for, if that is more) stops the run.
+
 **Cycle length.** A sweep is one cycle. A continuous drive with gears runs for the turns that bring every shaft back. If that is more than 12, and more than the slowest shaft needs for one turn, only that one turn of the slowest shaft is taken. The limit is 200 turns of the drive.
 
 **Speed.** The motion is worked out once for all samples, so `speed` and `stroke_time` take one value and a spread on them is refused. Inertia forces go with the square of the speed, so one factor on the loads cannot stand for it. Run the lowest and highest speed as two cases.

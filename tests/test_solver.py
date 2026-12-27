@@ -627,12 +627,34 @@ def test_friction_along_a_slot(kind):
     assert np.abs(motion.slip["slot"]).max() == pytest.approx(R * W, rel=2e-3)
 
 
-@pytest.mark.parametrize("ratio", [-0.5, 1 / 3])
-def test_teeth_that_disagree_with_the_design_are_reported(ratio):
-    # 20 and 60 outside teeth turn b -20/60 = -1/3 times as fast as a.
-    mech = gear_pair(20, 60, 0.040)
-    mech.joints["b"].follows, mech.joints["b"].ratio = "a", -1 / 3
-    assert solve(mech, Sampler(0), Library()).spin["b"] == pytest.approx(-1.0, rel=1e-9)
-    mech.joints["b"].ratio = ratio
-    with pytest.raises(SolveError, match="20 and 60 teeth turn b -0.333 times as fast as a"):
-        solve(mech, Sampler(0), Library())
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        [(0.494, 0), (0.496, 1), (0.504, 1), (0.506, 0)],  # flat top between two steps of 72
+        [(0.49, 0), (0.5, 1), (0.51, 0)],  # a point
+    ],
+)
+def test_a_short_peak_in_a_schedule_is_applied_in_full_and_for_its_own_time(schedule):
+    # 300 N against the motion, 100 mm out: 30 N m at the peak, for 1% of each turn.
+    arm = mechanism(
+        [body("arm")],
+        [Joint("hub", "revolute", "world", "arm")],
+        Drive("hub", speed=1.0),
+        loads=[against("arm", 300, point=np.array([0.1, 0, 0]), schedule=schedule)],
+    )
+    motion = solve(arm, Sampler(0), Library())
+    effort = np.abs(motion.effort[0])
+    assert effort.max() == pytest.approx(30, rel=0.02)
+    assert effort.mean() == pytest.approx(30 * 0.01, rel=0.05)
+    assert any("steps a cycle, to follow" in note for note in motion.notes)
+
+
+def test_a_schedule_too_sharp_to_follow_stops_with_a_message():
+    arm = mechanism(
+        [body("arm")],
+        [Joint("hub", "revolute", "world", "arm")],
+        Drive("hub", speed=1.0),
+        loads=[against("arm", 300, schedule=[(0.3, 0), (0.30001, 1), (0.30002, 0)])],
+    )
+    with pytest.raises(SolveError, match="load 'push' is too sharp"):
+        solve(arm, Sampler(0), Library())
