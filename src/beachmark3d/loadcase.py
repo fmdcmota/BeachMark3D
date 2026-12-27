@@ -507,8 +507,9 @@ class _Reader:
     def gear(self, name: str, raw) -> GearMesh:
         where = f"[gear.{name}]"
         t = self.table(raw, where)
-        self.keys(t, ["joint_a", "joint_b", "internal", "a", "b", *GEAR_SIZES], where)
-        joints = {}
+        sides = ["joint_a", "joint_b", "part_a", "part_b", "a", "b"]
+        self.keys(t, [*sides, "internal", *GEAR_SIZES], where)
+        joints, parts = {}, {}
         for side in ("a", "b"):
             joint = self.text(t, f"joint_{side}", where)
             if joint is None:
@@ -520,7 +521,21 @@ class _Reader:
             self.error(f"{where}.internal", "must be true or false")
         dims = self.sizes(t, GEAR_SIZES, where)
         for side, joint in joints.items():
-            params = self.mech.bodies[self.mech.joints[joint].child].params
+            # The gear may be the joint's own part, or fixed to it as on a shaft.
+            turning = self.mech.joints[joint].child
+            group = [turning, *self.mech.fixed_to(turning)]
+            gears = [b for b in group if "gear.teeth" in self.mech.bodies[b].params]
+            part = self.text(t, f"part_{side}", where)
+            if part is not None:
+                if not self.known(part, group, f"{where}.part_{side}", f"part that {joint} turns"):
+                    continue
+            elif len(gears) > 1:
+                self.error(where, f"part_{side} is missing: which of {', '.join(gears)} is it?")
+                continue
+            else:
+                part = gears[0] if gears else turning
+            parts[side] = part
+            params = self.mech.bodies[part].params
             for key in ("teeth", "module", "pressure_angle"):
                 found = params.get(f"gear.{key}")
                 target = f"teeth_{side}" if key == "teeth" else key
@@ -537,6 +552,8 @@ class _Reader:
             self.materials(t, ("a", "b"), where),
             internal is True,
             f"load case {where}",
+            parts.get("a", ""),
+            parts.get("b", ""),
         )
 
     def contact(self, name: str, raw) -> Contact:
@@ -727,8 +744,8 @@ def template(mech: Mechanism) -> str:
         made = ", ".join(f"{b.name} is {b.material}" for b in (parent, child) if b and b.material)
         if made:
             lines.append(f"# In the design, {made}.")
-        first, second = (child, parent) if kind == "slider" else (parent, child)
-        for role, body in zip(spec["roles"], (first, second), strict=True):
+        # The child is the runner of a slide and is taken to hold the pin.
+        for role, body in zip(spec["roles"], (child, parent), strict=True):
             material = body.material if body else None
             lines.append(f'# {role} = "{material or ""}"  # material of the {role}')
     lines += ["", "# A part that could bend, buckle or break can be checked as a straight bar."]

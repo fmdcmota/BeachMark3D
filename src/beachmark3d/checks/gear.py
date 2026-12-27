@@ -70,7 +70,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
         alpha=alpha, width=width, d=d, revs=revs, mate_spin=mate_spin,
         force=np.abs(force), kv=kv, ratios=ratios, keys=keys, limits=limits,
-        part=ctx.mech.joints[joint[side]].child,
+        part=getattr(mesh, f"part_{side}") or ctx.mech.joints[joint[side]].child,
     )  # fmt: skip
 
 
@@ -114,8 +114,10 @@ def _strength_factor(ctx: Context, g) -> np.ndarray:
     """1, or the layer ratio when printed layers may cross the tooth root."""
     if not (g.mat.printed and g.mat.kind == "polymer"):
         return np.ones_like(g.m)
-    build = ctx.mech.bodies[g.part].build_dir
-    axis = ctx.mech.joints[g.joint].frame_child.rot[:, 2]
+    joint, bodies = ctx.mech.joints[g.joint], ctx.mech.bodies
+    build = bodies[g.part].build_dir
+    turned = bodies[g.part].placement.rot.T @ bodies[joint.child].placement.rot
+    axis = turned @ joint.frame_child.rot[:, 2]
     if build is not None and abs(build @ axis) / np.linalg.norm(build) > 0.99:
         return np.ones_like(g.m)
     why = "is not known" if build is None else "is not along the gear axis"
@@ -246,13 +248,33 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
     )
 
 
+def _loss_factor(za, zb, e1, e2, internal: bool):
+    """Work lost to sliding over work passed on, for a friction coefficient of 1."""
+    sign = -1 if internal else 1
+    return np.pi * (1 / za + sign / zb) * (1 - e1 - e2 + e1**2 + e2**2)
+
+
+def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
+    """Power lost between the teeth at each step, (n, T) in W, and the key of the friction."""
+    g = _setup(ctx, mesh, "a")
+    a, b = (g.mat, g.mate)
+    pair = ctx.library.pair(a.name, b.name, "dry")
+    if pair is None:
+        raise MissingInput(f"no friction data for {a.name} on {b.name}", [f"{mesh.name}.a"])
+    key = f"{pair.key}.friction"
+    mu = ctx.sampler.draw(key, pair.mu)
+    lost = mu * _loss_factor(g.za, g.zb, *g.ratios, mesh.internal)
+    speed = np.abs(ctx.motion.spin[mesh.joint_a]) * (g.za * g.m / 2)[:, None]
+    return lost[:, None] * g.force * np.cos(g.alpha)[:, None] * speed, key
+
+
 def flank_contact(ctx: Context, mesh: GearMesh, side: str):
     g = _setup(ctx, mesh, side)
     if g.mat.kind == "polymer":
         return NotAssessed(
             mesh.name,
             f"gear {side} ({g.part}) flank fatigue",
-            "No flank fatigue data for plastic teeth is built in.",
+            "No flank fatigue data for plastic teeth is built in",
             ("flank strength against cycles for this plastic, at the working temperature",),
         )
     r1, r2 = g.za * g.m * np.sin(g.alpha) / 2, g.zb * g.m * np.sin(g.alpha) / 2
@@ -316,8 +338,7 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     e1, e2 = g.ratios
     if not (1 <= e1[0] + e2[0] < 2 and 0 <= e1[0] <= 1 and 0 <= e2[0] <= 1):
         g.limits.append("The contact ratios are unusual, so the wear sharing formula is rough.")
-    sign = -1 if mesh.internal else 1
-    hv = np.pi * (1 / g.za + sign / g.zb) * (1 - e1 - e2 + e1**2 + e2**2)
+    hv = _loss_factor(g.za, g.zb, e1, e2, mesh.internal)
     pb = np.pi * g.m * np.cos(g.alpha)
     rho = g.d * np.sin(g.alpha) / 2
     own, mate = (e1, e2) if side == "a" else (e2, e1)

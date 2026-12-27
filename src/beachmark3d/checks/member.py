@@ -37,8 +37,10 @@ class Sections:
     keys: list[str]  # sampler keys used
 
 
-def _wheels(ctx: Context, mesh) -> list[str]:
-    return [ctx.mech.joints[j].child for j in (mesh.joint_a, mesh.joint_b)]
+def _level_unknown(ctx: Context, mesh, shaft: str) -> bool:
+    """Whether the design gives no part that shows where along `shaft` this gear sits."""
+    turning = [ctx.mech.joints[j].child for j in (mesh.joint_a, mesh.joint_b)]
+    return shaft in turning and all(p in ("", *turning) for p in (mesh.part_a, mesh.part_b))
 
 
 def section_loads(ctx: Context, member: Member) -> Sections:
@@ -55,21 +57,36 @@ def section_loads(ctx: Context, member: Member) -> Sections:
     # (force (n, T, 3), point (T, 3), couple (n, T, 3)), all in the world.
     loads = []
     ends = {}
-    for joint in ctx.mech.joints.values():
-        if joint.name not in motion.reaction or body.name not in (joint.child, joint.parent):
-            continue
-        sense = 1.0 if joint.child == body.name else -1.0
-        axes = motion.joint_rot[joint.name]
-        wrench = motion.reaction[joint.name]
-        force = sense * np.einsum("tij,ntj->nti", axes, wrench[..., :3])
-        couple = sense * np.einsum("tij,ntj->nti", axes, wrench[..., 3:])
-        loads.append((force, motion.joint_pos[joint.name], couple))
-        if joint.name in (member.start, member.end):
-            ends[joint.name] = force
-    for act in motion.applied.get(body.name, []):
-        loads.append((act.force, act.point, act.couple))
-        keys += act.keys
-    if any(body.name in _wheels(ctx, mesh) for mesh in ctx.mech.gears.values()):
+    # Parts fixed to this one, such as the wheels on a shaft, pass on their loads where
+    # they are joined to it.
+    fixed = ctx.mech.fixed_to(body.name)
+    for name in (body.name, *fixed):
+        hub = None
+        if name in fixed:
+            on = fixed[name]
+            frame = on.frame_parent if on.parent == body.name else on.frame_child
+            hub = pos + rot @ frame.origin
+
+        def add(force, point, couple, hub=hub):
+            if hub is not None:
+                point, couple = hub, couple + np.cross(point - hub, force)
+            loads.append((force, point, couple))
+
+        for joint in ctx.mech.joints.values():
+            if joint.name not in motion.reaction or name not in (joint.child, joint.parent):
+                continue
+            sense = 1.0 if joint.child == name else -1.0
+            axes = motion.joint_rot[joint.name]
+            wrench = motion.reaction[joint.name]
+            force = sense * np.einsum("tij,ntj->nti", axes, wrench[..., :3])
+            couple = sense * np.einsum("tij,ntj->nti", axes, wrench[..., 3:])
+            add(force, motion.joint_pos[joint.name], couple)
+            if joint.name in (member.start, member.end):
+                ends[joint.name] = force
+        for act in motion.applied.get(name, []):
+            add(act.force, act.point, act.couple)
+            keys += act.keys
+    if any(_level_unknown(ctx, mesh, body.name) for mesh in ctx.mech.gears.values()):
         notes.append(
             "Tooth forces are taken in the plane of the gear's joint; where the gear sits "
             "along the axis is not known."

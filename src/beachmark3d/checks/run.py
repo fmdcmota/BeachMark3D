@@ -10,6 +10,7 @@ from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from ..units import parse_unit
 from .base import Context, overload_cycles
+from .gear import tooth_friction
 
 
 def _tables() -> dict:
@@ -96,6 +97,28 @@ def _round_up(x: float) -> float:
     return float(f"{np.ceil(x / step - 1e-9) * step:.12g}")
 
 
+def _tooth_friction(ctx: Context, linear: bool):
+    """Drive effort spent on friction between gear teeth, which the solver leaves out."""
+    motion, extra, limits, keys = ctx.motion, 0.0, [], []
+    rate = np.abs((motion.slip if linear else motion.spin)[ctx.mech.drive.joint])
+    for mesh in ctx.mech.gears.values():
+        try:
+            lost, key = tooth_friction(ctx, mesh)
+        except MissingInput as e:
+            limits.append(f"Friction between the teeth of {mesh.name} is left out: {e.reason}.")
+            continue
+        extra = extra + lost / np.maximum(rate, 1e-9 + 1e-3 * rate.max())
+        keys.append(key)
+    if keys:
+        share = float(np.max(extra[0]))
+        unit = "N" if linear else "N*m"
+        limits.append(
+            f"Includes {share:.2g} {unit} for friction between dry gear teeth, added after the "
+            "loads were found."
+        )
+    return extra, limits, keys
+
+
 def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     mech, motion, drive = ctx.mech, ctx.motion, ctx.mech.drive
     joint = mech.joints.get(drive.joint) if drive else None
@@ -114,7 +137,9 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
         )
     else:
         have = ctx.sampler.draw("drive.effort", drive.effort)
-        peak = np.where(motion.jammed, 0.0, np.abs(motion.effort)).max(axis=1)
+        lost, limits, rubbed = _tooth_friction(ctx, linear)
+        effort = np.where(motion.jammed, 0.0, np.abs(motion.effort) + lost)
+        peak = effort.max(axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             # A jam is its own failure, so it is not counted as a stall as well.
             reserve = np.where(jammed | (peak == 0), np.inf, have / peak)
@@ -144,7 +169,8 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 overload_cycles(reserve),
                 "available motor effort / peak effort over one cycle (solver)",
                 figures={"peak demand": (float(peak[0]), unit), "available": (have[0], unit)},
-                inputs=["drive.effort", *frictions],
+                limits=limits,
+                inputs=["drive.effort", *dict.fromkeys(frictions + rubbed)],
                 fixes=fixes,
             )
         )
@@ -204,7 +230,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
                     name,
                     "moving joint",
                     "what the parts touch with at this joint is not given",
-                    (f"{name}.interface",),
+                    (f"[joint.{name}] with its type and sizes",),
                 )
             )
     if fixed:
