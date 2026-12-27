@@ -441,24 +441,28 @@ function splitter() {
 }
 
 function keys() {
+  let uncommitted = null; // the field that holds typing not yet taken from it
+  addEventListener("input", (e) => (uncommitted = e.target), true);
+  addEventListener("change", () => (uncommitted = null), true);
+  /** Do `act` with the keyboard out of its field, because a panel drawn again leaves the field
+   *  that has it alone. */
+  const beside = (act) => {
+    const field = document.activeElement;
+    if (!field?.matches("input, textarea, select")) return act();
+    field.blur();
+    act();
+    setTimeout(() => field.focus()); // after its panel is drawn again, with the new value
+  };
   addEventListener("keydown", (e) => {
     if (document.querySelector("dialog[open]")) return; // it has the keyboard
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      // A field stores its value when it is left, so leave it before the test reads it.
-      const field = document.activeElement;
-      if (field?.matches("input, textarea, select")) {
-        field.blur();
-        setTimeout(() => field.focus()); // after its panel is drawn again, with the new value
-      }
-      app.run();
-    }
+    // A field stores its value when it is left, so it is left before the test reads it.
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") beside(() => app.run());
     // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
-    const typing = e.target.matches?.("input, textarea") && e.target.value !== e.target.defaultValue;
+    const typing = e.target === uncommitted && e.target.value !== e.target.defaultValue;
     const key = (e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase();
     if (key === "z" || key === "y") {
       e.preventDefault();
-      if (key === "y" || e.shiftKey) app.redo();
-      else app.undo();
+      beside(key === "y" || e.shiftKey ? app.redo : app.undo);
     }
     if ((e.ctrlKey || e.metaKey) && e.key === "o") {
       e.preventDefault();

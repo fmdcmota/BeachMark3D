@@ -975,8 +975,13 @@ export function mount(root, app) {
   app.on("loadcase", (change) => {
     // A change that names no field came from elsewhere: Apply, undo or redo.
     ui.moving = [];
-    if (!change && !ui.fresh && ui.design) flashChanged(shownValues());
-    else later();
+    if (!change && !ui.fresh && ui.design) {
+      const before = shownValues();
+      // What was chosen here and not yet written would hide what the setup says now.
+      Object.assign(ui, { sweep: null, ends: null });
+      ui.custom.clear();
+      flashChanged(before);
+    } else later();
     ui.fresh = false;
   });
   app.on("result", later);
