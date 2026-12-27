@@ -22,7 +22,6 @@ export class Viewer {
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.localClippingEnabled = true;
     this.canvas = this.renderer.domElement;
-    this.canvas.tabIndex = 0;
     this.canvas.setAttribute("aria-label", "3D view of the mechanism");
     root.prepend(this.canvas);
 
@@ -62,6 +61,8 @@ export class Viewer {
       mode: "solid", forces: true, joints: true, paths: false, grid: true, explode: 0, section: null,
     };
     this.clip = new T.Plane(new T.Vector3(0, 1, 0), 0);
+    this.cut = null; // the axis cut across, and which side was taken away
+    this.hidden = new Set(); // names of parts
     this.size = 100;
     this.centre = new T.Vector3();
     this.phase = 0;
@@ -81,6 +82,8 @@ export class Viewer {
   /** Show a design. `solids` maps body names to solids; missing ones are left out. */
   setDesign(design, solids, { keepView = false } = {}) {
     this.#clear();
+    if (!keepView) this.hidden.clear();
+    this.motion = null;
     this.design = design;
     design.bodies.forEach((body, i) => {
       const group = new T.Group();
@@ -89,6 +92,7 @@ export class Viewer {
       const solid = solids.get(body.name);
       if (solid) this.#dress(entry, solid);
       applyPose(group, entry.rest);
+      group.visible = !this.hidden.has(body.name);
       this.world.add(group);
       this.bodies.set(body.name, entry);
     });
@@ -103,7 +107,6 @@ export class Viewer {
       if (patch) this.marks.add(patch);
       this.joints.set(joint.name, { joint, mark, patch, rest });
     }
-    this.motion = null;
     this.setMotion(design.motion ?? null);
     this.setOptions({});
     if (!keepView) this.fit(false);
@@ -124,8 +127,7 @@ export class Viewer {
   }
 
   #dress(entry, solid) {
-    entry.mesh?.geometry.dispose();
-    entry.lines?.geometry.dispose();
+    free(entry.group, entry.material);
     entry.group.clear();
     entry.cap = null;
     entry.solid = solid;
@@ -148,13 +150,8 @@ export class Viewer {
   }
 
   #clear() {
-    for (const { mesh, lines, material, cap } of this.bodies.values()) {
-      cap?.material.dispose();
-      mesh?.geometry.dispose();
-      lines?.geometry.dispose();
-      lines?.material.dispose();
-      material.dispose();
-    }
+    free(this.world);
+    free(this.marks);
     this.world.clear();
     this.marks.clear();
     this.labels.clear();
@@ -168,8 +165,9 @@ export class Viewer {
   #measure() {
     const box = new T.Box3();
     const part = new T.Box3();
+    const motion = this.motion ?? this.design.motion;
     for (const [name, { mesh, rest }] of this.bodies) {
-      const track = this.design.motion?.bodies[name];
+      const track = motion?.bodies[name];
       const step = Math.ceil((track?.pos.length ?? 1) / 12);
       const poses = track ? track.pos.map((pos, i) => ({ pos, quat: track.quat[i] })) : [rest];
       for (const pose of [rest, ...poses.filter((_, i) => i % step === 0)]) {
@@ -177,7 +175,11 @@ export class Viewer {
         else box.expandByPoint(new T.Vector3(...pose.pos));
       }
     }
-    if (box.isEmpty()) box.set(new T.Vector3(-50, -50, -50), new T.Vector3(50, 50, 50));
+    for (const joint of this.design.joints) {
+      for (const pos of motion?.joints[joint.name]?.pos ?? [joint.pos]) box.expandByPoint(part.min.set(...pos));
+    }
+    if (box.isEmpty()) box.expandByPoint(part.min.set(0, 0, 0));
+    if (![...this.bodies.values()].some((b) => b.mesh)) box.expandByScalar(20); // nothing drawn but joints
     this.box = box;
     box.getCenter(this.centre);
     this.size = Math.max(box.getSize(new T.Vector3()).length(), 1);
@@ -262,8 +264,6 @@ export class Viewer {
       material.needsUpdate = true;
       if (!mesh) continue;
       mesh.castShadow = !xray;
-      lines.material.opacity = xray ? 0.8 : 0.55;
-      lines.material.color.set(xray ? (getTheme() === "light" ? "#3a4652" : "#93a1b0") : "#0b0d0f");
       lines.material.clippingPlanes = material.clippingPlanes;
     }
     if (o.section) this.#cutAt(o.section);
@@ -279,12 +279,16 @@ export class Viewer {
 
   /** Section by a plane across x, y or z, `at` from 0 to 1 through the design. */
   #cutAt({ axis = "y", at = 0.5, flip = false }) {
+    if (this.cut?.axis !== axis) {
+      // What lies on the camera's side is removed, and stays so while the view turns.
+      this.cut = { axis, ahead: this.camera.position[axis] > this.controls.target[axis] };
+    }
+    const back = this.cut.ahead !== flip;
     const normal = new T.Vector3(+(axis === "x"), +(axis === "y"), +(axis === "z"));
     const [from, to] = [this.box.min.dot(normal), this.box.max.dot(normal)];
     const offset = from + (to - from) * at;
-    // What lies on the camera's side of the plane is removed.
-    this.clip.normal.copy(normal).multiplyScalar(flip ? -1 : 1);
-    this.clip.constant = flip ? offset : -offset;
+    this.clip.normal.copy(normal).multiplyScalar(back ? -1 : 1);
+    this.clip.constant = back ? offset : -offset;
   }
 
   /** Close the cut faces: count surfaces behind the plane, then fill where it is inside. */
@@ -371,6 +375,8 @@ export class Viewer {
   }
 
   setVisible(name, visible) {
+    if (visible) this.hidden.delete(name);
+    else this.hidden.add(name);
     const entry = this.bodies.get(name);
     if (entry) entry.group.visible = visible;
     this.invalidate();
@@ -405,9 +411,12 @@ export class Viewer {
   setMotion(motion) {
     this.motion = motion;
     if (this.paths) {
+      free(this.paths);
       this.marks.remove(this.paths);
       this.paths = null;
     }
+    this.#measure();
+    if (this.framed) this.look(this.framed, false); // until the user moves the view
     if (motion) {
       this.paths = new T.Group();
       for (const [name, track] of Object.entries(motion.joints)) {
@@ -439,7 +448,10 @@ export class Viewer {
   }
 
   setLoads(loads) {
-    if (this.forces) this.marks.remove(this.forces);
+    if (this.forces) {
+      free(this.forces);
+      this.marks.remove(this.forces);
+    }
     this.loads = loads;
     this.forces = null;
     this.labels.clear("force");
@@ -591,10 +603,11 @@ export class Viewer {
       // A tint would change what the risk colours say, so there only the edges are lit.
       const tint = this.options.mode === "solid" ? 1 : 0;
       material.emissiveIntensity = tint * (picked ? 0.5 : near ? 0.12 : 0);
-      if (lines && this.options.mode !== "xray") {
-        lines.material.color.set(picked || near ? "#7db7ff" : "#0b0d0f");
-        lines.material.opacity = picked ? 1 : near ? 0.8 : 0.55;
-      }
+      if (!lines) continue;
+      const xray = this.options.mode === "xray";
+      const plain = xray ? (getTheme() === "light" ? "#3a4652" : "#93a1b0") : "#0b0d0f";
+      lines.material.color.set(picked || near ? "#4f9bff" : plain);
+      lines.material.opacity = picked ? 1 : near || xray ? 0.8 : 0.55;
     }
     for (const [name, { mark, color }] of this.joints) {
       const active = is(this.selected, "joint", name) || is(this.hovered, "joint", name);
@@ -648,6 +661,15 @@ export class Viewer {
       });
     });
     this.canvas.addEventListener("pointerleave", () => this.handlers.hover?.(null));
+    this.canvas.tabIndex = 0;
+    this.canvas.setAttribute("aria-label", "The model. Arrow keys turn it, plus and minus zoom, F shows all of it.");
+    this.canvas.addEventListener("keydown", (e) => {
+      const turn = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      const zoom = { "+": 0.85, "=": 0.85, "-": 1.18 }[e.key];
+      if (!turn && !zoom) return;
+      e.preventDefault();
+      this.#nudge(turn ?? [0, 0], zoom ?? 1);
+    });
     this.canvas.addEventListener("dblclick", (e) => {
       const ref = pick(e);
       if (ref) this.focus(ref);
@@ -729,6 +751,19 @@ export class Viewer {
     this.invalidate();
   }
 
+  /** Turn the view a little about its target, or move it nearer. */
+  #nudge([across, up], zoom) {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const right = new T.Vector3().crossVectors(this.camera.up, offset).normalize();
+    offset.applyAxisAngle(this.camera.up, across * 0.14);
+    const tilted = offset.clone().applyAxisAngle(right, up * 0.14);
+    if (Math.abs(tilted.angleTo(this.camera.up) - Math.PI / 2) < 1.5) offset.copy(tilted);
+    this.framed = null;
+    this.tween = null;
+    this.camera.position.copy(this.controls.target).addScaledVector(offset, zoom);
+    this.invalidate();
+  }
+
   #step(now) {
     if (!this.tween) return;
     const t = Math.min(1, (now - this.tween.began) / 420);
@@ -777,7 +812,7 @@ export class Viewer {
     const { entry, pieces } = this.broken;
     for (const piece of pieces) {
       entry.group.remove(piece);
-      piece.geometry.dispose();
+      free(piece, entry.material, entry.lines.material);
     }
     entry.mesh.visible = entry.lines.visible = true;
     this.broken = null;
@@ -837,6 +872,14 @@ export class Viewer {
     this.renderer.render(this.scene, this.camera);
     return this.canvas.toDataURL("image/png");
   }
+}
+
+/** Give back the memory of everything under `object`, except materials that live on. */
+function free(object, ...keep) {
+  object.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [o.material ?? []].flat()) if (!keep.includes(m)) m.dispose();
+  });
 }
 
 function poseOf({ pos, quat }) {

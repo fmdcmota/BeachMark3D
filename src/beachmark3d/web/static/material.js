@@ -59,6 +59,7 @@ float banded(float x, float n) {
 
 const SURFACE = /* glsl */ `
 float heat = 0.0;
+float seen = 0.0;
 for (int i = 0; i < ${SPOTS}; i++) {
   if (uTo[i].w <= 0.0) continue;
   vec3 along = uTo[i].xyz - uFrom[i].xyz;
@@ -66,13 +67,15 @@ for (int i = 0; i < ${SPOTS}; i++) {
   float ring = uSpot[i].y;
   float off = length(vBody - uFrom[i].xyz - along * (ring > 0.0 ? t : clamp(t, 0.0, 1.0)));
   float d = (ring > 0.0 ? abs(off - ring) : max(off - uSpot[i].x, 0.0)) / uFrom[i].w;
-  heat = max(heat, uTo[i].w * exp(-1.4 * d * d));
+  float near = exp(-1.4 * d * d);
+  heat = max(heat, uTo[i].w * near);
+  seen = max(seen, near);
 }
 if (uRisk > 0.0) {
   float grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
   vec3 plain = mix(diffuseColor.rgb, vec3(mix(0.42, grey, 0.25)), 0.86);
   float level = banded(heat, 10.0);
-  vec3 painted = mix(plain, rampAt(level), smoothstep(0.04, 0.3, heat));
+  vec3 painted = mix(plain, rampAt(level), smoothstep(0.12, 0.42, seen));
   diffuseColor.rgb = mix(diffuseColor.rgb, painted, uRisk);
 }
 if (uHatch > 0.0) {
@@ -166,7 +169,7 @@ export function setSpots(material, spots) {
       continue;
     }
     uFrom.value[i].set(...s.from, s.reach);
-    uTo.value[i].set(...s.to, s.value);
+    uTo.value[i].set(...s.to, Math.max(s.value, 0.001)); // 0 means that there is no spot
     uSpot.value[i].set(s.core, s.ring ?? 0);
   }
 }

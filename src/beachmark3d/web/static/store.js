@@ -37,6 +37,7 @@ export function createApp() {
   const drawn = new Map(); // body name -> the shape it was made from, as text
   let opened = 0; // so that an answer to an old question is dropped
   let ran = 0;
+  let edits = 0; // counts changes, so that a result knows whether it is of what is on screen
   let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
 
   const app = {
@@ -189,6 +190,7 @@ export function createApp() {
       const turn = ++ran;
       await drawing;
       if (turn !== ran) return;
+      const asked = edits;
       busy("Testing");
       state.error = null;
       state.problems = [];
@@ -200,11 +202,12 @@ export function createApp() {
         state.stale = false;
         state.selected = null;
         app.emit("result", { ran: true });
+        if (asked !== edits) stale(); // changed while the test ran
         app.emit("select", null);
         app.clock.set({ mode: "cycle", life: 0 });
         play();
       } catch (error) {
-        if (turn === ran) fail(error);
+        if (turn === ran) fail(error, "test");
       } finally {
         busy(null);
       }
@@ -273,13 +276,15 @@ export function createApp() {
     app.emit("busy", text);
   }
 
-  function fail(error) {
+  function fail(error, during = null) {
     app.state.error = error.message;
+    app.state.errorIn = during;
     app.state.problems = error.problems ?? [];
     app.emit("error", error);
   }
 
   function stale() {
+    edits += 1;
     if (!app.state.result || app.state.stale) return;
     app.state.stale = true;
     app.emit("result", { stale: true });

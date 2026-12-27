@@ -44,7 +44,8 @@ export function mountStage(root, app, start) {
   root.append(stamp);
 
   const paint = () => {
-    const { result, design } = app.state;
+    const { design, stale } = app.state;
+    const result = stale ? null : app.state.result; // old colours would pass for new ones
     if (!design) return;
     const whole = app.clock.mode === "life" && result;
     const places = result ? spots(app, viewer, whole ? app.clock.life : null) : [];
@@ -93,7 +94,7 @@ export function mountStage(root, app, start) {
     } else if (!result || stale) {
       plan();
     }
-    if (!result) viewer.setOptions({ mode: "solid", joints: true });
+    if ((!result || stale) && viewer.options.mode === "risk") viewer.setOptions({ mode: "solid", joints: true });
     viewer.setTags(result && !stale ? tags(app) : []);
     life.reset();
     tools.update();
@@ -120,10 +121,16 @@ export function mountStage(root, app, start) {
   app.on("shown", paint);
 
   let picking = null;
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !picking) return;
+    picking.done(null);
+    picking = null;
+    toast(root, null);
+  });
   app.on("pick", (ask) => {
     picking = ask;
     viewer.setOptions({ joints: true });
-    toast(root, `Click a ${ask.want} in the model`);
+    toast(root, `Click a ${ask.want} in the model, or press Esc to stop`);
   });
   viewer.on("pick", (ref) => {
     if (picking) {
@@ -151,8 +158,11 @@ export function mountStage(root, app, start) {
   });
 
   let shown = null;
-  app.on("busy", (text) => toast(root, text));
-  app.on("error", (error) => toast(root, error?.message, { bad: true, stay: 7000 }));
+  app.on("busy", (text) => {
+    if (text || !root.querySelector(".toast.live.bad:not([hidden])")) toast(root, text);
+  });
+  // On the start page nothing else says what went wrong, so there the message stays.
+  app.on("error", (error) => toast(root, error?.message, { bad: true, stay: app.state.design ? 7000 : 0 }));
 
   clockwork(app, (t) => viewer.setPhase(t), () => Boolean(viewer.broken));
   app.on("clock", (change) => {
@@ -219,11 +229,12 @@ const jointsOf = (app) => Object.fromEntries(app.state.design.joints.map((j) => 
 function spots(app, viewer, hours) {
   const { result } = app.state;
   const joints = jointsOf(app);
+  const wanted = result.report.life_wanted.value;
   const worst = new Map();
   for (const row of result.report.ranking) {
     const place = result.places[row.mode];
-    if (!place) continue;
-    const value = hours == null ? risk(row.reserve.median) : 0.95 * Math.min(1.05, damageAt(row, hours));
+    if (!place || place.kind === "drive") continue; // a stall says nothing of the joint that turns
+    const value = hours == null ? risk(row.reserve.median) : 0.95 * Math.min(1.05, damageAt(row, hours, wanted));
     const id = `${place.kind} ${place.name}`;
     if (value > (worst.get(id)?.value ?? -1)) worst.set(id, { place, value });
   }
@@ -326,7 +337,6 @@ function snaps(app, row) {
 /** Breaks the first part to snap once the clock passes its median life. */
 function lifeShow(app, viewer, say) {
   let broken = null;
-  let said = null;
   const tell = (row) => {
     const when = row?.life.median > 0 ? "after" : "on the";
     say(row ? `${modeName(row)}, ${when} ${duration(row.life.median)}. An illustration from the median estimate.` : null);
@@ -352,26 +362,21 @@ function lifeShow(app, viewer, say) {
   };
   return {
     reset() {
-      broken = said = null;
+      broken = null;
       viewer.mend();
       say(null);
     },
     at(hours) {
-      const first = hours == null ? null : app.state.result.report.ranking
-        .filter((r) => r.fail_share >= 0.5 && damageAt(r, hours) >= 1)
-        .sort((a, b) => (a.life.median ?? Infinity) - (b.life.median ?? Infinity))[0];
-      if ((first?.mode ?? null) !== said) {
-        said = first?.mode ?? null;
-        tell(first);
-      }
-      const row = hours == null ? null : app.state.result.report.ranking.find(
-        (r) => snaps(app, r) && damageAt(r, hours) >= 1 && r.fail_share >= 0.5,
-      );
+      const { ranking, life_wanted } = app.state.result.report;
+      const gone = hours == null ? [] : ranking
+        .filter((r) => r.fail_share >= 0.5 && damageAt(r, hours, life_wanted.value) >= 1)
+        .sort((a, b) => (a.life.median ?? Infinity) - (b.life.median ?? Infinity));
+      const row = gone.find((r) => snaps(app, r));
+      tell(row ?? gone[0]);
       if ((row?.mode ?? null) === broken) return;
       broken = row?.mode ?? null;
       viewer.mend();
       if (!row) return;
-      tell(row);
       try {
         crack(row);
       } catch {
@@ -412,7 +417,7 @@ function toolbar(root, app, viewer) {
   const update = () => {
     for (const b of top.querySelectorAll("[data-mode]")) {
       b.setAttribute("aria-pressed", String(b.dataset.mode === o.mode));
-      if (b.dataset.mode === "risk") b.disabled = !app.state.result;
+      if (b.dataset.mode === "risk") b.disabled = !app.state.result || app.state.stale;
     }
     for (const b of top.querySelectorAll("[data-toggle]")) {
       b.setAttribute("aria-pressed", String(Boolean(o[b.dataset.toggle])));
@@ -464,7 +469,8 @@ function legend(root) {
   box.innerHTML = `
     <div data-part="risk"><div class="small muted" data-title></div>
       <div class="scale" style="margin:6px 0 4px;background:linear-gradient(90deg,${stops})"></div>
-      <div class="ends"><span data-low></span><span data-high></span></div></div>
+      <div class="ends"><span data-low></span><span data-high></span></div>
+      <div class="row unchecked"><i class="swatch"></i>grey: not checked</div></div>
     <div data-part="forces" class="row" style="flex-wrap:wrap;gap:4px 12px">
       <span class="row" style="gap:6px"><i class="swatch" style="background:#ff9a3c"></i>load</span>
       <span class="row" style="gap:6px"><i class="swatch" style="background:#45c4f0"></i>force at a joint</span>
