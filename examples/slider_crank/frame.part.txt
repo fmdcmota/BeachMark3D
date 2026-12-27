@@ -1,0 +1,14 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  param bore = 8.2 mm "Shaft bore"
+  param rail_z = 20 mm "Rail height"
+
+  sketch plate on xy(-26 mm) { outline = rect(150 mm, 60 mm, center: [45 mm, 0]) }
+  plate = extrude(plate, 6 mm)
+
+  // Joints are placed from these, at the middle of the contact.
+  frame crank_axis = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame rail = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

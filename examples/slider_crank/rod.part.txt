@@ -1,0 +1,22 @@
+partdown 3
+part "Connecting rod" {
+  material "PLA"
+  made by print
+  mass 9 g
+  com [30 mm, 0, 0]
+  param span = 60 mm in 40..90 mm "Between pin centres"
+  param width = 10 mm "Width"
+  param thick = 8 mm "Thickness"
+  param bore = 5.2 mm "Pin bore"
+
+  sketch plan on xy(-4 mm) {
+    bar = slot(from: [0, 0], to: [span, 0], width: width)
+    big = circle(d: bore)
+    small = circle(d: bore, center: [span, 0])
+    outline = bar - big - small
+  }
+  body = extrude(plan, thick)
+
+  frame big_end = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame small_end = place(origin: [span, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

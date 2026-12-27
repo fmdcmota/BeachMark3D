@@ -1,0 +1,140 @@
+"""What the solver and the checks hand on.
+
+Array axes: `n` samples (entry 0 is the nominal case), then `T` steps through one cycle.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .model import Value
+
+
+class MissingInput(Exception):
+    """A check needs something that neither the design nor the load case gives."""
+
+    def __init__(self, reason: str, needs: list[str]):
+        super().__init__(reason)
+        self.reason = reason
+        self.needs = needs
+
+
+@dataclass(frozen=True)
+class Determinacy:
+    """Whether equilibrium alone fixes a joint's reactions.
+
+    Where it does not, the split between joints depends on their stiffness, which is
+    unknown, so the solver varies it between samples.
+    """
+
+    radial: bool = True
+    axial: bool = True
+    moment: bool = True
+
+
+@dataclass
+class Motion:
+    """One cycle of motion, and the loads at every joint."""
+
+    time: np.ndarray  # (T,) s
+    period: float  # s
+    drive: np.ndarray  # (T,) driven coordinate, rad or m
+    pos: dict[str, np.ndarray]  # body -> (T, 3) origin in the world
+    rot: dict[str, np.ndarray]  # body -> (T, 3, 3)
+    joint_pos: dict[str, np.ndarray]  # joint -> (T, 3) child frame origin in the world
+    joint_rot: dict[str, np.ndarray]  # joint -> (T, 3, 3) parent-side joint axes
+    # Force and moment on the child at the child frame origin, in the joint's axes:
+    # (n, T, 6) as Fx Fy Fz Mx My Mz. This is everything the joint passes on: Mz and Fz
+    # include friction, the motor's effort at the driven joint, and a `follows` coupling.
+    # Only gear tooth forces are separate, in `mesh_force`.
+    reaction: dict[str, np.ndarray]
+    spin: dict[str, np.ndarray]  # joint -> (T,) child relative to parent about z, rad/s
+    slip: dict[str, np.ndarray]  # joint -> (T,) child relative to parent along z, m/s
+    mesh_force: dict[str, np.ndarray]  # gear mesh -> (n, T) normal tooth force, N
+    effort: np.ndarray  # (n, T) torque or force needed at the drive
+    jammed: np.ndarray  # (n, T) bool: friction locks the mechanism here
+    determinate: dict[str, Determinacy]
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """A change that would move a failure further away. Sizes are in `unit`."""
+
+    parameter: str  # e.g. "crank_pin.length"
+    change: str  # increase, decrease or replace
+    now: float | None
+    to: float | None
+    unit: str
+    why: str
+
+
+@dataclass
+class Mode:
+    """One way that one thing can fail, in every sample.
+
+    `reserve` is the common currency: the factor by which the loads could be multiplied
+    before this failure happens within the wanted life. Below 1 it fails. `cycles` is
+    when: 0 means on the first cycle, inf means never at this load.
+    """
+
+    id: str  # "<where>.<mode>", unique
+    where: str  # joint, body, gear mesh or contact
+    part: str  # the part that gives way
+    kind: str  # overload, fatigue, wear, heat or function
+    title: str  # "bush wears past its limit"
+    reserve: np.ndarray  # (n,)
+    cycles: np.ndarray  # (n,)
+    method: str  # formula and where it is from
+    figures: dict[str, tuple[float, str]] = field(default_factory=dict)  # name -> (SI, unit)
+    limits: list[str] = field(default_factory=list)  # why the formula may not hold here
+    inputs: list[str] = field(default_factory=list)  # sampler keys it used
+    fixes: list[Suggestion] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class NotAssessed:
+    """A result, not an omission: this could fail and nobody has checked it."""
+
+    where: str
+    title: str
+    reason: str
+    needs: tuple[str, ...] = ()
+
+
+Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile
+
+
+@dataclass
+class Standing:
+    """Where one failure mode comes in the ranking. Shares are of the samples."""
+
+    mode: Mode
+    first_share: float  # it fails before anything else, within the wanted life
+    nearest_share: float  # it has the lowest reserve, whether or not it fails
+    fail_share: float  # it fails within the wanted life
+    reserve: Range
+    life: Range  # running time until it fails, s; may be inf
+
+
+@dataclass
+class Influence:
+    """How much one input matters to the ranking."""
+
+    key: str
+    value: Value
+    shift: float  # 0 to 1: how far the ranking moves between its low and high thirds
+    first_if_low: str = ""  # mode id that leads when the input is low
+    first_if_high: str = ""
+
+
+@dataclass
+class Ranking:
+    verdict: str  # one or two plain sentences
+    confidence: str  # clear, leaning or too close to call
+    survive_share: float  # nothing assessed fails within the wanted life
+    standings: list[Standing]  # most likely first failure first
+    influences: list[Influence]  # every input used, the most influential first
+    not_assessed: list[NotAssessed]

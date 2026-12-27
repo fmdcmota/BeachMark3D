@@ -1,0 +1,234 @@
+"""The neutral description of a mechanism that every analysis works from.
+
+Nothing here knows about Partdown. An importer builds a `Mechanism`, the load case adds
+what the CAD cannot know, and the solver and checks read only these types. All numbers
+are SI. Every number that affects a result is a `Value`, which carries where it came from.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+import numpy as np
+
+SCHEMA_VERSION = 1
+GROUND = "world"
+
+
+class Origin(StrEnum):
+    """Where a number came from, from most to least trusted."""
+
+    USER = "user"  # typed in the load case
+    DESIGN = "design"  # read from the CAD source
+    GEOMETRY = "geometry"  # measured from solids
+    TABLE = "table"  # the built-in material table
+    DEFAULT = "default"  # assumed by this tool
+
+
+@dataclass(frozen=True)
+class Value:
+    """A number with its spread and its source.
+
+    `low` and `high` are the 5th and 95th percentiles. Without them the number is taken
+    as exact.
+    """
+
+    nominal: float
+    unit: str  # unit used to print it; `nominal` itself is SI
+    origin: Origin
+    source: str = ""
+    low: float | None = None
+    high: float | None = None
+    note: str = ""
+
+    @property
+    def assumed(self) -> bool:
+        return self.origin in (Origin.DEFAULT, Origin.TABLE)
+
+
+@dataclass(frozen=True)
+class Frame:
+    """A position and orientation. The columns of `rot` are the x, y and z axes."""
+
+    origin: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    rot: np.ndarray = field(default_factory=lambda: np.eye(3))
+
+    def __matmul__(self, other: Frame) -> Frame:
+        return Frame(self.origin + self.rot @ other.origin, self.rot @ other.rot)
+
+    def inverse(self) -> Frame:
+        return Frame(-self.rot.T @ self.origin, self.rot.T)
+
+
+@dataclass
+class Body:
+    """A rigid part. `placement` is its pose in the world as designed."""
+
+    name: str
+    material: str | None = None
+    mass: Value | None = None
+    com: np.ndarray | None = None  # in the body's own axes, m
+    inertia: np.ndarray | None = None  # about the centre of mass, body axes, kg m2
+    made_by: str | None = None
+    build_dir: np.ndarray | None = None  # printing direction in body axes; None = unknown
+    placement: Frame = field(default_factory=Frame)
+    frames: dict[str, Frame] = field(default_factory=dict)
+    params: dict[str, Value] = field(default_factory=dict)
+    source: str = ""
+
+
+@dataclass
+class Joint:
+    """A connection between two bodies.
+
+    The two frames are stored so that they coincide when the joint's coordinates are
+    zero: both z axes point the same way, whatever the CAD convention was. A positive
+    coordinate turns or slides the child about or along the parent frame's z.
+    """
+
+    name: str
+    kind: str  # fixed, revolute, prismatic, cylindrical, ball, pin_slot, rides
+    parent: str
+    child: str
+    frame_parent: Frame = field(default_factory=Frame)
+    frame_child: Frame = field(default_factory=Frame)
+    closure: bool = False  # closes a loop, so it does not place its child
+    turn: float = 0.0  # designed rotation, rad
+    slide: float = 0.0  # designed travel, m
+    limit: tuple[float, float] | None = None  # rad or m
+    follows: str | None = None
+    ratio: float = 1.0  # SI: this coordinate per unit of the followed one
+    lead: float | None = None  # m of travel per rad, for a screw
+    free: bool = False
+    source: str = ""
+
+
+@dataclass
+class Interface:
+    """What two bodies touch with at a joint.
+
+    `kind` is one of plain_pin, slider, rolling_bearing, power_screw, screw, press_fit.
+    `dims` holds the sizes and options that the checks for that kind ask for by name.
+    """
+
+    joint: str
+    kind: str
+    dims: dict[str, Value] = field(default_factory=dict)
+    materials: dict[str, str] = field(default_factory=dict)  # role -> material name
+    options: dict[str, str] = field(default_factory=dict)  # e.g. support, lubrication
+    source: str = ""
+
+
+@dataclass
+class GearMesh:
+    """Two gears in contact. Each turns with the child body of its joint."""
+
+    name: str
+    joint_a: str
+    joint_b: str
+    dims: dict[str, Value] = field(default_factory=dict)  # teeth_a, teeth_b, module, ...
+    materials: dict[str, str] = field(default_factory=dict)  # a, b
+    internal: bool = False  # b is a ring gear
+    source: str = ""
+
+
+@dataclass
+class Contact:
+    """A cam or roller contact whose force the user has given."""
+
+    name: str
+    dims: dict[str, Value] = field(default_factory=dict)
+    materials: dict[str, str] = field(default_factory=dict)
+    source: str = ""
+
+
+@dataclass
+class Member:
+    """A body treated as a straight bar between two of its frames."""
+
+    body: str
+    kind: str  # link or shaft
+    start: str  # joint name at one end
+    end: str  # joint name at the other
+    dims: dict[str, Value] = field(default_factory=dict)
+    options: dict[str, str] = field(default_factory=dict)
+    source: str = ""
+
+
+@dataclass
+class Drive:
+    """The motion that is imposed on one joint, and what is available to impose it.
+
+    `continuous` turns at `speed`. `sweep` goes from `start` to `stop` and back with a
+    cosine profile, taking `stroke_time` each way.
+    """
+
+    joint: str
+    mode: str = "continuous"
+    speed: float = 0.0  # rad/s
+    start: float = 0.0
+    stop: float = 0.0
+    stroke_time: float = 0.0
+    effort: Value | None = None  # available torque N m, or force N
+
+    @property
+    def period(self) -> float:
+        if self.mode == "continuous":
+            return 2 * np.pi / abs(self.speed)
+        return 2 * self.stroke_time
+
+
+@dataclass
+class Load:
+    """An external load on one body.
+
+    `direction` is `against_motion`, `with_world` or `with_body`. The last two use
+    `vector`, a unit vector. `schedule` scales the load through the cycle as pairs of
+    (fraction of the cycle, scale).
+    """
+
+    name: str
+    body: str
+    size: Value
+    point: np.ndarray = field(default_factory=lambda: np.zeros(3))  # body axes, m
+    kind: str = "force"  # or moment
+    direction: str = "against_motion"
+    vector: np.ndarray | None = None
+    schedule: list[tuple[float, float]] | None = None
+    source: str = ""
+
+
+@dataclass
+class Duty:
+    life: Value  # running time wanted, s
+    ambient: Value  # K
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Something that was found but could not be used, and what that costs."""
+
+    where: str
+    reason: str
+    effect: str = ""
+    source: str = ""
+
+
+@dataclass
+class Mechanism:
+    name: str
+    bodies: dict[str, Body] = field(default_factory=dict)
+    joints: dict[str, Joint] = field(default_factory=dict)
+    interfaces: dict[str, Interface] = field(default_factory=dict)  # by joint name
+    gears: dict[str, GearMesh] = field(default_factory=dict)
+    contacts: dict[str, Contact] = field(default_factory=dict)
+    members: dict[str, Member] = field(default_factory=dict)  # by body name
+    drive: Drive | None = None
+    loads: list[Load] = field(default_factory=list)
+    duty: Duty | None = None
+    gravity: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, -9.80665]))
+    gaps: list[Gap] = field(default_factory=list)
+    fits: list[tuple[str, str, str]] = field(default_factory=list)  # kind, body, body
+    source: str = ""
+    schema: int = SCHEMA_VERSION

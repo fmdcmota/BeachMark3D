@@ -1,0 +1,16 @@
+partdown 3
+part "Crank" {
+  material "PLA"
+  made by print
+  param throw = 15 mm in 8..25 mm "Crank throw"
+  param shaft_d = 8 mm "Shaft"
+  param pin_d = 5 mm "Crank pin"
+  param cheek = 5 mm "Cheek thickness"
+
+  sketch web on xy(4.5 mm) { outline = slot(from: [0, 0], to: [throw, 0], width: 16 mm) }
+  upper = extrude(web, cheek)
+  lower = mirror(upper, across: xy)
+
+  frame shaft = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame pin = place(origin: [throw, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

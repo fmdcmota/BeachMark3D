@@ -1,0 +1,16 @@
+partdown 3
+part "Ram" {
+  material "PLA"
+  made by print
+  mass 24 g
+  com [10 mm, 0, 0]
+  param length = 30 mm "Guided length"
+  param width = 16 mm "Guided width"
+
+  sketch side on yz(-5 mm) { outline = rect(width, 16 mm) }
+  body = extrude(side, length)
+
+  frame guide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame wrist = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame face = place(origin: [25 mm, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}
