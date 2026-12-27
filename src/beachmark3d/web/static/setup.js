@@ -177,7 +177,7 @@ export function requiredPaths(loadcase, schema, sweep = isSweep(loadcase?.drive)
     const loads = loadcase?.load ?? [];
     if (!loads.length) paths.push("load");
     loads.forEach((load, i) => {
-      paths.push(`load.${i}.body`, `load.${i}.${"moment" in load ? "moment" : "force"}`);
+      paths.push(`load.${i}.body`, `load.${i}.${"moment" in load ? "moment" : "force"}`, `load.${i}.direction`);
     });
   }
   for (const [name, joint] of Object.entries(loadcase?.joint ?? {})) {
@@ -205,8 +205,12 @@ export function isAnswered(loadcase, path) {
   if (path === "load" || path === "no_external_load") {
     return !!loadcase?.no_external_load || filled(loadcase?.load);
   }
-  return filled(getPath(loadcase, path));
+  const value = getPath(loadcase, path);
+  // A word where a number belongs is not an answer.
+  if (NUMBERS.test(path) && [value].flat().some((v) => typeof v === "string" && !/^\s*(=|[-+]?\.?\d)/.test(v))) return false;
+  return filled(value);
 }
+const NUMBERS = /^(drive\.(?!joint)|duty\.|load\.\d+\.(force|moment)$)/;
 
 // An ask stops counting when the choices made since leave no place for its answer.
 function applies(loadcase, schema, path, sweep) {
@@ -690,12 +694,13 @@ export function mount(root, app) {
 
   function jointItem(j, open) {
     const base = `joint.${j.name}`;
+    const key = esc(base); // a name from a file may hold anything
     const chosen = lc().joint?.[j.name]?.type;
     const spec = schema().interfaces?.[chosen];
     const kinds = allowed(j);
     const state = stateOf(open, base, spec ? "done" : "none");
     const tiles = kinds.map(([kind, s]) => `<button type="button" class="su-tile" data-act="type"
-      data-joint="${esc(j.name)}" data-value="${esc(kind)}" data-path="${base}.type"
+      data-joint="${esc(j.name)}" data-value="${esc(kind)}" data-path="${key}.type"
       aria-pressed="${kind === chosen}">${svg(PICTURES[kind] ?? '<circle cx="10" cy="10" r="6"/>')}
       <span>${esc(WORDS[kind] ?? s.label ?? capital(kind))}</span></button>`).join("");
     const body = kinds.length
@@ -708,7 +713,7 @@ export function mount(root, app) {
       : state === "done" ? mark("done") : '<span class="chip unknown">not checked</span>';
     const summary = `<span class="grow"><b class="clip">${esc(label(j.name))}</b>
       <span class="su-why clip">${esc(label(j.parent))} and ${esc(label(j.child))}</span></span>${badge}`;
-    return `<div class="su-joint" data-key="${base}" data-card="${base}" data-hover="${esc(j.name)}">
+    return `<div class="su-joint" data-key="${key}" data-card="${key}" data-hover="${esc(j.name)}">
       ${details(base, summary, body, state === "needs", "su-fold")}</div>`;
   }
 
@@ -1099,7 +1104,7 @@ export function mount(root, app) {
     }
   });
   app.on("design", (change) => {
-    if (change?.fresh) ui.design = null;
+    if (change?.fresh) ui.design = ui.lifeUnit = null;
     later();
   });
   app.on("ask", ({ path }) => goto(path));

@@ -94,6 +94,17 @@ test("choices drop the questions they make pointless", () => {
   assert.deepEqual(requiredPaths({}, schema), ["drive.joint", "drive.speed", "duty.life", "load"]);
 });
 
+test("a load without a direction and a word for a number are still to be answered", () => {
+  const loadcase = {
+    drive: { joint: "a", speed: "fast" }, duty: { life: "200 h" },
+    load: [{ name: "push", body: "ram", force: "=ram.push" }],
+  };
+  assert.deepEqual(progress([], loadcase, schema).open, ["drive.speed", "load.0.direction"]);
+  loadcase.drive.speed = "-30 rpm";
+  loadcase.load[0].direction = "against_motion";
+  assert.deepEqual(progress([], loadcase, schema).open, []);
+});
+
 test("gear meshes and checked parts ask for what the design does not give", () => {
   const loadcase = { gear: { mesh: { joint_a: "a" } }, part: { rod: { type: "link" } } };
   const required = { required: true };
@@ -113,6 +124,19 @@ test("gear meshes and checked parts ask for what the design does not give", () =
     "gear.mesh.joint_a", "gear.mesh.joint_b", "gear.mesh.teeth_b", "gear.mesh.face_width",
     "part.rod.from", "part.rod.to", "part.rod.width",
   ]);
+});
+
+test("parts nobody checked are marked, and a stalled motor blames no joint", () => {
+  const row = { mode: "drive.stall", part: "crank", reserve: { median: 0.5, unlimited: {} } };
+  const out = worstReserves({
+    places: { "drive.stall": { kind: "drive", joint: "crank_pin", body: "crank" } },
+    report: {
+      ranking: [row],
+      not_assessed: [{ where: "bodies", names: ["base", "ram"] }, { where: "slide" }],
+    },
+  });
+  assert.equal(Object.keys(out.joint).length, 0);
+  assert.deepEqual([...out.gaps].sort(), ["base", "ram", "slide"]);
 });
 
 test("a problem leads to the field it names", () => {

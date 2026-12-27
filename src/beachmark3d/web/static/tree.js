@@ -38,11 +38,12 @@ export function worstReserves(result) {
     const r = row.reserve?.unlimited?.median ? Infinity : row.reserve?.median;
     if (r == null) continue;
     const place = result.places?.[row.mode];
+    if (place?.kind === "drive") continue; // the motor's limit says nothing of the joint it turns
     lower(out.joint, place && place.kind !== "body" ? place.name : row.where, r);
     lower(out.body, place?.body ?? row.part, r);
     lower(out.pair, `${row.where} ${row.part}`, r);
   }
-  for (const n of report?.not_assessed ?? []) out.gaps.add(n.where);
+  for (const n of report?.not_assessed ?? []) for (const name of n.names ?? [n.where]) out.gaps.add(name);
   return out;
 }
 
@@ -84,7 +85,6 @@ export function mount(root, app) {
   const hidden = new Set();
   const open = { sizes: true, gaps: false };
   let own = false;
-  let shownDesign = null;
   root.classList.add("tr");
 
   const design = () => app.state.design;
@@ -140,7 +140,7 @@ export function mount(root, app) {
   }
 
   function jointRow(kind, item, between, worst, ref = "joint") {
-    const [icon, words] = ICONS[kind] ?? ICONS.fixed;
+    const [icon, words] = ICONS[kind] ?? [ICONS.fixed[0], "Cannot be tested yet"];
     const inner = `<span class="tr-icon" title="${words}">${svg(icon)}</span>
       <span class="tr-text"><span class="clip">${esc(label(item.name))}</span>
         <span class="tr-sub clip">${esc(between)}</span></span>
@@ -166,10 +166,6 @@ export function mount(root, app) {
     if (!design()) {
       morph(root, '<p class="su-empty muted" data-key="empty">No mechanism open.</p>');
       return;
-    }
-    if (design().name !== shownDesign) {
-      shownDesign = design().name;
-      hidden.clear();
     }
     const { bodies = [], joints = [], meshes = [] } = design();
     const worst = app.state.result?.report ? worstReserves(app.state.result) : null;
