@@ -13,6 +13,7 @@ import numpy as np
 
 from .checks.base import Context
 from .checks.fastener import COARSE
+from .checks.gear import _wheel
 from .checks.run import run_checks
 from .kinematics import own_nuts, screw_hub, screw_lead
 from .model import Mechanism, Origin, Value
@@ -104,6 +105,21 @@ def with_lead(mech: Mechanism, where: str, factor: float) -> tuple[Mechanism, fl
     return replace(mech, joints=joints), travel
 
 
+def _same_width(ctx: Context, first: str) -> list[str]:
+    """Mesh `first` and every mesh tied to it by a row of teeth, which shares its width."""
+    found, rows = [first], {_wheel(ctx, ctx.mech.gears[first], side) for side in "ab"}
+    while True:
+        more = {
+            name: ends
+            for name, mesh in ctx.mech.gears.items()
+            if name not in found and (ends := {_wheel(ctx, mesh, side) for side in "ab"}) & rows
+        }
+        if not more:
+            return found
+        found += more
+        rows = rows.union(*more.values())
+
+
 def _meshes_with(mech: Mechanism, first: str) -> list[str]:
     """Mesh `first` and every mesh tied to it by a shared wheel, which needs the same teeth."""
 
@@ -167,6 +183,15 @@ class _Trials:
             return self._other_module(mech, where)
         path = None if name in MOVES else self.ctx.motion.path
         said = []
+        if where in mech.gears and name == "face_width":
+            names = _same_width(self.ctx, where)
+            width = mech.gears[where].dims[name]
+            for other in names[1:]:
+                item = mech.gears[other]
+                item = replace(item, dims={**item.dims, name: width})
+                mech = replace(mech, gears={**mech.gears, other: item})
+            if names[1:]:
+                said = [f"{', '.join(names[1:])} were given the same width."]
         if name == "lead":
             mech, travel, said = self._other_lead(mech, where)
             if travel:

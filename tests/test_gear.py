@@ -8,6 +8,7 @@ from beachmark3d.model import Body, Drive, Duty, Frame, GearMesh, Joint, Load, M
 from beachmark3d.results import MissingInput, Mode, NotAssessed
 from beachmark3d.sampling import Sampler
 from beachmark3d.solver import solve
+from beachmark3d.trial import _same_width
 
 A20 = np.radians(20)
 CHECKS = {f.__name__: f for f in GEAR}
@@ -146,6 +147,113 @@ def test_wear_is_on_the_flank_that_carries_the_load(sweep):
     assert CHECKS["tooth_wear_a"](ctx, mesh).cycles[0] == pytest.approx(one_way)
 
 
+def several(*forces, spin=2 * np.pi, lib=None):
+    """20 teeth on `ja`, run by a mate of 30 teeth for each force, equally spaced round it."""
+    lib = lib or Library(plastic(), wear=1e-15)
+    ctx, mesh = mesh_of(spin=(spin, -spin * 2 / 3), mat="plastic", lib=lib)
+    meshes = []
+    for i, force in enumerate(forces):
+        joint, name = f"j{i}", f"m{i}"
+        round_ = 2 * np.pi * i / len(forces)
+        ctx.motion.joint_rot[joint] = ctx.motion.joint_rot["ja"]
+        ctx.motion.joint_pos[joint] = np.tile([np.cos(round_), np.sin(round_), 0], (72, 1)) * 0.1
+        ctx.motion.spin[joint] = ctx.motion.spin["jb"]
+        ctx.motion.mesh_force[name] = np.full((1, 72), force)
+        ctx.mech.joints[joint] = Joint(joint, "revolute", "base", joint + "_gear")
+        ctx.mech.bodies[joint + "_gear"] = Body(joint + "_gear", "plastic")
+        meshes.append(GearMesh(name, "ja", joint, dict(mesh.dims), mesh.materials))
+    ctx.mech.gears = {m.name: m for m in meshes}
+    return ctx, meshes
+
+
+def test_every_mate_on_one_flank_adds_to_the_wear():
+    # One turn a cycle and 4.166e-11 m a pass, as in test_wear_by_hand: three mates, three passes.
+    ctx, meshes = several(2660.0, 2660.0, 2660.0)
+    wear = CHECKS["tooth_wear_a"](ctx, meshes[0])
+    assert wear.figures["wear per engagement"][0] == pytest.approx(4.166e-11, rel=1e-3)
+    assert wear.cycles[0] == pytest.approx(0.4e-3 / (3 * 4.166e-11), rel=1e-3)
+    assert engagements(ctx, meshes[0]) == 3
+    # A mate with half the load wears half as much.
+    ctx, meshes = several(2660.0, 1330.0)
+    wear = CHECKS["tooth_wear_a"](ctx, meshes[1])
+    assert wear.cycles[0] == pytest.approx(0.4e-3 / (1.5 * 4.166e-11), rel=1e-3)
+
+
+def test_a_smaller_load_counts_as_its_share_of_the_harm():
+    ctx, meshes = several(200.0, 100.0)
+    mode = CHECKS["bending_fatigue_a"](ctx, meshes[0])
+    # Swings 0 to s and 0 to s/2. Goodman: e = (h/2) / (1 - h/2u), u = 25 MPa, slope 8.
+    s = mode.figures["peak root stress"][0]
+    share = ((s / 4) / (1 - s / 4 / 25e6) / ((s / 2) / (1 - s / 2 / 25e6))) ** 8
+    assert mode.figures["engagements per cycle"][0] == pytest.approx(1 + share)
+
+
+def test_mates_on_opposite_flanks_wear_apart_and_bend_the_root_both_ways():
+    ctx, meshes = several(2660.0, -2660.0)
+    wear = CHECKS["tooth_wear_a"](ctx, meshes[0])
+    assert wear.cycles[0] == pytest.approx(0.4e-3 / 4.166e-11, rel=1e-3)
+    fatigue = CHECKS["bending_fatigue_a"](ctx, meshes[0])
+    # one swing from one flank to the other for each turn
+    assert fatigue.figures["engagements per cycle"][0] == 1
+    peak = fatigue.figures["peak root stress"][0]
+    assert fatigue.figures["reverse root stress"][0] == pytest.approx(peak)
+
+
+def test_a_rocking_gear_meets_opposite_mates_with_different_teeth():
+    ctx, meshes = several(2660.0, 2660.0)
+    alone = several(2660.0)
+    for c in (ctx, alone[0]):
+        rocking(c, 90)
+        c.motion.spin |= {j: c.motion.spin["jb"] for j in ("j0", "j1") if j in c.motion.spin}
+    one = CHECKS["tooth_wear_a"](alone[0], alone[1][0])
+    assert CHECKS["tooth_wear_a"](ctx, meshes[0]).cycles[0] == pytest.approx(one.cycles[0])
+
+
+def test_a_mate_that_cannot_be_worked_out_lets_nothing_pass():
+    ctx, meshes = several(2660.0, 2660.0)
+    del meshes[1].dims["face_width"]
+    for check in ("tooth_wear_a", "bending_fatigue_a", "tooth_overheating_a"):
+        mode = CHECKS[check](ctx, meshes[0])
+        assert mode.partial.needs == ("m1.face_width",) and "m1" in mode.partial.reason
+
+
+def test_a_wider_face_is_tried_on_every_mesh_of_the_wheel():
+    ctx, meshes = several(200.0, 200.0, 200.0)
+    assert _same_width(ctx, "m1") == ["m1", "m0", "m2"]
+
+
+def test_every_mate_heats_the_gear():
+    one, three = several(200.0), several(200.0, 200.0, 200.0)
+    loss = [
+        CHECKS["tooth_overheating_a"](c, m[0]).figures["friction power"][0] for c, m in (one, three)
+    ]
+    assert loss[1] == pytest.approx(3 * loss[0])
+
+
+def test_a_planet_is_bent_both_ways_and_the_sun_by_every_planet():
+    mech, lib = planetary(3), Library(steel(), plastic(), wear=1e-15)
+    for mesh in mech.gears.values():
+        mesh.materials = {"a": "plastic", "b": "plastic"}
+    motion = solve(mech, Sampler(0), lib)
+    ctx = Context(mech, motion, Sampler(0), lib)
+
+    def check(name, mesh):
+        return CHECKS[name](ctx, mech.gears[mesh])
+
+    # A sun tooth meets three planets at 80 rpm each, a ring tooth three at 40 rpm each.
+    assert per_minute(ctx, check("bending_fatigue_a", "inner0")) == pytest.approx(240, rel=0.02)
+    assert per_minute(ctx, check("bending_fatigue_b", "outer0")) == pytest.approx(120, rel=0.02)
+    # A planet tooth meets the sun on one flank and the ring on the other, 160 times a
+    # minute each: that many swings, from one to the other.
+    planet = check("bending_fatigue_b", "inner0")
+    assert per_minute(ctx, planet) == pytest.approx(160, rel=0.02)
+    assert planet.figures["reverse root stress"][0] > 0.9 * planet.figures["peak root stress"][0]
+    assert check("bending_fatigue_a", "inner0").figures["reverse root stress"][0] == 0
+    sun = check("tooth_wear_a", "inner0")
+    passes = sun.figures["wear per cycle"][0] / sun.figures["wear per engagement"][0]
+    assert passes * 60 / motion.period == pytest.approx(240, rel=0.02)
+
+
 def pla_pair(width, mat_b="plastic"):
     """20/40 teeth, module 1, 0.6 Nm on the 40 tooth gear, pinion at 1500 rpm, mu 0.45."""
     lib = Library(plastic(max_temp=323.15), steel(), mu=0.45)
@@ -190,25 +298,28 @@ def test_metal_gear_has_no_heat_mode_and_given_friction_is_used():
     assert power.mean() == pytest.approx(3.52 * 0.09 / 0.45, rel=3e-3)
 
 
-def planetary():
-    """A 30 tooth sun, a 15 tooth planet on a carrier and a fixed 60 tooth ring, module 1 mm.
+def planetary(planets=1):
+    """A 30 tooth sun, 15 tooth planets on a carrier and a fixed 60 tooth ring, module 1 mm.
 
     The sun turns at 120 rpm, so the carrier turns at 120 x 30/(30 + 60) = 40 rpm.
     """
-
-    def at(x=0.0):
-        return Frame(np.array([x, 0.0, 0.0]))
+    round_ = 2 * np.pi * np.arange(planets) / planets
+    spots = [0.0225 * np.array([np.cos(t), np.sin(t), 0.0]) for t in round_]
+    tags = [""] if planets == 1 else [str(i) for i in range(planets)]
 
     joints = [
         Joint("sun", "revolute", "world", "sun_gear"),
         Joint("arm", "revolute", "world", "carrier"),
-        Joint("pin", "revolute", "carrier", "planet", at(0.0225)),
         Joint("hold", "revolute", "world", "ring", follows="sun", ratio=0.0),  # stands still
     ]
+    bodies = [("sun_gear", None), ("carrier", None), ("ring", None)]
+    for tag, spot in zip(tags, spots, strict=True):
+        joints.append(Joint("pin" + tag, "revolute", "carrier", "planet" + tag, Frame(spot)))
+        bodies.append(("planet" + tag, spot))
     bodies = [
-        Body(n, placement=at(0.0225 if n == "planet" else 0.0), com=np.zeros(3),
+        Body(n, placement=Frame(np.zeros(3) if spot is None else spot), com=np.zeros(3),
              inertia=np.zeros((3, 3)))
-        for n in ("sun_gear", "carrier", "planet", "ring")
+        for n, spot in bodies
     ]  # fmt: skip
 
     def mesh(name, a, b, za, zb, internal=False):
@@ -216,10 +327,8 @@ def planetary():
         dims = {k: exact(v) for k, v in sizes.items()}
         return GearMesh(name, a, b, dims, {"a": "steel", "b": "steel"}, internal)
 
-    meshes = [
-        mesh("inner", "sun", "pin", 30, 15),
-        mesh("outer", "pin", "hold", 15, 60, True),
-    ]
+    meshes = [mesh("inner" + tag, "sun", "pin" + tag, 30, 15) for tag in tags]
+    meshes += [mesh("outer" + tag, "pin" + tag, "hold", 15, 60, True) for tag in tags]
     return Mechanism(
         "planetary",
         bodies={b.name: b for b in bodies},

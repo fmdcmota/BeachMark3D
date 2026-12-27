@@ -106,10 +106,6 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         limits.append("The face width is outside 3 to 16 modules, where these formulas hold.")
     if z[0] < 17:
         limits.append("Below 17 teeth the tooth roots are likely undercut and weaker than assumed.")
-    meshes = [g for g in ctx.mech.gears.values() if joint[side] in (g.joint_a, g.joint_b)]
-    if len(meshes) > 1:
-        limits.append("This gear meshes in more than one place; the loadings are not combined.")
-
     return SimpleNamespace(
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
         alpha=alpha, width=width, d=d, turning=turning, speed=speed, revs=revs, ring=ring,
@@ -140,15 +136,79 @@ def _contact_ratios(za, zb, m, alpha, internal):
     return a, b
 
 
-def _engagements(ctx: Context, g) -> float:
-    """Passes of the busiest tooth through the mesh in one cycle of the mechanism, at least 1."""
-    angle = np.concatenate([[0.0], np.cumsum(g.turning)]) * ctx.motion.period / g.turning.size
+def _wheel(ctx: Context, mesh: GearMesh, side: str) -> tuple:
+    """The part that carries the teeth of one side of a mesh, and their number and size."""
+    joint = mesh.joint_a if side == "a" else mesh.joint_b
+    part = getattr(mesh, f"part_{side}") or ctx.mech.joints[joint].child
+    sizes = (mesh.dims.get(f"teeth_{side}"), mesh.dims.get("module"))
+    return part, tuple(None if v is None else v.nominal for v in sizes)
+
+
+def _same_way(ctx: Context, g, joint: str) -> float:
+    """1, or -1 if the axis of `joint` points against that of the gear's own joint."""
+    rot = ctx.motion.joint_rot
+    return 1.0 if rot[joint][0][:, 2] @ rot[g.joint][0][:, 2] >= 0 else -1.0
+
+
+def _place(ctx: Context, g, m) -> float:
+    """Where round the gear of `g` the mesh of `m` sits at the first step, as an angle."""
+    pos, rot = ctx.motion.joint_pos, ctx.motion.joint_rot[g.joint][0]
+    other = m.mesh.joint_b if m.side == "a" else m.mesh.joint_a
+    way = pos[other][0] - pos[m.joint][0]
+    if m.ring and m.side != m.ring:
+        way = -way  # a pinion meets its ring on the side away from the ring's centre
+    return float(np.arctan2(way @ rot[:, 1], way @ rot[:, 0]))
+
+
+def _passes(ctx: Context, g, m) -> np.ndarray:
+    """Passes of 72 teeth round the gear of `g` through the mesh of `m` in one cycle."""
+    turning = m.turning * _same_way(ctx, g, m.joint)
+    angle = np.concatenate([[0.0], np.cumsum(turning)]) * ctx.motion.period / turning.size
+    apart = 0.0 if m is g else _place(ctx, g, m) - _place(ctx, g, g)
     teeth = (np.arange(72) + 0.5) * 2 * np.pi / 72  # positions round the gear, rad
-    turn = np.floor((angle[:, None] - teeth) / (2 * np.pi))
-    count = max(float(np.abs(np.diff(turn, axis=0)).sum(axis=0).max()), 1.0)
-    if g.revs < 1 - 1e-6 and count == 1:
-        g.limits.append("The gear turns less than once per cycle; its busiest teeth count once.")
-    return count
+    turn = np.floor((angle[:, None] - apart - teeth) / (2 * np.pi))
+    return np.abs(np.diff(turn, axis=0)).sum(axis=0)
+
+
+def _all_meshes(ctx: Context, g, what: str, work) -> tuple[list, NotAssessed | None]:
+    """`work(m)` for every mesh that the teeth of this gear run in, this one first.
+
+    A mesh that cannot be worked out is left out, and then a pass means nothing.
+    """
+    wheel = _wheel(ctx, g.mesh, g.side)
+    done, gap = [(g, work(g))], None
+    for mesh in ctx.mech.gears.values():
+        for side in "ab":
+            part, sizes = _wheel(ctx, mesh, side)
+            known = zip(sizes, wheel[1], strict=True)
+            if (mesh is g.mesh and side == g.side) or part != wheel[0]:
+                continue
+            if any(None not in pair and pair[0] != pair[1] for pair in known):
+                continue  # another row of teeth on the same part
+            try:
+                m = _setup(ctx, mesh, side)
+                done.append((m, work(m)))
+                g.keys += m.keys
+            except MissingInput as e:
+                gap = NotAssessed(
+                    g.mesh.name,
+                    f"{_named(g)} {what}",
+                    f"the {_named(g)} also meshes in {mesh.name}, which could not be worked "
+                    f"out ({e.reason}), so results here that pass are left out",
+                    tuple(e.needs),
+                )
+    return done, gap
+
+
+def _flank_peaks(ctx: Context, g, m) -> list[np.ndarray]:
+    """The largest load on each flank of the gear of `g` in the mesh of `m`, (n,) each.
+
+    A flank is named by the sense of the torque that a force on it puts on the gear.
+    """
+    sense = _same_way(ctx, g, m.mesh.joint_a)
+    if m.mesh.internal and m.side == "b":
+        sense = -sense
+    return [np.max(np.maximum(way * sense * m.driven, 0), axis=1) for way in (1, -1)]
 
 
 def _named(g) -> str:
@@ -225,8 +285,8 @@ def _mode(g, name, kind, title, reserve, cycles, method, figures, why) -> Mode:
         cycles=cycles,
         method=method,
         figures=figures,
-        limits=g.limits,
-        inputs=g.keys,
+        limits=list(dict.fromkeys(g.limits)),
+        inputs=list(dict.fromkeys(g.keys)),
         fixes=_width_fix(g, reserve, why),
     )
 
@@ -259,43 +319,76 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
     g = _setup(ctx, mesh, side)
     if g.revs <= 1e-9:
         return None  # neither gear goes through the mesh
-    nominal, _ = _bending_stress(ctx, g)
-    kf = ctx.optional(
-        mesh,
-        "fillet_factor",
-        default(1.45, "", "stress concentration at the tooth root, for fatigue", 1.3, 1.6),
-    )
-    stress = kf * nominal
-    # A load that reverses bends the tooth both ways: the root under the larger peak also
-    # sees the smaller peak as compression. Each engagement is counted as one such swing.
-    one = np.max(np.maximum(g.driven, 0), axis=1)
-    two = np.max(np.maximum(-g.driven, 0), axis=1)
-    back = stress * np.minimum(one, two) / np.maximum(np.maximum(one, two), 1e-30)
+
+    def root_stress(m):
+        """Peak stress at the root on each side of a tooth, from the load on that flank."""
+        nominal, _ = _bending_stress(ctx, m)
+        kf = ctx.optional(
+            m.mesh,
+            "fillet_factor",
+            default(1.45, "", "stress concentration at the tooth root, for fatigue", 1.3, 1.6),
+        )
+        g.keys.append(f"{m.mesh.name}.fillet_factor")
+        flanks = _flank_peaks(ctx, g, m)
+        top = np.maximum(np.maximum(*flanks), 1e-30)
+        return [kf * nominal * flank / top for flank in flanks]
+
+    meshes, gap = _all_meshes(ctx, g, "root fatigue", root_stress)
     factor = _strength_factor(ctx, g)
     ultimate = ctx.prop(g.mat, "ultimate") * factor
     fatigue = ctx.prop(g.mat, "fatigue_1e6") * factor
     slope = ctx.prop(g.mat, "fatigue_slope")
-    g.keys += [f"{mesh.name}.fillet_factor"]
     g.keys += [f"{g.mat.name}.{p}" for p in ("ultimate", "fatigue_1e6", "fatigue_slope")]
-    count = _engagements(ctx, g)
-    reserve, life = goodman(-back, stress, fatigue, slope, ultimate, ctx.cycles_wanted * count)
-    life = np.where(stress >= ultimate, 0.0, life)
-    return _mode(
+    passes = [_passes(ctx, g, m) for m, _ in meshes]
+    _count_once(g, passes[0])
+
+    roots = []  # per side of the tooth: reserve, life, peak, reverse and count
+    for this in (0, 1):
+        peak = np.max([s[this] for _, s in meshes], axis=0)
+        # A load on the other flank, in this mesh or another, bends the tooth back.
+        back = np.max([s[1 - this] for _, s in meshes], axis=0)
+
+        def harm(high, back=back):
+            mean = np.maximum((high - back) / 2, 0)
+            return (high + back) / 2 / np.maximum(1 - mean / ultimate, 0.05)
+
+        # One swing for each pass through a mesh that loads this flank. A smaller load
+        # counts as its share of the harm of the largest.
+        total = 0.0
+        for (_, s), each in zip(meshes, passes, strict=True):
+            share = (harm(s[this]) / np.maximum(harm(peak), 1e-30)) ** slope
+            total = total + np.where(s[this] > 0, share, 0.0)[:, None] * each
+        count = np.maximum(total.max(axis=1), 1.0)
+        reserve, life = goodman(-back, peak, fatigue, slope, ultimate, ctx.cycles_wanted * count)
+        life = np.where(peak >= ultimate, 0.0, life)
+        roots.append((reserve, life / count, peak, back, count))
+    second = roots[1][0] < roots[0][0]
+    reserve, life, stress, back, count = (
+        np.where(second, b, a) for a, b in zip(*roots, strict=True)
+    )
+    mode = _mode(
         g,
         "fatigue",
         "fatigue",
         "tooth cracks at the root",
         reserve,
-        life / count,
+        life,
         "Lewis stress with fillet factor, from the peak on one flank to the peak on the other "
         "(0 if the load never reverses), Goodman on a Basquin line",
         {
             "peak root stress": (float(stress[0]), "MPa"),
             "reverse root stress": (float(back[0]), "MPa"),
-            "engagements per cycle": (float(count), ""),
+            "engagements per cycle": (float(count[0]), ""),
         },
         "A wider tooth carries the load with less stress.",
     )
+    mode.partial = gap
+    return mode
+
+
+def _count_once(g, passes: np.ndarray) -> None:
+    if g.revs < 1 - 1e-6 and passes.max() <= 1:
+        g.limits.append("The gear turns less than once per cycle; its busiest teeth count once.")
 
 
 def _loss_factor(g, e1, e2):
@@ -384,45 +477,62 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
         )
     if g.revs <= 1e-9:
         return None
-    a, b = (g.mat, g.mate) if side == "a" else (g.mate, g.mat)
-    k, rate = ctx.wear_rate(mesh, a.name, b.name)
-    if "wear_rate" not in mesh.dims:
-        g.limits.append("The wear rate is for dry running.")
 
-    e1, e2 = g.ratios
-    if not (1 <= e1[0] + e2[0] < 2 and 0 <= e1[0] <= 1 and 0 <= e2[0] <= 1):
-        g.limits.append("The contact ratios are unusual, so the wear sharing formula is rough.")
-    hv = _loss_factor(g, e1, e2)
-    pb = np.pi * g.m * np.cos(g.alpha)
-    rho = g.d * np.sin(g.alpha) / 2
-    own, mate = (e1, e2) if side == "a" else (e2, e1)
-    if g.ring:  # the same ends for the pinion and the ring
-        pinion, outer = (e2, e1) if g.ring == "a" else (e1, e2)
-        start, end = rho - outer * pb, rho + pinion * pb
-    else:
-        start, end = rho - mate * pb, rho + own * pb
-    active = (end**2 - np.maximum(start, 0) ** 2) / (g.d * np.cos(g.alpha))
+    def per_pass(m):
+        """Depth worn off each flank of the gear by one pass through the mesh of `m`."""
+        a, b = (m.mat, m.mate) if m.side == "a" else (m.mate, m.mat)
+        k, rate = ctx.wear_rate(m.mesh, a.name, b.name)
+        if "wear_rate" not in m.mesh.dims:
+            g.limits.append("The wear rate is for dry running.")
+        e1, e2 = m.ratios
+        if not (1 <= e1[0] + e2[0] < 2 and 0 <= e1[0] <= 1 and 0 <= e2[0] <= 1):
+            g.limits.append("The contact ratios are unusual, so the wear sharing formula is rough.")
+        hv = _loss_factor(m, e1, e2)
+        pb = np.pi * m.m * np.cos(m.alpha)
+        rho = m.d * np.sin(m.alpha) / 2
+        own, mate = (e1, e2) if m.side == "a" else (e2, e1)
+        if m.ring:  # the same ends for the pinion and the ring
+            pinion, outer = (e2, e1) if m.ring == "a" else (e1, e2)
+            start, end = rho - outer * pb, rho + pinion * pb
+        else:
+            start, end = rho - mate * pb, rho + own * pb
+        active = (end**2 - np.maximum(start, 0) ** 2) / (m.d * np.cos(m.alpha))
+        # A flank wears only while it carries the load. Average over the gear's travel:
+        # each tooth in turn is taken to meet the whole cycle, so a flank gets its share
+        # of the travel on every one of its passes.
+        weight = np.abs(m.turning)
+        sense = _same_way(ctx, g, m.mesh.joint_a)
+        if m.mesh.internal and m.side == "b":
+            sense = -sense
+        loads = [np.maximum(way * sense * m.signed, 0) @ weight / weight.sum() for way in (1, -1)]
+        g.keys.append(rate)
+        return [k * load * hv * pb / (m.width * active) for load in loads], hv
 
-    # A flank wears only while it carries the load, so take the flank with more of it.
-    # Average over the gear's travel: each tooth in turn is taken to meet the whole cycle,
-    # so the worse flank gets its share of the travel on every one of its passes.
+    meshes, gap = _all_meshes(ctx, g, "tooth wear", per_pass)
     weight = np.abs(g.turning)
-    flanks = [np.maximum(way * g.signed, 0) @ weight / weight.sum() for way in (1, -1)]
-    force = np.maximum(*flanks)
     if g.force[0].max() > 1.2 * (g.force[0] @ weight) / weight.sum():
         g.limits.append("The load varies; teeth that always meet the peak wear faster.")
-    depth = k * force * hv * pb / (g.width * active)
-    count = _engagements(ctx, g)
+    passes = [_passes(ctx, g, m) for m, _ in meshes]
+    _count_once(g, passes[0])
+    # Each flank wears by what every mesh that loads it takes off, on the busiest tooth.
+    flanks = []
+    for flank in (0, 1):
+        depths = [found[0][flank] for _, found in meshes]
+        total = sum(x[:, None] * each for x, each in zip(depths, passes, strict=True))
+        flanks.append(np.maximum(total.max(axis=1), np.max(depths, axis=0)))
+    worn = np.maximum(*flanks)  # per cycle
+    own, hv = meshes[0][1]
+    depth = np.maximum(*own)
     limit = ctx.optional(
         mesh,
         "wear_limit",
         default(0.1 * g.m[0], "mm", "wear allowed: 0.1 of the module", 0.05 * g.m[0], 0.2 * g.m[0]),
     )
-    g.keys += [rate, f"{mesh.name}.wear_limit"]
+    g.keys.append(f"{mesh.name}.wear_limit")
     g.limits.append("All the wear of the pair is counted on this gear, which is cautious.")
     with np.errstate(divide="ignore"):
-        cycles = limit / (depth * count)
-    return _mode(
+        cycles = limit / worn
+    mode = _mode(
         g,
         "wear",
         "wear",
@@ -432,11 +542,14 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
         "Archard wear with the spur gear loss factor Hv from the contact ratios",
         {
             "wear per engagement": (float(depth[0]), "um"),
+            "wear per cycle": (float(worn[0]), "um"),
             "wear allowed": (float(limit[0]), "mm"),
             "loss factor Hv": (float(hv[0]), ""),
         },
         "A wider tooth spreads the wear.",
     )
+    mode.partial = gap
+    return mode
 
 
 def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
@@ -446,7 +559,10 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
         return None
     if not np.any(g.speed):
         return None
-    power, friction = tooth_friction(ctx, mesh)
+    # Every mesh of the gear heats it, whichever flank it loads.
+    meshes, gap = _all_meshes(ctx, g, "heat", lambda m: tooth_friction(ctx, m.mesh))
+    power = sum(found[0] for _, found in meshes)
+    friction = [found[1] for _, found in meshes]
     loss = power.mean(axis=1)
     h = ctx.optional(
         mesh,
@@ -488,7 +604,7 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
             why = "A wider face cannot cool it enough. Grease the teeth or use a metal gear."
             fixes = [Suggestion(f"{mesh.name}.{side}", "replace", None, None, "", why)]
 
-    return Mode(
+    mode = Mode(
         id=f"{mesh.name}.{side}_tooth_overheating",
         where=mesh.name,
         part=g.part,
@@ -505,9 +621,13 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
             "highest service temperature": (float(hot[0]), "degC"),
         },
         limits=g.limits,
-        inputs=g.keys + [friction, f"{g.mat.name}.max_temp", f"{mesh.name}.h", "duty.ambient"],
+        inputs=list(dict.fromkeys(g.keys + friction))
+        + [f"{g.mat.name}.max_temp", f"{mesh.name}.h", "duty.ambient"],
         fixes=fixes,
     )
+    mode.limits = list(dict.fromkeys(mode.limits))
+    mode.partial = gap
+    return mode
 
 
 def _for_gear(check, side):

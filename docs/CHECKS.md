@@ -576,7 +576,9 @@ A solid shaft is squeezed by p from all sides, so its von Mises stress is p. The
 
 Spur gears, external or `internal = true`. With `internal`, either gear may be the ring: it is the one with more teeth. Both gears, a and b, are checked. Sizes: teeth_a, teeth_b, module m, pressure_angle α, face_width b. Roles `a`, `b` are the materials.
 
-W is the normal tooth force from the solver, Wt = W cos α with α the pressure angle you give, which is the tangential force at the standard pitch circle. The radii, contact ratios and speeds in these checks are the standard ones, not those at the real centre distance. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, there are under 17 teeth, or a gear has more than one mesh. Loadings from several meshes are not combined. In particular an idler's reversed bending is not treated.
+W is the normal tooth force from the solver, Wt = W cos α with α the pressure angle you give, which is the tangential force at the standard pitch circle. The radii, contact ratios and speeds in these checks are the standard ones, not those at the real centre distance. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, or there are under 17 teeth.
+
+**A gear in several meshes.** A sun runs against every planet, a planet against the sun and the ring, an idler against two wheels. Meshes are of one gear if they name the same part with the same teeth and module. A flank is told by the sense of the torque that the tooth force puts on the gear. Each tooth is met once by every mesh, at the place round the gear where that mesh sits, and what meshes on the same flank do to it is added: wear depth (each mesh with its own load, sliding, wear rate and face width) and root stress cycles. The two flanks wear apart from each other. Root fatigue and tooth overheating are described below. Bending yield and face dents are peak loads, which do not add. If another mesh of the gear cannot be worked out, a wear, root fatigue or heat result that passes is left out as not assessed. Every mesh of the gear gives the same result for it.
 
 Friction between the teeth is not in the load solver. It is added to the motor's load in the stall check, and it heats plastic teeth. The bearings do not see it. Gear friction and wear use the table values for dry running, unless you give `friction` or `wear_rate` on the mesh. The gear may be the part that turns on the joint or, as on a shaft, a part fixed to it; `part_a` and `part_b` name it when there is a choice. The teeth meet level with that part. Standard full-depth teeth with addendum m and no profile shift are assumed.
 
@@ -612,7 +614,9 @@ Engagements are counted from the gear's angle relative to the line that joins th
 |---|---|---|
 | `fillet_factor` Kf | 1.45 | 1.3 to 1.6 |
 
-The layer factor scales Su and Sf too. No surface, size or temperature factors. A pair that never turns against the line between its centres has no tooth fatigue or wear. An idler's two meshes are still taken one at a time.
+With several meshes, `one` and `two` are the largest of all of them, so a planet or an idler, loaded on one flank by one mate and on the other by the next, has a fully reversed root though neither load ever reverses. Each side of the tooth is taken in turn and the worse one counts. A side has one stress cycle for each pass through a mesh that loads its flank: the passes through meshes on the other flank supply the other end of the swing, not more cycles. A mesh with a smaller load on that flank counts as its share of the harm, (e / e_peak)^m, e being the Goodman amplitude of a swing from -back to its own stress.
+
+The layer factor scales Su and Sf too. No surface, size or temperature factors. A pair that never turns against the line between its centres has no tooth fatigue or wear.
 
 Source for Kf 1.4 to 1.5: https://mechanics.ju.se/MachineElements/gear-strength.html .
 
@@ -649,7 +653,7 @@ F is the tooth force on one flank, averaged over the gear's travel, for whicheve
 |---|---|---|
 | `wear_limit` | 0.1 m | 0.05 m to 0.2 m |
 
-This is the mean depth. Wear is larger near root and tip and near zero at the pitch point. All wear of the pair is counted on each gear in turn. Table rates are for dry running. Teeth that always meet the peak load wear faster.
+With several meshes, the depths that their passes take off one flank in a cycle are added, on the busiest tooth; the life is the wear limit over the larger of the two flanks' sums. This is the mean depth. Wear is larger near root and tip and near zero at the pitch point. All wear of the pair is counted on each gear in turn. Table rates are for dry running. Teeth that always meet the peak load wear faster.
 
 Source: the same form as the VDI 2736 wear equation quoted in https://www.ebi.ac.uk/europepmc/webservices/rest/PMC11510993/fullTextXML . The expression for Hv is source not read, standard textbook form (Niemann). VDI 2736 itself was not read.
 
@@ -668,7 +672,7 @@ The reserve and time follow from Heat over time. mu is `friction` on the mesh, o
 |---|---|---|
 | `h` | 25 W/m2/K | 10 to 50 |
 
-Each gear is given half the loss, even beside a metal one. This is the average temperature of the gear. The tooth flanks run hotter. A wider face is suggested, or, if it would pass 16 modules, grease or a metal gear (give `friction` to try grease). The method and `h` are judgement. It is not the VDI 2736 calculation.
+Each gear is given half the loss of each of its meshes, added up over all of them, even beside a metal one. This is the average temperature of the gear. The tooth flanks run hotter. A wider face is suggested, or, if it would pass 16 modules, grease or a metal gear (give `friction` to try grease). The method and `h` are judgement. It is not the VDI 2736 calculation.
 
 ## Cam contacts (`[contact.<name>]`)
 
@@ -974,6 +978,7 @@ The lower of the two levels applies. With no samples it says "nominal values onl
 
 - A screw diameter is tried at up to three standard sizes from the suggested one upward. Other sizes are tried as suggested, then further the same way, until the reserve reaches 97% of 1.5.
 - No size is offered that nobody would make. A length is at most 4 times the diameter of its joint, a face width 16 modules, a pin no wider than an eye around it, an eye width or edge 4 times its pin, and any other size 4 times, or a quarter of, what it is now. The motor's torque or force has no limit. Where the reserve cannot be reached within the limit, the report says that no size alone is enough and how much would be needed.
+- A face width is given to every mesh that shares a row of teeth with the one named, as one wheel cannot have two widths.
 - If that overshoots 1.8, a size nearer the present one is looked for (not for screws).
 - A suggestion is dropped if it does not raise that failure's reserve by a tenth, if it lowers the weakest reserve of all failures by more than 1%, or if it cannot be solved.
 - The result says how far the reserve rose, whether that is enough on its own, and names another failure the change brings below 1.5 (and at least a tenth down).
