@@ -59,11 +59,37 @@ def move(x, dx):
     return p, rot
 
 
-def screw_joints(mech: Mechanism, name: str) -> list[str]:
-    """The joint a power screw is on, then those tied to its turn or travel by `follows`."""
-    tied = [mech.joints[name].follows]
-    tied += [j.name for j in mech.joints.values() if j.follows == name]
-    return [name, *(t for t in tied if t in mech.joints)]
+def _parallel(mech: Mechanism, a, b) -> bool:
+    """Whether the axes of two joints run the same way, as the design places the parts."""
+
+    def axis(joint):
+        body = mech.bodies.get(joint.parent)
+        placed = body.placement if body and joint.parent != GROUND else Frame()
+        return (placed @ joint.frame_parent).rot[:, 2]
+
+    return abs(axis(a) @ axis(b)) > 0.999
+
+
+def turn_tie(mech: Mechanism, name: str) -> tuple[str, float, list[str]] | None:
+    """What turns sliding joint `name`: the turning joint it is tied to by `follows`.
+
+    Returns that joint, the travel per rad, and the sliding joints passed on the way. A
+    slide that follows another one along the same axis is tied to what turns that one.
+    """
+    here = mech.joints[name]
+    if here.kind != "prismatic":
+        return None
+    per, via = 1.0, []
+    while True:
+        up = mech.joints.get(here.follows)
+        if up is not None and up.kind != "prismatic":
+            return up.name, per * here.ratio, via
+        for turn in mech.joints.values():
+            if turn.follows == here.name and turn.kind != "prismatic" and turn.ratio:
+                return turn.name, per / turn.ratio, via
+        if up is None or up.name in (name, *via) or not _parallel(mech, here, up):
+            return None
+        return None
 
 
 # The core of a screw is its diameter less this many pitches (ISO minor diameter).
@@ -75,15 +101,18 @@ LONGEST_PITCH = 0.3
 
 def screw_hub(mech: Mechanism, name: str) -> str | None:
     """The joint that turns the screw of the power screw on joint `name`."""
-    turning = (j for j in screw_joints(mech, name) if mech.joints[j].kind != "prismatic")
-    return next(turning, None)
+    if mech.joints[name].kind != "prismatic":
+        return name
+    tie = turn_tie(mech, name)
+    return tie[0] if tie else None
 
 
-def screw_nuts(mech: Mechanism, name: str) -> list[str]:
+def screw_nuts(mech: Mechanism, name: str, iface=None) -> list[str]:
     """The joints that pass on the axial force of the screw on joint `name`, one for each nut.
 
-    A joint that only turns passes none of a nut's load. Every sliding joint tied to the
-    screw's turn is a nut on it.
+    A joint that only turns passes none of a nut's load. A sliding joint tied to the
+    screw's turn is a nut on it if it travels along the screw, or with the lead that is
+    given for the screw. A rack on the same shaft does neither.
     """
     own = mech.joints[name]
     if own.kind == "cylindrical" and own.lead is not None:
@@ -91,19 +120,33 @@ def screw_nuts(mech: Mechanism, name: str) -> list[str]:
     nuts = [name] if own.kind == "prismatic" else []
     hub = screw_hub(mech, name)
     if hub:
-        nuts += [j for j in screw_joints(mech, hub) if mech.joints[j].kind == "prismatic"]
+        iface = iface or mech.interfaces.get(name)
+        given = getattr(iface, "dims", {}).get("lead")
+        found = []
+        for other in mech.joints.values():
+            tie = turn_tie(mech, other.name)
+            if not tie or tie[0] != hub:
+                continue
+            lead = abs(tie[1]) * 2 * math.pi
+            as_given = given and abs(lead - given.nominal) <= 0.01 * given.nominal
+            if as_given or _parallel(mech, other, mech.joints[hub]):
+                found.append((len(tie[2]), other.name))
+        nuts += [n for _, n in sorted(found, key=lambda f: f[0])]
     if not nuts:
-        nuts = [j for j in screw_joints(mech, name) if mech.joints[j].kind == "cylindrical"]
+        tied = [own.follows, *(j.name for j in mech.joints.values() if j.follows == name)]
+        nuts = [
+            t for t in (name, *tied) if t in mech.joints and mech.joints[t].kind == "cylindrical"
+        ]
     return list(dict.fromkeys(nuts))
 
 
-def own_nuts(mech: Mechanism, name: str, claimed) -> list[str]:
+def own_nuts(mech: Mechanism, name: str, claimed, iface=None) -> list[str]:
     """The nuts that the power screw on joint `name` stands for.
 
     `claimed` are the joints with a power screw of their own. A nut among them is worked
     out there, so that its friction is not counted twice.
     """
-    return [n for n in screw_nuts(mech, name) if n == name or n not in claimed]
+    return [n for n in screw_nuts(mech, name, iface) if n == name or n not in claimed]
 
 
 def design_lead(mech: Mechanism, name: str) -> tuple[float, str] | None:
@@ -111,22 +154,31 @@ def design_lead(mech: Mechanism, name: str) -> tuple[float, str] | None:
     joint = mech.joints[name]
     if joint.lead:
         return abs(joint.lead) * 2 * math.pi, joint.source
-    for other in (mech.joints[j] for j in screw_joints(mech, name)[1:]):
-        # A nut tied to the screw's turn (or the turn to the nut) gives the travel per rad.
-        if (joint.kind == "prismatic") != (other.kind == "prismatic"):
-            follower = joint if joint.follows == other.name else other
-            ratio = follower.ratio
-            lead = ratio if follower.kind == "prismatic" else 1 / (ratio or math.inf)
-            return abs(lead) * 2 * math.pi, follower.source
+    if joint.kind == "prismatic":
+        tie = turn_tie(mech, name)
+        if not tie:
+            return None
+        source = joint.source if joint.follows else mech.joints[tie[0]].source
+        return abs(tie[1]) * 2 * math.pi, source
+    for nut in screw_nuts(mech, name):
+        if mech.joints[nut].kind == "prismatic":
+            return design_lead(mech, nut)
     return None
 
 
 def screw_lead(mech: Mechanism, name: str, iface, nut: str | None = None) -> Value | None:
-    """Travel per turn of the screw at `nut`: as given, or else as the design has it."""
-    if "lead" in iface.dims:
-        return iface.dims["lead"]
+    """Travel per turn of the screw at `nut`: as given, or else as the design has it.
+
+    A screw with two threads is given the lead of one. The design has that of the other.
+    """
+    given = iface.dims.get("lead")
+    if given is not None:
+        tied = design_lead(mech, nut) if nut else None
+        if not tied or abs(given.nominal - tied[0]) <= 0.01 * tied[0]:
+            return given
+        return Value(tied[0], "mm", Origin.DESIGN, tied[1])
     first = [nut] if nut else []
-    for j in [*first, *screw_nuts(mech, name), *screw_joints(mech, name)]:
+    for j in [*first, *screw_nuts(mech, name, iface)]:
         found = design_lead(mech, j)
         if found and found[0]:
             return Value(found[0], "mm", Origin.DESIGN, found[1])
@@ -237,6 +289,16 @@ class Linkage:
     def linear(self, i: int) -> bool:
         return self.joints[i].kind == "prismatic"
 
+    def _ties(self):
+        """(joint, the joint it moves with, ratio) for each `follows` between moving joints."""
+        out = []
+        for i, joint in enumerate(self.joints):
+            h = self.index.get(joint.follows)
+            if h is None:
+                continue
+            out.append((i, h, joint.ratio))
+        return out
+
     def _rigid(self):
         """For each group, the one it is bolted or pressed to, or itself."""
         root = list(range(self.n + 1))
@@ -260,9 +322,8 @@ class Linkage:
         """
         rigid, out, unheld = self._rigid(), {}, []
         axis = [self._frames(self.start, i)[0][:, 2] for i in range(len(self.joints))]
-        for i, joint in enumerate(self.joints):
-            h = self.index.get(joint.follows)
-            if h is None or self.linear(i) == self.linear(h):
+        for i, h, _ in self._ties():
+            if self.linear(i) == self.linear(h):
                 continue
             s, t = (i, h) if self.linear(i) else (h, i)
             if abs(axis[s] @ axis[t]) < 0.999:
@@ -324,14 +385,14 @@ class Linkage:
         for k, row in enumerate(self.rows):
             if row[0] != "follows":
                 continue
-            i, h = row[1:3]
+            i, h, ratio = row[1:]
             slides = self.linear(i), self.linear(h)
             if all(slides):
                 continue
             if any(slides):
                 if inline(i, h, False):
                     continue  # along the axis: a screw
-            elif inline(i, h, True) and abs(self.joints[i].ratio - 1) < 1e-9:
+            elif inline(i, h, True) and abs(ratio - 1) < 1e-9:
                 continue  # one shaft, or a coupling in line
             names = self.joints[i].name, self.joints[h].name
             out.append((k, *names, any(slides), (side(i), side(h))))
@@ -485,17 +546,18 @@ class Linkage:
     def _rows(self):
         rows = []
         coupled = {frozenset((g["a"], g["b"])) for g in self.gears}
+        ties = {i: (h, ratio) for i, h, ratio in self._ties()}
         for i, j in enumerate(self.joints):
             translate, rotate = LOCKED[j.kind]
             rows += [("T", i, k) for k in translate] + [("R", i, k) for k in rotate]
             if j.kind == "cylindrical" and j.lead is not None:
                 rows.append(("lead", i))
-            if j.follows:
-                h = self.index.get(j.follows)
-                if h is None:
-                    self.notes.append(f"joint {j.name}: follows {j.follows}, which does not move")
-                elif frozenset((i, h)) not in coupled:
-                    rows.append(("follows", i, h))
+            if i in ties:
+                h, ratio = ties[i]
+                if frozenset((i, h)) not in coupled:
+                    rows.append(("follows", i, h, ratio))
+            elif j.follows:
+                self.notes.append(f"joint {j.name}: follows {j.follows}, which does not move")
         rows += [("gear", g) for g in range(len(self.gears))]
         rows.append(("drive", self.driven))
         return rows
@@ -566,9 +628,9 @@ class Linkage:
                 angle = self._coordinate(x, i)
                 r[k] = ep[:, 2] @ (pb - pa) - joint.slide - joint.lead * (angle - joint.turn)
             elif kind == "follows":
-                h = row[2]
-                jac[k] = self.tie_row(x, i) - joint.ratio * self.tie_row(x, h)
-                q = self._coordinate(x, i) - joint.ratio * self._coordinate(x, h)
+                h, ratio = row[2:]
+                jac[k] = self.tie_row(x, i) - ratio * self.tie_row(x, h)
+                q = self._coordinate(x, i) - ratio * self._coordinate(x, h)
                 r[k] = q - self.const[k]
             else:  # drive
                 jac[k] = self.coordinate_row(x, i)

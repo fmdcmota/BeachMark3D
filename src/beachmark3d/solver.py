@@ -541,7 +541,7 @@ def _thread_rows(link, nut, hub):
     return [
         k
         for k, row in enumerate(link.rows)
-        if row == ("lead", nut) or row[0] == "follows" and set(row[1:]) == {nut, hub}
+        if row == ("lead", nut) or row[0] == "follows" and set(row[1:3]) == {nut, hub}
     ]
 
 
@@ -736,9 +736,9 @@ def _wrench_map(link):
         elif row[0] == "lead":
             s[6 * i + 2, k], s[6 * i + 5, k] = 1, -link.joints[i].lead
         elif row[0] == "follows":
-            h = row[2]
+            h, ratio = row[2:]
             s[z, k] += 1
-            s[6 * h + (2 if link.linear(h) else 5), k] -= link.joints[i].ratio
+            s[6 * h + (2 if link.linear(h) else 5), k] -= ratio
         else:
             s[z, k] = 1
     return s
@@ -972,7 +972,7 @@ def _thrust_on_screws(link, cycle, s_map, lam, applied):
         rows = [
             k
             for k, row in enumerate(link.rows)
-            if row[0] == "follows" and set(row[1:]) == {i, turn}
+            if row[0] == "follows" and set(row[1:3]) == {i, turn}
         ]
         along = cycle["joint_rot"][:, i, :, 2]
         force = (lam[:, :, rows] @ s_map[6 * i + 2, rows])[:, :, None] * along

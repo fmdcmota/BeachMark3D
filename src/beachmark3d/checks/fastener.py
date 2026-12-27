@@ -376,9 +376,9 @@ def _nuts(ctx: Context, item: Interface) -> list[str]:
     nuts = screw_nuts(ctx.mech, item.joint)
     if not nuts:
         raise MissingInput(
-            "the axial force on the screw is not known, because no sliding joint is tied to "
-            "this turning one. Tie the nut's travel to it in the design (follows), or put the "
-            "power screw on the nut's sliding joint",
+            "the axial force on the screw is not known, because no sliding joint along its "
+            "axis is tied to this turning one. Tie the nut's travel to it in the design "
+            "(follows), or put the power screw on the nut's sliding joint",
             [f"{item.joint}.follows"],
         )
     return nuts

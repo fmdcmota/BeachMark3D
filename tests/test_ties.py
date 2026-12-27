@@ -304,3 +304,73 @@ def test_a_load_with_no_motion_to_act_against_stops_the_run(tmp_path):
     (stall,) = [s.mode for s in ranking.standings if s.mode.id == "drive.stall"]
     assert 5.0 < ctx.motion.effort[0].max() < 5.2
     assert stall.reserve[0] < 0.2
+
+
+# A screw of 2 mm lead feeds a table, and a pinion on the same shaft drives a rack.
+FEED = dict(joint="turn", sweep=["0 deg", "720 deg"], stroke_time="2 s", motor_torque="2 N*m")
+FEED_SCREW = dict(
+    type="power_screw",
+    d="8 mm",
+    length="16 mm",
+    free_length="100 mm",
+    screw="mild steel",
+    nut="oilite",
+)
+
+
+def feed(tmp_path, on="turn", **screw):
+    return analyse(
+        tmp_path,
+        ["screw", "table", "rack"],
+        [
+            TURN,
+            slide("travel", "table", tie="per_turn: 2 mm"),
+            slide("rack_travel", "rack", "base.across", tie="per_turn: 62.832 mm"),
+        ],
+        drive=FEED,
+        load=[press("table", "500 N"), press("rack", "20 N")],
+        joint={on: FEED_SCREW | screw},
+    )
+
+
+@pytest.mark.parametrize(
+    ("on", "given"),
+    [("turn", {}), ("turn", {"lead": "2 mm"}), ("turn", {"pitch": "2 mm"}), ("travel", {})],
+)
+def test_a_rack_is_not_a_second_nut(tmp_path, on, given):
+    ctx, modes, _ = feed(tmp_path, on, **given)
+    # dm = 7 mm, mu' = 0.1 / cos 15 deg
+    mu = 0.1 / np.cos(np.radians(15))
+    thread = 500 * 0.0035 * (2 + np.pi * mu * 7) / (np.pi * 7 - mu * 2)
+    rack = 20 * 0.062832 / (2 * np.pi)
+    assert ctx.motion.effort[0].max() == pytest.approx(thread + rack, rel=1e-3)
+    assert thread + rack == pytest.approx(0.544, abs=0.001)
+    # 2 x 500 N / (pi x 7 mm x 16 mm)
+    pressure = modes[f"{on}.thread_pressure"].figures["pressure"][0]
+    assert pressure == pytest.approx(1000 / (np.pi * 0.007 * 0.016), rel=1e-3)
+
+
+def test_each_thread_of_a_screw_with_two_takes_its_own_lead(tmp_path):
+    ctx, modes, _ = analyse(
+        tmp_path,
+        ["screw", "one", "two"],
+        [
+            TURN,
+            slide("first", "one", tie="per_turn: 2 mm"),
+            slide("second", "two", "base.c", tie="per_turn: 1.5 mm"),
+        ],
+        drive=FEED,
+        load=[press("one", "500 N"), press("two", "500 N")],
+        joint={"turn": FEED_SCREW | {"lead": "2 mm"}},
+    )
+    assert "turn.thread_pressure" in modes
+    mu = 0.1 / np.cos(np.radians(15))
+    torque = sum(
+        500
+        * (lead + np.pi * mu * (8 - lead / 2))
+        / (np.pi * (8 - lead / 2) - mu * lead)
+        * (8 - lead / 2)
+        / 2000
+        for lead in (2, 1.5)
+    )
+    assert ctx.motion.effort[0].max() == pytest.approx(torque, rel=1e-3)

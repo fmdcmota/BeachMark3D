@@ -609,17 +609,23 @@ class _Reader:
             if item and item.kind in ("screw", "power_screw"):
                 self.pitch(name, item)
         for name, item in threads.items():
-            lead = item.dims.get("lead")
-            if lead is None:
+            lead, joint = item.dims.get("lead"), self.mech.joints.get(name)
+            if lead is None or joint is None:
                 continue
-            for nut in own_nuts(self.mech, name, threads):
-                tied = design_lead(self.mech, nut)
-                if tied and abs(lead.nominal - tied[0]) > 0.01 * tied[0]:
-                    self.error(
-                        f"[joint.{name}].lead",
-                        f"is {lead.nominal * 1000:.4g} mm, but the design moves {nut} "
-                        f"{tied[0] * 1000:.4g} mm a turn; change one of them",
-                    )
+            # On a nut's own joint it is that nut's lead. A screw that turns may carry two
+            # threads, of which it can only be given one.
+            nuts = [name]
+            if joint.kind != "prismatic":
+                nuts = own_nuts(self.mech, name, threads, item)
+            tied = [(nut, design_lead(self.mech, nut)) for nut in nuts]
+            tied = [(nut, found[0]) for nut, found in tied if found]
+            if tied and all(abs(lead.nominal - travel) > 0.01 * travel for _, travel in tied):
+                nut, travel = tied[0]
+                self.error(
+                    f"[joint.{name}].lead",
+                    f"is {lead.nominal * 1000:.4g} mm, but the design moves {nut} "
+                    f"{travel * 1000:.4g} mm a turn; change one of them",
+                )
 
     def pitch(self, name: str, item: Interface) -> None:
         pitch, d = item.dims.get("pitch"), item.dims.get("d")
