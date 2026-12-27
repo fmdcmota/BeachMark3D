@@ -236,7 +236,8 @@ def _is_loadcase(text: str) -> bool:
 
 
 def _given_loadcase(folder: Path, main: str) -> tuple[Path | None, str]:
-    """The load case file among those given, or why none of several was taken."""
+    """The load case file among those given, and what to say about the choice: why none of
+    several was taken, or which one a saved setup was taken over."""
     tomls = [
         p
         for p in sorted(folder.rglob("*.toml"))
@@ -248,7 +249,11 @@ def _given_loadcase(folder: Path, main: str) -> tuple[Path | None, str]:
     # A setup saved from the app is newer work than the load case it may lie beside.
     saved = [p for p in tomls if p.parent == beside and p.stem.endswith(" setup")]
     if len(saved) == 1:
-        return saved[0], ""
+        older = beside / "loadcase.toml"
+        if older not in tomls:
+            return saved[0], ""
+        said = f"{older.relative_to(folder).as_posix()} was not used: the setup saved from the "
+        return saved[0], said + f"app, {saved[0].name}, lies beside it and was taken instead."
     named = [p for p in tomls if "loadcase" in re.sub(r"[\W_]", "", p.stem.lower())]
     near = [p for p in named if p.parent == beside]
     for choice in ([p for p in near if p.name == "loadcase.toml"], near, named):
@@ -293,7 +298,7 @@ def _draft(mech: Mechanism, folder: Path, main: str) -> tuple[dict, list, list, 
             # the drawn parts itself.
             table.pop("size", None)
             table.pop("measured", None)
-            return scene.clean(table), [], [], []
+            return scene.clean(table), [], [], problems
         except loadcases.LoadCaseError as error:
             name = given.relative_to(folder).as_posix()
             problems = [f"{name} was not used: {why}" for why in error.errors]

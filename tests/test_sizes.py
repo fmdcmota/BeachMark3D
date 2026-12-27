@@ -65,7 +65,9 @@ def test_opening_a_setup_says_which_sizes_it_changes(design):
         "Press setup.toml": saved(design, sizes=SIZES),
     }
     first = ask("open", {"files": files, "main": "main.asm.txt", "sizes": True})
-    assert first["sizes"] == SIZES and "size" not in first["draft"] and not first["problems"]
+    assert first["sizes"] == SIZES and "size" not in first["draft"]
+    (said,) = first["problems"]
+    assert said.startswith("loadcase.toml was not used:") and "Press setup.toml" in said
     again = ask("open", {"files": files, "main": "main.asm.txt", "params": first["sizes"]})
     assert "sizes" not in again
     assert again["design"]["bodies"][1]["params"][0]["value"] == 19
