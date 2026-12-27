@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from test_shape import make
+from test_shape import checks, make, round_surfaces, solid
 
 from beachmark3d.partdown.part import face_frame, read_part
 from beachmark3d.partdown.shape import read_shape
@@ -58,3 +58,49 @@ def test_face_frame_of_a_mirrored_sketch(tmp_path):
         after = face_frame(part, "p", "end", np.array([0.010, 0.005]))
         np.testing.assert_allclose(after.origin, before.origin * flip, atol=1e-12)
         np.testing.assert_allclose(after.rot[:, 0], before.rot[:, 0] * flip, atol=1e-12)
+
+
+# ---- turned outlines
+
+
+def test_part_turn_of_an_outline_on_the_negative_side(tmp_path):
+    made = solid(
+        tmp_path,
+        "sketch s on xy { r = rect(4, 2, center: [0, -5]) }\n"
+        "a = revolve(s, axis: x, angle: 90 deg)",
+    )
+    # Radius 4 to 6; a quarter turn from -y towards the sketch normal, +z.
+    half = 5 * np.sqrt(0.5)
+    checks(made, [(0, -half, half), (0, -0.1, 5)], [(0, -half, -half), (0, half, half)])
+
+
+def test_turned_outline_with_both_sides_of_the_axis(tmp_path):
+    outline = (
+        "sketch s on xy { a = rect(2, 4, center: [-7, 0])\n b = rect(2, 4, center: [5, 10]) }\n"
+    )
+    made = solid(tmp_path, outline + "r = revolve(s, axis: y)")
+    # Two whole rings about y: radius 6 to 8 at y -2..2, and 4 to 6 at y 8..12.
+    checks(made, [(7, 0, 0), (-7, 0, 0), (0, 0, 7), (5, 10, 0), (-5, 10, 0)], [(5, 0, 0)])
+    assert sorted((r, hole) for r, hole, _ in round_surfaces(made)) == [
+        (4.0, True),
+        (6.0, False),
+        (6.0, True),
+        (8.0, False),
+    ]
+    made = solid(tmp_path, outline + "r = revolve(s, axis: y, angle: 90 deg)")
+    # As a hinge: the negative side rises towards +z while the positive side drops.
+    half = np.sqrt(0.5)
+    checks(
+        made,
+        [(-7 * half, 0, 7 * half), (5 * half, 10, -5 * half)],
+        [(-7 * half, 0, -7 * half), (5 * half, 10, 5 * half), (7 * half, 0, 7 * half)],
+    )
+
+
+@pytest.mark.parametrize(
+    "outline, radius",
+    [("rect(10, 40)", 5.0), ("rect(11, 40, center: [2.5, 0])", 8.0)],  # -5..5 and -3..8
+)
+def test_turned_outline_across_the_axis_has_one_surface(tmp_path, outline, radius):
+    made = solid(tmp_path, f"sketch s on xz {{ b = {outline} }}\nr = revolve(s, axis: y)")
+    assert round_surfaces(made) == [(radius, False, [(0, 0, -20), (0, 0, 20)])]

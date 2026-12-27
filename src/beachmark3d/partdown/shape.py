@@ -1356,26 +1356,41 @@ class _Reader:
             along, angle = -along, -angle
         # The height direction in sketch coordinates.
         rise = np.array([along @ u, along @ v])
-        box = _box2(sketch.region)
-        side = 1.0 if (box.mean(0) - origin) @ out >= -1e-9 else -1.0
-        radial = radial * side
-        matrix = np.array([out * side, rise])
-        region = _transform(sketch.region, matrix, -matrix @ origin)
-        low, high = _box2(region)
-        if low[0] < -1e-6:
-            right = [[0, low[1] - 1], [high[0] + 1, low[1] - 1]]
-            right += [[high[0] + 1, high[1] + 1], [0, high[1] + 1]]
-            region = {"op": "intersect", "of": [region, _polygon(right)]}
+        low, high = np.array(_reach(sketch.region, out)) - origin @ out
+        sides = [s for s, there in ((1, high > 1e-4), (-1, low < -1e-4)) if there] or [1]
+        full = angle >= 359.9999
+        hinge = len(sides) == 2 and not full
         at = frame.point((origin[0], origin[1], 0))
-        rot = np.column_stack([radial, np.cross(along, radial), along])
-        turned = Frame3(rot, at)
-        node = {
-            "op": "revolve",
-            "region": region,
-            "angle": _clean([min(angle, 360)])[0],
-            "frame": turned.flat(),
-        }
-        cylinders = _turned_cylinders(region, turned, action == "cut", name)
+        halves = []
+        for side in sides:
+            # A part turn carries a one-sided outline towards the sketch normal. With material on
+            # both sides the sketch turns as one, like a hinge: the positive side goes away.
+            turn = 1 if full else -1 if hinge else side
+            matrix = np.array([out * side, rise * turn])
+            region = _transform(sketch.region, matrix, -matrix @ origin)
+            r = radial * side
+            rot = np.column_stack([r, np.cross(along * turn, r), along * turn])
+            halves.append((region, Frame3(rot, at)))
+        groups = [([region], turned) for region, turned in halves]
+        if full and len(sides) == 2:
+            # Both halves sweep the same whole turn, so one solid holds them, folded on to one side.
+            matrix = np.array([-out, rise])
+            mirrored = _transform(sketch.region, matrix, -matrix @ origin)
+            groups = [([halves[0][0], mirrored], halves[0][1])]
+        nodes, cylinders = [], []
+        for regions, turned in groups:
+            clipped = [_right_of_axis(r) for r in regions]
+            region = clipped[0] if len(clipped) == 1 else {"op": "union", "of": clipped}
+            nodes.append(
+                {
+                    "op": "revolve",
+                    "region": region,
+                    "angle": _clean([min(angle, 360)])[0],
+                    "frame": turned.flat(),
+                }
+            )
+            cylinders += _turned_cylinders(regions, turned, action == "cut", name)
+        node = _union(nodes)
         self.record(name, action, node, cylinders, line)
         if sketch.lost:
             self.gap(sketch.lost, line, "left off the drawing")
@@ -2005,33 +2020,88 @@ def _transform(region: dict, m: np.ndarray, t: np.ndarray) -> dict:
     return {"op": "place", "of": region, "at": _clean(t), "turn": _clean([turn])[0]}
 
 
-def _turned_cylinders(region: dict, frame: Frame3, removing: bool, name: str) -> list:
-    """Surfaces swept by the edges of a revolved outline that run along the axis."""
-    out = []
-    for leaf, rot, at, sign, _ in _outlines(region):
-        if leaf["op"] != "polygon":
+def _reach(region: dict, direction: np.ndarray) -> tuple[float, float]:
+    """How far the material of an outline goes along a direction, both ways."""
+    ends = []
+    for leaf, rot, at, sign, grow in _outlines(region):
+        if sign < 0:
             continue
-        p = np.array(leaf["points"]) @ rot.T + at
-        following = np.roll(p, -1, axis=0)
-        anticlockwise = np.sum(p[:, 0] * following[:, 1] - following[:, 0] * p[:, 1]) > 0
-        for a, b in zip(p, following, strict=True):
-            if abs(a[0] - b[0]) > 1e-4 or abs(a[1] - b[1]) < 1e-3 or a[0] < 1e-3:
+        if leaf["op"] == "circle":
+            middle = float((at + rot @ np.array(leaf["at"])) @ direction)
+            ends += [middle - leaf["r"] - grow, middle + leaf["r"] + grow]
+        else:
+            along = (np.array(leaf["points"]) @ rot.T + at) @ direction
+            ends += [along.min() - grow, along.max() + grow]
+    return (min(ends), max(ends)) if ends else (0.0, 0.0)
+
+
+def _right_of_axis(region: dict) -> dict:
+    """The part of a revolved outline at positive radius."""
+    low, high = _box2(region)
+    if low[0] >= -1e-6:
+        return region
+    right = [[0, low[1] - 1], [max(high[0], 0) + 1, low[1] - 1]]
+    right += [[max(high[0], 0) + 1, high[1] + 1], [0, high[1] + 1]]
+    return {"op": "intersect", "of": [region, _polygon(right)]}
+
+
+def _covers(region: dict, p: np.ndarray) -> bool:
+    """Whether a point is in the material of an outline."""
+    op = region["op"]
+    if op == "circle":
+        return bool(np.linalg.norm(p - region["at"]) <= region["r"])
+    if op == "polygon":
+        return _inside_outline(p, np.array(region["points"]), 0.0)
+    if op == "union":
+        return any(_covers(r, p) for r in region["of"])
+    if op == "intersect":
+        return all(_covers(r, p) for r in region["of"])
+    if op == "cut":
+        first, *tools = region["of"]
+        return _covers(first, p) and not any(_covers(r, p) for r in tools)
+    if op == "offset":
+        return _covers(region["of"], p)
+    places = region["places"] if op == "repeat" else [[*region["at"], region["turn"]]]
+    return any(_covers(region["of"], _turn2(-t) @ (p - [x, y])) for x, y, t in places)
+
+
+def _turned_cylinders(regions: list, frame: Frame3, removing: bool, name: str) -> list:
+    """Surfaces swept by the edges of revolved outlines that run along the axis.
+
+    `regions` are the outlines before they are clipped at the axis: one, or the two halves of
+    a whole turn, where an edge inside the other half is not a surface.
+    """
+    out = []
+    for region in regions:
+        for leaf, rot, at, sign, _ in _outlines(region):
+            if leaf["op"] != "polygon":
                 continue
-            # Material is left of an anticlockwise edge: going up, that is towards the axis.
-            inside_axis = (b[1] > a[1]) == anticlockwise
-            hole = (not inside_axis) != ((sign < 0) != removing)
-            low, high = sorted((a[1], b[1]))
-            out.append(
-                Cylinder(
-                    frame.at / 1000,
-                    frame.rot[:, 2].copy(),
-                    float(a[0]) / 1000,
-                    float(low) / 1000,
-                    float(high) / 1000,
-                    bool(hole),
-                    name,
+            p = np.array(leaf["points"]) @ rot.T + at
+            following = np.roll(p, -1, axis=0)
+            anticlockwise = np.sum(p[:, 0] * following[:, 1] - following[:, 0] * p[:, 1]) > 0
+            for a, b in zip(p, following, strict=True):
+                if abs(a[0] - b[0]) > 1e-4 or abs(a[1] - b[1]) < 1e-3 or a[0] < 1e-3:
+                    continue
+                middle, step = (a + b) / 2, np.array([1e-3, 0])
+                if len(regions) > 1 and all(
+                    any(_covers(r, q) for r in regions) for q in (middle - step, middle + step)
+                ):
+                    continue
+                # Material is left of an anticlockwise edge: going up, that is towards the axis.
+                inside_axis = (b[1] > a[1]) == anticlockwise
+                hole = (not inside_axis) != ((sign < 0) != removing)
+                low, high = sorted((a[1], b[1]))
+                out.append(
+                    Cylinder(
+                        frame.at / 1000,
+                        frame.rot[:, 2].copy(),
+                        float(a[0]) / 1000,
+                        float(low) / 1000,
+                        float(high) / 1000,
+                        bool(hole),
+                        name,
+                    )
                 )
-            )
     return out
 
 
