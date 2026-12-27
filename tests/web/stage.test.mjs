@@ -81,7 +81,7 @@ test("the model is kept clear of a block in a corner only where it would reach i
   assert.equal(diamond.length, 4);
   assert.equal(covers(diamond, key, 800, 600), false);
   // A side that passes through the corner of the block counts, with no point inside it.
-  assert.equal(covers(hull([[20, 300], [400, 590], [400, 300]]), key, 800, 600), true);
+  assert.equal(covers(hull([[10, 440], [160, 590], [160, 440]]), key, 800, 600), true);
 });
 
 test("a key of loads alone is left out, as each arrow has its figure", async () => {
