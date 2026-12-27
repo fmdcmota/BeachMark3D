@@ -542,12 +542,13 @@ export function createApp() {
     return { files, main, params };
   }
 
-  /** What the drawn parts weigh, for those whose design does not say. */
+  /** What the drawn parts measure. The server takes from it what the design does not say: the
+   *  mass, or for a part whose mass is given where that mass sits. */
   function masses() {
     const out = {};
     for (const body of app.state.design.bodies) {
       const whole = meshOf(body) ? solids.get(body.name)?.watertight : body.shape_complete !== false;
-      const measured = body.mass_g == null && whole && app.measure(body.name);
+      const measured = whole && app.measure(body.name);
       if (measured) out[body.name] = measured;
     }
     return out;
