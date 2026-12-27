@@ -2,6 +2,8 @@
 
 **What breaks first?** Give it a mechanism and the job it has to do. It works out the load on every joint through one full cycle, checks each one, and ranks what is likely to fail first, how, when, and what to change.
 
+![A small press in the app: the crank pin glows red, and the list beside it says that it overheats first](docs/images/press.webp)
+
 Beach marks are the rings that a fatigue crack leaves on a broken part.
 
 It reads assemblies written in Partdown, the CAD language behind 3D Builds. That tool tests one part at a time. This one covers what happens between the parts: friction at one joint loads the next, a bush wears out, a motor stalls.
@@ -19,7 +21,17 @@ python -m pip install .
 beachmark ui
 ```
 
-This opens the app in your browser. Try one of the samples, or drop in your own design: you see it move, you say what drives it and what it works against, and the test draws the loads and the likely failures on the parts. Everything runs on your computer, and no file leaves it.
+This opens the app in your browser. Try one of the samples, or drop in your own design. Then:
+
+- **Watch it move**, cut it open, pull it apart, or look through it.
+- **Say what it does:** what drives it, what it works against, and how long it should last. Pins, bores, guides and gears are measured from the parts, and the app asks only for the rest.
+- **Test it.** The parts take the colour of how near they are to failing, the forces move with the mechanism, and the list says what goes first and why.
+- **Play its whole life** to see wear and heat build up until something gives.
+- **Apply a suggested change**, or drag a size, and test again.
+
+Everything runs on your computer, and no file leaves it.
+
+![The geared winch pulled apart and cut open](docs/images/winch.webp)
 
 The same test from the command line:
 
@@ -27,7 +39,7 @@ The same test from the command line:
 beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.toml --html report.html
 ```
 
-The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes about five seconds, and the answer starts like this (shortened):
+The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes a few seconds, and the answer starts like this (shortened):
 
 ```
 Most likely to fail first: bearing surface overheats (crank_pin), after about 7.1 minutes of
@@ -46,13 +58,17 @@ WHAT TO CHANGE
     0.73 to 1.6.
 ```
 
+The app gives figures a little different from these, because it also weighs the parts from their shapes.
+
 The wide ranges are honest. The friction of printed PLA on steel is not known to better than about four times, nor its wear rate to better than about ten. The report says that measuring those two would settle the most.
 
 ## Use your own design
 
+In the app, drop the files on the page. From the command line:
+
 1. **Get the source.** You need the `.asm.txt` file and the `.part.txt` files it uses, in one folder. STEP and STL will not do, because they have no joints.
 2. **Look at what was read:** `beachmark show main.asm.txt`
-3. **Write a load case:** `beachmark init main.asm.txt` makes a draft. Fill in the drive, the loads, how long it should last, and the size of each joint.
+3. **Write a load case:** `beachmark init main.asm.txt` makes a draft with the sizes it could measure. Guesses are marked, and stay out until you agree. Fill in the drive, the loads and how long it should last.
 4. **Run it:** `beachmark run main.asm.txt loadcase.toml --html report.html --json report.json`
 
 The JSON holds the same results, plus a list of changes as parameter, from, to and reason, so a script or an assistant can apply them and run again.

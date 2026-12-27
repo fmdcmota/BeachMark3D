@@ -4,13 +4,14 @@
 
 The smallest release that another developer would find useful: point it at an assembly and a load case, and get a ranked list of failures with its assumptions.
 
-**In:** Partdown 2 and 3 joints, loop closures and gear facts. Plain pins, sliders, ball and roller bearings, spur gears, links, shafts, screws, lead screws, press fits and given cam contacts. Friction that depends on load. Text, JSON and HTML reports.
+**In:** an app that draws the mechanism, moves it, asks for what the design does not say, and shows the likely failures on the parts. Partdown 2 and 3 joints, loop closures and gear facts. Plain pins, sliders, ball and roller bearings, spur gears, links, shafts, screws, lead screws, press fits and given cam contacts. Friction that depends on load. Text, JSON and HTML reports.
 
 **Left out, and why:**
 
 | Left out | Why |
 |---|---|
-| Sizes measured from the solids | Needs a CAD kernel. PartUp has no ready-made download yet |
+| Fillets, shells and lofts in the picture | Need a CAD kernel. They are listed as gaps, and an STL can stand in for the drawing of a part |
+| Wear and backlash that change the motion | The picture of the whole life is an illustration of the median estimate |
 | FEA | 3D Builds already tests single parts. The missing piece is the loads |
 | Impact, backlash and motors that slow under load | The motion is prescribed, so they need a different solver |
 | A cord, belt or chain | Its force stays put while the drum turns. Give the force at the drum's axis and the torque, as in `examples/geared_winch` |
@@ -29,17 +30,18 @@ Ordered so that the riskiest assumption is tested first.
 | 3 | Unlike failures can be ranked together | Ranking and the worked example | The program reproduces [the hand calculation](WORKED_EXAMPLE.md) | **done**, within 0.5%, and 2% for rod fatigue |
 | 4 | The ranking matches reality | The bush wear test in [VALIDATION.md](VALIDATION.md) | Measured wear ratio falls inside the predicted range | not started, needs a printer |
 | 5 | People can fill in the load case | Three people try it on their own design | Each gets a report within ten minutes without help | not started |
-| 6 | Sizes do not have to be typed | Pin and bore sizes read from the solids | The sample runs with no `d` or `length` in the load case | not started |
+| 6 | Sizes do not have to be typed | Pin, bore, guide, gear and link sizes read from the shapes | The sample runs with no `d` or `length` typed | **done** for parts made of extrusions and turned shapes. A pin that is not drawn is a guess to confirm |
+| 7 | The answer can be seen, not just read | The app | A new user opens a design, tests it and applies a change without the manual | built; nobody else has tried it yet |
 
 ## First issues
 
 Each is meant to fit in one sitting.
 
-1. **Read pin and bore sizes from PartUp.** Use its `inspect --cylinders` output near each joint frame to fill `d`, `length` and `clearance`.
-   *Done when* the sample runs with those lines removed, each value is marked as measured, and a joint with two candidate cylinders asks instead of guessing.
+1. **Check the drawn shapes against PartUp.** Build the same parts with both and compare volume, centre and size.
+   *Done when* 100 public parts are compared, and every difference above 1% is explained by a listed gap or fixed.
 2. **Place frames on simple faces and holes.** Resolve `axis(hole, at: face)` and `place(face, at: ...)` where the face belongs to a plain extrude.
    *Done when* the share of resolved joints rises on the public designs and no frame is off by more than 1 µm in a hand-made test part.
-3. **Work out mass from simple extrudes.** Volume, centre and inertia for extruded rectangles, circles, slots and polygons with round holes.
+3. **Weigh the parts on the command line too.** The app takes mass, centre and inertia from the drawn solids. `beachmark run` needs PartUp or typed values. Work them out for plain extrusions and turned shapes in Python.
    *Done when* five shapes match hand results to 0.1%, and any other shape is still reported as missing.
 4. **Export from build123d.** A script that turns a build123d assembly with joints into the neutral JSON.
    *Done when* a slider-crank drawn in build123d gives the same ranking as the sample.

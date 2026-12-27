@@ -31,6 +31,8 @@ Each has an answer that does not come from this program. They run with `pytest`.
 | Crank turning 6 and 72 times for each turn of the motor | 6 and 72 times the ungeared torque | 0.5% | `test_solver.py` |
 | Geared winch | Tooth force, bearing loads, shaft bending and tooth friction by hand | 0.5% to 2% | `test_example_winch.py` |
 | Hinged lid | Hinge loads by moments, drive torque with friction | 0.3% to 2% | `test_example_lid.py` |
+| Shapes of ordinary parts | Volume and size by hand | 0.1% to 1% | `test_shape.py`, `tests/web/solid.test.mjs` |
+| Sizes measured from the samples | The sizes in their hand-written load cases | exact, or a listed reason | `test_measure.py` |
 | The whole sample | [The hand calculation](WORKED_EXAMPLE.md) | 0.5%, and 2% for rod fatigue | `test_worked_example.py` |
 
 ## A cheap test that could prove the ranking wrong

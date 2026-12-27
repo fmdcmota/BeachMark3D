@@ -4,11 +4,11 @@ Claims are tagged: **[C]** checked on 27 December 2026, with a link; **[B]** tak
 
 ## Recommendation
 
-Build it, as a new project. Make it a small Python library and command line tool, Apache-2.0, with numpy as its only dependency. Read joints straight from the Partdown source with our own reader. Take loads, speeds and sizes from one short file that the user writes. Prescribe the motion, solve for the force at every joint, and let friction depend on those forces. Check each interface with closed-form formulas. Turn every result into one number, the **load reserve**: how many times larger the loads could be before that failure happens within the wanted life. Vary the uncertain inputs together and count which failure comes first. Try each suggested change on the whole mechanism before giving it.
+Build it, as a new project. Make it a small Python library with a visual app and a command line, Apache-2.0, with numpy as its only dependency. Read joints straight from the Partdown source with our own reader. Take loads, speeds and sizes from one short file that the user writes. Prescribe the motion, solve for the force at every joint, and let friction depend on those forces. Check each interface with closed-form formulas. Turn every result into one number, the **load reserve**: how many times larger the loads could be before that failure happens within the wanted life. Vary the uncertain inputs together and count which failure comes first. Try each suggested change on the whole mechanism before giving it.
 
 What makes it different is the interaction: friction at one joint raises the load at the next, and the ranking covers every joint, not one part.
 
-**The biggest reason it might fail:** the answer is only as good as the sizes, loads and wear rates people type in. If filling in the load case takes longer than printing the part and trying it, nobody will use it. Measuring pin sizes from the solids is the first thing to add after version 1.
+**The biggest reason it might fail:** the answer is only as good as the sizes, loads and wear rates people type in. If filling in the load case takes longer than printing the part and trying it, nobody will use it. So the tool measures what it can from the shapes of the parts and asks only for the rest. In the sample that settles 24 answers, guesses 13 more, and leaves four to the user: speed, motor torque, load and wanted life. Wear rates are still the weak point, because no drawing holds them.
 
 ## What changed from the starting position
 
@@ -18,7 +18,8 @@ What makes it different is the interaction: friction at one joint raises the loa
 | Parse `.asm` for joints | Parse `.asm` **and** the frames in `.part` | Joints name frames that live in the part files. In 1,766 public parts, 90% of frames are plain coordinates, so no CAD kernel is needed [C, our own count] |
 | Report how often each failure comes first | That, plus the load reserve | When nothing fails, "how often first" has no answer. The reserve still ranks |
 | Sample the uncertain inputs | Also sample how joints share load | Every flat linkage is three times overconstrained once it is drawn in 3D, so some reactions are never unique [J, standard mechanics] |
-| CLI, then a skill | CLI, with JSON that lists changes to make | The JSON already carries what an assistant needs. A skill is a wrapper for later |
+| CLI, then a skill | A local app with a 3D view, and a CLI with JSON that lists changes to make | A ranking is hard to trust until you see where it points. The JSON already carries what an assistant needs, so a skill is a wrapper for later |
+| Measured sizes need a CAD kernel | The shapes are read from the source, and a small solid library in the browser builds them | Of 1,766 public parts, 94% were read in full and none crashed the reader [C, our own count] |
 
 ## The ten decisions
 
@@ -38,9 +39,10 @@ What makes it different is the interaction: friction at one joint raises the loa
 
 ### 2. Input path
 
-**Choice:** our own reader for `.asm` and for the parameters, materials and frames of `.part`. No geometry kernel.
+**Choice:** our own reader for `.asm` and for the parameters, materials, frames and shapes of `.part`. No geometry kernel in Python.
 **Main reason:** the joint graph exists only in the source. STEP drops it [B], and PartUp keeps it internal and exports a still snapshot [C].
-**Partdown 3:** the reader only needs parameters, frames, materials and gears, so features it does not know are skipped. A frame that depends on geometry becomes a named gap that the user can fill.
+**Partdown 3:** the forces need only parameters, frames, materials and gears, so features it does not know are skipped. A frame that depends on geometry becomes a named gap that the user can fill.
+**Shapes:** each part becomes a tree of extrusions, turned shapes, cuts and patterns, which says what is drawn without building it. Pin and bore sizes are read straight from its cylinders. Fillets, shells and other finishing are left out of the picture and listed as gaps. The meaning of some statements was worked out from the PartUp guide and from public designs, and not checked against a kernel [J].
 **Closures:** public designs also write `close x = revolute(...)` and `close x = fixed(...)`, beyond the three in the brief [C].
 **STEP:** not in version 1. It has no joints, so they would be guesses.
 **build123d:** not in version 1, but the way in exists. The tool also reads its own neutral JSON, so an exporter is one short script.
@@ -108,14 +110,17 @@ All inputs are drawn together, so parts that share a material or a friction valu
 
 ### 9. Form
 
-**Choice:** a Python library and command line tool, with text, JSON and one self-contained HTML file.
-**Main reason:** all three come from one dictionary, so they cannot disagree. The JSON lists changes as parameter, from, to and reason, so a CAD assistant can apply them.
-**Strongest alternative:** an MCP server. It suits a tool that keeps state, and this one is a single call.
+**Choice:** one Python library, used in two ways: a visual app that runs on the user's own computer (`beachmark ui`), and a command line that writes text, JSON and one self-contained HTML file.
+**Main reason:** the answer is a place on a moving machine, so it should be shown there. All outputs come from one dictionary, so they cannot disagree. The JSON lists changes as parameter, from, to and reason, so a CAD assistant can apply them.
+**How the app is made:** a small server from Python's standard library, and plain JavaScript modules with [three.js](https://threejs.org) for the view and [Manifold](https://github.com/elalish/manifold) for the solids. Both are kept in the repository, so it installs with `pip`, needs no build step and works offline. It listens only on this computer, refuses requests from other web pages, and keeps nothing: every request carries the design with it.
+**What the picture is:** the shapes, the motion and the forces are worked out. The colours show the calculated reserve of a whole part or joint, spread over its surface near the place that fails. They are not a stress map. Playing the whole life, and a part snapping, are illustrations of the median estimate, and say so.
+**Strongest alternative:** a hosted web page, with Python running in the browser. Nothing to install, but the first visit downloads tens of megabytes. The app keeps no state, so it can move there later.
 **What would change this:** people asking for it inside 3D Builds. Then wrap the same command as a skill.
 
 ### 10. Licensing
 
 **Choice:** Apache-2.0, with numpy (BSD) as the only runtime dependency.
+**Shipped with the app:** three.js (MIT) and Manifold (Apache-2.0), with their licences beside them.
 **What that rules out in the core:** Gmsh, CalculiX, Tamaas and `bpy`. Gmsh 5.0.0 is stated as GPL in its [source](https://gitlab.onelab.info/gmsh/gmsh/-/raw/gmsh_5_0_0/LICENSE.txt) and as AGPL on [PyPI](https://pypi.org/project/gmsh/), so treat it as AGPL until that is settled [C].
 **How to isolate them:** run them as separate programs that the user installs, passing files both ways. Never import them, and never ship them.
 **Partdown:** no Anthropic file, manual text, solver or kernel is included. The reader is new code, but it was **not** written under clean-room rules: part of Anthropic's Partdown manual was read while planning it, beside PartUp's Apache-2.0 reference and public designs. Do not offer it to PartUp. The licence of the language itself is still unknown [B].
@@ -127,6 +132,8 @@ flowchart LR
     ASM[".asm and .part source"] --> READ["partdown<br/>joints, frames, materials"]
     JSON["neutral JSON"] --> MODEL
     READ --> MODEL["model<br/>Mechanism"]
+    READ --> SHAPES["shape trees<br/>and cylinders"] --> MEASURE["measure<br/>drafts the load case"] --> TOML
+    SHAPES --> APP["app<br/>draws, moves, asks, shows"]
     TOML["loadcase.toml"] --> LC["loadcase"] --> MODEL
     PU["PartUp, optional"] -.-> MODEL
     MODEL --> SOLVE["solver<br/>reactions, friction, drive effort"]
@@ -137,11 +144,14 @@ flowchart LR
     RANK --> TRIAL["trial<br/>suggested changes"]
     TRIAL -.->|"solve again"| SOLVE
     TRIAL --> OUT["report<br/>text, JSON, HTML"]
+    OUT --> APP
+    APP -->|"setup, and mass from the drawn solids"| LC
 ```
 
 | Module | Job |
 |---|---|
-| `partdown` | Reads the CAD source into a `Mechanism`. Records what it could not resolve |
+| `partdown` | Reads the CAD source into a `Mechanism`, with a shape tree for each part. Records what it could not resolve |
+| `measure` | Drafts a load case from the shapes. Marks each answer as measured, from the design, or a guess |
 | `loadcase` | Adds what the CAD cannot know. Reports all mistakes at once |
 | `jsonio` | The neutral format, for other CAD tools |
 | `kinematics` | Positions and speeds from the joints, loops and gears |
@@ -151,6 +161,7 @@ flowchart LR
 | `ranking` | Reserve, lead share, influences and the verdict |
 | `trial` | Puts each suggested change into the mechanism and works it out again |
 | `report` | One dictionary, three outputs |
+| `web` | The app: a server for this computer only, the scene to draw, and the page in `web/static` |
 
 ### The model, shortened
 
