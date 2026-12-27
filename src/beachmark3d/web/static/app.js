@@ -31,7 +31,7 @@ function header() {
     <select class="select with-design" style="width:124px" aria-label="Samples"
       data-tip="How often the test is worked out, each time with other values for the uncertain inputs. More samples take longer and give steadier shares.">${DETAIL.map(
         ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
-    <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="Ctrl+Enter">${icon("run")}<span></span></button>`;
+    <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="Ctrl+Enter">${icon("play")}<span></span></button>`;
   const samples = $("select", head);
   samples.addEventListener("change", () => {
     app.state.view.samples = Number(samples.value);
