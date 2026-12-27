@@ -269,6 +269,7 @@ export class Viewer {
     if (o.section) this.#cutAt(o.section);
     for (const entry of this.bodies.values()) this.#capped(entry, Boolean(o.section) && !xray);
     for (const { mark } of this.joints.values()) mark.visible = o.joints;
+    this.#highlight();
     this.#glow();
     if (this.forces) this.forces.visible = o.forces;
     if (this.paths) this.paths.visible = o.paths;
@@ -448,7 +449,7 @@ export class Viewer {
     let most = 0;
     const seek = (rows) => rows.forEach((f) => (most = Math.max(most, Math.hypot(...f))));
     for (const load of loads.applied) if (load.force) seek(load.force);
-    for (const joint of Object.values(loads.joints)) seek(joint.force);
+    for (const joint of Object.values(loads.joints ?? {})) seek(joint.force);
     this.most = most || 1;
     const add = (kind, name, at, force, into, body) => {
       if (!force || !force.some((f) => Math.hypot(...f) > 0.01 * this.most)) return;
@@ -462,13 +463,13 @@ export class Viewer {
       this.arrows.push(entry);
     };
     for (const load of loads.applied) add("load", load.name, load.at, load.force, true, load.body);
-    for (const [name, joint] of Object.entries(loads.joints)) {
+    for (const [name, joint] of Object.entries(loads.joints ?? {})) {
       const track = this.motion?.joints[name];
       if (track) add("joint", name, track.pos, joint.force, false, this.joints.get(name)?.joint.child);
     }
     const drive = this.motion?.drive;
     const kind = this.joints.get(drive?.joint)?.joint.kind;
-    if (drive && kind !== "prismatic") {
+    if (drive && loads.effort && kind !== "prismatic") {
       this.turn = new Turn(FORCE.drive, this.size * 0.11);
       this.turn.userData.most = Math.max(...loads.effort.map(Math.abs), loads.available ?? 0) || 1;
       this.forces.add(this.turn);
@@ -523,8 +524,9 @@ export class Viewer {
       sample(a.force, this.phase, force);
       const size = force.length();
       const share = size / this.most;
-      const length = this.size * 0.3 * share ** 0.75;
-      a.arrow.point(at, force.normalize(), whole ? length : 0, this.size * 0.0042, a.into);
+      const near = this.#nearness();
+      const length = this.size * 0.3 * share ** 0.75 * near;
+      a.arrow.point(at, force.normalize(), whole ? length : 0, this.size * 0.0042 * near, a.into);
       const picked = this.selected && [a.name, a.body].includes(this.selected.name);
       const quiet = this.selected && !picked;
       a.arrow.shaft.material.opacity = a.arrow.tip.material.opacity = quiet ? 0.25 : 0.95;
@@ -538,9 +540,16 @@ export class Viewer {
       const track = this.motion.joints[drive.joint];
       between(track, 0, this.turn);
       sample(track.pos, this.phase, this.turn.position);
+      this.turn.scale.setScalar(this.#nearness());
       this.turn.set(sampleNumber(this.loads.effort, this.phase) / this.turn.userData.most);
       if (!whole) this.turn.visible = false;
     }
+  }
+
+  /** Below 1 when the camera has come closer, so that arrows keep their size on screen. */
+  #nearness() {
+    const now = this.camera.position.distanceTo(this.controls.target);
+    return Math.min(1, Math.max(0.2, now / (this.far || now)));
   }
 
   // ---------------------------------------------------------------- labels on the model
@@ -579,10 +588,12 @@ export class Viewer {
     for (const [name, { material, lines }] of this.bodies) {
       const [picked, near] = [is(this.selected, "body", name), is(this.hovered, "body", name)];
       material.emissive.set(picked ? "#1c5fb8" : near ? "#8fb8e8" : "#000000");
-      material.emissiveIntensity = picked ? 0.5 : near ? 0.12 : 0;
+      // A tint would change what the risk colours say, so there only the edges are lit.
+      const tint = this.options.mode === "solid" ? 1 : 0;
+      material.emissiveIntensity = tint * (picked ? 0.5 : near ? 0.12 : 0);
       if (lines && this.options.mode !== "xray") {
-        lines.material.color.set(picked ? "#9cc8ff" : "#0b0d0f");
-        lines.material.opacity = picked ? 1 : 0.55;
+        lines.material.color.set(picked || near ? "#7db7ff" : "#0b0d0f");
+        lines.material.opacity = picked ? 1 : near ? 0.8 : 0.55;
       }
     }
     for (const [name, { mark, color }] of this.joints) {
@@ -653,7 +664,8 @@ export class Viewer {
   look(name, ease = true) {
     const direction = new T.Vector3(...VIEWS[name]).normalize();
     this.framed = name;
-    this.#fly(this.centre, direction, this.#fitting(direction), ease);
+    this.far = this.#fitting(direction);
+    this.#fly(this.centre, direction, this.far, ease);
   }
 
   /** How far away the whole design just fits, seen along `direction`. */
@@ -790,6 +802,11 @@ export class Viewer {
       this.waiting = false;
       this.#step(now);
       this.controls.update();
+      const near = this.#nearness();
+      if (near !== this.near) {
+        this.near = near;
+        this.#drawForces();
+      }
       this.draw();
     });
   }

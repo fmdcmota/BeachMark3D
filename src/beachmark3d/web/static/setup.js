@@ -954,7 +954,7 @@ export function mount(root, app) {
       const loads = lc().load ?? [];
       let n = loads.length + 1;
       while (loads.some((l) => l.name === `load ${n}`)) n++;
-      setLoads([...loads, { name: `load ${n}`, direction: "against_motion" }]);
+      setLoads([...loads, { name: `load ${n}` }]);
     },
     "remove-load": (el) => {
       ui.custom.clear();

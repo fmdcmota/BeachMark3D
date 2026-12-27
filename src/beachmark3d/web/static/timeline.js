@@ -229,9 +229,11 @@ export function mount(root, app) {
   function drawCycle() {
     const loads = app.state.result?.loads;
     if (!loads) {
-      const text = motion()
-        ? "Run a test to see the drive effort through the cycle."
-        : "Open a mechanism with a drive to see it move.";
+      const text = !motion()
+        ? "Say which joint the motor moves, and how fast, to see it move."
+        : app.state.standIn
+          ? "Shown at a slow stand-in speed until you say how it is driven."
+          : "Run a test to see the drive effort through the cycle.";
       chart.innerHTML = `<p class="tl-empty muted">${text}</p>`;
       return;
     }
@@ -252,7 +254,7 @@ export function mount(root, app) {
     }
     const life = isLife();
     const extra = life ? null : selectedLoad(app.state.result, app.state.selected)?.label;
-    const next = [app.state.result, m, life, extra];
+    const next = [app.state.result, m, life, extra, app.state.standIn];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
       strips = [];

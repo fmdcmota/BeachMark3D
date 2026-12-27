@@ -1,6 +1,6 @@
 // What the app knows, and the calls that change it. The panels only read it and call these.
 
-import { build, fromMesh, ready } from "./solid.js";
+import { build, fromMesh, overlaps, ready } from "./solid.js";
 import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
@@ -43,6 +43,7 @@ export function createApp() {
     state: {
       files: {}, meshes: {}, main: null, params: {}, design: null, loadcase: {}, asks: [], notes: [],
       schema: null, result: null, before: null, selected: null, hovered: null, busy: null,
+      overlaps: [], standIn: false,
       stale: false, error: null, problems: [], view: { samples: 400, tab: "setup" },
     },
     solids,
@@ -146,7 +147,7 @@ export function createApp() {
         files, meshes, main: answer.design.main, params: {}, design: answer.design,
         loadcase: loadcase ?? answer.draft ?? {}, asks: answer.asks ?? [], notes: answer.draft_notes ?? [],
         schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
-        error: null, problems: answer.problems ?? [],
+        error: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
       });
       app.clock.set({ mode: "cycle", t: 0, life: 0, playing: false });
       app.emit("design", { fresh: true });
@@ -336,29 +337,73 @@ export function createApp() {
       if (!changed) await new Promise(requestAnimationFrame); // so that the page stays alive
     }
     app.emit("solids", { changed });
+    fit();
   }
 
-  /** Show the mechanism moving as soon as the drive is known, before any test. */
+  /** Look for parts that run into each other at four moments of the cycle. */
+  const fit = later(() => {
+    const { design, result, stale } = app.state;
+    const motion = (!stale && result?.motion) || design.motion;
+    const parts = design.bodies
+      .filter((body) => body.shape && solids.has(body.name))
+      .map((body) => {
+        const track = motion?.bodies[body.name];
+        const at = (share) => Math.floor(share * track.pos.length);
+        const poses = track
+          ? [0, 0.25, 0.5, 0.75].map((s) => ({ pos: track.pos[at(s)], quat: track.quat[at(s)] }))
+          : [body.placement];
+        return { name: body.name, tree: body.shape, poses };
+      });
+    // Teeth of gears that run together touch by design.
+    const teeth = new Set(design.meshes.map((m) => [m.part_a, m.part_b].sort().join(" ")));
+    const joined = new Set(design.joints.filter((j) => j.kind === "fixed").map((j) => [j.parent, j.child].sort().join(" ")));
+    const skip = (a, b) => [teeth, joined].some((set) => set.has([a, b].sort().join(" ")));
+    let found = [];
+    try {
+      found = overlaps(parts, { skip });
+    } catch {
+      return; // a drawing aid only
+    }
+    app.state.overlaps = found.filter(({ a, b, volume }) => {
+      const least = Math.min(solids.get(a)?.volume ?? 0, solids.get(b)?.volume ?? 0);
+      return volume > Math.max(1, 0.005 * least);
+    });
+    app.emit("overlaps", app.state.overlaps);
+  }, 400);
+
+  /** Show the mechanism moving before any test, at a stand-in speed while there is none. */
   const preview = later(async () => {
-    const { drive } = app.state.loadcase;
-    if (!drive?.joint || !(drive.speed || (drive.sweep && drive.stroke_time))) return;
-    if (app.state.result && !app.state.stale) return;
+    const { drive = {} } = app.state.loadcase;
+    if (!drive.joint || (app.state.result && !app.state.stale)) return;
+    const { joint, speed, sweep, stroke_time } = drive;
+    const known = Boolean(speed || (sweep && stroke_time));
+    const asked = known ? { joint, speed, sweep, stroke_time } : standIn(joint);
+    if (!asked) return;
     const turn = opened;
     try {
-      const { joint, speed, sweep, stroke_time } = drive;
-      const { motion } = await call("move", {
-        ...design(), loadcase: app.state.loadcase, drive: { joint, speed, sweep, stroke_time },
-      });
+      const { motion } = await call("move", { ...design(), loadcase: app.state.loadcase, drive: asked });
       if (turn !== opened) return;
       const first = !app.state.design.motion;
       app.state.design.motion = motion;
+      app.state.standIn = !known;
       app.emit("motion", motion);
       if (first) play();
     } catch (error) {
+      if (turn !== opened || !known) return; // a stand-in need not suit every mechanism
       app.emit("motion", null);
       app.emit("error", error);
     }
   }, 160);
+
+  function standIn(name) {
+    const joint = app.state.design.joints.find((j) => j.name === name);
+    const turns = joint?.kind === "revolute";
+    if (joint?.limit) {
+      const unit = turns ? "deg" : "mm";
+      return { joint: name, sweep: joint.limit.map((x) => `${x} ${unit}`), stroke_time: "2 s" };
+    }
+    return turns ? { joint: name, speed: "20 rpm" } : null;
+  }
 
   return app;
 }

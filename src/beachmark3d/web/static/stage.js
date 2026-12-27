@@ -3,7 +3,8 @@
 import { icon } from "./icons.js";
 import { rampCss, risk, riskLevel } from "./theme.js";
 import { duration } from "./charts.js";
-import { modeName } from "./results.js";
+import { modeName, nice } from "./results.js";
+import { plannedLoads } from "./planned.js";
 import { damageAt } from "./timeline.js";
 import { split } from "./solid.js";
 import { Viewer } from "./viewer.js";
@@ -57,21 +58,35 @@ export function mountStage(root, app, start) {
     start.hidden = true;
     canvas.hidden = tools.hidden = false;
     viewer.setDesign(design, app.solids, { keepView: changed });
-    if (result && changed) {
+    if (result && changed && !app.state.stale) {
       viewer.setMotion(result.motion);
-      viewer.setLoads(app.state.stale ? null : result.loads);
+      viewer.setLoads(result.loads);
+    } else {
+      plan();
     }
     paint();
   });
-  app.on("motion", (motion) => viewer.setMotion(motion));
+  /** Before a test, or after a change, only the loads that the setup states are known. */
+  const plan = () => {
+    const { design, loadcase, result, stale } = app.state;
+    if (!design || (result && !stale)) return;
+    const applied = plannedLoads(design, loadcase, design.motion);
+    viewer.setLoads(applied.length ? { applied } : null);
+  };
+  app.on("loadcase", plan);
+  app.on("motion", (motion) => {
+    viewer.setMotion(motion);
+    plan();
+  });
   app.on("result", (what) => {
     const { result, stale } = app.state;
     if (what?.ran) {
       viewer.setMotion(result.motion);
       viewer.setLoads(result.loads);
       viewer.setOptions({ mode: "risk", joints: false });
+      viewer.fit();
     } else if (!result || stale) {
-      viewer.setLoads(null);
+      plan();
     }
     if (!result) viewer.setOptions({ mode: "solid", joints: true });
     viewer.setTags(result && !stale ? tags(app) : []);
@@ -116,6 +131,19 @@ export function mountStage(root, app, start) {
     app.select(ref);
   });
   viewer.on("hover", (ref) => app.hover(ref));
+
+  const note = document.createElement("div");
+  note.className = "float fitnote";
+  note.hidden = true;
+  note.innerHTML = `<p></p><button class="btn ghost icon" aria-label="Hide this note">${icon("close")}</button>`;
+  note.querySelector("button").addEventListener("click", () => (note.hidden = true));
+  root.append(note);
+  app.on("overlaps", (found) => {
+    note.hidden = !found.length;
+    const pairs = found.slice(0, 3).map(({ a, b }) => `${nice(a)} and ${nice(b)}`);
+    const more = found.length > 3 ? `, and ${found.length - 3} more pairs` : "";
+    note.firstElementChild.textContent = `Parts run into each other: ${pairs.join(", ")}${more}. The test does not look at this.`;
+  });
 
   let shown = null;
   app.on("busy", (text) => toast(root, text));
@@ -283,10 +311,21 @@ function markTags(root, ref, name) {
 
 // ------------------------------------------------------------------ what the damage looks like
 
-/** Breaks the first part to crack or yield once the clock passes its median life. */
+/** Whether a failure parts a link or shaft in two, or its eye. Crushing, wear and bending do not. */
+function snaps(app, row) {
+  const place = app.state.result.places[row.mode];
+  if (!place || !/crack|tear/.test(row.title)) return false;
+  return place.kind === "body" || /\beye\b/.test(row.title);
+}
+
+/** Breaks the first part to snap once the clock passes its median life. */
 function lifeShow(app, viewer, say) {
   let broken = null;
   let said = null;
+  const tell = (row) => {
+    const when = row?.life.median > 0 ? "after" : "on the";
+    say(row ? `${modeName(row)}, ${when} ${duration(row.life.median)}. An illustration from the median estimate.` : null);
+  };
   const crack = (row) => {
     const place = app.state.result.places[row.mode];
     const entry = viewer.bodies.get(place?.body);
@@ -318,15 +357,16 @@ function lifeShow(app, viewer, say) {
         .sort((a, b) => (a.life.median ?? Infinity) - (b.life.median ?? Infinity))[0];
       if ((first?.mode ?? null) !== said) {
         said = first?.mode ?? null;
-        say(first ? `${modeName(first)} after ${duration(first.life.median)}. Illustration, from the median estimate.` : null);
+        tell(first);
       }
       const row = hours == null ? null : app.state.result.report.ranking.find(
-        (r) => ["fatigue", "overload"].includes(r.kind) && damageAt(r, hours) >= 1 && r.fail_share >= 0.5,
+        (r) => snaps(app, r) && damageAt(r, hours) >= 1 && r.fail_share >= 0.5,
       );
       if ((row?.mode ?? null) === broken) return;
       broken = row?.mode ?? null;
       viewer.mend();
       if (!row) return;
+      tell(row);
       try {
         crack(row);
       } catch {
@@ -371,7 +411,6 @@ function toolbar(root, app, viewer) {
     }
     for (const b of top.querySelectorAll("[data-toggle]")) {
       b.setAttribute("aria-pressed", String(Boolean(o[b.dataset.toggle])));
-      if (b.dataset.toggle === "forces") b.hidden = !app.state.result;
     }
     top.querySelector("[data-cut]").hidden = !o.section;
   };

@@ -134,6 +134,7 @@ input[type="range"] { accent-color: var(--accent); }
 .view canvas { position: absolute; inset: 0; display: block; outline: none; touch-action: none; }
 .view .float { position: absolute; display: flex; gap: 6px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid var(--line); backdrop-filter: blur(8px); box-shadow: var(--shadow); }
 .view .top { top: 12px; left: 12px; right: 12px; margin-inline: auto; width: max-content; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; }
+.view .top > * { flex: none; }
 .view .side { right: 12px; bottom: 12px; flex-direction: column; }
 .view .key { left: 12px; bottom: 12px; flex-direction: column; gap: 8px; padding: 9px 11px; min-width: 176px; font-size: 12px; }
 .view .key .scale { height: 8px; border-radius: 2px; }
@@ -151,11 +152,13 @@ input[type="range"] { accent-color: var(--accent); }
 .tag.short:not(.selected, .lit) .what { display: none; }
 .tag.short:is(.selected, .lit) { padding-right: 9px; z-index: 2; }
 .tag.plain { padding: 0 8px; pointer-events: none; }
+[data-theme="light"] .tag.force { filter: brightness(.72); }
 .tag.force { background: transparent; border: 0; box-shadow: none; padding: 0; height: auto; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 0 3px var(--view-b), 0 0 6px var(--view-b); }
 .leader { position: absolute; left: 0; top: 0; height: 1px; transform-origin: 0 0; background: var(--faint); }
 .toast { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); padding: 7px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: var(--shadow); max-width: min(560px, calc(100% - 32px)); }
 .toast.bad { border-color: var(--bad); }
-.stamp { position: absolute; left: 266px; right: 66px; bottom: 14px; width: fit-content; margin-inline: auto; text-align: center; font-size: 12px; color: var(--muted); padding: 4px 10px; border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+.view .fitnote { left: 266px; right: 66px; bottom: 52px; width: fit-content; max-width: 360px; margin-inline: auto; align-items: flex-start; padding: 8px 6px 8px 12px; font-size: 12.5px; border-color: var(--warn); }
+.stamp { position: absolute; left: 280px; right: 66px; bottom: 14px; width: fit-content; margin-inline: auto; text-align: center; font-size: 12px; color: var(--muted); padding: 4px 10px; border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
 
 /* Start screen */
 .start { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 32px 20px; }
@@ -180,6 +183,7 @@ body.dragging::after { content: "Drop your mechanism to open it"; position: fixe
 }
 @media (max-width: 860px) {
   body { overflow: auto; }
+  .head [data-do=left], .head [data-do=right] { display: none; }
   #app:not(.empty) { height: auto; min-height: 100%; grid: "head" 48px "view" 62vh "right" auto "left" auto / minmax(0, 1fr); }
   .left, .right { border: 0; border-top: 1px solid var(--line); }
   .scroll { overflow: visible; }

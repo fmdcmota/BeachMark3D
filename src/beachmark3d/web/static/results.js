@@ -10,6 +10,8 @@ export const nice = (name) => String(name).replace(/_/g, " ");
 
 export function modeName(row) {
   if (row.mode === "drive.stall") return cap(row.title);
+  // A part's own failures already begin with its name.
+  if (row.title.startsWith(`${nice(row.where)} `)) return cap(row.title);
   return `${cap(nice(row.where))}: ${row.title}`;
 }
 
@@ -480,7 +482,10 @@ export function mount(root, app) {
     true,
   );
 
-  app.on("result", draw);
+  app.on("result", (what) => {
+    draw();
+    if (what?.ran) root.firstElementChild.scrollTop = 0;
+  });
   app.on("busy", draw);
   app.on("view", draw);
   app.on("loadcase", draw);

@@ -89,7 +89,7 @@ function start() {
       for (const sample of samples) {
         const card = document.createElement("button");
         card.className = "sample";
-        card.innerHTML = `<div class="shot"><img alt="" src="samples/${sample.id}-${getTheme()}.webp"></div>
+        card.innerHTML = `<div class="shot"><img alt="" src="samples/${sample.id}.webp"></div>
           <div class="text"><h3></h3><p class="muted small"></p></div>`;
         $("h3", card).textContent = sample.title;
         $("p", card).textContent = sample.blurb;
