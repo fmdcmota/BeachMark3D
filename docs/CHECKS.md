@@ -959,6 +959,7 @@ The lower of the two levels applies. With no samples it says "nominal values onl
 `trial.py` puts each suggested size into the mechanism, solves the loads again and runs every check again, all at nominal values.
 
 - A screw diameter is tried at up to three standard sizes from the suggested one upward. Other sizes are tried as suggested, then further the same way, until the reserve reaches 97% of 1.5.
+- No size is offered that nobody would make. A length is at most 4 times the diameter of its joint, a face width 16 modules, a pin no wider than an eye around it, an eye width or edge 4 times its pin, and any other size 4 times, or a quarter of, what it is now. The motor's torque or force has no limit. Where the reserve cannot be reached within the limit, the report says that no size alone is enough and how much would be needed.
 - If that overshoots 1.8, a size nearer the present one is looked for (not for screws).
 - A suggestion is dropped if it does not raise that failure's reserve by a tenth, if it lowers the weakest reserve of all failures by more than 1%, or if it cannot be solved.
 - The result says how far the reserve rose, whether that is enough on its own, and names another failure the change brings below 1.5 (and at least a tenth down).

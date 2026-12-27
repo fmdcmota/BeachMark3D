@@ -255,3 +255,22 @@ def test_a_mesh_beside_the_changed_one_on_the_same_shafts_is_named():
         "mesh_1 is on the same shafts, so its gears need the same distance."
     ]
     assert _same_shafts(mech, ["mesh", "mesh_1"]) == []
+
+
+def test_a_size_nobody_would_make_is_not_offered(sample):
+    # The pin is 5 mm across, so a bush over 4 x 5 = 20 mm long is not offered.
+    (fix,) = trial(sample, "crank_pin.bush_wear", longer(167.0))
+    assert 16 <= fix.to <= 20  # the formula asked for too much; 17 mm already does it
+    fix = Suggestion("crank_pin.length", "increase", 8.0, 167.0, "mm", "lowers the pressure")
+    ctx, ranking = sample
+    mode = next(s.mode for s in ranking.standings if s.mode.id == "crank_pin.bush_wear")
+    # A bush that wears thirty times as fast needs more than 20 mm by the trial too.
+    worn = replace(mode, reserve=mode.reserve / 30)
+    trials = _Trials(ctx, ranking.standings, 72)
+    trials.before[mode.id] = float(worn.reserve[0])
+    trials.with_size = lambda f, size: {mode.id: replace(worn, reserve=worn.reserve * size / 8)}
+    told = trials.of(worn, fix)
+    assert (told.now, told.to, told.unit) == (None, None, "")
+    assert told.why.startswith(
+        "no size alone is enough (about 167 mm would be needed, more than the 20 mm"
+    )

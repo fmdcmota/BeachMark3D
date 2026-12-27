@@ -26,6 +26,8 @@ HELPED = 3  # failures to give changes for
 GOAL = 1.5  # reserve a change should reach
 NEAR = 0.97 * GOAL  # sizes are rounded, so a little less will do
 MOVES = ("teeth_a", "teeth_b", "module", "pressure_angle")  # gear sizes that change the motion
+FURTHEST = 4  # times a size may grow or shrink, or a length may be of its diameter
+TOO_FAR = "no size alone is enough"
 
 
 def _changed(mech: Mechanism, parameter: str, unit: str, size: float) -> Mechanism | None:
@@ -40,6 +42,43 @@ def _changed(mech: Mechanism, parameter: str, unit: str, size: float) -> Mechani
             item = replace(items[where], dims={**items[where].dims, name: value})
             return replace(mech, **{group: {**items, where: item}})
     return None
+
+
+def _limit(mech: Mechanism, fix: Suggestion) -> float:
+    """The furthest size, in the unit of the suggestion, that is still worth offering."""
+    where, _, name = fix.parameter.rpartition(".")
+    if where == "drive" or fix.now == 0:
+        return np.inf if fix.to > fix.now else 0.0  # a motor may well be far stronger
+    if fix.to < fix.now:
+        return fix.now / FURTHEST
+
+    def size(item, key):  # in mm, as suggested lengths are
+        return item.dims[key].nominal * 1000 if item and key in item.dims else None
+
+    joint = mech.interfaces.get(where)
+    member = mech.members.get(where)
+    if name == "length" and size(joint, "d"):
+        return max(fix.now, FURTHEST * size(joint, "d"))
+    if name == "face_width" and size(mech.gears.get(where), "module"):
+        return 16 * size(mech.gears[where], "module")  # where the tooth formulas stop
+    if name == "d" and joint:  # a pin stays inside the eyes that are around it
+        eyes = [size(m, "eye_width") for m in mech.members.values() if where in (m.start, m.end)]
+        return min([FURTHEST * fix.now, *(e for e in eyes if e)])
+    if name in ("eye_width", "edge") and member:
+        pins = [size(mech.interfaces.get(end), "d") for end in (member.start, member.end)]
+        return FURTHEST * max([fix.now, *(d for d in pins if d)])
+    return FURTHEST * fix.now
+
+
+def _too_far(fix: Suggestion, limit: float) -> Suggestion:
+    """What is said instead of a size that nobody would make."""
+    unit = f" {fix.unit}" if fix.unit else ""
+    side = "more" if fix.to > fix.now else "less"
+    why = (
+        f"{TOO_FAR} (about {fix.to:.3g}{unit} would be needed, {side} than the {limit:.3g}{unit} "
+        "that is sensible here). Change the material or the design, or ask for less load or life"
+    )
+    return replace(fix, now=None, to=None, unit="", why=why)
 
 
 def with_lead(mech: Mechanism, where: str, factor: float) -> tuple[Mechanism, float]:
@@ -209,19 +248,29 @@ class _Trials:
         where, _, name = fix.parameter.rpartition(".")
         item = self.ctx.mech.interfaces.get(where)
         standard = item and item.kind == "screw" and name == "d"
+        limit = _limit(self.ctx.mech, fix)
+        up = fix.to > fix.now
+        beyond = fix.to > limit if up else fix.to < limit
         if standard:
-            sizes = [s for s in COARSE if s >= fix.to - 1e-9][:3]
+            sizes = [s for s in COARSE if fix.to - 1e-9 <= s <= limit][:3]
+            if beyond:
+                sizes = [s for s in COARSE if fix.now < s <= limit][-1:]
         else:  # what was suggested, then further the same way
             sizes = [fix.to]
             if fix.now > 0:
                 sizes += [_away(fix.now * (fix.to / fix.now) ** p, fix.now) for p in (1.4, 2.2)]
+        if not standard:
+            clip = min if up else max
+            sizes = list(dict.fromkeys(clip(s, limit) for s in sizes))
         best = None
         for size in sizes:
             best = self._better(best, mode, fix, size)
             if best and best[0] >= NEAR:
                 break
         # The formula ignores what else the size changes, so it can go too far.
-        if best and best[0] > 1.2 * GOAL and not standard and fix.now > 0:
+        # So can the limit, where the formula asked for more than that.
+        far_off = best and (best[0] > 1.2 * GOAL or (beyond and best[0] >= NEAR))
+        if far_off and not standard and fix.now > 0:
             near, far = fix.now, best[1]
             for _ in range(3):
                 size = _away((near * far) ** 0.5, fix.now)
@@ -230,6 +279,8 @@ class _Trials:
                     best, far = tried, size
                 else:
                     near = size
+        if beyond and (best is None or best[0] < NEAR):
+            return _too_far(fix, limit)
         if best is None:
             return None
         got, size, after = best
@@ -274,4 +325,6 @@ def try_changes(ctx: Context, standings: list[Standing], steps: int) -> None:
             mode.fixes = []
         tried = [trials.of(mode, fix) for fix in mode.fixes]
         mode.fixes = [fix for fix in tried if fix]
+        if any(fix.to is not None for fix in mode.fixes):  # another size does it
+            mode.fixes = [fix for fix in mode.fixes if not fix.why.startswith(TOO_FAR)]
         helped += bool(mode.fixes)
