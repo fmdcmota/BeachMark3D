@@ -1,7 +1,8 @@
 """Where a part's shape tree is solid, worked out without a geometry kernel.
 
-Lengths are mm, in the part's own axes. Meshes and lofts are not evaluated: a point inside
-the box round one is unknown, and an answer that would depend on it is None.
+Lengths are mm, in the part's own axes. Meshes and lofts are not evaluated, but for a plain
+cone such as a countersink: a point inside the box round one is unknown, and an answer that
+would depend on it is None.
 
 Inside this module a solid is a pair of flags for each point: surely in it, and possibly in it.
 """
@@ -103,6 +104,46 @@ def feature_boxes(node: dict) -> list[np.ndarray]:
                       for z in (low[2], high[2])])]  # fmt: skip
 
 
+def round_taper(node: dict):
+    """(frame, height, ring, centre, growth) of a loft from one ring of points to a ring of
+    another size straight above it, as a countersink is drawn; None for any other loft.
+
+    Such a loft is a cone: at the share s of its height the ring is 1 + s * growth times the
+    first one about its centre.
+    """
+    sections = node.get("sections", [])
+    if len(sections) != 2 or node.get("closed"):
+        return None
+    if any(len(s["loops"]) != 1 for s in sections):
+        return None
+    first, last = (np.array(s["frame"], float).reshape(3, 4) for s in sections)
+    a, b = (np.array(s["loops"][0], float) for s in sections)
+    step = (last[:, 3] - first[:, 3]) @ first[:, :3]
+    if a.shape != b.shape or not np.allclose(first[:, :3], last[:, :3], atol=1e-6):
+        return None
+    if np.abs(step[:2]).max() > 1e-4 or abs(step[2]) < 1e-6:
+        return None
+    centre = a.mean(axis=0)
+    radius = np.linalg.norm(a - centre, axis=1)
+    # A square's corners lie on a circle too, so a circle also needs many points.
+    if len(a) < 12 or np.ptp(radius) > 1e-3 or radius.min() < 1e-6:
+        return None
+    scale = float(np.linalg.norm(b - b.mean(axis=0), axis=1).mean() / radius.mean())
+    if not np.allclose(b - centre, scale * (a - centre), atol=1e-3):
+        return None
+    return sections[0]["frame"], float(step[2]), a, centre, scale - 1
+
+
+def _cone(taper: tuple, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    frame, height, ring, centre, growth = taper
+    p = _local(frame, points)
+    share = p[:, 2] / height
+    scale = 1 + growth * share
+    hit = (share >= 0) & (share <= 1) & (scale > 1e-9)
+    hit[hit] = _in_polygon(ring, centre + (p[hit, :2] - centre) / scale[hit, None])
+    return hit, hit
+
+
 def _placed(frame: list, points: np.ndarray) -> np.ndarray:
     m = np.array(frame, float).reshape(3, 4)
     return points @ m[:, :3].T + m[:, 3]
@@ -134,6 +175,8 @@ def _solid(node: dict, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         normal, offset = normal / size, node.get("offset", 0) / size
         flipped = points - 2 * np.outer(points @ normal - offset, normal)
         return _solid(node["of"], flipped)
+    if op == "loft" and (taper := round_taper(node)):
+        return _cone(taper, points)
     none = np.zeros(len(points), bool)
     if op not in ("loft", "mesh"):
         return none, ~none

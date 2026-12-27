@@ -595,6 +595,16 @@ def test_net_width_at_a_cross_hole(tmp_path, extra, width, source):
         ("oil = hole(p.front, at: [0, 4], d: 3)", 14.825, "guess", 6.9, "measured"),
         # A 1 mm one 1.5 mm from the centre is found too: 6.2 + 13.8 x 7 / 8.
         ("oil = hole(p.front, at: [1.5, 4], d: 1)", 18.275, "guess", 6.9, "measured"),
+        # A countersink to 10 mm, 1.9 deep: 20 - 1.9 x 1.9 / 8 and 6.9 - 1.9 x 1.9 / 2 / 8.
+        (
+            "c = hole(p.top, at: [0, 0], d: 6.2, countersink_d: 10)",
+            19.55, "guess", 6.67, "guess",
+        ),
+        # The same at both ends, drawn as one step with two places.
+        (
+            "c = hole(p.top, at: [[0, 0], [100, 0]], d: 6.2, countersink_d: 10)",
+            19.55, "guess", 6.67, "guess",
+        ),
         # A 4 mm hole through the thickness beside the bore.
         ("h = hole(p.top, at: [100, 6.5], d: 4)", 16, "measured", 6.9, "measured"),
     ],
@@ -607,6 +617,30 @@ def test_eye_of_the_finished_solid(tmp_path, extra, width, width_from, edge, edg
     assert units.parse(part["edge"], units.LENGTH).si * 1000 == pytest.approx(edge, abs=0.03)
     assert note(draft, "part.arm.eye_width") == width_from
     assert note(draft, "part.arm.edge") == edge_from
+
+
+def test_holes_drawn_at_several_places_leave_a_link(tmp_path):
+    # Two 8 mm holes in the bar leave 20 - 8 = 12 mm of it.
+    light = "h = hole(p.top, at: [[30, 0], [70, 0]], d: 8)"
+    parts = {"base": rod(), "arm": bar(light), "out": rod()}
+    part = suggest(design(tmp_path, parts, LINK)).loadcase["part"]["arm"]
+    assert (part["width"], part["eye_width"]) == ("12 mm", "20 mm")
+
+
+def test_a_countersunk_bore_is_measured_below_its_countersink(tmp_path):
+    sunk = "c = hole(p.top, at: [0, 0], d: 6.2, countersink_d: 10)"
+    draft = suggest(design(tmp_path, {"base": rod(), "arm": bar(sunk), "out": rod()}, LINK))
+    length = units.parse(draft.loadcase["joint"]["a"]["length"], units.LENGTH).si * 1000
+    assert length == pytest.approx(8 - 1.9, abs=0.03)
+    assert note(draft, "joint.a.length") == "measured"
+
+
+def test_a_tapered_square_pocket_is_not_a_round_hole(tmp_path):
+    pocket = (
+        "sketch q on xy(8) { r = rect(4, 4, center: [50, 0]) }\nk = cut(q, depth: 4, draft: 10)"
+    )
+    draft = suggest(design(tmp_path, {"base": rod(), "arm": bar(pocket), "out": rod()}, LINK))
+    assert "part" not in draft.loadcase
 
 
 def test_an_eye_that_cannot_be_checked_is_a_guess(tmp_path, monkeypatch):

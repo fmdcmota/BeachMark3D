@@ -25,6 +25,7 @@ from .partdown.inside import (
     inside,
     places,
     region_inside,
+    round_taper,
     stretches,
 )
 
@@ -938,7 +939,14 @@ def _is_round(node: dict) -> bool:
         return _is_round(node["of"])
     if op in ("union", "cut"):
         return all(map(_is_round, node["of"]))
-    return op == "extrude" and node["region"].get("op") == "circle"
+    if op == "loft":
+        return round_taper(node) is not None  # a countersink
+    if op != "extrude":
+        return False
+    region = node["region"]
+    while region.get("op") in ("place", "repeat"):  # one hole drawn at several places
+        region = region["of"]
+    return region.get("op") == "circle"
 
 
 def _solid(node: dict, frame: Frame):
