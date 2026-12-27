@@ -128,6 +128,8 @@ export function mountStage({ strip, view: root, status }, app, start) {
       viewer.setOptions({ mode: "risk", joints: false });
       viewer.fit();
     } else if (!result || stale) {
+      // The parts may have been read again since the test, so they move as they are now.
+      if (stale && app.state.design?.motion) viewer.setMotion(app.state.design.motion);
       plan();
     }
     if ((!result || stale) && viewer.options.mode === "risk") viewer.setOptions({ mode: "solid", joints: true });
@@ -142,7 +144,9 @@ export function mountStage({ strip, view: root, status }, app, start) {
     markTags(root, viewer, ref, "selected");
     outline();
     const [shown] = outlined(app.state.design, app.state.result, ref);
-    if (place && shown) viewer.focus(shown.kind === "body" || app.state.design.joints.some((j) => j.name === shown.name) ? shown : { name: place.body });
+    if (!place || !shown) return;
+    const drawn = shown.kind === "body" || app.state.design.joints.some((j) => j.name === shown.name);
+    viewer.focus(drawn ? shown : { kind: "body", name: place.body });
   });
   app.on("hover", (ref) => {
     markTags(root, viewer, ref, "lit");

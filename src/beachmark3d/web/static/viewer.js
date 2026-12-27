@@ -108,6 +108,7 @@ export class Viewer {
     this.handlers = {};
     this.#listen();
     this.setTheme();
+    this.canvas.addEventListener("webglcontextrestored", () => this.#restore());
     new ResizeObserver(() => this.#resize()).observe(root);
     this.#resize();
   }
@@ -144,6 +145,20 @@ export class Viewer {
     fill.target = this.camera;
     this.camera.add(fill);
     this.scene.add(this.camera, this.key, this.key.target);
+  }
+
+  /** After the graphics context was lost, what was drawn into textures is gone: draw it again. */
+  #restore() {
+    this.studio.dispose();
+    this.studio = makeStudio(this.renderer);
+    this.scene.environment = this.studio;
+    for (const { material } of this.bodies.values()) {
+      if (!material.envMap) continue;
+      material.envMap = this.studio;
+      material.needsUpdate = true;
+    }
+    this.stale = true;
+    this.invalidate();
   }
 
   /** Force arrows and the torque arc are solids of their own, drawn over the model. */
@@ -928,14 +943,18 @@ export class Viewer {
     if (this.options.joints) this.#paintJoints();
   }
 
+  /** Whether a joint is in the half that a section takes away, where it is not shown. */
+  #cutAway(point) {
+    return Boolean(this.options.section) && this.clip.distanceToPoint(point) < -this.size * 0.01;
+  }
+
   #paintJoints() {
     const { pen, colours, stage } = this;
     const { ctx } = pen;
     const is = (ref, name) => ref?.kind === "joint" && ref.name === name;
     const point = new T.Vector3();
     for (const [name, { mark, symbol }] of this.joints) {
-      // A joint in the half that a section takes away is not shown.
-      if (this.options.section && this.clip.distanceToPoint(mark.position) < -this.size * 0.01) continue;
+      if (this.#cutAway(mark.position)) continue;
       const [picked, near] = [this.selected.some((ref) => is(ref, name)), is(this.hovered, name)];
       const width = picked ? 2.2 : near ? 1.6 : 0.9;
       pen.ink = picked ? colours.accent : stage.ink;
@@ -1019,7 +1038,7 @@ export class Viewer {
       if (this.options.joints) {
         let [best, found] = [12, null]; // px
         for (const [name, { mark }] of this.joints) {
-          const spot = this.#onScreen(mark.position);
+          const spot = this.#cutAway(mark.position) ? null : this.#onScreen(mark.position);
           const off = spot ? Math.hypot(spot[0] - (event.clientX - box.left), spot[1] - (event.clientY - box.top)) : best;
           if (off < best) [best, found] = [off, name];
         }
@@ -1120,8 +1139,9 @@ export class Viewer {
 
   /** Bring a part or joint into sight. A view that shows it already is left alone. */
   focus(ref) {
-    const entry = this.bodies.get(ref.name) ?? this.joints.get(ref.name);
-    if (!entry) return;
+    // A part and a joint may have one name, and a part may have no shape to look at.
+    const entry = ref.kind === "body" ? this.bodies.get(ref.name) : this.joints.get(ref.name);
+    if (!entry || (ref.kind === "body" && !entry.mesh)) return;
     const centre = new T.Vector3();
     let radius = this.size * 0.26;
     if (entry.mesh) {
