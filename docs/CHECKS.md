@@ -51,7 +51,7 @@ life    = 0 if amp + mean >= Su           breaks at once
 
 There is no endurance limit: the Basquin line carries on falling. This is cautious for steel. Source not read, standard textbook form.
 
-**Stress cycles.** One cycle of a mechanism can hold several stress cycles, for instance many turns of a fast shaft. Wanted stress cycles = wanted mechanism cycles x stress cycles per mechanism cycle, and the life is divided by the same number. A stress cycle is counted each time the history goes from the bottom quarter of its range to the top quarter, with at least 1. Each counted cycle is given the full range. Swings that do not reach both quarters are left out, although one can be nearly three quarters of the range.
+**Stress cycles.** One cycle of a mechanism can hold several stress cycles, for instance many turns of a fast shaft. Wanted stress cycles = wanted mechanism cycles x stress cycles per mechanism cycle, and the life is divided by the same number. The swings in the history are paired off by rainflow counting. A swing over the whole range counts as one cycle. A smaller one counts as its share of the harm, (e / e_full)^m with e = amplitude / (1 - mean / Su) and m the Basquin slope. There is at least 1.
 
 **Heat over time.** A heat check finds the final temperature rise, or PV value, and the share of it that is allowed. It climbs as `1 - exp(-3 t / 600 s)`: a time constant of 200 s, and 95% of the final rise after 600 s. The same time is used for every joint and gear. It is judgement.
 

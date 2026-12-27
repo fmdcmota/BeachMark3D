@@ -321,7 +321,8 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
     surface, finish_notes = _surface(ctx, member, material, ultimate, keys)
     low, high = sigma.min(axis=1), sigma.max(axis=1)  # (n, k, p)
     weak = np.where(high > 0, factor[:, None, None], 1.0)
-    count = stress_cycles(np.moveaxis(sigma, 1, 0))  # (n, k, p)
+    history = np.moveaxis(sigma, 1, 0)  # (T, n, k, p)
+    count = stress_cycles(history, slope, ultimate[:, None, None] * weak)  # (n, k, p)
     reserve, life = goodman(
         low,
         high,
@@ -557,7 +558,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
     for d, history, side in _eye_loads(ctx, member, loads, keys):
         per_newton = kt / (np.maximum(width - d, 1e-9) * t)
         low, high = history.min(axis=1) * per_newton, history.max(axis=1) * per_newton
-        count = stress_cycles(history.T)
+        count = stress_cycles((history * per_newton[:, None]).T, slope, ultimate * factor)
         reserve, life = goodman(
             low, high, fatigue * factor, slope, ultimate * factor, ctx.cycles_wanted * count
         )
@@ -727,9 +728,14 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     bend = np.moveaxis(sigma, 1, 0)  # (T, n, k, p)
     twist = np.moveaxis(tau, 1, 0)[..., None]
     swing_bend, swing_twist = np.ptp(bend, axis=0), np.sqrt(3) * np.ptp(twist, axis=0)
+    strong = (ultimate * factor)[:, None, None]
     count = np.maximum(
-        np.where(swing_bend >= swing_twist / 2, stress_cycles(bend), 1),
-        np.where(swing_twist >= swing_bend / 2, stress_cycles(twist), 1),
+        np.where(swing_bend >= swing_twist / 2, stress_cycles(bend, slope, strong), 1),
+        np.where(
+            swing_twist >= swing_bend / 2,
+            stress_cycles(twist, slope, strong / np.sqrt(3)),
+            1,
+        ),
     )
     count = np.maximum(count, turns)  # (n, k, p)
     reserve, life = goodman(

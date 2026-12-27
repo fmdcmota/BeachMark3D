@@ -256,7 +256,7 @@ def screw_fatigue(ctx: Context, item: Interface):
     def fatigued(tension):
         """Reserve, life in mechanism cycles and alternating stress, for this tension."""
         # One mechanism cycle can hold many load peaks.
-        per_cycle = stress_cycles(tension.T)
+        per_cycle = stress_cycles((tension / at[:, None]).T, slope, ultimate, steady)
         wanted = ctx.cycles_wanted * per_cycle
         mean = (tension.max(axis=-1) + tension.min(axis=-1)) / 2 / at
         amp = (tension.max(axis=-1) - tension.min(axis=-1)) / 2 / at * kf

@@ -33,7 +33,25 @@ def test_stress_cycles_in_one_cycle_of_the_mechanism():
         ],
         axis=1,
     )
-    assert stress_cycles(history).tolist() == [1, 20, 5, 1, 1]
+    # A ripple of a tenth of the range does next to no harm.
+    assert stress_cycles(history, 8.0).tolist() == pytest.approx([1, 20, 5, 1, 1], rel=1e-3)
+
+
+def test_smaller_swings_count_by_their_own_size():
+    # One swing from 0 to 1 and nine to 0.74, on the slope of PLA: 1 + 9 x 0.74^4.4 = 3.39
+    one = [0.0, 1.0]
+    history = np.array(one + [0.0, 0.74] * 9)[:, None]
+    assert stress_cycles(history, 4.4)[0] == pytest.approx(1 + 9 * 0.74**4.4)
+    # With a strength of 5 the mean of each swing counts too: amplitude / (1 - mean / 5)
+    share = (0.74 / (1 - 0.37 / 5)) / (1 / (1 - 0.5 / 5))
+    assert stress_cycles(history, 4.4, 5.0)[0] == pytest.approx(1 + 9 * share**4.4)
+    # A turn back made in many small steps is still seen.
+    slow = np.concatenate([np.linspace(0, 1, 50), np.linspace(1, 0.4, 50)])
+    slow = np.concatenate([slow, np.linspace(0.4, 1, 50), np.linspace(1, 0, 50)])[:, None]
+    assert stress_cycles(slow, 4.0)[0] == pytest.approx(1 + 0.6**4)
+    # A small swing on the way up a large one is its own cycle: 1 + (0.5)^4
+    nested = np.array([0.0, 0.8, 0.3, 1.0])[:, None]
+    assert stress_cycles(nested, 4.0)[0] == pytest.approx(1 + 0.5**4)
 
 
 def test_a_short_run_can_end_before_it_gets_hot():

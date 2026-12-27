@@ -279,9 +279,10 @@ def pin_fatigue(ctx: Context, item) -> Mode:
     scale = (32 * arm / (np.pi * d**3))[:, None]
     # a point sees as many stress cycles as its stress swings, and at least one per turn
     turns = max(1.0, np.abs(ctx.motion.spin[item.joint]).mean() * ctx.motion.period / (2 * np.pi))
-    count = np.maximum(stress_cycles(np.moveaxis(along, 1, 0)), turns)  # (n, 36)
-    wanted = ctx.cycles_wanted * count
     strength = [ctx.prop(pin, n)[:, None] for n in ("fatigue_1e6", "fatigue_slope", "ultimate")]
+    swings = stress_cycles(np.moveaxis(along * scale[:, None], 1, 0), *strength[1:])
+    count = np.maximum(swings, turns)  # (n, 36)
+    wanted = ctx.cycles_wanted * count
     reserve, life = goodman(along.min(axis=1) * scale, along.max(axis=1) * scale, *strength, wanted)
     reserve, life = reserve.min(axis=1), (life / count).min(axis=1)
     amplitude = (np.ptp(along[0], axis=0) / 2).max() * scale[0, 0]

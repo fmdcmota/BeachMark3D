@@ -183,21 +183,87 @@ def goodman(
     return reserve, np.where(amp + mean >= ultimate, 0.0, life)
 
 
-def stress_cycles(history: np.ndarray) -> np.ndarray:
-    """Stress cycles in one cycle of the mechanism, at least 1. Time runs along axis 0.
+def stress_cycles(history: np.ndarray, slope, ultimate=np.inf, offset=0.0) -> np.ndarray:
+    """Stress cycles in one cycle of the mechanism, as a number of full ones, at least 1.
 
-    A mechanism's cycle can hold many turns of a fast shaft, and so many stress cycles.
-    Each swing from the bottom quarter of the range to the top quarter counts as one full
-    cycle, which is cautious. Swings that miss either are left out. They can be up to three
-    quarters of the range, but at that size a cycle does under a third of the harm.
+    Time runs along axis 0 of `history`, and the history repeats. The other arguments
+    broadcast to the rest of its shape. The cycles are those of rainflow counting. A full
+    one swings over the whole range; a smaller one counts as the share of its harm, on a
+    Basquin line of this `slope` with the Goodman mean-stress correction, where the mean
+    is that of `history` plus `offset`.
     """
-    low, high = history.min(axis=0), history.max(axis=0)
-    place = (2 * history - low - high) / np.maximum(high - low, 1e-30)
-    side = np.where(place > 0.5, 1, np.where(place < -0.5, -1, 0))
-    # Carry the last side reached through the middle, twice round because time is a loop.
-    side = np.concatenate([side, side])
-    last = np.maximum.accumulate(
-        np.where(side != 0, np.arange(len(side)).reshape(-1, *[1] * (side.ndim - 1)), 0), axis=0
+    shape = history.shape[1:]
+    x = np.reshape(history, (len(history), -1))
+    slope, ultimate, offset = (np.broadcast_to(a, shape).ravel() for a in (slope, ultimate, offset))
+    low, high = x.min(axis=0), x.max(axis=0)
+
+    def size(a, b, at):
+        """Amplitude of a swing from `a` to `b` that does the harm with no mean stress."""
+        mean = np.maximum(offset[at] + (a + b) / 2, 0.0)
+        return np.abs(a - b) / np.maximum(1 - mean / ultimate[at], 0.05)
+
+    # Each history is read from its highest point round to it again, so that all cycles close.
+    order = (x.argmax(axis=0) + np.arange(len(x) + 1)[:, None]) % len(x)
+    x = np.take_along_axis(x, order, axis=0)
+    # Most fall to their lowest point and rise again, which is one cycle and needs no
+    # counting. A turn back of under a tenth of the range does no harm that would show.
+    falling = np.arange(len(x))[:, None] <= x.argmin(axis=0)
+    back = np.where(
+        falling,
+        x - np.minimum.accumulate(x, axis=0),
+        np.maximum.accumulate(np.where(falling, -np.inf, x), axis=0) - x,
     )
-    side = np.take_along_axis(side, last, axis=0)[len(history) - 1 :]
-    return np.maximum((np.diff(side, axis=0) > 0).sum(axis=0), 1)
+    several = back.max(axis=0) > 0.1 * (high - low)
+    out = np.ones(x.shape[1])
+    if not several.any():
+        return out.reshape(shape)
+    x, low, high = x[:, several], low[several], high[several]
+    slope, ultimate, offset = slope[several], ultimate[several], offset[several]
+    every = np.arange(x.shape[1])
+    full = np.maximum(size(high, low, every), 1e-30)
+    count = np.zeros(x.shape[1])
+    x = _turning_points(x)
+    stack = np.zeros_like(x)  # the turning points not yet paired off
+    held = np.zeros(x.shape[1], int)
+    tie = 1e-9 * (high - low)
+    for value in x:
+        # A point that carries on the same way replaces the last one.
+        last = stack[np.maximum(held - 1, 0), every]
+        before = stack[np.maximum(held - 2, 0), every]
+        onward = (held >= 2) & ((last - before) * (value - last) >= 0)
+        held = np.where(onward | ((held == 1) & (value == last)), held, held + 1)
+        stack[held - 1, every] = value
+        at = every[held >= 4]
+        while len(at):
+            a, b, c, d = (stack[held[at] - k, at] for k in (4, 3, 2, 1))
+            inner = np.abs(c - b) - tie[at]
+            closed = (inner <= np.abs(d - c)) & (inner <= np.abs(b - a))
+            at, b, c, d = at[closed], b[closed], c[closed], d[closed]
+            count[at] += (size(b, c, at) / full[at]) ** slope[at]
+            stack[held[at] - 3, at] = d
+            held[at] -= 2
+            at = at[held[at] >= 4]
+    for i in range(int(held.max()) - 1):  # what is left counts as half cycles
+        at = every[held > i + 1]
+        count[at] += (size(stack[i, at], stack[i + 1, at], at) / full[at]) ** slope[at] / 2
+    out[several] = np.maximum(count, 1.0)
+    return out.reshape(shape)
+
+
+def _turning_points(x: np.ndarray) -> np.ndarray:
+    """Each column of `x` cut down to its ends and the points where it turns back.
+
+    Shorter columns are filled out with their last value. The count needs only these, and
+    there are far fewer of them than steps.
+    """
+    step = np.sign(np.diff(x, axis=0))
+    rows = np.arange(len(step))[:, None]
+    # The way it was last going, through any level stretches.
+    moved = np.maximum.accumulate(np.where(step != 0, rows, 0), axis=0)
+    going = np.take_along_axis(step, moved, axis=0)
+    keep = np.ones(x.shape, bool)
+    keep[1:-1] = (step[1:] != 0) & (step[1:] != going[:-1])
+    kept = keep.sum(axis=0)
+    order = np.argsort(~keep, axis=0, kind="stable")[: kept.max()]
+    short = np.arange(len(order))[:, None] >= kept
+    return np.where(short, x[-1], np.take_along_axis(x, order, axis=0))
