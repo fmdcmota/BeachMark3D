@@ -237,11 +237,11 @@ def test_press_fit_shaft_yields_before_the_hub():
     size = dict(d=0.010, hub_od=0.020, length=0.015, interference=0.2e-3)
     item = iface("press_fit", {"shaft": "pla", "hub": "steel"}, **size)
     ctx = ctx_for(item, [0, 0, 0, 0, 0, 1], library=lib)
-    # s = 5/3; p = 0.2 / (10 x ((5/3 + 0.29)/205000 + 0.64/2300)) = 69.5 MPa, and across its
-    # layers the shaft takes 0.5 x 51 MPa.
+    # s = 5/3; p = 0.2 / (10 x ((5/3 + 0.29)/205000 + 0.64/2300)) = 69.5 MPa. The printed
+    # shaft is only squeezed, so its layers do not matter: it takes 51 MPa.
     mode = press_shaft(ctx, item)
     assert mode.figures["pressure"][0] == pytest.approx(69.5e6, rel=1e-3)
-    assert mode.reserve[0] == pytest.approx(0.5 * 51 / 69.5, rel=1e-3)
+    assert mode.reserve[0] == pytest.approx(51 / 69.5, rel=1e-3)
     assert mode.part == "shaft" and mode.id == "j.shaft_yield"
     # A shaft material with no yield strength is not a pass.
     del lib.materials["pla"].props["yield_strength"]

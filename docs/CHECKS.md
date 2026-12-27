@@ -567,10 +567,10 @@ Uses the pressure as assembled, without relaxation. A printed hub is taken at it
 ### Shaft yields
 
 ```
-reserve = Sy(shaft) * layer factor / p
+reserve = Sy(shaft) / p
 ```
 
-A solid shaft is squeezed by p from all sides, so its von Mises stress is p. The layer factor is as for the hub. Without the yield strength of the shaft it is not assessed. Once the shaft yields, the pressure and the grip are less than the formula says.
+A solid shaft is squeezed by p from all sides, so its von Mises stress is p. Nothing in it is in tension, so a printed shaft keeps its full strength however it was printed, as links do in compression. Without the yield strength of the shaft it is not assessed. Once the shaft yields, the pressure and the grip are less than the formula says.
 
 ## Gears (`[gear.<name>]`)
 

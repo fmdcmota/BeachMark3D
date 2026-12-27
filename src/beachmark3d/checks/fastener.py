@@ -782,13 +782,13 @@ def press_slip(ctx: Context, item: Interface):
 def press_shaft(ctx: Context, item: Interface):
     j = item.joint
     d, _, delta, _, pressure, shaft, _, keys = _press(ctx, item)
-    factor, lkeys, limits = _layers(ctx, j, shaft)
-    # A solid shaft is squeezed by p from all sides, so its von Mises stress is p too.
-    reserve = _ratio(ctx.prop(shaft, "yield_strength") * factor, pressure)
-    limits.append(
+    # A solid shaft is squeezed by p from all sides, so its von Mises stress is p too. Nothing
+    # is in tension, so a printed one needs no factor for strength across its layers.
+    reserve = _ratio(ctx.prop(shaft, "yield_strength"), pressure)
+    limits = [
         "The shaft is taken as solid. Once it yields, the pressure and so the grip are less than "
         "worked out."
-    )
+    ]
     return Mode(
         f"{j}.shaft_yield",
         j,
@@ -800,7 +800,7 @@ def press_shaft(ctx: Context, item: Interface):
         "Lame pressure on a solid shaft, von Mises against yield",
         {"pressure": (pressure[0], "MPa")},
         limits,
-        keys + lkeys + [f"{shaft.name}.yield_strength"],
+        keys + [f"{shaft.name}.yield_strength"],
         _fix(
             reserve,
             f"{j}.interference",
