@@ -98,3 +98,35 @@ def test_a_mistake_in_the_design_is_said_before_the_load_case(tmp_path, capsys):
     assert main(["run", str(main_file), str(tmp_path / "loadcase.toml")]) == 2
     said = capsys.readouterr().err
     assert said.index("'rood.part' is not beside") < said.index("problems in")
+
+
+def test_a_joint_that_was_not_used_is_named_when_the_mechanism_fails_to_close(tmp_path, capsys):
+    """A crank and a rocker joined by a coupler, whose ball joint on the crank is not read."""
+    ends = {
+        "base": {"o": "0, 0, 0", "q": "0, 80 mm, 0"},
+        "crank": {"s": "0, 0, 0", "tip": "20 mm, 0, 0"},
+        "coupler": {"e1": "0, 0, 0", "e2": "-20 mm, 100.5212 mm, 56.3816 mm"},
+        "rocker": {"p": "0, 0, 0", "tip": "60 mm, 0, 0"},
+    }
+    for name, frames in ends.items():
+        lines = [f" frame {key} = place(origin: [{at}])\n" for key, at in frames.items()]
+        text = f'partdown 3\npart "{name}" {{\n{"".join(lines)}}}\n'
+        (tmp_path / f"{name}.part").write_text(text, encoding="utf-8")
+    lines = [f' use {name} = part("{name}.part")' for name in ends]
+    lines += [
+        " joint shaft = revolute(base.o, crank.s, same_way: true)",
+        " joint b1 = ball(crank.tip, coupler.e1, same_way: true)",
+        " joint piv = revolute(base.q, rocker.p, same_way: true, at: 70 deg)",
+        " close b2 = ball(coupler.e2, rocker.tip, same_way: true)",
+    ]
+    design = tmp_path / "main.asm"
+    design.write_text("\n".join(['partdown 3\nassembly "A" {', *lines, "}"]), encoding="utf-8")
+    loadcase = tmp_path / "loadcase.toml"
+    loadcase.write_text(
+        'no_external_load = true\n[drive]\njoint = "shaft"\nspeed = "60 rpm"\n'
+        '[duty]\nlife = "1 h"\n',
+        encoding="utf-8",
+    )
+    assert main(["run", str(design), str(loadcase)]) == 2
+    said = capsys.readouterr().err
+    assert said.index("b1: joint type 'ball' is not supported") < said.index("does not close: b2")
