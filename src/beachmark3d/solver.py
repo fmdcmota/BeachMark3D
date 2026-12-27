@@ -63,16 +63,17 @@ def _cycle(link: Linkage, steps: int) -> dict:
     """Configuration, Jacobians, velocity and acceleration at every step."""
     drive = link.mech.drive
     designed = link.ref[link.driven]
+    # The middle of each step. Many mechanisms stop and reverse exactly at the start or half way,
+    # where friction and loads against the motion have no direction.
+    time = (np.arange(steps) + 0.5) * drive.period / steps
     if drive.mode == "continuous":
         if drive.speed == 0:
             raise SolveError("the drive speed is zero")
-        time = np.arange(steps) * drive.period / steps
         q = designed + drive.speed * time
         qd, qdd = np.full(steps, drive.speed), np.zeros(steps)
     else:
         if drive.stroke_time <= 0:
             raise SolveError("a sweep needs a stroke time")
-        time = np.arange(steps) * drive.period / steps
         w, half = 2 * np.pi / drive.period, (drive.stop - drive.start) / 2
         q = drive.start + half * (1 - np.cos(w * time))
         qd, qdd = half * w * np.sin(w * time), half * w**2 * np.cos(w * time)

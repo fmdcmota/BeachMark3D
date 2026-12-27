@@ -92,7 +92,7 @@ def planar_slider_crank(mu, steps=72):
 
     Returns the force the slider puts on the rod (steps, 2) and the crank torque.
     """
-    th = np.arange(steps) * 2 * np.pi / steps
+    th = (np.arange(steps) + 0.5) * 2 * np.pi / steps
     phi = np.arcsin(-R * np.sin(th) / L)  # rod angle
     phidot = -R * np.cos(th) * W / (L * np.cos(phi))
     by = R * np.sin(th)
@@ -146,7 +146,7 @@ def test_slider_crank_with_friction():
 def test_inertia_of_a_fast_slider():
     mass, w = 0.2, 100.0
     motion = solve(slider_crank(speed=w, mass=mass), Sampler(0), Library())
-    th = np.arange(72) * 2 * np.pi / 72
+    th = (np.arange(72) + 0.5) * 2 * np.pi / 72
     s, c = np.sin(th), np.cos(th)
     root = np.sqrt(L**2 - R**2 * s**2)
     xdot = w * (-R * s - R**2 * s * c / root)
@@ -204,7 +204,7 @@ def rocker_speed(th):
 
 def test_four_bar_and_energy():
     motion = solve(four_bar(), Sampler(0), Library())
-    th = np.arange(72) * 2 * np.pi / 72
+    th = (np.arange(72) + 0.5) * 2 * np.pi / 72
     b, c, d = four_bar_pose(th)
     w4 = rocker_speed(th)
     s4 = soft_sign(w4)
@@ -274,7 +274,7 @@ def test_friction_below_and_past_self_locking():
     fast = [18, 54]  # mid stroke, where the friction is fully on
     psi = np.arcsin(motion.drive[fast] / L)
     assert not motion.jammed.any()
-    t = np.arange(72) * 2 / 72
+    t = (np.arange(72) + 0.5) * 2 / 72
     speed = -0.5e-4 * np.pi * np.sin(np.pi * t)  # of the drive
     xdot = speed * -np.tan(np.arcsin(motion.drive / L))
     s = np.abs(soft_sign(xdot))[fast]
