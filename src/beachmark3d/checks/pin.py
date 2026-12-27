@@ -521,26 +521,32 @@ def _twist(ctx: Context, item) -> list[str]:
 
 def slider_pressure(ctx: Context, item) -> Mode:
     width, length, (top, low) = _slider(ctx, item)
-    (runner,) = _materials(ctx, item, "runner")
+    runner, rail = _materials(ctx, item, "runner", "rail")
     # each face carries its own component
     load = np.max([np.abs(w) for w in _edge(top, low)], axis=0).max(axis=(1, 2))
     p = load / (width * length)
     allowed, names = _limit_pressure(ctx, runner)
+    weak, side, title = runner, "child", "slider face is crushed"
+    if {"pressure_limit", "yield_strength"} & rail.props.keys():
+        other, others = _limit_pressure(ctx, rail)
+        if other[0] < allowed[0]:
+            allowed, names, weak = other, others, rail
+            side, title = "parent", "rail is crushed by the slider"
     with np.errstate(divide="ignore"):
         reserve = allowed / p
     r, length0 = reserve[0], length[0]
     return Mode(
         f"{item.joint}.slider_pressure",
         item.joint,
-        _part(ctx, item.joint, "child"),
+        _part(ctx, item.joint, side),
         "overload",
-        "slider face is crushed",
+        title,
         reserve,
         overload_cycles(reserve),
         "Edge pressure F/(wL) + 6M/(wL^2) on each face",
         {"edge pressure": (p[0], "MPa"), "allowed pressure": (allowed[0], "MPa")},
         _twist(ctx, item),
-        _keys(item, "width", "length") + [f"{runner.name}.{n}" for n in names],
+        _keys(item, "width", "length") + [f"{weak.name}.{n}" for n in names],
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "spreads the load"),
     )
 

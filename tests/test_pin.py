@@ -176,6 +176,16 @@ def test_slider():
     assert pin.slider_heat(ctx, item).reserve[0] == pytest.approx(33 / 69.755, rel=1e-4)
 
 
+def test_a_soft_rail_is_crushed_before_a_hard_runner():
+    # The same 150 kPa on both faces: 40 MPa for the plastic rail, 350 MPa for the steel runner.
+    materials = {"runner": "steel", "rail": "plastic"}
+    item = Interface("j", "slider", {"width": exact(10e-3), "length": exact(20e-3)}, materials)
+    ctx = context(steady("j", [30, 0, 0, 0, 0, 0], slip=0.1), interfaces=(item,))
+    mode = pin.slider_pressure(ctx, item)
+    assert mode.reserve[0] == pytest.approx(40e6 / 150e3)
+    assert mode.title == "rail is crushed by the slider" and mode.part == "base"
+
+
 def test_joints_with_the_same_materials_share_the_wear_rate():
     load = steady("j", [100, 0, 0, 0, 0, 0], spin=2 * np.pi, n=401)
     lib = Library()
