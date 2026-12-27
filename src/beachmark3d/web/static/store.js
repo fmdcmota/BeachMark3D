@@ -134,6 +134,9 @@ export function createApp() {
         const typed = adds && !setup;
         const had = Object.entries(app.state.files).filter(([n]) => !(setup && /\.toml$/i.test(n)));
         const done = await app.openDesign(adds ? { ...Object.fromEntries(had), ...files } : files, {
+          given: Object.keys(files),
+          // Files that take the place of those of the open design have to be readable.
+          replacing: Boolean(app.state.design) && (adds || app.state.main in files),
           main: adds ? app.state.main : null,
           meshes: adds ? { ...app.state.meshes, ...meshes } : meshes,
           params: adds ? app.state.params : {},
@@ -189,7 +192,10 @@ export function createApp() {
     },
 
     /** `keep`: the design is the one open with a file added, so what was typed for it stays. */
-    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {}, keep = false, setup = null, job } = {}) {
+    async openDesign(files, {
+      main = null, loadcase = null, meshes = {}, params = {}, keep = false, setup = null,
+      given = [], replacing = false, job,
+    } = {}) {
       const turn = ++opened;
       let answer = await call("open", { files, main, params, sizes: !keep });
       if (turn !== opened) return false;
@@ -209,6 +215,9 @@ export function createApp() {
         if (turn !== opened) return false;
         answer.problems = [...new Set([...(problems ?? []), ...(answer.problems ?? [])])];
       }
+      const broken = unreadable(answer.design.gaps ?? [], given);
+      if (broken && replacing) throw new Error(`${broken} The design is as it was.`);
+      if (broken) answer.problems = [...(answer.problems ?? []), broken];
       if (!keep && !setup && app.unsaved()) {
         const choice = await app.askUnsaved();
         if (choice === "cancel" || (choice === "save" && !(await app.exportToml()))) return false;
@@ -798,6 +807,20 @@ function follow(now, before, after, typed, keys = []) {
     if (value !== undefined) give(out, key, value);
   }
   return Object.keys(out).length || now !== undefined ? out : undefined;
+}
+
+/** Which of the files `names` could not be read at all, and why, as the server's gaps tell it. */
+function unreadable(gaps, names) {
+  for (const name of names.map((n) => n.split("/").pop())) {
+    for (const { where, reason } of gaps) {
+      if (reason.startsWith(`${name}:`)) {
+        const why = reason.slice(name.length + 1).trim().replace(/^(\d+): /, "line $1, ");
+        return `${name} could not be read: ${why}.`;
+      }
+      if (reason === "not a part file" && where.endsWith(name)) return `${name} could not be read: ${reason}.`;
+    }
+  }
+  return null;
 }
 
 const stem = (name) => name.split(/[\\/]/).pop().replace(/\.(part|asm|stl|txt)\b/gi, "").toLowerCase();
