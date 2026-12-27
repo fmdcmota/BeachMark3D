@@ -1,7 +1,7 @@
 // The model tree: parts, joints, the sizes of the selected part and what was not read.
 import { morph, reveal, svg } from "./dom.js";
-import { esc } from "./text.js";
-import { riskLevel } from "./theme.js";
+import { esc, fmt, nice, times, unit as printed } from "./text.js";
+import { stateClass } from "./theme.js";
 
 const ICONS = {
   revolute: ['<path d="M15.5 10a5.5 5.5 0 1 1-2-4.200M13.500 2.500v3.500h3.500"/>', "Turns"],
@@ -19,18 +19,15 @@ const ICONS = {
 };
 const EYE = '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2.200"/>';
 const EYE_OFF = '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><path d="M3 17L17 3"/>';
-const WARN = '<path d="M10 3l8 14H2zM10 8v4M10 14.500v.500"/>';
-const RESET = '<path d="M4 10a6 6 0 1 0 2-4.500M6 2v4h4"/>';
-
-const label = (s) => String(s).replace(/_/g, " ");
+const FOLD = '<path d="M8 6l4 4-4 4"/>';
 
 /**
  * The lowest reserve of each joint and part. A reserve without limit is Infinity.
  * Returns {joint: Map, body: Map, pair: Map by "where part" for gear meshes,
- * gaps: Set of names with a check that could not be made}.
+ * gaps: Map by name of what could not be checked there}.
  */
 export function worstReserves(result) {
-  const out = { joint: new Map(), body: new Map(), pair: new Map(), gaps: new Set() };
+  const out = { joint: new Map(), body: new Map(), pair: new Map(), gaps: new Map() };
   const report = result?.report;
   const lower = (map, key, r) => {
     if (key && !(map.get(key) <= r)) map.set(key, r);
@@ -44,13 +41,31 @@ export function worstReserves(result) {
     lower(out.body, place?.body ?? row.part, r);
     lower(out.pair, `${row.where} ${row.part}`, r);
   }
-  for (const n of report?.not_assessed ?? []) for (const name of n.names ?? [n.where]) out.gaps.add(name);
+  for (const n of report?.not_assessed ?? []) {
+    const why = [n.title, n.reason].filter(Boolean).join(": ");
+    for (const name of n.names ?? [n.where]) {
+      out.gaps.set(name, [...(out.gaps.get(name) ?? []), why].filter(Boolean));
+    }
+  }
   return out;
 }
 
-export function reserveText(r) {
-  if (r >= 10) return "10+";
-  return r >= 1 ? r.toFixed(1) : r.toFixed(2);
+/**
+ * The "Reserve" cell of a row. Results that are out of date lose their state colours.
+ * `reserves` and `gaps` are maps by name, as from worstReserves.
+ */
+export function reserveCell(name, reserves, gaps, stale = false) {
+  const r = reserves.get(name);
+  const why = (gaps.get(name) ?? []).join(". ");
+  if (r === undefined) {
+    return `<span class="tree-res" title="${esc(why || "Nothing here could be checked")}">
+      <span class="unknown">not assessed</span></span>`;
+  }
+  const partly = gaps.has(name)
+    ? ' <span class="unknown small">partly</span>' : "";
+  const title = partly ? `Some things could not be assessed. ${why}` : "";
+  return `<span class="tree-res num" title="${esc(title)}">
+    <span class="${stale ? "quiet" : stateClass(r)}">${times(r)}</span>${partly}</span>`;
 }
 
 /** A slider step near a two hundredth of the range: 1, 2 or 5 times a power of ten. */
@@ -62,17 +77,6 @@ export function niceStep(low, high) {
   return Number((lead * unit).toPrecision(1));
 }
 
-function chip(name, map, gaps) {
-  const r = map.get(name);
-  if (r === undefined) {
-    return '<span class="chip unknown" title="Nothing here could be checked">not assessed</span>';
-  }
-  const partly = gaps.has(name)
-    ? '<span class="tr-partly" title="Some checks could not be made">?</span>' : "";
-  return `${partly}<span class="chip ${riskLevel(r)}"
-    title="Reserve: times the load at which it fails within the wanted life">${reserveText(r)}&times;</span>`;
-}
-
 /** The lower of the two gears of a mesh, keyed by the mesh's name. */
 export function meshReserve(mesh, worst) {
   const found = [mesh.part_a, mesh.part_b]
@@ -81,116 +85,168 @@ export function meshReserve(mesh, worst) {
   return new Map(found.length ? [[mesh.name, Math.min(...found)]] : []);
 }
 
+const isGround = (joint) => joint.parent === "world" && joint.name.endsWith(".ground");
+
 export function mount(root, app) {
   const hidden = new Set();
-  const open = { sizes: true, gaps: false };
+  const designed = new Map(); // "part size" -> its value before any change made here
+  const open = { joints: true, gaps: false };
   let own = false;
-  root.classList.add("tr");
+  root.classList.add("tree");
 
   const design = () => app.state.design;
+  const changes = (body) => app.state.params?.[body] ?? {};
   const current = (kind, name) =>
     app.state.selected?.kind === kind && app.state.selected.name === name;
 
-  function sizes(body) {
-    if (!body.params?.length) return "";
-    const changed = app.state.params?.[body.name] ?? {};
-    const rows = body.params.map((p) => {
-      const value = changed[p.name] === undefined ? p.value : parseFloat(changed[p.name]);
-      const ranged = p.low != null && p.high != null;
-      const id = `tr-${body.name}.${p.name}`;
-      const data = `data-param="${esc(p.name)}" data-body="${esc(body.name)}" data-unit="${esc(p.unit)}"`;
-      const slider = ranged
-        ? `<input type="range" ${data} aria-label="${esc(p.label)}" min="${p.low}" max="${p.high}"
-            step="${niceStep(p.low, p.high)}" value="${esc(value)}">`
-        : "";
-      return `<div class="tr-size" data-key="${esc(id)}">
-        <label for="${esc(id)}" class="clip" title="${esc(p.name)}">${esc(p.label || label(p.name))}</label>
-        <button type="button" class="tr-mini" data-reset="${esc(p.name)}" data-body="${esc(body.name)}"
-          aria-label="Reset ${esc(p.label)}" title="Back to the design's value"
-          ${changed[p.name] === undefined ? 'style="visibility:hidden"' : ""}>${svg(RESET)}</button>
-        <input class="input num" type="number" step="any" id="${esc(id)}" ${data} value="${esc(value)}">
-        <span class="tr-unit">${esc(p.unit)}</span>${slider}</div>`;
-    });
-    return `<details class="tr-sizes" data-key="sizes-${esc(body.name)}" data-open="sizes"
-      ${open.sizes ? "open" : ""}><summary>Sizes</summary>${rows.join("")}</details>`;
+  function note() {
+    for (const body of design()?.bodies ?? []) {
+      for (const p of body.params ?? []) {
+        const key = `${body.name} ${p.name}`;
+        if (!designed.has(key) && changes(body.name)[p.name] === undefined) designed.set(key, p.value);
+      }
+    }
   }
 
-  function row(kind, name, inner, extra = "") {
+  function size(body, p) {
+    const typed = changes(body.name)[p.name];
+    const before = designed.get(`${body.name} ${p.name}`) ?? p.value;
+    const value = typed === undefined ? before : parseFloat(typed);
+    const ranged = p.low != null && p.high != null;
+    const id = `tree-${body.name}.${p.name}`;
+    const title = p.label || nice(p.name);
+    const data = `data-param="${esc(p.name)}" data-body="${esc(body.name)}" data-unit="${esc(p.unit)}"`;
+    const slider = ranged
+      ? `<input type="range" data-key="slide" ${data} aria-label="${esc(title)}" min="${p.low}" max="${p.high}"
+          step="${niceStep(p.low, p.high)}" value="${esc(value)}">`
+      : "";
+    const reset = typed === undefined ? "" : `<button type="button" class="link small clip" data-key="reset"
+      data-reset="${esc(p.name)}" data-body="${esc(body.name)}"
+      aria-label="Reset ${esc(title)} to ${esc(fmt(before))} ${esc(printed(p.unit))}">Reset to ${esc(fmt(before))}</button>`;
+    return `<div class="tree-size" data-key="${esc(id)}">
+      <label for="${esc(id)}" data-key="label" title="${esc(p.name)}">${esc(title)}</label>
+      <input class="input num" type="number" step="any" data-key="number" id="${esc(id)}" ${data} value="${esc(value)}">
+      <span class="quiet small" data-key="unit">${esc(printed(p.unit))}</span>${slider}${reset}</div>`;
+  }
+
+  /** One row. `second` is the material of a part or what a joint joins. */
+  function row({ kind, name, mark, shown, title = shown, second, cell, eye = "<span></span>" }) {
     const selected = current(kind, name);
-    return `<div class="tr-row ${selected ? "selected" : ""}" data-key="${esc(`${kind} ${name}`)}"
+    return `<div class="tree-row ${selected ? "selected" : ""}" data-key="${esc(`${kind} ${name}`)}"
       data-kind="${kind}" data-name="${esc(name)}">
-      <button type="button" class="tr-main" aria-current="${selected}">${inner}</button>${extra}</div>`;
+      <button type="button" class="tree-main" aria-current="${selected}">${mark}
+        <span class="clip" title="${esc(title)}">${esc(shown)}</span>
+        <span class="clip quiet" title="${esc(second)}">${esc(second)}</span>${cell}</button>${eye}</div>`;
   }
 
   function partRow(body, worst) {
     const off = hidden.has(body.name);
     const short = (body.shape_gaps ?? []).map((g) => g.what).join(", ");
-    const warn = body.shape_gaps?.length
-      ? `<span class="tr-warn" title="Shape incomplete: ${esc(short)}" role="img"
-          aria-label="Shape incomplete">${svg(WARN)}</span>` : "";
-    const inner = `<i class="tr-dot" style="background:${esc(body.color ?? "var(--faint)")}"></i>
-      <span class="tr-text"><span class="clip">${esc(label(body.name))}</span>
-        <span class="tr-sub clip">${esc(body.material ?? "no material")}</span></span>
-      ${warn}${worst ? chip(body.name, worst.body, worst.gaps) : ""}`;
-    const eye = `<button type="button" class="tr-mini tr-eye ${off ? "off" : ""}" data-eye="${esc(body.name)}"
-      aria-pressed="${off}" aria-label="${off ? "Show" : "Hide"} ${esc(body.name)}">${svg(off ? EYE_OFF : EYE)}</button>`;
-    const under = current("body", body.name) ? sizes(body) : "";
-    return `<div data-key="part ${esc(body.name)}" class="${off ? "tr-hidden" : ""}">
-      ${row("body", body.name, inner, eye)}${under}</div>`;
+    const colour = body.color ? `style="background:${esc(body.color)}"` : "";
+    const eye = `<button type="button" class="tree-eye ${off ? "off" : ""}" data-eye="${esc(body.name)}"
+      aria-pressed="${off}" aria-label="Hide ${esc(nice(body.name))}"
+      title="${off ? "Show" : "Hide"}">${svg(off ? EYE_OFF : EYE)}</button>`;
+    const head = row({
+      kind: "body",
+      name: body.name,
+      mark: `<span class="tree-mark"><i class="tree-swatch" ${colour}></i></span>`,
+      shown: nice(body.name),
+      title: nice(body.name) + (short ? `. Shape incomplete: ${short}` : ""),
+      second: nice(body.material ?? "no material"),
+      cell: worst ? reserveCell(body.name, worst.body, worst.gaps, app.state.stale) : "",
+      eye,
+    });
+    const sizes = current("body", body.name) && body.params?.length
+      ? `<div role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="sizes">
+          ${body.params.map((p) => size(body, p)).join("")}</div>`
+      : "";
+    return `<div data-key="part ${esc(body.name)}">${head}${sizes}</div>`;
   }
 
   function jointRow(kind, item, between, worst, ref = "joint") {
     const [icon, words] = ICONS[kind] ?? [ICONS.fixed[0], "Cannot be tested yet"];
-    const inner = `<span class="tr-icon" title="${words}">${svg(icon)}</span>
-      <span class="tr-text"><span class="clip">${esc(label(item.name))}</span>
-        <span class="tr-sub clip">${esc(between)}</span></span>
-      ${worst ? chip(item.name, ref === "mesh" ? meshReserve(item, worst) : worst.joint, worst.gaps) : ""}`;
-    return row(ref, item.name, inner);
+    const reserves = worst && (ref === "mesh" ? meshReserve(item, worst) : worst.joint);
+    return row({
+      kind: ref,
+      name: item.name,
+      mark: `<span class="tree-mark quiet" role="img" aria-label="${words}" title="${words}">${svg(icon)}</span>`,
+      shown: ref === "joint" && isGround(item) ? "Ground" : nice(item.name),
+      second: between,
+      cell: worst ? reserveCell(item.name, reserves, worst.gaps, app.state.stale) : "",
+    });
   }
 
-  function gaps() {
+  function unread() {
     const list = [
       ...(design().gaps ?? []).map((g) => [g.where, g.reason, g.effect]),
       ...(design().bodies ?? []).flatMap((b) =>
         (b.shape_gaps ?? []).map((g) => [b.name, g.what, g.effect])),
     ];
     if (!list.length) return "";
-    return `<details class="tr-gaps" data-key="gaps" data-open="gaps" ${open.gaps ? "open" : ""}>
-      <summary>Not read from the design <span class="chip">${list.length}</span></summary>
+    const count = list.length === 1 ? "1 thing in the files was" : `${list.length} things in the files were`;
+    return `<details class="tree-unread" data-key="unread" ${open.gaps ? "open" : ""}>
+      <summary>${svg(FOLD)}${count} not read</summary>
       <ul>${list.map(([where, reason, effect]) =>
-        `<li><b>${esc(label(where))}</b>: ${esc(reason)}${effect ? `<span class="tr-sub">So ${esc(effect)}</span>` : ""}</li>`).join("")}</ul>
+        `<li><b>${esc(nice(where))}</b>: ${esc(reason)}${effect ? `<span class="quiet">So ${esc(effect)}</span>` : ""}</li>`).join("")}</ul>
       </details>`;
   }
 
   function render() {
     if (!design()) {
-      morph(root, '<p class="su-empty muted" data-key="empty">No mechanism open.</p>');
+      morph(root, '<p class="tree-empty quiet" data-key="empty">No mechanism open</p>');
       return;
     }
     const { bodies = [], joints = [], meshes = [] } = design();
     const worst = app.state.result?.report ? worstReserves(app.state.result) : null;
-    morph(root, `<div class="scroll tr-scroll ${app.state.stale ? "stale" : ""}" data-key="scroll">
-      <h4 data-key="h-parts">Parts <span>${bodies.length}</span></h4>
-      <div data-key="parts">${bodies.map((b) => partRow(b, worst)).join("")}</div>
-      <h4 data-key="h-joints">Joints <span>${joints.length + meshes.length}</span></h4>
-      <div data-key="joints">
-        ${joints.map((j) => jointRow(j.kind, j, `${label(j.parent)} and ${label(j.child)}`, worst)).join("")}
-        ${meshes.map((m) => jointRow("gear", m,
-          [m.part_a, m.part_b].filter(Boolean).map(label).join(" and ") || "gear mesh", worst, "mesh")).join("")}
-      </div>
-      ${gaps()}</div>`);
+    const column = worst
+      ? `<span class="small quiet" title="How many times larger the load could be before it fails">Reserve${
+        app.state.stale ? " (out of date)" : ""}</span>`
+      : "";
+    // The name column is as wide as the longest name, where there is room.
+    const longest = Math.max(5, ...[...bodies, ...meshes, ...joints.filter((j) => !isGround(j))]
+      .map((item) => item.name.length));
+    const between = (j) => [j.parent, j.child]
+      .filter((part) => part && !(isGround(j) && part === "world"))
+      .map((part) => (part === "world" ? "ground" : nice(part)))
+      .join(", ");
+    const jointRows = [
+      ...joints.map((j) => jointRow(j.kind, j, between(j), worst)),
+      ...meshes.map((m) => jointRow("gear", m,
+        [m.part_a, m.part_b].filter(Boolean).map(nice).join(", ") || "gear mesh", worst, "mesh")),
+    ];
+    morph(root, `<div class="pane-head" data-key="head"><h2 class="grow">Parts</h2>${column}</div>
+      <div class="scroll" data-key="scroll" style="--name:${longest}">
+        <div role="group" aria-label="Parts" data-key="parts">${bodies.map((b) => partRow(b, worst)).join("")}</div>
+        ${jointRows.length ? `<button type="button" class="tree-group" data-key="joints-head"
+          aria-expanded="${open.joints}">${svg(FOLD)}Joints</button>
+          <div role="group" aria-label="Joints" data-key="joints" ${open.joints ? "" : "hidden"}>
+            ${jointRows.join("")}</div>` : ""}
+        ${unread()}</div>`);
   }
 
   function mark(ref, cls) {
-    for (const el of root.querySelectorAll(".tr-row")) {
+    for (const el of root.querySelectorAll(".tree-row")) {
       el.classList.toggle(cls, ref?.kind === el.dataset.kind && ref.name === el.dataset.name);
     }
   }
 
   const refOf = (el) => {
-    const found = el?.closest?.(".tr-row");
+    const found = el?.closest?.(".tree-row");
     return found ? { kind: found.dataset.kind, name: found.dataset.name } : null;
   };
+
+  /** Scroll the selected row into view, with the sizes under it if they fit. */
+  function bringUp() {
+    const found = root.querySelector(".tree-row.selected");
+    if (!found) return;
+    const whole = found.dataset.kind === "body" ? found.parentElement : found;
+    reveal(whole.offsetHeight <= found.closest(".scroll").clientHeight ? whole : found);
+  }
+
+  function fold(shown) {
+    open.joints = shown;
+    render();
+  }
 
   root.addEventListener("click", (event) => {
     const el = event.target.closest("button");
@@ -203,9 +259,13 @@ export function mount(root, app) {
       app.emit("visibility", { body, visible });
       render();
     } else if (el.dataset.reset) {
+      const input = el.closest(".tree-size").querySelector('input[type="number"]');
       app.setParam(el.dataset.body, el.dataset.reset, undefined);
       render();
-    } else if (el.classList.contains("tr-main")) {
+      input.focus(); // the button is gone
+    } else if (el.classList.contains("tree-group")) {
+      fold(!open.joints);
+    } else if (el.classList.contains("tree-main")) {
       own = true;
       app.select(refOf(el));
       own = false;
@@ -215,11 +275,8 @@ export function mount(root, app) {
     const el = event.target;
     if (!el.dataset.param || el.value === "") return;
     const { body, param, unit } = el.dataset;
-    for (const other of el.closest(".tr-size").querySelectorAll("input")) {
-      if (other !== el) other.value = el.value;
-    }
-    el.closest(".tr-size").querySelector("[data-reset]").style.visibility = "";
     app.setParam(body, param, `${el.value} ${unit}`.trim());
+    render();
   });
   let hovered = null;
   const hover = (ref) => {
@@ -231,21 +288,30 @@ export function mount(root, app) {
   root.addEventListener("pointerleave", () => hover(null));
   root.addEventListener("focusin", (e) => hover(refOf(e.target)));
   root.addEventListener("keydown", (event) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step || !event.target.classList.contains("tr-main")) return;
-    const rows = [...root.querySelectorAll(".tr-main")];
-    rows[rows.indexOf(event.target) + step]?.focus();
+    if (!event.target.matches(".tree-main, .tree-group, summary")) return;
+    if (event.target.matches(".tree-group") && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+      fold(event.key === "ArrowRight");
+      event.preventDefault();
+      return;
+    }
+    const rows = [...root.querySelectorAll(".tree-main, .tree-group, summary")]
+      .filter((el) => !el.closest("[hidden]"));
+    const at = rows.indexOf(event.target);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[event.key];
+    if (to === undefined) return;
+    rows[to]?.focus();
     event.preventDefault();
   });
   root.addEventListener("toggle", (event) => {
-    const key = event.target.dataset.open;
-    if (key) open[key] = event.target.open;
+    if (event.target.classList.contains("tree-unread")) open.gaps = event.target.open;
   }, true);
 
-  app.on("select", () => {
+  app.on("select", (ref) => {
+    if (ref && ref.kind !== "body") open.joints = true;
     render();
-    const found = root.querySelector(".tr-row.selected");
-    if (!own && found) reveal(found);
+    const inside = root.querySelector(".scroll");
+    // On a phone the page is what scrolls: a click on a row should not move it.
+    if (!own || (inside && inside.scrollHeight > inside.clientHeight)) bringUp();
   });
   app.on("hover", (ref) => mark(ref, "lit"));
   app.on("visibility", ({ body, visible }) => {
@@ -254,6 +320,15 @@ export function mount(root, app) {
     else hidden.add(body);
     render();
   });
-  for (const event of ["design", "result", "loadcase"]) app.on(event, render);
+  app.on("design", ({ fresh } = {}) => {
+    if (fresh) {
+      hidden.clear(); // the view shows every part of a design just opened
+      if (!Object.keys(app.state.params ?? {}).length) designed.clear();
+    }
+    note();
+    render();
+  });
+  for (const event of ["result", "loadcase"]) app.on(event, render);
+  note();
   render();
 }

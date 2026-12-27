@@ -1,31 +1,57 @@
-/* Tree */
-.tr-scroll { padding: 4px 6px 12px; }
-.tr h4 { display: flex; justify-content: space-between; padding: 10px 8px 4px; font-size: 12px; color: var(--muted); }
-.tr h4 span { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
-.tr-row { display: flex; align-items: center; gap: 2px; border-radius: 6px; border: 1px solid transparent; }
-.tr-row:hover, .tr-row.lit { background: var(--panel-3); }
-.tr-row.selected { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.tr-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 8px; min-height: 36px; border: 0; background: none; text-align: left; border-radius: 5px; }
-.tr-text { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
-.tr-sub { display: block; font-size: 11.5px; color: var(--faint); }
-.tr-dot { width: 10px; height: 10px; flex: none; margin: 0 5px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(128 128 128 / 45%); }
-.tr-icon { display: flex; color: var(--muted); }
-.tr-warn { display: flex; color: var(--warn); }
-.tr-warn svg { width: 16px; height: 16px; }
-.tr-partly { flex: none; width: 15px; height: 15px; display: grid; place-items: center; border: 1px dashed var(--unknown); border-radius: 50%; color: var(--unknown); font-size: 10px; }
-.tr .stale .tr-main .chip { opacity: .55; }
-.tr-mini { flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--faint); }
-.tr-mini:hover { color: var(--text); background: var(--panel-3); }
-.tr-mini svg { width: 16px; height: 16px; }
-.tr-eye { opacity: .35; margin-right: 2px; }
-.tr-row:hover .tr-eye, .tr-eye:focus-visible, .tr-eye.off { opacity: 1; }
-.tr-hidden .tr-text, .tr-hidden .tr-dot { opacity: .4; }
+/* The model tree: one 24 px row for each part and joint, in shared columns. */
+.tree .scroll, .tree .pane-head { scrollbar-gutter: stable; scrollbar-width: thin; }
+.tree .pane-head { overflow: hidden; padding-right: 28px; } /* ends where the reserves end */
+.tree .scroll { padding-block: 4px; }
+.tree-empty { padding: 8px 12px; }
 
-.tr-sizes { margin: 2px 0 6px 18px; padding-left: 8px; border-left: 1px solid var(--line-strong); }
-.tr summary { display: flex; align-items: center; gap: 8px; padding: 4px 4px; color: var(--muted); font-size: 12px; border-radius: 4px; }
-.tr-size { display: grid; grid-template-columns: minmax(0, 1fr) 26px 70px 30px; align-items: center; column-gap: 4px; padding: 3px 0; font-size: 12px; }
-.tr-size .input { height: 26px; padding: 0 6px; text-align: right; }
-.tr-size input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 4px 0 2px; }
-.tr-unit { color: var(--faint); }
-.tr-gaps { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
-.tr-gaps ul { margin: 4px 0 0; padding: 0 8px 0 20px; display: grid; gap: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; padding-right: 4px; }
+.tree-row:hover, .tree-row.lit, .tree-group:hover, .tree-unread summary:hover { background: var(--hover); }
+.tree-row.selected { background: var(--selected); }
+/* Name and second column start at the same place in every row, and the reserves end at the same place.
+   A long reserve takes its room from the second column of its own row only. */
+.tree-main { display: grid; grid-template-columns: 16px minmax(0, min(calc(var(--name) * 0.92ch), 60%)) minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-width: 0; height: 24px; padding: 0 0 0 12px; border: 0; background: none; text-align: left; }
+.tree-main:focus-visible, .tree-group:focus-visible, .tree-unread summary:focus-visible { outline-offset: -2px; }
+.tree-res { text-align: right; white-space: nowrap; }
+.tree-mark { display: flex; justify-content: center; }
+.tree-swatch { width: 10px; height: 10px; border: 1px solid var(--edge); }
+
+/* The eye comes up with the pointer or the keyboard, and stays while a part is hidden. */
+.tree-eye { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--text-2); opacity: 0; }
+.tree-eye:hover { color: var(--text); }
+.tree-row:hover .tree-eye, .tree-row:focus-within .tree-eye, .tree-eye.off { opacity: 1; }
+
+.tree-group, .tree-unread summary { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 0 12px; border: 0; background: none; text-align: left; }
+.tree-group { font-weight: 600; }
+.tree-group[aria-expanded="true"] svg, .tree-unread[open] svg { transform: rotate(90deg); }
+.tree-unread { margin-top: 8px; }
+.tree-unread summary { list-style: none; color: var(--text-2); }
+.tree-unread summary::-webkit-details-marker { display: none; }
+.tree-unread ul { display: grid; gap: 4px; margin: 0; padding: 4px 12px 4px 36px; list-style: none; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.tree-unread span { display: block; }
+
+/* The sizes of the selected part, starting where its name starts. */
+.tree-size { display: grid; grid-template-columns: minmax(0, 1fr) 72px 32px; grid-auto-flow: row dense; align-items: center; column-gap: 8px; padding: 2px 4px 2px 36px; }
+.tree-size label { grid-column: 1; overflow-wrap: anywhere; }
+.tree-size .input { grid-column: 2; text-align: right; }
+.tree-size > span { grid-column: 3; }
+.tree-size input[type="range"] { grid-column: 2 / 4; width: 100%; min-width: 0; }
+.tree-size .link { grid-column: 1; justify-self: start; max-width: 100%; }
+/* A wide panel takes the slider on the same line. */
+.tree .scroll { container-type: inline-size; }
+@container (min-width: 440px) {
+  .tree-size { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px 32px; }
+  .tree-size .input { grid-column: 3; }
+  .tree-size > span { grid-column: 4; }
+  .tree-size input[type="range"] { grid-column: 2; grid-row: 1; }
+}
+
+@media (max-width: 860px) {
+  .tree-row { grid-template-columns: minmax(0, 1fr) 40px; }
+  .tree .pane-head { padding-right: 44px; }
+  .tree-main, .tree-group, .tree-unread summary { height: 40px; }
+  .tree-eye { width: 40px; height: 40px; opacity: 1; }
+  .tree-size input[type="range"], .tree-size .link { min-height: 40px; }
+}
+@media (hover: none) {
+  .tree-eye { opacity: 1; }
+}

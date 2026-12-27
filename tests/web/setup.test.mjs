@@ -17,7 +17,7 @@ import {
   storedText,
   unitDims,
 } from "../../src/beachmark3d/web/static/setup.js";
-import { meshReserve, niceStep, reserveText, worstReserves } from "../../src/beachmark3d/web/static/tree.js";
+import { meshReserve, niceStep, reserveCell, worstReserves } from "../../src/beachmark3d/web/static/tree.js";
 
 test("paths are read and written without changing the original", () => {
   const before = { joint: { pin: { d: "5 mm" } } };
@@ -139,7 +139,27 @@ test("parts nobody checked are marked, and a stalled motor blames no joint", () 
     },
   });
   assert.equal(Object.keys(out.joint).length, 0);
-  assert.deepEqual([...out.gaps].sort(), ["base", "ram", "slide"]);
+  assert.deepEqual([...out.gaps.keys()].sort(), ["base", "ram", "slide"]);
+});
+
+test("a reserve cell says how near each row is to failing", () => {
+  const reserves = new Map([["ram", Infinity], ["rod", 0.724], ["pin", 1.2]]);
+  const { gaps } = worstReserves({ report: { not_assessed: [
+    { where: "rod", title: "Buckling", reason: "no length given" },
+    { where: "base", title: "Fatigue", reason: "no <material>" },
+  ] } });
+  const cell = (name, stale) => reserveCell(name, reserves, gaps, stale);
+  assert.match(cell("ram"), />10\u00d7 or more</);
+  assert.doesNotMatch(cell("ram"), /fails|near|partly/);
+  assert.match(cell("rod"), /class="fails">0\.72\u00d7</);
+  assert.match(cell("rod"), /class="unknown small">partly</);
+  assert.match(cell("rod"), /Buckling: no length given/);
+  assert.match(cell("pin"), /class="near">1\.2\u00d7</);
+  assert.match(cell("base"), /class="unknown">not assessed</);
+  assert.match(cell("base"), /Fatigue: no &lt;material&gt;/);
+  // Out of date: the number stays, without the colour of a state.
+  assert.match(cell("rod", true), /class="quiet">0\.72\u00d7</);
+  assert.doesNotMatch(cell("rod", true), /fails|near/);
 });
 
 test("names with dots keep their place in a path", () => {
@@ -187,8 +207,6 @@ test("each row takes its worst reserve", () => {
   ] } });
   const mesh = { name: "pair", part_a: "small", part_b: "large" };
   assert.equal(meshReserve(mesh, teeth).get("pair"), 3);
-  assert.equal(reserveText(Infinity), "10+");
-  assert.equal(reserveText(0.724), "0.72");
   // (25 - 8) / 200 = 0.085, rounded up to 0.1.
   assert.equal(niceStep(8, 25), 0.1);
 });
