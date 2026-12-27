@@ -691,17 +691,20 @@ export class Viewer {
     const entry = this.bodies.get(ref.name) ?? this.joints.get(ref.name);
     if (!entry) return;
     const centre = new T.Vector3();
-    let radius = this.size * 0.16;
+    let radius = this.size * 0.26;
     if (entry.mesh) {
       const sphere = entry.mesh.geometry.boundingSphere;
       centre.copy(sphere.center).applyMatrix4(entry.group.matrixWorld);
-      radius = Math.max(sphere.radius, this.size * 0.08);
+      radius = Math.max(sphere.radius * 1.2, this.size * 0.2);
     } else {
       entry.mark.getWorldPosition(centre);
     }
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
     this.framed = null;
-    this.#fly(centre, direction, this.#distance(radius), true);
+    // Near enough to see it, but no nearer than it needs, so that its place stays clear.
+    const close = this.#distance(radius);
+    const now = this.camera.position.distanceTo(this.controls.target);
+    this.#fly(centre, direction, Math.min(Math.max(now, close), 1.5 * close), true);
   }
 
   #distance(radius) {
