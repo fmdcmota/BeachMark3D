@@ -125,7 +125,11 @@ def _shortcut(args) -> int:
     return 0
 
 
-def _at_least(low: int):
+# Memory grows with the samples: the geared winch example takes about 2 MB for each.
+MOST_SAMPLES = 20000
+
+
+def _at_least(low: int, most: int | None = None):
     def read(text: str) -> int:
         try:
             number = int(text)
@@ -133,6 +137,8 @@ def _at_least(low: int):
             number = None
         if number is None or number < low:
             raise argparse.ArgumentTypeError(f"give a whole number, {low} or more (not {text!r})")
+        if most is not None and number > most:
+            raise argparse.ArgumentTypeError(f"the largest is {most} (not {number})")
         return number
 
     return read
@@ -160,7 +166,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("loadcase", help="the .toml file")
     run.add_argument("--json", metavar="FILE", help="write the result as JSON; - prints it")
     run.add_argument("--html", metavar="FILE", help="write the report as one HTML file")
-    run.add_argument("--samples", type=_at_least(100), default=1000, help="default 1000")
+    run.add_argument(
+        "--samples",
+        type=_at_least(100, MOST_SAMPLES),
+        default=1000,
+        help=f"default 1000, at most {MOST_SAMPLES}",
+    )
     run.add_argument(
         "--steps", type=_at_least(24), default=72, help="steps through one cycle, default 72"
     )
@@ -193,6 +204,9 @@ def main(argv: list[str] | None = None) -> int:
     except InputError as error:
         print(f"beachmark: {error}", file=sys.stderr)
         return 2
+    except MemoryError:
+        print("beachmark: not enough memory; give fewer --samples or --steps", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

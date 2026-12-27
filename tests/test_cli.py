@@ -47,3 +47,18 @@ def test_init_quotes_spaces_and_reports_a_bad_path(tmp_path, capsys):
     assert f'run "{design}" "{folder / "new.toml"}"' in capsys.readouterr().out
     assert main(["init", design, "-o", str(folder / "no" / "new.toml")]) == 2
     assert "cannot write" in capsys.readouterr().err
+
+
+def test_too_many_samples(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main([*RUN, "--samples", "1000000000000"])
+    assert stopped.value.code == 2 and "the largest is 20000" in capsys.readouterr().err
+
+
+def test_out_of_memory_is_one_line(monkeypatch, capsys):
+    def full(*args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr("beachmark3d.cli.analyse", full)
+    assert main(RUN) == 1
+    assert capsys.readouterr().err.startswith("beachmark: not enough memory")
