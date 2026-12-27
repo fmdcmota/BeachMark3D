@@ -404,3 +404,12 @@ def test_a_stress_factor_cannot_lower_the_stress(tmp_path, table, key, value):
 def test_the_form_gives_no_default_for_pull():
     pull = loadcase.schema()["interfaces"]["screw"]["options"]["pull"]
     assert pull["default"] is None and "either" in pull["label"]
+
+
+@pytest.mark.parametrize(
+    ("teeth", "said"),
+    [("20.5", "teeth, not 20.5"), ('"20 +/- 1"', "without a spread")],
+)
+def test_gear_teeth_are_whole(tmp_path, teeth, said):
+    gear = f'[gear.mesh]\njoint_a = "main_bearing"\njoint_b = "crank_pin"\nteeth_a = {teeth}\n'
+    assert said in refused(tmp_path, "no_external_load = true\n" + gear)

@@ -758,6 +758,13 @@ class _Reader:
                 if target in dims and not np.isclose(dims[target].nominal, found.nominal):
                     self.error(where, f"the two gears have different {key}")
                 dims[target] = found
+        for side in ("a", "b"):
+            teeth = dims.get(f"teeth_{side}")
+            if teeth and (teeth.nominal % 1 or teeth.low is not None or teeth.high is not None):
+                why = f"must be one whole number of teeth, not {teeth.nominal:g}"
+                if teeth.nominal % 1 == 0:
+                    why = "must be one whole number of teeth, without a spread"
+                self.error(f"{where}.teeth_{side}", why)
         return GearMesh(
             name,
             joints.get("a", ""),
