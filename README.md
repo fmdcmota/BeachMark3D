@@ -70,7 +70,7 @@ In the app, drop the files on the page. From the command line:
 3. **Write a load case:** `beachmark init main.asm.txt` makes a draft with the sizes it could measure. Guesses are marked, and stay out until you agree. Fill in the drive, the loads and how long it should last.
 4. **Run it:** `beachmark run main.asm.txt loadcase.toml --html report.html --json report.json`
 
-To try another size without editing a part, give it in the load case, as `thick = "10 mm"` under `[size.rod]`. **Save > Setup** in the app writes such a file, `<design> setup.toml`, with the sizes you changed there; its first lines give the command that repeats the test. **Save > Changed parts** gives a zip of the design files with the new sizes written into them.
+To try another size without editing a part, give it in the load case, as `thick = "10 mm"` under `[size.rod]`. **Save > Setup** in the app writes such a file, `<design> setup.toml`, with the sizes you changed there; its first lines give the command that repeats the test. Kept beside the design, it is the setup that the app opens. **Save > Changed parts** gives a zip of the design files with the new sizes written into them.
 
 The JSON holds the same results, plus a list of changes as parameter, from, to and reason, so a script or an assistant can apply them and run again.
 

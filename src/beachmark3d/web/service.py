@@ -245,6 +245,10 @@ def _given_loadcase(folder: Path, main: str) -> tuple[Path | None, str]:
     if len(tomls) <= 1:
         return next(iter(tomls), None), ""
     beside = (folder / main).parent
+    # A setup saved from the app is newer work than the load case it may lie beside.
+    saved = [p for p in tomls if p.parent == beside and p.stem.endswith(" setup")]
+    if len(saved) == 1:
+        return saved[0], ""
     named = [p for p in tomls if "loadcase" in re.sub(r"[\W_]", "", p.stem.lower())]
     near = [p for p in named if p.parent == beside]
     for choice in ([p for p in near if p.name == "loadcase.toml"], near, named):

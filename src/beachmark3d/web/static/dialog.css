@@ -1,0 +1,25 @@
+/* Save a picture or a film, and the designs opened lately */
+.save-dialog { width: 360px; max-width: calc(100vw - 24px); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.save-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.save-dialog form { display: grid; gap: 12px; padding: 16px; }
+.save-dialog fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.save-dialog legend { padding: 0 0 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
+/* The dialog is raised itself, so what is chosen is marked by the darker ground. */
+.save-dialog .seg > label > input:checked + span { background: var(--selected); }
+.save-dialog [data-size] { margin-top: -8px; }
+.save-dialog .save-labels { display: flex; align-items: center; justify-content: space-between; min-height: 28px; cursor: pointer; }
+.save-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+.menu { max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 64px); overflow: auto; }
+.menu button { flex: none; }
+
+.recent { width: 100%; min-width: 0; contain: inline-size; } /* a long name is cut, not let widen the page */
+.recent-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 8px 4px; }
+.recent ul { margin: 0; padding: 0; list-style: none; }
+.recent li button { display: flex; align-items: center; gap: 12px; width: 100%; height: 28px; padding: 0 8px; border: 0; background: none; text-align: left; }
+.recent li button:hover { background: var(--hover); }
+
+@media (max-width: 860px) {
+  .recent li button { height: 40px; }
+}
+.head .open-more { display: flex; }

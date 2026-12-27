@@ -3,17 +3,24 @@
 import { startControls } from "./controls.js";
 import { icon, MARK } from "./icons.js";
 import { mountStage } from "./stage.js";
+import * as recent from "./recent.js";
 import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
 import * as setup from "./setup.js";
 import * as timeline from "./timeline.js";
+import { esc } from "./text.js";
 import * as tree from "./tree.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const app = createApp();
 const page = $("#app");
 const picker = $("#picker");
+
+// What there is to open again, for the menu and the start page.
+let samples = [];
+let opened = [];
+const sampled = app.samples();
 
 const DETAIL = [[200, "200 samples"], [400, "400 samples"], [1500, "1,500 samples"]];
 const CARET = '<svg class="caret" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg>';
@@ -23,7 +30,7 @@ function header() {
   head.innerHTML = `
     <span class="mark">${MARK}</span>
     <span class="name clip"><strong class="clip"></strong><span class="quiet tiny clip"></span></span>
-    <button class="btn plain" data-do="open" data-tip="Open files" data-keys="Ctrl+O">${icon("open")}Open</button>
+    <button class="btn plain" data-do="open" data-tip="Open files" data-keys="Ctrl+O">${icon("open")}Open<span class="open-more" hidden>${CARET}</span></button>
     <button class="btn plain with-design" data-menu="save" aria-haspopup="menu">${icon("save")}Save${CARET}</button>
     <span class="bar with-design wide"></span>
     <button class="btn plain square with-design wide" data-do="undo" aria-label="Undo" data-tip="Undo" data-keys="Ctrl+Z">${icon("undo")}</button>
@@ -35,12 +42,19 @@ function header() {
       data-tip="How often the test is worked out, each time with other values for the uncertain inputs. More samples take longer and give steadier shares.">${DETAIL.map(
         ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
     <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="Ctrl+Enter">${icon("play")}<span></span></button>`;
-  const samples = $("select", head);
-  samples.addEventListener("change", () => setSamples(Number(samples.value)));
-  head.addEventListener("click", ({ target }) => {
+  const detail = $("select", head);
+  detail.addEventListener("change", () => setSamples(Number(detail.value)));
+  head.addEventListener("click", ({ target, detail: clicks }) => {
     const button = target.closest("button");
-    if (button?.dataset.do === "open") picker.click();
-    if (button?.dataset.do === "run" && !app.state.busy) app.run();
+    if (button?.dataset.do === "open") {
+      if (samples.length || opened.length) menu(button, openItems());
+      else picker.click();
+    }
+    if (button?.dataset.do === "run" && clicks < 2) {
+      // The second click of a double click does not stop what the first one started.
+      if (app.state.busy === "Testing") app.stop();
+      else if (!app.state.busy) app.run();
+    }
     if (button?.dataset.do === "undo") app.undo();
     if (button?.dataset.do === "redo") app.redo();
     if (button?.dataset.menu) menu(button, MENUS[button.dataset.menu]());
@@ -52,18 +66,26 @@ function header() {
     name.lastChild.textContent = design ? main : "";
     name.lastChild.hidden = !design;
     for (const el of head.querySelectorAll(".with-design")) el.hidden = !design;
-    samples.value = String(app.state.view.samples);
+    $(".open-more", head).hidden = !samples.length && !opened.length;
+    detail.value = String(app.state.view.samples);
     const run = $("[data-do=run]", head);
+    const testing = busy === "Testing";
     // Not `disabled`, which would throw the keyboard out of the button.
-    run.setAttribute("aria-disabled", String(Boolean(busy)));
+    run.setAttribute("aria-disabled", String(Boolean(busy) && !testing));
+    if (run.dataset.shows !== String(testing)) {
+      run.dataset.shows = String(testing);
+      run.innerHTML = `${icon(testing ? "stop" : "play")}<span>${testing ? "Stop" : "Run test"}</span>`;
+      run.dataset.tip = testing ? "Stop the test" : "Test the mechanism";
+      if (testing) delete run.dataset.keys;
+      else run.dataset.keys = "Ctrl+Enter";
+    }
     $("[data-do=undo]", head).setAttribute("aria-disabled", String(!app.canUndo()));
     $("[data-do=redo]", head).setAttribute("aria-disabled", String(!app.canRedo()));
-    run.lastChild.textContent = busy === "Testing" ? "Testing" : "Run test";
     head.classList.toggle("working", Boolean(busy));
     document.title = design ? `${design.name} - BeachMark3D` : "BeachMark3D";
     page.classList.toggle("empty", !design);
   };
-  for (const event of ["design", "result", "busy", "view", "history"]) app.on(event, update);
+  for (const event of ["design", "result", "busy", "view", "history", "openable"]) app.on(event, update);
   update();
 }
 
@@ -88,11 +110,27 @@ function setSamples(n) {
   app.emit("view", app.state.view);
 }
 
+const openItems = () => [
+  { icon: "open", text: "Choose files…", note: "Ctrl+O", run: () => picker.click() },
+  ...(opened.length
+    ? [null, { label: "Recent" }, ...opened.map((entry) => ({
+        text: entry.name, note: recent.ago(entry.at), run: () => app.openRecent(entry),
+      }))]
+    : []),
+  ...(samples.length
+    ? [null, { label: "Examples" }, ...samples.map(({ id, title }) => ({ text: title, run: () => app.openSample(id) }))]
+    : []),
+];
+
 const MENUS = {
   save: () => [
     { icon: "report", text: "Report", note: ".html", disabled: !app.state.result, run: () => app.exportHtml() },
     { icon: "settings", text: "Setup", note: ".toml", run: () => app.exportToml() },
-    { icon: "picture", text: "Picture of the model", note: ".png", run: () => app.emit("picture") },
+    ...(Object.keys(app.state.params).length
+      ? [{ icon: "part", text: "Changed parts", note: ".zip", run: () => app.exportChanged() }]
+      : []),
+    { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
+    ...(app.canFilm ? [{ icon: "play", text: "Film…", note: "6 s", run: filmDialog }] : []),
   ],
   view: () => [
     ...(app.state.design
@@ -139,7 +177,7 @@ function menu(button, items) {
       continue;
     }
     const row = document.createElement("button");
-    row.innerHTML = `${item.icon ? icon(item.icon) : ""}<span class="grow"></span><span class="quiet small"></span>`;
+    row.innerHTML = `${item.icon ? icon(item.icon) : ""}<span class="grow clip"></span><span class="quiet small"></span>`;
     row.querySelector(".grow").textContent = item.text;
     row.lastChild.textContent = item.note ?? "";
     row.disabled = Boolean(item.disabled);
@@ -174,6 +212,66 @@ function menu(button, items) {
   $("button:not(:disabled)", box)?.focus({ focusVisible: false });
 }
 
+// ---------------------------------------------------------------- picture and film
+
+const SHAPES = { screen: null, square: [1200, 1200], wide: [1600, 900], "4K": [3840, 2160] };
+const SHAPE_NAMES = { screen: "As on screen", square: "Square", wide: "Wide", "4K": "4K" };
+const chosen = { shape: "screen", background: "screen", labels: "on" }; // as last saved
+
+/** The size of the model on screen, in the pixels of the screen. */
+function onScreen() {
+  const canvas = app.viewer?.canvas;
+  const view = $(".view");
+  const [width, height] = canvas?.width && canvas.height
+    ? [canvas.width, canvas.height]
+    : [view.clientWidth * devicePixelRatio, view.clientHeight * devicePixelRatio];
+  return [Math.round(width), Math.round(height)];
+}
+
+const choice = (name, label, options) => `<fieldset><legend>${label}</legend>
+  <div class="seg" role="radiogroup" aria-label="${label}">${Object.entries(options).map(([value, text]) =>
+    `<label><input type="radio" name="${name}" value="${value}"${chosen[name] === value ? " checked" : ""}><span>${
+      esc(text)}</span></label>`).join("")}</div></fieldset>`;
+
+/** A small dialog with a shape, `more` choices and Save, which calls `done(size)`. */
+function dialog(title, shapes, more, done) {
+  const box = document.createElement("dialog");
+  box.className = "save-dialog";
+  box.setAttribute("aria-label", title);
+  const names = Object.fromEntries(shapes.map((shape) => [shape, SHAPE_NAMES[shape]]));
+  if (!shapes.includes(chosen.shape)) chosen.shape = "screen";
+  box.innerHTML = `<form method="dialog"><h2>${title}</h2>${choice("shape", "Shape", names)}
+    <p class="quiet small num" data-size></p>${more}
+    <div class="actions"><button class="btn plain" value="">Cancel</button><button class="btn primary" value="save">Save</button></div></form>`;
+  const size = () => SHAPES[chosen.shape] ?? onScreen();
+  const show = () => ($("[data-size]", box).textContent = `${size().join(" × ")} pixels`);
+  box.addEventListener("change", ({ target }) => {
+    chosen[target.name] = target.type === "checkbox" ? (target.checked ? "on" : "off") : target.value;
+    show();
+  });
+  box.addEventListener("close", () => {
+    box.remove();
+    if (box.returnValue === "save") done(size());
+  });
+  document.body.append(box);
+  show();
+  box.showModal();
+}
+
+const pictureDialog = () =>
+  dialog("Save a picture", Object.keys(SHAPES),
+    `${choice("background", "Background", { screen: "As on screen", none: "None" })}
+     <label class="save-labels"><span>Labels</span><input type="checkbox" class="switch" name="labels"${
+       chosen.labels === "on" ? " checked" : ""}></label>`,
+    ([width, height]) => app.emit("picture", {
+      width, height, transparent: chosen.background === "none", labels: chosen.labels === "on",
+    }));
+
+const filmDialog = () =>
+  dialog("Save a film", ["screen", "square", "wide"],
+    `<p class="quiet">6 seconds, turning round the mechanism while it moves.</p>`,
+    ([width, height]) => app.emit("film", { seconds: 6, width, height }));
+
 // ---------------------------------------------------------------- nothing open yet
 
 function start() {
@@ -189,6 +287,10 @@ function start() {
           every <span class="mono">.part.txt</span> it uses, or a zip of them. They stay on this computer.</p>
         <p class="problem" role="alert" hidden></p>
       </div>
+      <div class="recent" hidden>
+        <div class="recent-head"><h2>Recent</h2><button class="link small" data-clear>Clear</button></div>
+        <ul></ul>
+      </div>
       <details class="steps"><summary>Getting the files from 3D Builds</summary>
         <ol><li>Open your design in the chat that made it.</li>
           <li>Ask: "Give me the assembly source and the source of every part as text files."</li>
@@ -202,6 +304,25 @@ function start() {
     </section>
   </div>`;
   $("[data-open]", root).addEventListener("click", () => picker.click());
+  $("[data-clear]", root).addEventListener("click", () => recent.clear());
+  const refresh = async () => {
+    opened = await recent.list();
+    $(".recent", root).hidden = !opened.length;
+    $(".recent ul", root).replaceChildren(...opened.map((entry) => {
+      const item = document.createElement("li");
+      item.innerHTML = `<button type="button"><span class="clip grow"></span><span class="quiet small"></span></button>`;
+      const row = item.firstChild;
+      row.title = entry.main;
+      row.firstChild.textContent = entry.name;
+      row.lastChild.textContent = recent.ago(entry.at);
+      row.addEventListener("click", () => app.openRecent(entry));
+      return item;
+    }));
+    app.emit("openable");
+  };
+  recent.onChange(refresh);
+  app.on("design", refresh); // the times move on
+  refresh();
   const problem = $(".problem", root);
   app.on("error", (error) => {
     problem.hidden = Boolean(app.state.design);
@@ -209,10 +330,11 @@ function start() {
   });
   app.on("busy", (text) => text && (problem.hidden = true));
   const list = $(".samples", root);
-  app
-    .samples()
-    .then((samples) => {
-      for (const { id, title, blurb } of samples) {
+  sampled
+    .then((found) => {
+      samples = found;
+      app.emit("openable");
+      for (const { id, title, blurb } of found) {
         const row = document.createElement("button");
         row.className = "sample";
         row.innerHTML = `<img alt="" src="samples/${id}.webp" width="336" height="210">
@@ -293,6 +415,7 @@ function splitter() {
 
 function keys() {
   addEventListener("keydown", (e) => {
+    if (document.querySelector("dialog[open]")) return; // it has the keyboard
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") app.run();
     // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
     const typing = e.target.matches?.("input, textarea") && e.target.value !== e.target.defaultValue;

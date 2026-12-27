@@ -1,11 +1,14 @@
 // What the app knows, and the calls that change it. The panels only read it and call these.
 
+import * as recent from "./recent.js";
 import { joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { nice } from "./text.js";
 import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
+// What a .toml file holds when it is meant as a setup.
+const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size)\b|no_external_load\b)/m;
 
 async function call(action, payload) {
   let answer;
@@ -69,7 +72,13 @@ export function createApp() {
       return () => listeners.get(event).delete(fn);
     },
     emit(event, data) {
-      for (const fn of [...(listeners.get(event) ?? [])]) fn(data);
+      for (const fn of [...(listeners.get(event) ?? [])]) {
+        try {
+          fn(data);
+        } catch (error) {
+          console.error(error); // one panel's mistake must not stop the others
+        }
+      }
     },
 
     select(ref) {
@@ -121,15 +130,20 @@ export function createApp() {
         }
         // One more part or load case for the design that is open.
         const adds = app.state.design && !Object.keys(files).some((n) => /\.asm(\.txt)?$|\.json$/i.test(n));
-        // What was typed for it stays, unless a new load case says otherwise.
-        const typed = adds && !Object.keys(files).some((n) => /\.toml$/i.test(n));
-        await app.openDesign(adds ? { ...app.state.files, ...files } : files, {
+        // A new setup takes the place of the one before, which would otherwise be preferred.
+        const setup = Object.keys(files).find((n) => /\.toml$/i.test(n) && SETUP.test(files[n]));
+        // What was typed for it stays, unless a new setup says otherwise.
+        const typed = adds && !setup;
+        const had = Object.entries(app.state.files).filter(([n]) => !(setup && /\.toml$/i.test(n)));
+        const done = await app.openDesign(adds ? { ...Object.fromEntries(had), ...files } : files, {
           main: adds ? app.state.main : null,
           meshes: adds ? { ...app.state.meshes, ...meshes } : meshes,
           params: adds ? app.state.params : {},
           keep: typed,
+          setup: adds ? setup : null,
           job,
         });
+        if (done) keepRecent();
       } catch (error) {
         fail(error);
       } finally {
@@ -151,13 +165,24 @@ export function createApp() {
       }
     },
     samples: async () => (await call("samples", {})).samples,
+    /** A design that was open before, as `recent.list` gives it. */
+    async openRecent({ name, main, files }) {
+      const job = begin(`Opening ${name}`);
+      try {
+        if (await app.openDesign(files, { main, job })) keepRecent();
+      } catch (error) {
+        fail(error);
+      } finally {
+        job.end();
+      }
+    },
     /** The design named on the command line, if there is one. */
     async openGiven() {
       const { files, main } = await call("start", {});
       if (!main) return;
       const job = begin(`Opening ${main}`);
       try {
-        await app.openDesign(files, { main, job });
+        if (await app.openDesign(files, { main, job })) keepRecent();
       } catch (error) {
         fail(error);
       } finally {
@@ -166,10 +191,26 @@ export function createApp() {
     },
 
     /** `keep`: the design is the one open with a file added, so what was typed for it stays. */
-    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {}, keep = false, job } = {}) {
+    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {}, keep = false, setup = null, job } = {}) {
       const turn = ++opened;
-      const answer = await call("open", { files, main, params });
-      if (turn !== opened) return;
+      let answer = await call("open", { files, main, params, sizes: !keep });
+      if (turn !== opened) return false;
+      // A setup added to the open design that cannot be read leaves everything as it was.
+      const unread = setup ? (answer.problems ?? []).filter((p) => p.startsWith(`${setup} was not used`)) : [];
+      if (unread.length) {
+        throw Object.assign(new Error(`${setup} could not be used, so the setup is as it was.`), { problems: unread });
+      }
+      // The setup among the files may change sizes. Those are put on top, and the design as
+      // drawn is shown first, so that the model list can say what each size was.
+      let designed = null;
+      if (answer.sizes && Object.keys(answer.sizes).length) {
+        designed = answer.design;
+        params = withSizes(params, answer.sizes);
+        const { problems } = answer;
+        answer = await call("open", { files, main, params });
+        if (turn !== opened) return false;
+        answer.problems = [...new Set([...(problems ?? []), ...(answer.problems ?? [])])];
+      }
       ran += 1; // a test still running belongs to the design before
       shown += 1;
       changed = false;
@@ -190,14 +231,20 @@ export function createApp() {
         error: null, refused: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
       });
       app.clock.set({ mode: "cycle", t: 0, life: 0, playing: false });
+      if (designed) Object.assign(app.state, { design: designed, params: {} });
       app.emit("design", { fresh: true });
+      if (designed) {
+        Object.assign(app.state, { design: answer.design, params });
+        app.emit("design", { fresh: false });
+      }
       app.emit("loadcase");
       app.emit("result");
       job?.say("Drawing the parts");
       await (drawing = draw(answer.design, false));
-      if (turn !== opened) return;
+      if (turn !== opened) return false;
       if (answer.design.motion) play();
       else preview();
+      return true;
     },
 
     setParam(body, name, text) {
@@ -248,12 +295,21 @@ export function createApp() {
         app.emit("select", null);
         app.clock.set({ mode: "cycle", life: 0 });
         play();
+        collisions(state.result);
       } catch (error) {
         if (turn === ran) fail(error, "test");
       } finally {
         job.end();
         if (testing === job) testing = null;
       }
+    },
+
+    /** Stop waiting for the test under way. What is on screen stays as it was. */
+    stop() {
+      if (!testing) return;
+      ran += 1; // its answer is dropped
+      testing.end();
+      testing = null;
     },
 
     /** Put a suggested change into the design or the setup, and test again. */
@@ -269,7 +325,7 @@ export function createApp() {
       }
       app.state.loadcase = next;
       stale();
-      changed = places.some((p) => p.part); // the part is read and drawn again
+      changed ||= places.some((p) => p.part); // parts still to be read stay to be read
       app.emit("loadcase");
       await app.run();
     },
@@ -279,10 +335,27 @@ export function createApp() {
     undo: () => travel(history.past, history.future),
     redo: () => travel(history.future, history.past),
 
+    /** The setup with the changed sizes, and what the drawn parts weigh at those sizes, so
+     *  that 'beachmark run' gives the result that the app shows. */
     async exportToml() {
       try {
-        const { text } = await call("toml", { loadcase: app.state.loadcase });
-        await save("loadcase.toml", text, "application/toml");
+        await read(); // the weights are of the parts with the sizes on screen
+        const { loadcase, params, design: { name }, main, view: { samples } } = app.state;
+        const file = `${fileName(name)} setup.toml`;
+        const { text } = await call("toml", {
+          loadcase, sizes: params, measured: masses(), run: { main, name: file, samples },
+        });
+        await save(file, text, "application/toml");
+      } catch (error) {
+        fail(error);
+      }
+    },
+    /** A zip of the design files with the changed sizes written into them. */
+    async exportChanged() {
+      try {
+        const { data } = await call("changed_parts", design());
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        await save(`${fileName(app.state.design.name)} changed parts.zip`, bytes, "application/zip");
       } catch (error) {
         fail(error);
       }
@@ -518,30 +591,81 @@ export function createApp() {
     const motion = (!stale && result?.motion) || design.motion;
     const parts = design.bodies
       .filter((body) => body.shape && solids.has(body.name))
-      .map((body) => {
-        const track = motion?.bodies[body.name];
-        const at = (share) => Math.floor(share * track.pos.length);
-        const poses = track
-          ? [0, 0.25, 0.5, 0.75].map((s) => ({ pos: track.pos[at(s)], quat: track.quat[at(s)] }))
-          : [body.placement];
-        return { name: body.name, tree: body.shape, poses };
-      });
-    // Teeth of gears that run together touch by design.
-    const teeth = new Set(design.meshes.map((m) => [m.part_a, m.part_b].sort().join(" ")));
-    const joined = new Set(design.joints.filter((j) => j.kind === "fixed").map((j) => [j.parent, j.child].sort().join(" ")));
-    const skip = (a, b) => [teeth, joined].some((set) => set.has([a, b].sort().join(" ")));
+      .map((body) => placed(body, motion));
     let found = [];
     try {
-      found = overlaps(parts, { skip });
+      found = overlaps(parts, { skip: touching(design) });
     } catch {
       return; // a drawing aid only
     }
-    app.state.overlaps = found.filter(({ a, b, volume }) => {
-      const least = Math.min(solids.get(a)?.volume ?? 0, solids.get(b)?.volume ?? 0);
-      return volume > Math.max(1, 0.005 * least);
-    });
+    app.state.overlaps = found.filter((pair) => counts(pair, (name) => solids.get(name)?.volume));
     app.emit("overlaps", app.state.overlaps);
   }, 400);
+
+  /**
+   * Find, for each suggested change of a part, the pairs that would run into each other and
+   * do not now, and put them in `change.collides`. One pair at a time, with a rest between,
+   * and given up as soon as anything changes. Nothing on screen is touched.
+   */
+  async function collisions(result) {
+    const changes = result.report.changes.filter((change) => change.edits?.some((e) => e.part));
+    if (!changes.length) return;
+    const asked = `${opened} ${ran} ${edits}`;
+    const rest = async (answer) => {
+      const value = await answer;
+      await new Promise((done) => setTimeout(done, 30));
+      if (asked !== `${opened} ${ran} ${edits}` || app.state.result !== result) throw new Error("changed");
+      return value;
+    };
+    try {
+      await rest(drawing);
+      const { design: now, loadcase } = app.state;
+      const files = design();
+      const moved = async (of) =>
+        (await rest(call("move", { ...of, loadcase, drive: loadcase.drive }))).motion;
+      const before = await moved(files);
+      for (const change of changes) {
+        const sizes = {};
+        for (const { part, param, value } of change.edits) if (part) (sizes[part] ??= {})[param] = value;
+        const wanted = { ...files, params: withSizes(files.params, sizes) };
+        const next = (await rest(call("open", wanted))).design;
+        const after = await moved(wanted);
+        const volumes = new Map([...solids].map(([name, solid]) => [name, solid.volume]));
+        const differs = new Set(); // the parts with another shape, or other places
+        for (const body of next.bodies) {
+          const old = now.bodies.find((b) => b.name === body.name);
+          const shaped = JSON.stringify(body.shape) !== JSON.stringify(old?.shape);
+          if (shaped && body.shape && !meshOf(body)) volumes.set(body.name, (await rest(build(body.shape))).volume);
+          if (shaped || (old && !same(placed(body, after).poses, placed(old, before).poses))) differs.add(body.name);
+        }
+        const drawnNow = now.bodies.filter((b) => b.shape && solids.has(b.name));
+        const parts = next.bodies.filter((b) => b.shape && volumes.get(b.name) > 0 && drawnNow.some((d) => d.name === b.name));
+        const skip = touching(next);
+        const found = [];
+        for (const [i, one] of parts.entries()) {
+          for (const other of parts.slice(i + 1)) {
+            const pair = [one.name, other.name];
+            if (!pair.some((name) => differs.has(name)) || skip(...pair)) continue;
+            const [hit] = overlaps([placed(one, after), placed(other, after)]);
+            await rest();
+            if (!hit || !counts(hit, (name) => volumes.get(name))) continue;
+            const [was] = overlaps(pair.map((name) => placed(drawnNow.find((b) => b.name === name), before)));
+            await rest();
+            if (!was || !counts(was, (name) => solids.get(name)?.volume)) found.push(pair);
+          }
+        }
+        change.collides = found;
+        app.emit("changes");
+      }
+    } catch {
+      // Given up, or a change that cannot be read or built: nothing is said about it.
+    }
+  }
+
+  function keepRecent() {
+    const { design: { name }, main, files } = app.state;
+    recent.remember(name, main, files);
+  }
 
   /** Show the mechanism moving before any test, at a stand-in speed while there is none. */
   const preview = later(async () => {
@@ -669,6 +793,39 @@ function sum(bytes) {
   for (const b of bytes) h = Math.imul(h ^ b, 16777619);
   return h >>> 0;
 }
+
+/** A body with its shape and where it is at four moments of `motion`. */
+function placed(body, motion) {
+  const track = motion?.bodies[body.name];
+  const at = (share) => Math.floor(share * track.pos.length);
+  const poses = track
+    ? [0, 0.25, 0.5, 0.75].map((s) => ({ pos: track.pos[at(s)], quat: track.quat[at(s)] }))
+    : [body.placement];
+  return { name: body.name, tree: body.shape, poses };
+}
+
+/** Which pairs touch by design: teeth of gears that run together, and parts fixed to each other. */
+function touching(design) {
+  const pair = (a, b) => [a, b].sort().join(" ");
+  const pairs = new Set([
+    ...design.meshes.map((m) => pair(m.part_a, m.part_b)),
+    ...design.joints.filter((j) => j.kind === "fixed").map((j) => pair(j.parent, j.child)),
+  ]);
+  return (a, b) => pairs.has(pair(a, b));
+}
+
+/** Whether an overlap is more than the sliver that two faces in contact give. */
+const counts = ({ a, b, volume }, size) => volume > Math.max(1, 0.005 * Math.min(size(a) ?? 0, size(b) ?? 0));
+
+/** `params` with the sizes of `more` on top. */
+const withSizes = (params, more) =>
+  Object.fromEntries([
+    ...Object.entries(params),
+    ...Object.entries(more).map(([use, sizes]) => [use, { ...own(params, use), ...sizes }]),
+  ]);
+
+/** A design's name as part of a file name. */
+const fileName = (name) => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim() || "design";
 
 const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path) }));
 

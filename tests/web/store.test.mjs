@@ -249,3 +249,60 @@ test("undo brings back the values and the test that belongs to them", async () =
   app.setLoadcase("duty.life", "5 h");
   assert.equal(app.canRedo(), false);
 });
+
+test("stop drops the test under way and keeps the results of before", async () => {
+  const app = await start();
+  await app.run();
+  const first = app.state.result;
+  const slow = later();
+  server.run = () => slow.promise;
+  app.setLoadcase("joint.pin.length", "9 mm");
+  const run = app.run();
+  await wait(20);
+  app.stop();
+  assert.equal(app.state.busy, null);
+  slow.done(answer());
+  await run;
+  assert.equal(app.state.result, first);
+  assert.equal(app.state.stale, true);
+  server.run = answer;
+  await app.run();
+  assert.notEqual(app.state.result, first);
+});
+
+test("the sizes that a setup file changes are put on top of the design as drawn", async () => {
+  server.open = (p) => ({ ...opened(p), ...(p.sizes ? { sizes: { arm: { width: "8 mm" } } } : {}) });
+  const app = createApp();
+  const widths = [];
+  app.on("design", () => widths.push(app.state.design.bodies[0].params[0].value));
+  await app.openDesign({ "main.asm.txt": "x" }, { main: "main.asm.txt" });
+  assert.deepEqual(widths, [5, 8]);
+  assert.deepEqual(app.state.params, { arm: { width: "8 mm" } });
+  assert.equal(Math.round(app.solids.get("arm").volume), 800);
+});
+
+test("a suggested change says which parts it would push into each other", async () => {
+  // Two bars side by side, 2 mm apart: a wider first one runs into the second.
+  const two = (p) => {
+    const first = opened(p);
+    const second = { name: "stop", part: "stop.part.txt", shape: { ...box(5), frame: [1, 0, 0, 7, 0, 1, 0, 0, 0, 0, 1, 0] },
+      shape_complete: true, mass_g: null, params: [] };
+    first.design.bodies[0].placement = second.placement = { pos: [0, 0, 0], quat: [0, 0, 0, 1] };
+    first.design.bodies.push(second);
+    return first;
+  };
+  const wider = (width) => ({ edits: [{ part: "arm", param: "width", value: width }] });
+  server.open = two;
+  server.run = () => ({ ...answer(), report: { design: "Thing", changes: [wider("6 mm"), wider("9 mm")] },
+    edits: [wider("6 mm"), wider("9 mm")] });
+  const app = await start();
+  let told = 0;
+  app.on("changes", () => (told += 1));
+  await app.run();
+  while (told < 2) await wait(50);
+  const [near, far] = app.state.result.report.changes;
+  assert.deepEqual(near.collides, []);
+  assert.deepEqual(far.collides, [["arm", "stop"]]);
+  assert.deepEqual(app.state.params, {});
+  assert.equal(app.solids.get("arm").volume < 501, true);
+});

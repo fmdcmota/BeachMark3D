@@ -57,7 +57,13 @@ def test_a_saved_setup_gives_the_same_result_on_the_command_line(design, tmp_pat
 
 
 def test_opening_a_setup_says_which_sizes_it_changes(design):
-    files = {**design["files"], "Press setup.toml": saved(design, sizes=SIZES)}
+    # The saved setup is taken, also where the load case it was made from still lies beside it.
+    older = (FOLDER / "loadcase.toml").read_text(encoding="utf-8")
+    files = {
+        **design["files"],
+        "loadcase.toml": older,
+        "Press setup.toml": saved(design, sizes=SIZES),
+    }
     first = ask("open", {"files": files, "main": "main.asm.txt", "sizes": True})
     assert first["sizes"] == SIZES and "size" not in first["draft"] and not first["problems"]
     again = ask("open", {"files": files, "main": "main.asm.txt", "params": first["sizes"]})
