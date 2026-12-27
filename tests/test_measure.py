@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from beachmark3d import loadcase, units
+from beachmark3d import loadcase, measure, units
 from beachmark3d.api import analyse_mechanism
 from beachmark3d.measure import suggest
 from beachmark3d.model import Body, Frame, Joint, Mechanism, Origin, Value
@@ -560,6 +560,74 @@ def test_net_width_of_a_bar(tmp_path, extra, width, source):
     draft = suggest(design(tmp_path, parts, LINK))
     assert draft.loadcase["part"]["arm"]["width"] == width
     assert note(draft, "part.arm.width") == source
+
+
+@pytest.mark.parametrize(
+    ("extra", "width", "source"),
+    [
+        # A 1.2 mm cross hole takes 1.2 of the 8 mm of depth: 20 x 6.8 / 8 = 17 mm.
+        ("oil = hole(p.front, at: [50, 4], d: 1.2)", "17 mm", "guess"),
+        ("oil = hole(p.front, at: [43.3, 4], d: 1.2)", "17 mm", "guess"),
+        ("oil = hole(p.front, at: [50, 4], d: 3)", "12.5 mm", "guess"),
+    ],
+)
+def test_net_width_at_a_cross_hole(tmp_path, extra, width, source):
+    parts = {"base": rod(), "arm": bar(extra), "out": rod()}
+    draft = suggest(design(tmp_path, parts, LINK))
+    assert draft.loadcase["part"]["arm"]["width"] == width
+    assert note(draft, "part.arm.width") == source
+
+
+# The eyes of that bar are 20 mm across and 8 thick, with 10 - 3.1 = 6.9 mm past each hole.
+@pytest.mark.parametrize(
+    ("extra", "width", "width_from", "edge", "edge_from"),
+    [
+        ("", 20, "measured", 6.9, "measured"),
+        # Two round notches of 14 mm leave 20 - 2 x 4 = 12 mm across the eye.
+        ("n = hole(p.top, at: [0, 13], d: 14)\nm = hole(p.top, at: [0, -13], d: 14)",
+         12, "measured", 6.9, "measured"),
+        # A 14 mm counterbore half way through: (20 + 6.2 + 6) / 2 and (6.9 + 3) / 2.
+        (
+            "c = hole(p.top, at: [0, 0], d: 6.2, counterbore_d: 14, counterbore_depth: 4)",
+            16.1, "guess", 4.95, "guess",
+        ),
+        # A 3 mm oil hole across the eye: 6.2 + 13.8 x 5 / 8.
+        ("oil = hole(p.front, at: [0, 4], d: 3)", 14.825, "guess", 6.9, "measured"),
+        # A 1 mm one 1.5 mm from the centre is found too: 6.2 + 13.8 x 7 / 8.
+        ("oil = hole(p.front, at: [1.5, 4], d: 1)", 18.275, "guess", 6.9, "measured"),
+        # A 4 mm hole through the thickness beside the bore.
+        ("h = hole(p.top, at: [100, 6.5], d: 4)", 16, "measured", 6.9, "measured"),
+    ],
+)  # fmt: skip
+def test_eye_of_the_finished_solid(tmp_path, extra, width, width_from, edge, edge_from):
+    parts = {"base": rod(), "arm": bar(extra), "out": rod()}
+    draft = suggest(design(tmp_path, parts, LINK))
+    part = draft.loadcase["part"]["arm"]
+    assert units.parse(part["eye_width"], units.LENGTH).si * 1000 == pytest.approx(width, abs=0.06)
+    assert units.parse(part["edge"], units.LENGTH).si * 1000 == pytest.approx(edge, abs=0.03)
+    assert note(draft, "part.arm.eye_width") == width_from
+    assert note(draft, "part.arm.edge") == edge_from
+
+
+def test_an_eye_that_cannot_be_checked_is_a_guess(tmp_path, monkeypatch):
+    mech = design(tmp_path, {"base": rod(), "arm": bar(""), "out": rod()}, LINK)
+    monkeypatch.setattr(measure, "inside", lambda tree, points: None)
+    draft = suggest(mech)
+    part = draft.loadcase["part"]["arm"]
+    assert (part["eye_width"], part["edge"]) == ("20 mm", "6.88 mm")
+    for key in ("eye_width", "edge"):
+        assert note(draft, f"part.arm.{key}") == "guess", key
+        why = next(n["why"] for n in draft.notes if n["path"] == f"part.arm.{key}")
+        assert "could not be checked" in why
+
+
+def test_an_eye_cut_off_at_its_end_is_asked(tmp_path):
+    # Two holes that together take all that lies past the bore.
+    gone = "h = hole(p.top, at: [-8, 0], d: 10)"
+    parts = {"base": rod(), "arm": bar(gone), "out": rod()}
+    draft = suggest(design(tmp_path, parts, LINK))
+    assert "edge" not in draft.loadcase["part"]["arm"]
+    assert any(a["path"] == "part.arm.edge" for a in draft.asks)
 
 
 def test_a_shape_that_cannot_be_checked_gives_only_guesses():

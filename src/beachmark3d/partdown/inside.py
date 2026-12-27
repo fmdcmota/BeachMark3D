@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from .shape import _box3
+from .shape import _box2, _box3, _outlines
 
 _CHUNK = 200_000  # most point-edge pairs compared at once
 _SPLIT = 16  # parts each interval round an edge is cut into, three times over
@@ -71,6 +71,41 @@ def extent(tree: dict, origin: np.ndarray, direction: np.ndarray) -> tuple[float
     corners = np.array([[x, y, z] for x in box[:, 0] for y in box[:, 1] for z in box[:, 2]])
     along = (corners - origin) @ direction
     return float(along.min()), float(along.max())
+
+
+def feature_boxes(node: dict) -> list[np.ndarray]:
+    """The corners (8 by 3, in the part's axes) of a box round each separate outline of every
+    solid in the tree: where the features are, so that a section can be sampled there."""
+    op = node["op"]
+    if op == "extrude":
+        out = []
+        for leaf, rot, at, sign, grow in _outlines(node["region"]):
+            (x0, y0), (x1, y1) = _box2(leaf) + np.array([[-1.0], [1.0]]) * sign * grow
+            flat = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) @ rot.T + at
+            corners = [(*p, z) for p in flat for z in (0.0, node["height"])]
+            out.append(_placed(node["frame"], np.array(corners)))
+        return out
+    if op in ("union", "intersect", "cut"):
+        return [box for n in node["of"] for box in feature_boxes(n)]
+    if op == "place":
+        return [_placed(node["frame"], box) for box in feature_boxes(node["of"])]
+    if op == "repeat":
+        boxes = feature_boxes(node["of"])
+        return [_placed(f, box) for f in node["frames"] for box in boxes]
+    if op == "mirror":
+        normal = np.array(node["normal"], float)
+        size = np.linalg.norm(normal)
+        normal, offset = normal / size, node.get("offset", 0) / size
+        boxes = feature_boxes(node["of"])
+        return [b - 2 * np.outer(b @ normal - offset, normal) for b in boxes]
+    low, high = _box3(node)
+    return [np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1])
+                      for z in (low[2], high[2])])]  # fmt: skip
+
+
+def _placed(frame: list, points: np.ndarray) -> np.ndarray:
+    m = np.array(frame, float).reshape(3, 4)
+    return points @ m[:, :3].T + m[:, 3]
 
 
 # Solids

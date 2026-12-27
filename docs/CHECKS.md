@@ -766,6 +766,8 @@ reserve = factor * Sy / max(net, sqrt(3) * tear)
 
 `edge` is the material between the pin hole and the end of the part, not the distance from the hole's centre.
 
+Where they are measured from a drawing, w and e are read off the finished solid, so that later cuts count: w on the section across the eye through the centre of the hole and through any feature level with it, e on the line from the hole towards the end. Where a cut goes only part of the way through the thickness, the size given is the one that keeps the area of what is left, so that (w - d) t and 2 e t are the areas that are there. It is marked as a guess, because the stress is then not even over the depth. So is a size whose shape cannot be checked.
+
 No stress concentration, hoop bending or bearing pressure in the eye. A push into the link is taken not to load the eye. d is the pin diameter or bearing bore of the joint. For a bearing pressed into the eye, the real hole is the outer diameter, so this check is optimistic there.
 
 Source: https://mechanicalc.com/theory/lug-analysis (it uses hole edge to end, and ultimate strengths).
