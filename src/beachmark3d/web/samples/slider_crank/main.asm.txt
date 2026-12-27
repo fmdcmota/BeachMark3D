@@ -1,0 +1,13 @@
+partdown 3
+assembly "Slider crank press" {
+  use base = part("frame.part")
+  use crank = part("crank.part")
+  use rod = part("rod.part")
+  use ram = part("ram.part")
+
+  // The crank is held on both sides, so every load acts in the plane z = 0.
+  joint main_bearing = revolute(base.crank_axis, crank.shaft, same_way: true, at: 0 deg, free: true)
+  joint crank_pin = revolute(crank.pin, rod.big_end, same_way: true, at: 0 deg)
+  joint rail = prismatic(base.rail, ram.guide, same_way: true, at: 75 mm)
+  close wrist_pin = revolute(rod.small_end, ram.wrist, same_way: true)
+}

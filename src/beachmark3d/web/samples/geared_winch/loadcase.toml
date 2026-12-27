@@ -1,0 +1,57 @@
+# A geared motor turns the pinion at 60 rpm. The drum turns a third as fast and lifts 3 kg
+# (about 30 N) on a cord that leaves the drum level with the shaft, on the +x side.
+
+[drive]
+joint = "motor"
+speed = "60 rpm"
+motor_torque = "0.3 N*m"  # rated torque of the gear motor
+
+[duty]
+life = "50 h"
+
+# A cord cannot be drawn, so its pull is given as the same force at the drum's axis ...
+[[load]]
+name = "cord pull"
+body = "drum"
+at = "bore"
+force = "30 N"
+direction = [0, 0, -1]
+
+# ... and its torque, force x drum radius, against the lifting turn.
+[[load]]
+name = "cord torque"
+body = "drum"
+moment = "0.45 N*m"  # 30 N x 15 mm
+direction = [0, 1, 0]
+
+[gear.reduction]
+joint_a = "motor"
+joint_b = "bush"
+face_width = "=pinion.face"
+a = "PLA"
+b = "PLA"
+
+[joint.bush]
+type = "plain_pin"
+d = "=shaft.d"
+length = "10 mm"
+pin_fixed_to = "shaft"
+pin = "mild steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+# 608 deep groove ball bearing, ratings from a catalogue.
+[joint.bearing]
+type = "rolling_bearing"
+element = "ball"
+d = "=shaft.d"
+C = "3.45 kN"
+C0 = "1.37 kN"
+f0 = "12"
+
+[part.shaft]
+type = "shaft"
+from = "bush"
+to = "bearing"
+d = "=shaft.d"
+finish = "machined"

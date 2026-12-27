@@ -33,7 +33,7 @@ Homepage = "https://github.com/fmdcmota/BeachMark3D"
 where = ["src"]
 
 [tool.setuptools.package-data]
-beachmark3d = ["data/*.toml", "data/*.html"]
+beachmark3d = ["data/*.toml", "data/*.html", "web/static/**/*", "web/samples/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

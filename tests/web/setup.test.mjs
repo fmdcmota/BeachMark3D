@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  gearSizes,
+  getPath,
+  linkProblem,
+  parseQuantity,
+  progress,
+  requiredPaths,
+  resolveRef,
+  setPath,
+  shownText,
+  storedText,
+  unitDims,
+} from "../../src/beachmark3d/web/static/setup.js";
+import { meshReserve, niceStep, reserveText, worstReserves } from "../../src/beachmark3d/web/static/tree.js";
+
+test("paths are read and written without changing the original", () => {
+  const before = { joint: { pin: { d: "5 mm" } } };
+  const after = setPath(before, "joint.pin.length", "8 mm");
+  assert.equal(getPath(after, "joint.pin.length"), "8 mm");
+  assert.equal(before.joint.pin.length, undefined);
+  assert.deepEqual(setPath(after, "joint.pin.d", undefined).joint.pin, { length: "8 mm" });
+  assert.deepEqual(setPath({}, "load.0.force", "3 N"), { load: [{ force: "3 N" }] });
+  assert.equal(getPath({ joint: { "a b": { d: 1 } } }, 'joint."a b".d'), 1);
+});
+
+test("a unit is checked by its dimensions", () => {
+  // N*m is kg m2 s-2: length 2, mass 1, time -2.
+  assert.deepEqual(unitDims("N*m"), [2, 1, -2, 0, 0]);
+  // mm3/N/m is m3 per kg m2 s-2: length 1, mass -1, time 2.
+  assert.deepEqual(unitDims("mm3/N/m"), [1, -1, 2, 0, 0]);
+  assert.equal(unitDims("furlong"), null);
+});
+
+test("quantities take their own unit or the one beside the field", () => {
+  assert.deepEqual(parseQuantity("5", "mm"), { kind: "number", number: 5, unit: "mm" });
+  assert.deepEqual(parseQuantity("0.8 N*m", "N*m"), { kind: "number", number: 0.8, unit: "N*m" });
+  assert.equal(parseQuantity("2 kN", "N").kind, "number");
+  assert.equal(parseQuantity("5 mm +/- 0.1", "mm").kind, "number");
+  assert.equal(parseQuantity("=rod.thick", "mm").ref, "rod.thick");
+  assert.equal(parseQuantity("", "mm").kind, "empty");
+  assert.match(parseQuantity("5 N", "mm").message, /like mm/);
+  assert.match(parseQuantity("3 Nm", "N*m").message, /N\*m/);
+  assert.equal(parseQuantity("1,5", "mm").kind, "bad");
+  assert.equal(parseQuantity("wide", "mm").kind, "bad");
+});
+
+test("what is typed and what is shown", () => {
+  assert.equal(storedText("5", "mm"), "5 mm");
+  assert.equal(storedText("2 cm", "mm"), "2 cm");
+  assert.equal(storedText("12", ""), "12");
+  assert.equal(storedText("  ", "mm"), undefined);
+  assert.equal(storedText("=rod.thick", "mm"), "=rod.thick");
+  assert.deepEqual(shownText("16 mm", "mm"), { text: "16", suffix: "mm" });
+  assert.deepEqual(shownText("2 cm", "mm"), { text: "2 cm", suffix: "" });
+});
+
+test("a reference finds the size, dots in the size name included", () => {
+  const design = { bodies: [{ name: "wheel", params: [{ name: "gear.teeth", value: 40 }] }] };
+  assert.equal(resolveRef(design, "wheel.gear.teeth").value, 40);
+  assert.equal(resolveRef(design, "wheel.face"), null);
+});
+
+const schema = {
+  interfaces: {
+    plain_pin: {
+      dims: { d: { required: true }, length: { required: true }, h: {} },
+      roles: ["pin"],
+    },
+  },
+};
+
+test("progress counts asks and required fields once each", () => {
+  const loadcase = {
+    drive: { joint: "a", speed: "60 rpm" },
+    no_external_load: true,
+    joint: { pin: { type: "plain_pin", d: "5 mm" } },
+  };
+  const asks = [{ path: "duty.life" }, { path: "joint.pin.length" }, { path: "joint.pin.pin" }];
+  // Questions: drive.joint, drive.speed, duty.life, pin.d, pin.length, pin.pin. Three are set.
+  const out = progress(asks, loadcase, schema);
+  assert.equal(out.total, 6);
+  assert.equal(out.done, 3);
+  assert.deepEqual(out.open.sort(), ["duty.life", "joint.pin.length", "joint.pin.pin"]);
+});
+
+test("choices drop the questions they make pointless", () => {
+  const asks = [{ path: "drive.speed" }, { path: "load.0.force" }];
+  const sweep = { drive: { joint: "a", stroke_time: "1 s" }, no_external_load: true };
+  // drive.joint, sweep, stroke_time, duty.life: the speed and the load are not asked.
+  assert.equal(progress(asks, sweep, schema).total, 4);
+  assert.deepEqual(requiredPaths({}, schema), ["drive.joint", "drive.speed", "duty.life", "load"]);
+});
+
+test("gear meshes and checked parts ask for what the design does not give", () => {
+  const loadcase = { gear: { mesh: { joint_a: "a" } }, part: { rod: { type: "link" } } };
+  const required = { required: true };
+  const members = { link: { dims: { width: required, edge: {} } } };
+  const gears = { dims: { teeth_a: required, teeth_b: required, face_width: required } };
+  // Joint a turns a shaft with a 20 tooth gear fixed to it, so teeth_a is known.
+  const design = {
+    joints: [
+      { name: "a", kind: "revolute", parent: "base", child: "shaft" },
+      { name: "f", kind: "fixed", parent: "shaft", child: "pinion" },
+    ],
+    bodies: [{ name: "pinion", params: [], gear: { teeth: 20 } }],
+  };
+  assert.equal(gearSizes(design, loadcase.gear.mesh, "mesh").teeth_a, 20);
+  const paths = requiredPaths(loadcase, { members, gears }, false, design);
+  assert.deepEqual(paths.filter((p) => /^(gear|part)/.test(p)), [
+    "gear.mesh.joint_a", "gear.mesh.joint_b", "gear.mesh.teeth_b", "gear.mesh.face_width",
+    "part.rod.from", "part.rod.to", "part.rod.width",
+  ]);
+});
+
+test("a problem leads to the field it names", () => {
+  assert.equal(linkProblem("[joint.crank_pin].d: needs a unit"), "joint.crank_pin.d");
+  assert.equal(linkProblem("[joint.crank_pin]: type is missing: choose"), "joint.crank_pin.type");
+  assert.equal(linkProblem("[drive].speed: must not be zero"), "drive.speed");
+  assert.equal(linkProblem("[duty]: life is missing"), "duty.life");
+  assert.equal(linkProblem("[[load]] 2 (pull).body: unknown body"), "load.1.body");
+  assert.equal(linkProblem("[[load]]: no load given"), "load");
+  assert.equal(linkProblem("the file is empty"), null);
+});
+
+test("each row takes its worst reserve", () => {
+  const row = (mode, part, median) => ({ mode, part, reserve: { median, unlimited: {} } });
+  const out = worstReserves({
+    report: {
+      ranking: [row("pin.wear", "rod", 2), row("pin.shear", "crank", 0.5)],
+      not_assessed: [{ where: "rail" }],
+    },
+    places: {
+      "pin.wear": { kind: "joint", name: "pin", body: "rod" },
+      "pin.shear": { kind: "joint", name: "pin", body: "crank" },
+    },
+  });
+  assert.equal(out.joint.get("pin"), 0.5);
+  assert.equal(out.body.get("rod"), 2);
+  assert.ok(out.gaps.has("rail"));
+  // The mesh "pair" takes the weaker of its two gears.
+  const teeth = worstReserves({ report: { ranking: [
+    { mode: "pair.a", where: "pair", part: "small", reserve: { median: 3 } },
+    { mode: "pair.b", where: "pair", part: "large", reserve: { median: 5 } },
+  ] } });
+  const mesh = { name: "pair", part_a: "small", part_b: "large" };
+  assert.equal(meshReserve(mesh, teeth).get("pair"), 3);
+  assert.equal(reserveText(Infinity), "10+");
+  assert.equal(reserveText(0.724), "0.72");
+  // (25 - 8) / 200 = 0.085, rounded up to 0.1.
+  assert.equal(niceStep(8, 25), 0.1);
+});

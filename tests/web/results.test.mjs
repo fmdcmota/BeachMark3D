@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  duration, logPosition, logValue, percent, reserveAt, sampleCycle, stripRange, timeTicks,
+} from "../../src/beachmark3d/web/static/charts.js";
+import { askPath, changedSince, headline, timeText } from "../../src/beachmark3d/web/static/results.js";
+import {
+  damageAt, defaultSpeed, lifeMarks, selectedLoad, speedNote, stateText,
+} from "../../src/beachmark3d/web/static/timeline.js";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const near = (a, b, tolerance = 1e-3) => assert.ok(Math.abs(a - b) <= tolerance, `${a} != ${b}`);
+
+// Real reports of the three examples, made once by the command line tool.
+let folder;
+const reports = {};
+
+before(() => {
+  folder = mkdtempSync(join(tmpdir(), "beachmark-"));
+  const venv = [".venv/Scripts/python.exe", ".venv/bin/python"].map((p) => join(root, p));
+  const python = process.env.PYTHON ?? venv.find(existsSync) ?? "python";
+  for (const name of ["slider_crank", "geared_winch", "hinged_lid"]) {
+    const file = join(folder, `${name}.json`);
+    execFileSync(
+      python,
+      ["-m", "beachmark3d.cli", "run", `examples/${name}/main.asm.txt`,
+        `examples/${name}/loadcase.toml`, "--samples", "400", "--json", file],
+      { cwd: root, env: { ...process.env, PYTHONPATH: join(root, "src") }, stdio: "ignore" },
+    );
+    reports[name] = JSON.parse(readFileSync(file, "utf8"));
+  }
+});
+after(() => rmSync(folder, { recursive: true, force: true }));
+
+test("headline of a mechanism that is likely to fail", () => {
+  const h = headline(reports.slider_crank);
+  assert.equal(h.tone, "bad");
+  assert.equal(h.kicker, "Fails first");
+  assert.equal(h.title, "Crank pin: bearing surface overheats");
+  assert.match(h.detail, /^After about [\d.]+ min of running\.$/);
+  assert.match(h.share, /^Something fails within 200 h in \d+% of samples\.$/);
+  assert.equal(h.disclaimer, "Estimate for comparing designs, not a certification.");
+});
+
+test("headline of mechanisms that are likely to last is never a plain pass", () => {
+  for (const [name, life] of [["geared_winch", "50 h"], ["hinged_lid", "200 h"]]) {
+    const h = headline(reports[name]);
+    assert.equal(h.title, `Nothing assessed is likely to fail within ${life}`);
+    assert.match(h.detail, /^Nearest its limit: Motor stalls, which could take about [\d.]+ times/);
+    // Things were left unchecked, so it must not turn green.
+    assert.notEqual(h.tone, "ok");
+    assert.match(h.missing, /could not be assessed/);
+  }
+});
+
+const row = (mode, over = {}) => ({
+  rank: 1, mode, where: mode.split(".")[0], part: "rod", kind: "wear", title: "wears",
+  lead_share: 0.3, fail_share: 0.5,
+  reserve: { low: 0.5, median: 0.8, high: 2, unlimited: {} },
+  life: { low: 1, median: 100, high: 300, never: {} },
+  ...over,
+});
+const made = (ranking, survive, confidence = "leaning") => ({
+  ranking, survive_share: survive, confidence, not_assessed: [], disclaimer: "d",
+  life_wanted: { value: 200 },
+});
+
+test("headline says when it is open", () => {
+  const two = [row("a.bush_wear"), row("b.bush_wear")];
+  const close = headline(made(two, 0.1));
+  assert.equal(close.kicker, "Too close to call");
+  assert.equal(close.title, "A: wears, or B: wears");
+  // 50% survive: neither side reaches 65%.
+  assert.equal(headline(made(two, 0.5)).kicker, "It could go either way");
+  assert.equal(headline(made([], 0)).title, "Nothing could be assessed");
+  assert.equal(headline(made([two[0]], 1, "nominal values only")).share,
+    "With typical values, nothing fails within 200 h.");
+});
+
+test("damage grows with time for wear and fatigue", () => {
+  // Median life 100 h: a quarter used at 25 h, past the limit at 150 h.
+  near(damageAt(row("a.bush_wear"), 25), 0.25);
+  near(damageAt(row("a.bush_wear"), 150), 1.5);
+  near(damageAt(row("a.fatigue", { kind: "fatigue", life: { median: null, never: { median: true } } }), 1e4), 0);
+  near(damageAt(row("a.fatigue", { kind: "fatigue", life: { median: 0, high: 0, never: {} } }), 0), 1);
+});
+
+test("heat follows the warming curve and loads are there from the start", () => {
+  const hot = row("a.overheating", { kind: "heat" });
+  near(damageAt(hot, 0), 0);
+  // At 10 min: (1 - e^-3) / 0.8 = 0.950213 / 0.8 = 1.187766.
+  near(damageAt(hot, 1 / 6), 1.187766, 1e-5);
+  // A pressure times speed rating does not warm up: 1 / 0.8.
+  near(damageAt(row("a.pv", { kind: "heat" }), 0), 1.25);
+  near(damageAt(row("drive.stall", { kind: "function" }), 0), 1.25);
+  near(damageAt(row("a.shear", { kind: "overload", reserve: { unlimited: { median: true } } }), 9), 0);
+  assert.equal(stateText(hot, 0.62), "heat at 62% of limit");
+  assert.equal(stateText(row("a.bush_wear"), 0.001), "wear used <1%");
+});
+
+test("friendly durations", () => {
+  assert.equal(duration(0), "first cycle");
+  assert.equal(duration(30 / 3600), "30 s");
+  assert.equal(duration(0.105334), "6.3 min"); // 0.105334 h x 60 = 6.32 min
+  assert.equal(duration(2.5), "2.5 h");
+  assert.equal(duration(156.638), "157 h");
+  assert.equal(duration(1214.14), "1,210 h");
+  assert.equal(duration(4797770), "over 100,000 h");
+  assert.equal(duration(null), "never");
+  const life = (median, never = false, high = 9) => ({ median, high, never: { median: never } });
+  assert.equal(timeText(life(null, true), 200), "not at this load");
+  assert.equal(timeText(life(500), 200), "beyond 200 h");
+  assert.equal(timeText(life(0, false, 0), 200), "first cycle");
+  assert.equal(percent(0.001), "<1%");
+  assert.equal(percent(0.999), ">99%");
+});
+
+test("log axis ticks and scales", () => {
+  // Four decades from 0.01 to 100: 1 is halfway.
+  near(logPosition(1, 0.01, 100), 0.5);
+  near(logValue(0.5, 0.01, 100), 1);
+  near(reserveAt(1), 0.5);
+  assert.equal(reserveAt(0), 0);
+  assert.equal(reserveAt(600), 1);
+  const ticks = timeTicks(1 / 3600, 600);
+  assert.deepEqual(ticks.map((t) => t.label),
+    ["1 s", "10 s", "1 min", "10 min", "1 h", "10 h", "100 h"]);
+  near(ticks[0].at, 0);
+  // 1 h is 3600 s on an axis of 2,160,000 s: ln 3600 / ln 2160000 = 0.5615.
+  near(ticks[4].at, 0.5615);
+  // Ticks closer than the gap lose their label but stay.
+  const sparse = timeTicks(1 / 3600, 600, 0.2);
+  assert.equal(sparse.length, 7);
+  assert.equal(sparse[1].label, "");
+});
+
+test("markers only for failures that are likely and on the axis", () => {
+  const report = made([
+    row("a.bush_wear", { rank: 1, life: { low: 1, median: 100, high: 300, never: {} } }),
+    row("b.bush_wear", { rank: 2, fail_share: 0.01 }),
+    row("c.bush_wear", { rank: 3, life: { low: 1, median: 5000, high: 9000, never: {} } }),
+    row("d.overheating", { rank: 4, life: { low: 1, median: null, high: null, never: { median: true } } }),
+  ], 0.2);
+  assert.deepEqual(lifeMarks(report).map((m) => m.row.rank), [1]);
+});
+
+test("playback speed suits the period", () => {
+  assert.equal(defaultSpeed(2), 1);
+  assert.equal(defaultSpeed(0.5), 0.25); // 0.5 / 0.25 = 2 s a cycle
+  assert.equal(defaultSpeed(0.05), 0.1);
+  assert.equal(defaultSpeed(24), 2); // 24 / 2 = 12 s a cycle
+  assert.equal(speedNote(0.1), "shown at 1/10 speed");
+  assert.equal(speedNote(1), "real time");
+});
+
+test("cycle series, chart range and the selected load", () => {
+  // Four steps sit at 0.125, 0.375, ... so 0.25 is halfway between the first two.
+  near(sampleCycle([0, 4, 8, 4], 0.25), 2);
+  near(sampleCycle([0, 4, 8, 4], 0), 2); // between the last and the first
+  assert.equal(stripRange([0, 1], 2).lo, 0);
+  assert.ok(stripRange([-1, 1], 2).lo < -2);
+  const result = {
+    loads: { joints: { pin: { force: [[3, 4, 0]] } }, meshes: {} },
+    places: { "pin.bush_wear": { kind: "joint", name: "pin" } },
+  };
+  assert.deepEqual(selectedLoad(result, { kind: "mode", name: "pin.bush_wear" }).values, [5]);
+  assert.equal(selectedLoad(result, { kind: "body", name: "rod" }), null);
+});
+
+test("what changed since the last run", () => {
+  const a = row("a.bush_wear", { reserve: { median: 1, unlimited: {} } });
+  const b = row("b.bush_wear", { reserve: { median: 2, unlimited: {} } });
+  const later = { ranking: [
+    { ...b, reserve: { median: 2.05, unlimited: {} } }, // 2.5%: not listed
+    { ...a, reserve: { median: 1.6, unlimited: {} } },
+  ] };
+  const diff = changedSince({ ranking: [a, b] }, later);
+  assert.equal(diff.first.changed, true);
+  assert.deepEqual([...diff.moved], [["a.bush_wear", { was: 1, now: 1.6 }]]);
+  assert.deepEqual(diff.gone, []);
+});
+
+test("give texts that name a field", () => {
+  assert.equal(askPath("rod.eye_width"), "rod.eye_width");
+  assert.equal(askPath("[joint.motor] with its type and sizes"), "joint.motor");
+  assert.equal(askPath("flank strength against cycles for this plastic"), null);
+});

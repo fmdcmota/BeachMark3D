@@ -1,0 +1,413 @@
+// What the app knows, and the calls that change it. The panels only read it and call these.
+
+import { build, fromMesh, ready } from "./solid.js";
+import * as T from "./vendor/three.js";
+
+const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
+
+async function call(action, payload) {
+  let answer;
+  try {
+    const reply = await fetch(`api/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    answer = await reply.json();
+  } catch {
+    answer = { ok: false, error: "The program behind this page does not answer. Start it again with 'beachmark ui'." };
+  }
+  if (answer.ok) return answer;
+  const error = new Error(answer.error ?? "Something went wrong.");
+  error.problems = answer.problems ?? [];
+  throw error;
+}
+
+function later(fn, wait) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+}
+
+export function createApp() {
+  const listeners = new Map();
+  const solids = new Map(); // body name -> solid
+  const drawn = new Map(); // body name -> the shape it was made from, as text
+  let opened = 0; // so that an answer to an old question is dropped
+  let ran = 0;
+  let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
+
+  const app = {
+    state: {
+      files: {}, meshes: {}, main: null, params: {}, design: null, loadcase: {}, asks: [], notes: [],
+      schema: null, result: null, before: null, selected: null, hovered: null, busy: null,
+      stale: false, error: null, problems: [], view: { samples: 400, tab: "setup" },
+    },
+    solids,
+
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      return () => listeners.get(event).delete(fn);
+    },
+    emit(event, data) {
+      for (const fn of [...(listeners.get(event) ?? [])]) fn(data);
+    },
+
+    select(ref) {
+      app.state.selected = ref;
+      app.emit("select", ref);
+    },
+    hover(ref) {
+      app.state.hovered = ref;
+      app.emit("hover", ref);
+    },
+
+    // ------------------------------------------------------------ opening a design
+
+    async openFiles(list) {
+      const files = {};
+      const meshes = {};
+      let skipped = 0;
+      busy("Reading your files");
+      try {
+        for (const [name, file] of entries(list)) {
+          if (typeof file === "string") files[name] = file;
+          else if (/\.zip$/i.test(name)) {
+            Object.assign(files, (await call("unpack", { name, data: await base64(file) })).files);
+          } else if (/\.stl$/i.test(name)) meshes[stem(name)] = await readStl(file);
+          else if (TEXT.test(name)) files[name] = await file.text();
+          else skipped += 1;
+        }
+        // Meshes dropped on an open design are drawn in place of its parts.
+        if (!Object.keys(files).length && Object.keys(meshes).length && app.state.design) {
+          Object.assign(app.state.meshes, meshes);
+          await draw(app.state.design, true);
+          return;
+        }
+        if (!Object.keys(files).length) {
+          throw new Error(
+            skipped
+              ? "None of those files can be read. Drop the .asm.txt file and the .part.txt files it uses."
+              : "There was nothing to open.",
+          );
+        }
+        // One more part or load case for the design that is open.
+        const adds = app.state.design && !Object.keys(files).some((n) => /\.asm(\.txt)?$|\.json$/i.test(n));
+        await app.openDesign(adds ? { ...app.state.files, ...files } : files, {
+          main: adds ? app.state.main : null,
+          meshes: adds ? { ...app.state.meshes, ...meshes } : meshes,
+        });
+      } catch (error) {
+        fail(error);
+      } finally {
+        busy(null);
+      }
+    },
+
+    async openSample(id) {
+      busy("Opening the sample");
+      try {
+        const { samples } = await call("samples", {});
+        const sample = samples.find((s) => s.id === id);
+        if (!sample) throw new Error(`There is no sample called ${id}.`);
+        await app.openDesign(sample.files, { main: sample.main, loadcase: sample.loadcase });
+      } catch (error) {
+        fail(error);
+      } finally {
+        busy(null);
+      }
+    },
+    samples: async () => (await call("samples", {})).samples,
+    /** The design named on the command line, if there is one. */
+    async openGiven() {
+      const { files, main } = await call("start", {});
+      if (!main) return;
+      try {
+        busy(`Opening ${main}`);
+        await app.openDesign(files, { main });
+      } catch (error) {
+        fail(error);
+      } finally {
+        busy(null);
+      }
+    },
+
+    async openDesign(files, { main = null, loadcase = null, meshes = {} } = {}) {
+      const turn = ++opened;
+      const answer = await call("open", { files, main, params: {} });
+      if (turn !== opened) return;
+      ran += 1; // a test still running belongs to the design before
+      solids.clear();
+      drawn.clear();
+      Object.assign(app.state, {
+        files, meshes, main: answer.design.main, params: {}, design: answer.design,
+        loadcase: loadcase ?? answer.draft ?? {}, asks: answer.asks ?? [], notes: answer.draft_notes ?? [],
+        schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
+        error: null, problems: answer.problems ?? [],
+      });
+      app.clock.set({ mode: "cycle", t: 0, life: 0, playing: false });
+      app.emit("design", { fresh: true });
+      app.emit("loadcase");
+      app.emit("result");
+      busy("Drawing the parts");
+      await (drawing = draw(answer.design, false));
+      if (turn !== opened) return;
+      if (answer.design.motion) play();
+      else preview();
+    },
+
+    setParam(body, name, text) {
+      const { params } = app.state;
+      params[body] ??= {};
+      if (text === undefined) delete params[body][name];
+      else params[body][name] = text;
+      if (!Object.keys(params[body]).length) delete params[body];
+      stale();
+      reopen();
+    },
+
+    // ------------------------------------------------------------ the test
+
+    setLoadcase(path, value) {
+      const next = structuredClone(app.state.loadcase);
+      put(next, path.split("."), value);
+      app.state.loadcase = next;
+      app.state.error = null;
+      app.state.problems = [];
+      stale();
+      app.emit("loadcase", { path });
+      if (path.startsWith("drive")) preview();
+    },
+
+    async run() {
+      const { state } = app;
+      if (state.busy === "Testing" || !state.design) return;
+      const turn = ++ran;
+      await drawing;
+      if (turn !== ran) return;
+      busy("Testing");
+      state.error = null;
+      state.problems = [];
+      try {
+        const answer = await call("run", { ...design(), loadcase: state.loadcase, samples: state.view.samples, masses: masses() });
+        if (turn !== ran) return;
+        state.before = state.result;
+        state.result = answer;
+        state.stale = false;
+        state.selected = null;
+        app.emit("result", { ran: true });
+        app.emit("select", null);
+        app.clock.set({ mode: "cycle", life: 0 });
+        play();
+      } catch (error) {
+        if (turn === ran) fail(error);
+      } finally {
+        busy(null);
+      }
+    },
+
+    /** Put a suggested change into the design or the setup, and test again. */
+    async applyChange(change) {
+      const [where, name] = split(change.parameter);
+      const { loadcase } = app.state;
+      const text = `${change.to} ${change.unit}`.trim();
+      const table = ["joint", "gear", "part"].find((k) => loadcase[k]?.[where]);
+      const now = table ? loadcase[table][where][name] : undefined;
+      const design = /^=([\w.]+)\.(\w+)$/.exec(now ?? "");
+      if (design && app.state.design.bodies.some((b) => b.name === design[1])) {
+        // The size comes from the part, so the part is changed and is drawn again.
+        app.state.params[design[1]] = { ...app.state.params[design[1]], [design[2]]: text };
+        await open();
+      } else {
+        const path = where === "drive" ? `drive.${name}` : `${table ?? "joint"}.${where}.${name}`;
+        app.setLoadcase(path, text);
+      }
+      await app.run();
+    },
+
+    async exportToml() {
+      try {
+        const { text } = await call("toml", { loadcase: app.state.loadcase });
+        save("loadcase.toml", text, "application/toml");
+      } catch (error) {
+        fail(error);
+      }
+    },
+    async exportHtml() {
+      busy("Writing the report");
+      try {
+        const { html } = await call("report", { ...design(), loadcase: app.state.loadcase, samples: app.state.view.samples, masses: masses() });
+        save(`${app.state.design.name}.html`, html, "text/html");
+      } catch (error) {
+        fail(error);
+      } finally {
+        busy(null);
+      }
+    },
+
+    measure(body) {
+      const solid = solids.get(body);
+      if (!solid || !(solid.volume > 0)) return null;
+      return { volume_mm3: solid.volume, com: solid.com, inertia_mm5: solid.inertia };
+    },
+
+    clock: {
+      mode: "cycle", t: 0, life: 0, playing: false, speed: 1,
+      set(change) {
+        Object.assign(app.clock, change);
+        app.emit("clock", change);
+      },
+    },
+  };
+
+  function play() {
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) app.clock.set({ playing: true });
+  }
+
+  function busy(text) {
+    app.state.busy = text;
+    app.emit("busy", text);
+  }
+
+  function fail(error) {
+    app.state.error = error.message;
+    app.state.problems = error.problems ?? [];
+    app.emit("error", error);
+  }
+
+  function stale() {
+    if (!app.state.result || app.state.stale) return;
+    app.state.stale = true;
+    app.emit("result", { stale: true });
+  }
+
+  function design() {
+    const { files, main, params } = app.state;
+    return { files, main, params };
+  }
+
+  /** What the drawn parts weigh, for those whose design does not say. */
+  function masses() {
+    const out = {};
+    for (const body of app.state.design.bodies) {
+      const measured = body.mass_g == null && body.shape_complete !== false && app.measure(body.name);
+      if (measured) out[body.name] = measured;
+    }
+    return out;
+  }
+
+  /** Read the same files again with the sizes changed in the app. */
+  async function open() {
+    const turn = ++opened;
+    try {
+      const answer = await call("open", design());
+      if (turn !== opened) return;
+      app.state.design = answer.design;
+      app.state.schema = answer.schema;
+      app.state.error = null;
+      await (drawing = draw(answer.design, true));
+      app.emit("design", { fresh: false });
+      preview();
+    } catch (error) {
+      if (turn === opened) fail(error);
+    }
+  }
+  const reopen = later(open, 90);
+
+  /** Build every part whose shape is new. */
+  async function draw(design, changed) {
+    await ready();
+    for (const body of design.bodies) {
+      const mesh = app.state.meshes[stem(body.part ?? "")] ?? app.state.meshes[body.name.toLowerCase()];
+      const key = mesh ? `mesh ${mesh.positions.length}` : JSON.stringify(body.shape);
+      if (drawn.get(body.name) === key) continue;
+      drawn.set(body.name, key);
+      try {
+        if (mesh) solids.set(body.name, fromMesh(mesh.positions, mesh.index));
+        else if (body.shape) solids.set(body.name, build(body.shape));
+        else solids.delete(body.name);
+      } catch (error) {
+        solids.delete(body.name);
+        body.shape_gaps = [...(body.shape_gaps ?? []), { what: error.message, effect: "the part is not drawn" }];
+      }
+      if (!changed) await new Promise(requestAnimationFrame); // so that the page stays alive
+    }
+    app.emit("solids", { changed });
+  }
+
+  /** Show the mechanism moving as soon as the drive is known, before any test. */
+  const preview = later(async () => {
+    const { drive } = app.state.loadcase;
+    if (!drive?.joint || !(drive.speed || (drive.sweep && drive.stroke_time))) return;
+    if (app.state.result && !app.state.stale) return;
+    const turn = opened;
+    try {
+      const { joint, speed, sweep, stroke_time } = drive;
+      const { motion } = await call("move", {
+        ...design(), loadcase: app.state.loadcase, drive: { joint, speed, sweep, stroke_time },
+      });
+      if (turn !== opened) return;
+      const first = !app.state.design.motion;
+      app.state.design.motion = motion;
+      app.emit("motion", motion);
+      if (first) play();
+    } catch (error) {
+      app.emit("motion", null);
+      app.emit("error", error);
+    }
+  }, 160);
+
+  return app;
+}
+
+function split(parameter) {
+  const at = parameter.lastIndexOf(".");
+  return [parameter.slice(0, at), parameter.slice(at + 1)];
+}
+
+function put(object, path, value) {
+  const [key, ...rest] = path;
+  if (!rest.length) {
+    if (value !== undefined) object[key] = value;
+    else if (Array.isArray(object)) object.splice(Number(key), 1);
+    else delete object[key];
+    return;
+  }
+  object[key] ??= /^\d+$/.test(rest[0]) ? [] : {};
+  put(object[key], rest, value);
+  if (value === undefined && !Array.isArray(object) && isEmpty(object[key])) delete object[key];
+}
+
+const isEmpty = (x) => typeof x === "object" && x !== null && !Object.keys(x).length;
+const stem = (name) => name.split(/[\\/]/).pop().replace(/\.(part|asm|stl|txt)\b/gi, "").toLowerCase();
+
+function entries(list) {
+  if (list instanceof FileList || Array.isArray(list)) {
+    return [...list].map((f) => [f.webkitRelativePath || f.name, f]);
+  }
+  return Object.entries(list);
+}
+
+async function base64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(text);
+}
+
+async function readStl(file) {
+  const soup = new T.STLLoader().parse(await file.arrayBuffer());
+  const positions = soup.getAttribute("position").array;
+  return { positions, index: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i) };
+}
+
+function save(name, text, type) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}

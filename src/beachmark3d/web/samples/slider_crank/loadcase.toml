@@ -1,0 +1,62 @@
+# What the CAD cannot know about this mechanism.
+
+[drive]
+joint = "main_bearing"
+speed = "60 rpm"
+motor_torque = "0.8 N*m"
+
+[duty]
+life = "200 h"
+
+[[load]]
+name = "press force"
+body = "ram"
+at = "face"
+force = "30 N"
+direction = "against_motion"
+
+[joint.main_bearing]
+type = "plain_pin"
+d = "=crank.shaft_d"
+length = "16 mm"
+support = "double"
+pin_fixed_to = "crank"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.crank_pin]
+type = "plain_pin"
+d = "=crank.pin_d"
+length = "=rod.thick"
+support = "double"
+pin_fixed_to = "crank"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.wrist_pin]
+type = "plain_pin"
+d = "=crank.pin_d"
+length = "=rod.thick"
+support = "double"
+pin_fixed_to = "ram"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.rail]
+type = "slider"
+width = "=ram.width"
+length = "=ram.length"
+runner = "PLA"
+rail = "hardened steel"
+wear_limit = "0.3 mm"
+
+[part.rod]
+type = "link"
+from = "crank_pin"
+to = "wrist_pin"
+width = "=rod.width"
+thickness = "=rod.thick"
+layers = "z"

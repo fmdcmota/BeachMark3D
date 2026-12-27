@@ -22,5 +22,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q
+      - name: Test the app's scripts
+        run: node --test tests/web/solid.test.mjs tests/web/setup.test.mjs tests/web/results.test.mjs
       - name: Run the sample
         run: beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.toml --json out.json --html out.html

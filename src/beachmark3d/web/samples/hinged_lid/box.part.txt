@@ -1,0 +1,29 @@
+partdown 3
+part "Box" {
+  material "PLA"
+  made by print
+  color "#56616d"
+  param pin_d = 3 mm "Hinge pin"
+  param hinge_x = 70 mm "Hinge, from the middle"
+  param gap = 13 mm "Room for each knuckle of the lid"
+
+  // The box sits behind and below the hinge line, which runs along x.
+  sketch floor on xy(-42 mm) { outline = rect(200 mm, 116 mm, center: [0, 64 mm], corner: 5 mm) }
+  floor = extrude(floor, 3 mm)
+  sketch walls on xy(-39 mm) {
+    outline = rect(200 mm, 116 mm, center: [0, 64 mm], corner: 5 mm) - rect(194 mm, 110 mm, center: [0, 64 mm], corner: 3 mm)
+  }
+  walls = extrude(walls, 36 mm)
+
+  // Two knuckles hold each pin, 5 mm long, one on either side of the lid's.
+  sketch ear on yz(-hinge_x + gap / 2) {
+    arm = polygon([[-5 mm, 0], [5 mm, 0], [9 mm, -14 mm], [9 mm, -30 mm], [6 mm, -30 mm]])
+    outline = circle(d: 10 mm) + arm - circle(d: pin_d)
+  }
+  ear = extrude(ear, 5 mm)
+  ears = repeat(ear, count: 2, by: [-gap - 5 mm, 0, 0])
+  right_ears = mirror([ear, ears], across: yz)
+
+  frame hinge_left = place(origin: [-hinge_x, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame hinge_right = place(origin: [hinge_x, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

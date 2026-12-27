@@ -1,0 +1,24 @@
+partdown 3
+part "Crank" {
+  material "PLA"
+  made by print
+  color "#d9763a"
+  param throw = 15 mm in 8..25 mm "Crank throw"
+  param shaft_d = 8 mm "Shaft"
+  param pin_d = 5 mm "Crank pin"
+  param cheek = 5 mm "Cheek thickness"
+
+  sketch web on xy(4.5 mm) {
+    arm = slot(from: [0, 0], to: [throw, 0], width: 16 mm)
+    weight = circle(d: 26 mm, center: [-2 mm, 0])
+    outline = arm + weight - circle(d: pin_d, center: [throw, 0])
+  }
+  upper = extrude(web, cheek)
+  // The shaft stops at the cheeks, so that the rod can pass between them.
+  sketch end on xy(4.5 mm + cheek) { outline = circle(d: shaft_d) }
+  stub = extrude(end, 9 mm)
+  lower = mirror([upper, stub], across: xy)
+
+  frame shaft = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame pin = place(origin: [throw, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

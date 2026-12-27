@@ -1,0 +1,18 @@
+partdown 3
+part "Drum" {
+  material "PLA"
+  made by print
+  color "#e3b23c"
+  param d = 30 mm "Diameter the cord winds on"
+  param width = 30 mm "Drum width"
+  param bore_d = 8 mm "Bore"
+  param rim = 3 mm "Rim thickness"
+
+  sketch ring on xy(-width / 2) { outline = circle(d: d) - circle(d: bore_d) }
+  body = extrude(ring, width)
+  sketch flange on xy(width / 2) { outline = circle(d: d + 16 mm) - circle(d: bore_d) }
+  far_rim = extrude(flange, rim)
+  near_rim = mirror(far_rim, across: xy)
+
+  frame bore = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,4 +1,4 @@
-"""Command line: init, show and run."""
+"""Command line: init, show, run and ui."""
 
 from __future__ import annotations
 
@@ -87,6 +87,16 @@ def _run(args) -> int:
     return 0
 
 
+def _ui(args) -> int:
+    from .web.server import serve
+
+    try:
+        serve(port=args.port, open_browser=not args.no_browser, design=args.design)
+    except OSError as error:
+        raise InputError(f"cannot start the app on port {args.port}: {error.strerror}") from error
+    return 0
+
+
 def _at_least(low: int):
     def read(text: str) -> int:
         try:
@@ -128,6 +138,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--seed", type=_at_least(0), default=1, help="same seed, same answer")
     run.set_defaults(do=_run)
+
+    ui = commands.add_parser("ui", help="open the app in a web browser")
+    ui.add_argument("design", nargs="?", help="a .asm.txt file to open straight away")
+    ui.add_argument("--port", type=_at_least(0), default=0, help="default: any free port")
+    ui.add_argument("--no-browser", action="store_true", help="only print the address")
+    ui.set_defaults(do=_ui)
     return parser
 
 

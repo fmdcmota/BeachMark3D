@@ -1,0 +1,37 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  color "#56616d"
+  param bore = 8.2 mm "Shaft bore"
+  param channel = 16.4 mm "Ram channel"
+
+  sketch plan on xy(-24.5 mm) {
+    outline = rect(164 mm, 60 mm, center: [42 mm, 0], corner: 6 mm) - circle(d: 14 mm)
+  }
+  plate = extrude(plan, 6 mm)
+
+  // The shaft runs in two bores, 8 mm long, above and below the crank.
+  sketch boss on xy(-18.5 mm) { outline = circle(d: 22 mm) - circle(d: bore) }
+  lower_bore = extrude(boss, 8 mm)
+  sketch foot on xy(-18.5 mm) { outline = rect(12 mm, 22 mm, center: [-33 mm, 0]) }
+  post = extrude(foot, 37 mm)
+  sketch reach on xy(10.5 mm) {
+    outline = rect(39 mm, 22 mm, center: [-19.5 mm, 0]) + circle(d: 22 mm) - circle(d: bore)
+  }
+  upper_bore = extrude(reach, 8 mm)
+
+  // The ram slides in a channel, open at the sides where the rod swings.
+  sketch bed on xy(-18.5 mm) { outline = rect(66 mm, 30 mm, center: [64 mm, 0]) }
+  bed = extrude(bed, 18.5 mm - channel / 2)
+  sketch sides on xy(-channel / 2) {
+    outline = rect(66 mm, 30 mm, center: [64 mm, 0]) - rect(70 mm, channel, center: [64 mm, 0])
+  }
+  sides = extrude(sides, channel)
+  sketch window on xz { outline = rect(34 mm, 10 mm, center: [46 mm, 0], corner: 2 mm) }
+  window = cut(window)
+
+  // Joints are placed from these, at the middle of the contact.
+  frame crank_axis = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame rail = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}
