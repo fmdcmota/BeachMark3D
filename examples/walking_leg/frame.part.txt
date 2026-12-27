@@ -1,0 +1,32 @@
+// Frame: the back plate that holds the fixed pivot and the motor, well clear of the links.
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  color "#5d6875"
+  param spread = 45.6 mm "Pivot to the side of the crank"
+  param drop = 4.6 mm "Pivot below the crank"
+  param bore = 8.3 mm "Shaft bore"
+  sketch plan on xz(-9.75 mm) {
+    wing = slot(from: [-spread, -drop], to: [0, -drop], width: 16 mm)
+    boss = circle(d: 34 mm) + circle(d: 20 mm, center: [-spread, -drop])
+    mast = polygon([[-16 mm, -drop], [16 mm, -drop], [30 mm, 46 mm], [-30 mm, 46 mm]], corner: 5 mm)
+    tie = rect(84 mm, 12 mm, center: [0, 46 mm], corner: 5 mm)
+    windows = polygon([[-12 mm, 20 mm], [12 mm, 20 mm], [20 mm, 39 mm], [-20 mm, 39 mm]], corner: 3 mm)
+    screws = circle(d: 4.3 mm, center: [-36 mm, 46 mm]) + circle(d: 4.3 mm, center: [36 mm, 46 mm])
+    lightening = circle(d: 8 mm, center: [-25 mm, -drop])
+    outline = wing + boss + mast + tie - windows - screws - lightening - circle(d: bore)
+  }
+  plate = extrude(plan, 5.5 mm)
+  sketch can on xz(-31.75 mm) { outline = circle(d: 26 mm) - circle(d: bore) }
+  motor = extrude(can, 22 mm)
+  sketch pin_s on xz(-7 mm) { outline = circle(d: 5 mm, center: [-spread, -drop]) }
+  pin = extrude(pin_s, 18.1 mm)
+  sketch head_s on xz(9.9 mm) { outline = circle(d: 9 mm, center: [-spread, -drop]) }
+  head = extrude(head_s, 1.2 mm)
+  sketch spacer_s on xz(-4.25 mm) { outline = circle(d: 8 mm, center: [-spread, -drop]) }
+  spacer = extrude(spacer_s, 1.35 mm)
+  frame axle = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame pivot = place(origin: [-spread, 0, -drop], z: [0, -1, 0], x: [1, 0, 0])
+  frame rocker = place(origin: [-spread, 0, -drop], z: [0, -1, 0], x: [1, 0, 0])
+}

@@ -1,0 +1,24 @@
+// The link from the crank pin down to the foot.
+partdown 3
+part "Lower crank link" {
+  material "PLA"
+  made by print
+  mass 4.2 g
+  com [34.5 mm, -14 mm, 0]
+  color "#93a4b5"
+  param span = 69 mm in 55.2 mm..82.8 mm "Between pin centres"
+  param bore = 5.2 mm "Pin bores"
+  param crank_bore = 6.2 mm "Crank pin bore"
+  sketch plan on xz(11.25 mm) {
+    body = slot(from: [0, 0], to: [span, 0], width: 9 mm)
+    ends = circle(d: 15 mm) + circle(d: 13 mm, center: [span, 0])
+    light = slot(from: [10 mm, 0], to: [span - 10 mm, 0], width: 3.4 mm)
+    holes = circle(d: crank_bore) + circle(d: bore, center: [span, 0])
+    outline = body + ends - light - holes
+  }
+  body = extrude(plan, 5.5 mm)
+  // The joint frames are all in the plane y = 0, so the loads are taken as flat;
+  // how far each pin overhangs is given in the load case.
+  frame a = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame b = place(origin: [span, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

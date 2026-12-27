@@ -1,0 +1,23 @@
+// The rocker from the frame pin down to the foot.
+partdown 3
+part "Rocker" {
+  material "PLA"
+  made by print
+  mass 3.3 g
+  com [24.5 mm, -7 mm, 0]
+  color "#e9e3d5"
+  param span = 49 mm in 39.2 mm..58.8 mm "Between pin centres"
+  param bore = 5.2 mm "Pin bores"
+  sketch plan on xz(4.25 mm) {
+    body = slot(from: [0, 0], to: [span, 0], width: 9 mm)
+    ends = circle(d: 13 mm) + circle(d: 13 mm, center: [span, 0])
+    light = slot(from: [10 mm, 0], to: [span - 10 mm, 0], width: 3.4 mm)
+    holes = circle(d: bore) + circle(d: bore, center: [span, 0])
+    outline = body + ends - light - holes
+  }
+  body = extrude(plan, 5.5 mm)
+  // The joint frames are all in the plane y = 0, so the loads are taken as flat;
+  // how far each pin overhangs is given in the load case.
+  frame a = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame b = place(origin: [span, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

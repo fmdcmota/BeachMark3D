@@ -1,0 +1,30 @@
+// Crank: a disc and arm on the motor shaft, with one long pin that drives both links.
+partdown 3
+part "Crank" {
+  material "PLA"
+  made by print
+  mass 7 g
+  com [0, 0, 0]
+  color "#e8702a"
+  param throw = 15.6 mm "Crank throw"
+  param shaft_d = 8 mm "Motor shaft"
+  param pin_d = 6 mm "Crank pin"
+  sketch plan on xz(-2.75 mm) {
+    arm = slot(from: [0, 0], to: [throw, 0], width: 14 mm)
+    disc = circle(d: 24 mm)
+    holes = circle(d: 5 mm, center: [-6.5 mm, 0]) + circle(d: 5 mm, center: [0, 6.8 mm]) + circle(d: 5 mm, center: [0, -6.8 mm])
+    outline = arm + disc - holes
+  }
+  body = extrude(plan, 5.5 mm)
+  sketch pin_s on xz(0 mm) { outline = circle(d: pin_d, center: [throw, 0]) }
+  pin = extrude(pin_s, 18.1 mm)
+  sketch pin_head_s on xz(16.9 mm) { outline = circle(d: 10 mm, center: [throw, 0]) }
+  pin_head = extrude(pin_head_s, 1.2 mm)
+  sketch pin_collar_s on xz(2.9 mm) { outline = circle(d: 10 mm, center: [throw, 0]) }
+  pin_collar = extrude(pin_collar_s, 1.2 mm)
+  sketch shaft_s on xz(-13 mm) { outline = circle(d: shaft_d, center: [0, 0]) }
+  shaft = extrude(shaft_s, 13 mm)
+  frame shaft = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame upper = place(origin: [throw, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame lower = place(origin: [throw, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}
