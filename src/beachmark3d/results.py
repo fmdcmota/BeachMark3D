@@ -119,6 +119,7 @@ class Motion:
     load: np.ndarray | None = None  # (T, 6G) the nominal load on the parts, without friction
     # joint, gear mesh or "drive" -> (what, why): its peak load is not known
     unsure: dict[str, tuple[str, str]] = field(default_factory=dict)
+    beyond: dict[str, str] = field(default_factory=dict)  # joint -> how it passes its limit
 
 
 @dataclass(frozen=True)

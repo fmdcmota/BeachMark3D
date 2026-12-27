@@ -1308,11 +1308,20 @@ def template(mech: Mechanism, draft=None) -> str:
             refs = ", ".join(f"={name}.{p}" for p in body.params)
             lines.append(f"# Sizes of {name} you can refer to: {refs}")
     lines += [f"# Fit in the design: {kind}, {a} and {b}" for kind, a, b in mech.fits]
+    limit = moving[guess].limit if guess in moving else None
+    motion = ['# speed = "60 rpm"  # or: sweep = ["0 deg", "90 deg"] with stroke_time = "1 s"']
+    if limit:
+        unit, scale = ("mm", 1000) if moving[guess].kind == "prismatic" else ("deg", 180 / math.pi)
+        low, high = (f'"{round(x * scale, 4):g} {unit}"' for x in sorted(limit))
+        motion = [
+            f"# sweep = [{low}, {high}]  # the limits of {guess} in the design",
+            '# stroke_time = "1 s"  # time for one stroke',
+        ]
     lines += [
         "",
         "[drive]",
         f'# joint = "{guess}"  # a guess: the joint the motor turns or pushes',
-        '# speed = "60 rpm"  # or: sweep = ["0 deg", "90 deg"] with stroke_time = "1 s"',
+        *motion,
         '# motor_torque = ""  # what the motor can give, such as "0.5 N*m" (motor_force to slide)',
         "",
         "[duty]",

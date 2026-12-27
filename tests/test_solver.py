@@ -721,3 +721,29 @@ def test_a_peak_that_moves_with_the_steps_is_said():
     assert title == "the load between the steps"
     assert "(3 N m, or " in reason and "half a step on" in reason
     assert not motion.path.dead
+
+
+@pytest.mark.parametrize(
+    "drive, said",
+    [
+        (Drive("hub", "sweep", start=-1.5, stop=1.5, stroke_time=1.0), "swept to -85.94 deg"),
+        (Drive("hub", "sweep", start=0.0, stop=1.0, stroke_time=1.0), "swept to 57.3 deg half"),
+        (Drive("hub", speed=1.0), "driven on and on, but the design allows only -28.65 deg"),
+    ],
+)
+def test_a_drive_past_the_limit_of_its_joint_is_refused(drive, said):
+    mech = mechanism([body("arm")], [Joint("hub", "revolute", "world", "arm")], drive)
+    mech.joints["hub"].limit = (-0.5, 0.5)
+    with pytest.raises(SolveError, match=said):
+        solve(mech, Sampler(0), Library())
+
+
+def test_another_joint_past_its_limit_is_said():
+    # The guide of a slider crank runs from R + L = 75 mm in to L - R = 45 mm.
+    mech = slider_crank()
+    mech.joints["guide"].limit = (0.05, 0.08)
+    beyond = solve(mech, Sampler(0), Library()).beyond
+    assert list(beyond) == ["guide"]
+    assert "goes to 45" in beyond["guide"] and "but the design allows 50 mm to 80 mm" in beyond["guide"]
+    mech.joints["guide"].limit = (0.045, 0.075)
+    assert not solve(mech, Sampler(0), Library()).beyond

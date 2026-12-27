@@ -79,6 +79,7 @@ def trace(mech: Mechanism, steps: int = 72, shift: float = 0.0) -> Path:
     `shift` moves the steps on by that share of a step, to see what hangs on where they fall.
     """
     link = Linkage(mech)
+    _check_drive_limit(mech)
     link.survey(link.assemble())
     turns = _turns(link)
     cycle = _cycle(link, _steps(link, steps, turns), turns, shift)
@@ -103,6 +104,7 @@ def solve(
     """
     path = path or trace(mech, steps)
     motion = _solve(mech, sampler, library, path)
+    _past_limits(motion, path, mech)
     _at_dead_points(motion, path, mech)
     if compare:
         path.shifted = path.shifted or trace(mech, steps, SHIFT)
@@ -129,6 +131,65 @@ def _solve(mech: Mechanism, sampler: Sampler, library, path: Path) -> Motion:
     motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
     motion.path, motion.load = path, b[0]
     return motion
+
+
+def _at_position(joint, q: float) -> str:
+    return f"{q * 1000:.4g} mm" if joint.kind == "prismatic" else f"{math.degrees(q):.4g} deg"
+
+
+def _slack(joint) -> float:
+    """How far past a limit is rounding: 0.01 mm or 0.01 deg."""
+    return 1e-5 if joint.kind == "prismatic" else math.radians(0.01)
+
+
+def _allowed(joint) -> str:
+    low, high = sorted(joint.limit)
+    return f"{_at_position(joint, low)} to {_at_position(joint, high)}"
+
+
+def _check_drive_limit(mech: Mechanism) -> None:
+    """Refuse a drive that takes its joint past the limit in the design.
+
+    It is known before anything is solved, and the loads of a motion that the machine cannot
+    make would be no use. That holds for a drive that turns round and round as well.
+    """
+    drive = mech.drive
+    joint = mech.joints[drive.joint]
+    if joint.limit is None:
+        return
+    if drive.mode == "continuous":
+        raise SolveError(
+            f"{joint.name} is driven on and on, but the design allows only {_allowed(joint)}. "
+            "Give a sweep within that, or take the limit off the joint in the design"
+        )
+    low, high = sorted(joint.limit)
+    for q, when in ((drive.start, "at the start of the cycle"), (drive.stop, "half way through")):
+        if not low - _slack(joint) <= q <= high + _slack(joint):
+            raise SolveError(
+                f"{joint.name} is swept to {_at_position(joint, q)} {when}, but the design "
+                f"allows {_allowed(joint)}. Sweep within that, or change the limit"
+            )
+
+
+def _past_limits(motion: Motion, path: Path, mech: Mechanism) -> None:
+    """Say which of the other joints the motion takes past their limits, and where."""
+    cycle, driven = path.cycle, mech.joints[mech.drive.joint]
+    for i, moved in enumerate(path.link.joints):
+        joint = mech.joints[moved.name]
+        if joint is driven or joint.limit is None or joint.kind == "fixed":
+            continue
+        low, high = sorted(joint.limit)
+        coordinate = cycle["coordinate"][:, i]
+        over = np.maximum(coordinate - high, low - coordinate)
+        t = int(np.argmax(over))
+        if over[t] <= _slack(joint):
+            continue
+        motion.beyond[joint.name] = (
+            f"{joint.name} goes to {_at_position(joint, coordinate[t])}, "
+            f"{motion.time[t] / motion.period:.0%} into the cycle ({driven.name} at "
+            f"{_at_position(driven, cycle['q'][t])}), but the design allows {_allowed(joint)}. "
+            "The stop is not in the loads: change the drive, the linkage or the limit"
+        )
 
 
 def _balance(link: Linkage, jac: np.ndarray, size: float) -> np.ndarray:
@@ -428,6 +489,7 @@ def _cycle(link: Linkage, steps: int, turns: int, shift: float = 0.0) -> dict:
         joint_pos=np.zeros((steps, nj, 3)),
         joint_rot=np.zeros((steps, nj, 3, 3)),
         screw_at={i: np.zeros((steps, 3)) for i in link.threads},  # on the screw, per nut
+        coordinate=np.zeros((steps, nj)),  # each joint's angle or travel, as the limits are
         spin=np.zeros((steps, nj, size)),  # rows giving the relative velocity about z
         slip=np.zeros((steps, nj, size)),  # and along z
         radial=np.zeros((steps, ng, size)),  # rows along each gear's line of centres
@@ -448,6 +510,7 @@ def _cycle(link: Linkage, steps: int, turns: int, shift: float = 0.0) -> dict:
         a = np.linalg.lstsq(jac, c - jdot_v / (2 * h), rcond=1e-9)[0]
         out["jac"][t], out["v"][t], out["a"][t] = jac, v, a
         out["origin"][t], out["rot"][t] = x
+        out["coordinate"][t] = [link.ref[i] for i in range(nj)]
         out["refs"].append((dict(link.ref), [g["ref"] for g in link.gears]))
         for i in range(nj):
             ep, _, _, pb = link._frames(x, i)

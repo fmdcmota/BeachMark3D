@@ -158,6 +158,8 @@ def _pulls(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
 def _unsure(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     """A load that statics or the steps cannot give is not one to pass a part on."""
     mech = ctx.mech
+    for where, reason in ctx.motion.beyond.items():
+        missed.append(NotAssessed(where, "the stop at its limit", reason, loads_missing=True))
     for where, (title, reason) in ctx.motion.unsure.items():
         if where not in mech.interfaces and where not in mech.gears and where != "drive":
             continue
