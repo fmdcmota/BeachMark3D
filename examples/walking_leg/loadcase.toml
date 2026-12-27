@@ -80,7 +80,7 @@ pin = "hardened steel"
 bush = "PLA"
 wear_limit = "0.3 mm"
 
-[joint.crank_upper]
+[joint.upper_crank_pin]
 type = "plain_pin"
 d = "=crank.pin_d"
 length = "5.5 mm"
@@ -91,7 +91,7 @@ pin = "hardened steel"
 bush = "PLA"
 wear_limit = "0.3 mm"
 
-[joint.crank_lower]
+[joint.lower_crank_pin]
 type = "plain_pin"
 d = "=crank.pin_d"
 length = "5.5 mm"
@@ -137,7 +137,7 @@ wear_limit = "0.3 mm"
 
 [part.upper_link]
 type = "link"
-from = "crank_upper"
+from = "upper_crank_pin"
 to = "knee"
 width = "9 mm"
 thickness = "5.5 mm"
@@ -147,7 +147,7 @@ layers = "y"
 
 [part.lower_link]
 type = "link"
-from = "crank_lower"
+from = "lower_crank_pin"
 to = "ankle"
 width = "9 mm"
 thickness = "5.5 mm"

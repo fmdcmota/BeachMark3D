@@ -649,7 +649,7 @@ def screw_core(ctx: Context, item: Interface):
 
 
 def screw_backdrive(ctx: Context, item: Interface):
-    """Load drives the screw back."""
+    """Screw is driven back by the load."""
     j = item.joint
     if item.options.get("must_hold") != "yes":
         return None
@@ -679,7 +679,7 @@ def screw_backdrive(ctx: Context, item: Interface):
             j,
             "screw",
             "function",
-            "load drives the screw back",
+            "screw is driven back by the load",
             reserve,
             overload_cycles(reserve),
             "self-locking when mu/cos(15 deg) exceeds lead/(pi dm); thread friction only",

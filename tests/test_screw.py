@@ -134,7 +134,7 @@ SCREW_CHECKS = (
     "Nut thread crushes",
     "Nut thread wears out",
     "Screw buckles",
-    "Load drives the screw back",
+    "Screw is driven back by the load",
     "Screw yields in its core",
 )
 

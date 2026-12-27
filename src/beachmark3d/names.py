@@ -32,7 +32,9 @@ _MATERIAL = {
 
 
 def plain(name: str) -> str:
-    """A name from a design as a person would write it."""
+    """A name from a design as a person would write it. Copies count from 1, so that
+    `planet_pin[0]` is "planet pin 1"."""
+    name = re.sub(r"\[(\d+)\]", lambda m: f" {int(m[1]) + 1}", name)
     return name.replace("_", " ")
 
 

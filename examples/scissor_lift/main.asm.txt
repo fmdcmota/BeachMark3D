@@ -11,8 +11,8 @@ assembly "Scissor lift" {
   use a2 = part("arm_a.part")
   use b2 = part("arm_b.part")
 
-  joint screw_thread = revolute(base.axis, screw.shaft, same_way: true, at: 0 deg, free: true)
-  joint nut_guide = prismatic(base.axis, nut.guide, same_way: true, at: 118.76 mm, follows: screw_thread, per_turn: 8 mm)
+  joint lead_screw = revolute(base.axis, screw.shaft, same_way: true, at: 0 deg, free: true)
+  joint nut_guide = prismatic(base.axis, nut.guide, same_way: true, at: 118.76 mm, follows: lead_screw, per_turn: 8 mm)
 
   // Each arm is one printed frame across the whole width, so each joint is a pair of pins.
   // a1 and b1 are the lower stage; a2 and b2 the upper, with a2 turned end for end.

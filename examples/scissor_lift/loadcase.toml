@@ -1,7 +1,7 @@
 # The lift carries 3 kg of parts from its lowest to its highest position and back.
 
 [drive]
-joint = "screw_thread"
+joint = "lead_screw"
 sweep = ["0 deg", "-734 deg"]  # 2.0 turns, low to high
 stroke_time = "8 s"
 motor_torque = "1.0 N*m"  # a small gear motor on the wheel end
@@ -16,7 +16,7 @@ at = "load"
 force = "30 N"
 direction = [0, 0, -1]
 
-[joint.screw_thread]
+[joint.lead_screw]
 type = "power_screw"
 d = "=screw.d"
 pitch = "2 mm"

@@ -6,6 +6,9 @@ def test_a_failure_says_each_word_once():
     assert names.of_failure("crank_pin", "pin bends") == "Crank pin bends"
     assert names.of_failure("crank_pin", "bearing surface overheats") == "Crank pin overheats"
     assert names.of_failure("bush", "bush wears past its limit") == "Bush wears past its limit"
+    screw = names.of_failure("lead_screw", "screw is driven back by the load")
+    assert screw == "Lead screw is driven back by the load"
+    assert names.of_failure("planet_pin[2]", "pin bends") == "Planet pin 3 bends"
     assert names.of_failure("drive", "motor stalls", "drive.stall") == "Motor stalls"
 
 

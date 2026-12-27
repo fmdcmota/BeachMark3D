@@ -6,7 +6,8 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c])
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A name from a design as a person would write it. */
-export const nice = (name) => String(name).replace(/_/g, " ");
+export const nice = (name) =>
+  String(name).replace(/\[(\d+)\]/g, (_, n) => ` ${Number(n) + 1}`).replace(/_/g, " ");
 
 const RAISED = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
 

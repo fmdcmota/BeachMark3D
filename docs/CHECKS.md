@@ -88,7 +88,7 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 | `<joint>.thread_wear` | nut thread wears out | `power_screw` | wear | d, lead, length, screw, nut |
 | `<joint>.screw_buckling` | screw buckles | `power_screw` | overload | d, lead, free_length, screw |
 | `<joint>.screw_core` | screw yields in its core | `power_screw` | overload | d, lead, screw, nut |
-| `<joint>.drives_back` | load drives the screw back | `power_screw` with `must_hold = "yes"` | function | d, lead, screw, nut |
+| `<joint>.drives_back` | screw is driven back by the load | `power_screw` with `must_hold = "yes"` | function | d, lead, screw, nut |
 | `<joint>.screw_overload` | screw yields | `screw` | overload | d, screw |
 | `<joint>.thread_strip` | thread strips | `screw` | overload | d, length, nut |
 | `<joint>.screw_fatigue` | screw cracks in the thread | `screw` | fatigue | d, preload, screw |
