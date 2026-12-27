@@ -3,8 +3,19 @@
 
 // ---- Paths ----
 
+// A path is keys with dots between them. A name that holds a dot stands in quotes, as in TOML.
 export function splitPath(path) {
-  return (String(path).match(/"[^"]*"|[^.]+/g) ?? []).map((s) => s.replace(/^"|"$/g, ""));
+  const keys = String(path).match(/"(?:[^"\\]|\\.)*"|[^.]+/g) ?? [];
+  return keys.map((s) => (s.startsWith('"') && s.length > 1 ? JSON.parse(s) : s));
+}
+
+export const joinPath = (keys) =>
+  keys.map((key) => (/^[\w-]+$/.test(key) ? key : JSON.stringify(String(key)))).join(".");
+
+/** A path whose name was written without quotes, such as joint.press.crank_pin.d. */
+export function quotePath(path) {
+  const [, table, name, key] = /^(joint|gear|part|contact)\.([^"]+)\.(\w+)$/.exec(path) ?? [];
+  return table ? joinPath([table, name, key]) : path;
 }
 
 export function getPath(object, path) {
@@ -17,7 +28,7 @@ export function setPath(object, path, value) {
   const copy = Array.isArray(object) ? [...object] : { ...object };
   if (rest.length) {
     const child = copy[key] ?? (/^\d+$/.test(rest[0]) ? [] : {});
-    copy[key] = setPath(child, rest.map((s) => (s.includes(".") ? `"${s}"` : s)).join("."), value);
+    copy[key] = setPath(child, joinPath(rest), value);
   } else if (value === undefined) delete copy[key];
   else copy[key] = value;
   return copy;
@@ -182,17 +193,17 @@ export function requiredPaths(loadcase, schema, sweep = isSweep(loadcase?.drive)
   }
   for (const [name, joint] of Object.entries(loadcase?.joint ?? {})) {
     for (const [key, dim] of Object.entries(schema?.interfaces?.[joint.type]?.dims ?? {})) {
-      if (dim.required && !filled(dim.default)) paths.push(`joint.${name}.${key}`);
+      if (dim.required && !filled(dim.default)) paths.push(joinPath(["joint", name, key]));
     }
   }
   const tables = [
     ...Object.entries(loadcase?.gear ?? {}).map(([n, t]) => {
       const given = gearSizes(design, t, n);
       const dims = Object.entries(schema?.gears?.dims ?? {}).filter(([key]) => !(key in given));
-      return [`gear.${n}`, ["joint_a", "joint_b"], Object.fromEntries(dims)];
+      return [joinPath(["gear", n]), ["joint_a", "joint_b"], Object.fromEntries(dims)];
     }),
     ...Object.entries(loadcase?.part ?? {}).filter(([, t]) => t.type).map(([n, t]) =>
-      [`part.${n}`, ["from", "to"], schema?.members?.[t.type]?.dims]),
+      [joinPath(["part", n]), ["from", "to"], schema?.members?.[t.type]?.dims]),
   ];
   for (const [base, ends, dims] of tables) {
     const needed = Object.entries(dims ?? {}).filter(([, d]) => d.required && !filled(d.default));
@@ -693,7 +704,7 @@ export function mount(root, app) {
   }
 
   function jointItem(j, open) {
-    const base = `joint.${j.name}`;
+    const base = joinPath(["joint", j.name]);
     const key = esc(base); // a name from a file may hold anything
     const chosen = lc().joint?.[j.name]?.type;
     const spec = schema().interfaces?.[chosen];
@@ -747,7 +758,7 @@ export function mount(root, app) {
     const turning = joints().filter((j) => MOVABLE.includes(j.kind) && j.kind !== "prismatic")
       .map((j) => [j.name, `${label(j.name)} (${label(j.child)})`]);
     const items = meshes.map(([name, table]) => {
-      const base = `gear.${name}`;
+      const base = joinPath(["gear", name]);
       const given = gearSizes(design(), table, name);
       // What the toothed parts say need not be typed again.
       const dims = Object.fromEntries(Object.entries(spec?.dims ?? {}).map(([key, dim]) =>
@@ -780,7 +791,7 @@ export function mount(root, app) {
     const kinds = schema().members ?? {};
     const parts = Object.entries(lc().part ?? {}).filter(([, t]) => t.type);
     const items = parts.map(([name, t]) => {
-      const base = `part.${name}`;
+      const base = joinPath(["part", name]);
       const touching = joints().filter((j) => j.parent === name || j.child === name)
         .map((j) => [j.name, label(j.name)]);
       const spec = kinds[t.type] ?? {};
@@ -868,13 +879,14 @@ export function mount(root, app) {
   function goto(path) {
     const parts = splitPath(path);
     // Open every section on the way to the field before looking for it.
-    for (const key of [parts[0], parts.slice(0, 2).join("."), `more.${parts.slice(0, 2).join(".")}`]) {
+    const group = joinPath(parts.slice(0, 2));
+    for (const key of [parts[0], group, `more.${group}`]) {
       ui.open[key] = true;
     }
     render();
     let target = null;
     for (let n = parts.length; n > 0 && !target; n--) {
-      const at = CSS.escape(parts.slice(0, n).join("."));
+      const at = CSS.escape(joinPath(parts.slice(0, n)));
       target = root.querySelector(`[data-path="${at}"], [data-card="${at}"]`);
     }
     if (!target) return;
@@ -907,8 +919,9 @@ export function mount(root, app) {
     const keep = new Set([...Object.keys(spec.dims ?? {}), ...Object.keys(spec.options ?? {}),
       ...(spec.roles ?? [])]);
     const kept = Object.entries(old).filter(([k]) => keep.has(k));
-    set(`joint.${name}`, old.type === type ? undefined : { type, ...Object.fromEntries(kept) });
-    ui.edited.add(`joint.${name}.type`);
+    const base = joinPath(["joint", name]);
+    set(base, old.type === type ? undefined : { type, ...Object.fromEntries(kept) });
+    ui.edited.add(`${base}.type`);
   }
 
   function driveJoint(name) {
@@ -1000,11 +1013,12 @@ export function mount(root, app) {
     "add-fixed": (el) => {
       const j = joint(el.value);
       if (!j) return;
-      set(`joint.${j.name}`, {});
-      ui.open[`joint.${j.name}`] = true;
+      const base = joinPath(["joint", j.name]);
+      set(base, {});
+      ui.open[base] = true;
     },
     "add-part": (el) => {
-      if (el.value) set(`part.${el.value}.type`, el.dataset.value);
+      if (el.value) set(joinPath(["part", el.value, "type"]), el.dataset.value);
       el.value = "";
     },
     // Frames belong to one part, so a new part starts again at its origin.

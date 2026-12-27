@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
+from beachmark3d.model import Body, Mechanism
 from beachmark3d.web import service
+from beachmark3d.web.edits import edits
 
 ROOT = Path(__file__).parent.parent
 SAMPLES = ("slider_crank", "hinged_lid", "geared_winch")
@@ -142,7 +144,7 @@ def test_the_pin_pushes_against_the_press(ran):
 
 
 def test_run_report_and_places(sample, ran):
-    assert set(ran) == {"ok", "report", "motion", "loads", "places"}
+    assert set(ran) == {"ok", "report", "edits", "motion", "loads", "places"}
     assert ran["report"]["design"] == "Slider crank press"
     assert set(ran["places"]) == {m["mode"] for m in ran["report"]["modes"]}
     stall = ran["places"]["drive.stall"]
@@ -298,3 +300,33 @@ def test_speed(sample):
             ask(action, payload(sample, **extra))
             took.append(time.process_time() - start)
         assert min(took) < most
+
+
+def test_a_change_says_where_it_belongs():
+    winch = ask("samples", {})["samples"][2]
+    heavy = json.loads(json.dumps(winch["loadcase"]))
+    heavy["load"][0]["force"], heavy["load"][1]["moment"] = "120 N", "1.8 N*m"
+    result = ask("run", payload(winch, loadcase=heavy, samples=100))
+    found = list(zip(result["report"]["changes"], result["edits"], strict=True))
+    wider = next(e for c, e in found if c["parameter"] == "reduction.face_width")
+    # The load case takes the width from the pinion, and the wheel has to be as wide.
+    assert [(e["part"], e["param"]) for e in wider["edits"]] == [
+        ("pinion", "face"),
+        ("wheel", "face"),
+    ]
+    torque = next(e for c, e in found if c["parameter"] == "drive.motor_torque")
+    assert torque["edits"][0]["path"] == ["drive", "motor_torque"]
+    # Advice without a size, such as grease, cannot be put in by itself.
+    assert all("edits" not in e for c, e in found if c["to"] is None)
+
+
+def test_a_change_that_cannot_be_made_here_says_so():
+    mech = Mechanism("nested")
+    mech.bodies["press.rod"] = Body("press.rod")
+    mech.members["press.rod"] = object()
+    change = {"parameter": "press.rod.thick", "to": 6, "unit": "mm"}
+    given = {"part": {"press.rod": {"thick": "=press.rod.thick"}}}
+    assert "file of press.rod" in edits(change, given, mech)["manual"]
+    given["part"]["press.rod"]["thick"] = "4 mm"
+    place = {"path": ["part", "press.rod", "thick"], "value": "6 mm"}
+    assert edits(change, given, mech) == {"edits": [place]}

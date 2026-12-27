@@ -202,8 +202,11 @@ function detailHtml(report, row, busy) {
       return (
         `<div class="fix"><p><strong>${esc(what.trim())}</strong></p>` +
         `<p class="muted">${esc(cap(c.why))}. ${esc(c.result)}</p>` +
-        `<button type="button" class="btn primary" data-fix="${i}" data-key="fix${i}"` +
-        `${busy ? " disabled" : ""}>Apply and test again</button></div>`
+        (c.edits
+          ? `<button type="button" class="btn primary" data-fix="${i}" data-key="fix${i}"` +
+            `${busy ? " disabled" : ""}>Apply and test again</button>`
+          : c.manual ? `<p>${esc(c.manual)}</p>` : "") +
+        `</div>`
       );
     })
     .join("");

@@ -1,5 +1,6 @@
 // What the app knows, and the calls that change it. The panels only read it and call these.
 
+import { quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import * as T from "./vendor/three.js";
 
@@ -37,7 +38,9 @@ export function createApp() {
   const drawn = new Map(); // body name -> the shape it was made from, as text
   let opened = 0; // so that an answer to an old question is dropped
   let ran = 0;
+  let previewed = 0;
   let edits = 0; // counts changes, so that a result knows whether it is of what is on screen
+  let changed = false; // a size was changed and the parts are not read again yet
   let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
 
   const app = {
@@ -86,7 +89,12 @@ export function createApp() {
         // Meshes dropped on an open design are drawn in place of its parts.
         if (!Object.keys(files).length && Object.keys(meshes).length && app.state.design) {
           Object.assign(app.state.meshes, meshes);
-          await draw(app.state.design, true);
+          const lost = strangers(meshes);
+          if (lost.length) {
+            throw new Error(`No part is called ${lost.join(" or ")}. Give the STL file the name of the part it shows.`);
+          }
+          stale(); // a new shape has a new weight
+          await (drawing = draw(app.state.design, true));
           return;
         }
         if (!Object.keys(files).length) {
@@ -98,9 +106,13 @@ export function createApp() {
         }
         // One more part or load case for the design that is open.
         const adds = app.state.design && !Object.keys(files).some((n) => /\.asm(\.txt)?$|\.json$/i.test(n));
+        // What was typed for it stays, unless a new load case says otherwise.
+        const typed = adds && !Object.keys(files).some((n) => /\.toml$/i.test(n));
         await app.openDesign(adds ? { ...app.state.files, ...files } : files, {
           main: adds ? app.state.main : null,
           meshes: adds ? { ...app.state.meshes, ...meshes } : meshes,
+          params: adds ? app.state.params : {},
+          loadcase: typed ? app.state.loadcase : null,
         });
       } catch (error) {
         fail(error);
@@ -137,16 +149,16 @@ export function createApp() {
       }
     },
 
-    async openDesign(files, { main = null, loadcase = null, meshes = {} } = {}) {
+    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {} } = {}) {
       const turn = ++opened;
-      const answer = await call("open", { files, main, params: {} });
+      const answer = await call("open", { files, main, params });
       if (turn !== opened) return;
       ran += 1; // a test still running belongs to the design before
       solids.clear();
       drawn.clear();
       Object.assign(app.state, {
-        files, meshes, main: answer.design.main, params: {}, design: answer.design,
-        loadcase: loadcase ?? answer.draft ?? {}, asks: answer.asks ?? [], notes: answer.draft_notes ?? [],
+        files, meshes, main: answer.design.main, params, design: answer.design,
+        loadcase: loadcase ?? answer.draft ?? {}, asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
         schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
         error: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
       });
@@ -168,6 +180,7 @@ export function createApp() {
       else params[body][name] = text;
       if (!Object.keys(params[body]).length) delete params[body];
       stale();
+      changed = true;
       reopen();
     },
 
@@ -175,7 +188,7 @@ export function createApp() {
 
     setLoadcase(path, value) {
       const next = structuredClone(app.state.loadcase);
-      put(next, path.split("."), value);
+      put(next, splitPath(path), value);
       app.state.loadcase = next;
       app.state.error = null;
       app.state.problems = [];
@@ -188,7 +201,13 @@ export function createApp() {
       const { state } = app;
       if (state.busy === "Testing" || !state.design) return;
       const turn = ++ran;
-      await drawing;
+      try {
+        // The parts must be drawn with the sizes on screen, because that gives their weights.
+        while (changed) if (!(await open())) return;
+        await drawing;
+      } catch (error) {
+        return fail(error, "test");
+      }
       if (turn !== ran) return;
       const asked = edits;
       busy("Testing");
@@ -199,6 +218,7 @@ export function createApp() {
         if (turn !== ran) return;
         state.before = state.result;
         state.result = answer;
+        state.result.report.changes.forEach((change, i) => Object.assign(change, answer.edits[i]));
         state.stale = false;
         state.selected = null;
         app.emit("result", { ran: true });
@@ -214,21 +234,17 @@ export function createApp() {
     },
 
     /** Put a suggested change into the design or the setup, and test again. */
-    async applyChange(change) {
-      const [where, name] = split(change.parameter);
-      const { loadcase } = app.state;
-      const text = `${change.to} ${change.unit}`.trim();
-      const table = ["joint", "gear", "part"].find((k) => loadcase[k]?.[where]);
-      const now = table ? loadcase[table][where][name] : undefined;
-      const design = /^=([\w.]+)\.(\w+)$/.exec(now ?? "");
-      if (design && app.state.design.bodies.some((b) => b.name === design[1])) {
-        // The size comes from the part, so the part is changed and is drawn again.
-        app.state.params[design[1]] = { ...app.state.params[design[1]], [design[2]]: text };
-        await open();
-      } else {
-        const path = where === "drive" ? `drive.${name}` : `${table ?? "joint"}.${where}.${name}`;
-        app.setLoadcase(path, text);
+    async applyChange({ edits: places }) {
+      if (!places?.length) return;
+      const next = structuredClone(app.state.loadcase);
+      for (const { path, part, param, value } of places) {
+        if (path) put(next, path, value);
+        else app.state.params[part] = { ...app.state.params[part], [param]: value };
       }
+      app.state.loadcase = next;
+      stale();
+      changed = places.some((p) => p.part); // the part is read and drawn again
+      app.emit("loadcase");
       await app.run();
     },
 
@@ -299,36 +315,49 @@ export function createApp() {
   function masses() {
     const out = {};
     for (const body of app.state.design.bodies) {
-      const measured = body.mass_g == null && body.shape_complete !== false && app.measure(body.name);
+      const whole = meshOf(body) ? solids.get(body.name)?.watertight : body.shape_complete !== false;
+      const measured = body.mass_g == null && whole && app.measure(body.name);
       if (measured) out[body.name] = measured;
     }
     return out;
   }
 
-  /** Read the same files again with the sizes changed in the app. */
+  /** Read the same files again with the sizes changed in the app. False if they cannot be read. */
   async function open() {
     const turn = ++opened;
+    changed = false;
     try {
       const answer = await call("open", design());
-      if (turn !== opened) return;
+      if (turn !== opened) return true;
       app.state.design = answer.design;
       app.state.schema = answer.schema;
       app.state.error = null;
       await (drawing = draw(answer.design, true));
       app.emit("design", { fresh: false });
       preview();
+      return true;
     } catch (error) {
       if (turn === opened) fail(error);
+      return false;
     }
   }
-  const reopen = later(open, 90);
+  const reopen = later(() => changed && open(), 90);
+
+  const meshOf = (body, meshes = app.state.meshes) =>
+    meshes[stem(body.part ?? "")] ?? meshes[body.name.toLowerCase()];
+
+  /** Names of STL files that show no part of this design. */
+  function strangers(meshes) {
+    const { bodies } = app.state.design;
+    return Object.keys(meshes).filter((name) => !bodies.some((b) => meshOf(b, { [name]: true })));
+  }
 
   /** Build every part whose shape is new. */
   async function draw(design, changed) {
     await ready();
     for (const body of design.bodies) {
-      const mesh = app.state.meshes[stem(body.part ?? "")] ?? app.state.meshes[body.name.toLowerCase()];
-      const key = mesh ? `mesh ${mesh.positions.length}` : JSON.stringify(body.shape);
+      const mesh = meshOf(body);
+      const key = mesh ? mesh.key : JSON.stringify(body.shape);
       if (drawn.get(body.name) === key) continue;
       drawn.set(body.name, key);
       try {
@@ -385,16 +414,17 @@ export function createApp() {
     const asked = known ? { joint, speed, sweep, stroke_time } : standIn(joint);
     if (!asked) return;
     const turn = opened;
+    const newest = ++previewed;
     try {
       const { motion } = await call("move", { ...design(), loadcase: app.state.loadcase, drive: asked });
-      if (turn !== opened) return;
+      if (turn !== opened || newest !== previewed) return;
       const first = !app.state.design.motion;
       app.state.design.motion = motion;
       app.state.standIn = !known;
       app.emit("motion", motion);
       if (first) play();
     } catch (error) {
-      if (turn !== opened || !known) return; // a stand-in need not suit every mechanism
+      if (turn !== opened || newest !== previewed || !known) return; // a stand-in need not suit every mechanism
       app.emit("motion", null);
       app.emit("error", error);
     }
@@ -411,11 +441,6 @@ export function createApp() {
   }
 
   return app;
-}
-
-function split(parameter) {
-  const at = parameter.lastIndexOf(".");
-  return [parameter.slice(0, at), parameter.slice(at + 1)];
 }
 
 function put(object, path, value) {
@@ -449,10 +474,23 @@ async function base64(file) {
 }
 
 async function readStl(file) {
-  const soup = new T.STLLoader().parse(await file.arrayBuffer());
-  const positions = soup.getAttribute("position").array;
-  return { positions, index: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i) };
+  const bytes = await file.arrayBuffer();
+  const positions = new T.STLLoader().parse(bytes).getAttribute("position").array;
+  return {
+    positions,
+    index: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i),
+    key: `mesh ${file.name} ${bytes.byteLength} ${sum(new Uint8Array(bytes))}`,
+  };
 }
+
+/** A number that changes when the bytes do. */
+function sum(bytes) {
+  let h = 2166136261;
+  for (const b of bytes) h = Math.imul(h ^ b, 16777619);
+  return h >>> 0;
+}
+
+const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path) }));
 
 function save(name, text, type) {
   const link = document.createElement("a");

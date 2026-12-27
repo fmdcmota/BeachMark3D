@@ -26,6 +26,7 @@ from ..library import Library
 from ..model import Gap, Mechanism
 from ..sampling import NameClash
 from . import scene
+from .edits import edits
 
 SAMPLES = Path(__file__).parent / "samples"
 _TITLES = {
@@ -342,8 +343,10 @@ def _run(payload: dict) -> dict:
     mech, motion = ctx.mech, ctx.motion
     turns = max(1, round(motion.period / mech.drive.period))
     modes = [s.mode for s in ranking.standings]
+    result = _strict(report.to_dict(ctx, ranking))
     return {
-        "report": _strict(report.to_dict(ctx, ranking)),
+        "report": result,
+        "edits": [edits(c, payload["loadcase"], mech) for c in result["changes"]],
         **scene.clean(
             {
                 "motion": scene.motion_json(mech, motion, turns),

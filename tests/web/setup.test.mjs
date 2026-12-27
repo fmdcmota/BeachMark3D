@@ -4,13 +4,16 @@ import { test } from "node:test";
 import {
   gearSizes,
   getPath,
+  joinPath,
   linkProblem,
   parseQuantity,
   progress,
+  quotePath,
   requiredPaths,
   resolveRef,
   setPath,
   shownText,
+  splitPath,
   storedText,
   unitDims,
 } from "../../src/beachmark3d/web/static/setup.js";
@@ -137,6 +140,19 @@ test("parts nobody checked are marked, and a stalled motor blames no joint", () 
   });
   assert.equal(Object.keys(out.joint).length, 0);
   assert.deepEqual([...out.gaps].sort(), ["base", "ram", "slide"]);
+});
+
+test("names with dots keep their place in a path", () => {
+  const path = joinPath(["joint", "press.crank_pin", "d"]);
+  assert.equal(path, 'joint."press.crank_pin".d');
+  assert.equal(quotePath("joint.press.crank_pin.d"), path);
+  assert.equal(quotePath("joint.crank_pin.d"), "joint.crank_pin.d");
+  assert.equal(quotePath("load.0.force"), "load.0.force");
+  const loadcase = setPath({ joint: {} }, path, "5 mm");
+  assert.deepEqual(loadcase, { joint: { "press.crank_pin": { d: "5 mm" } } });
+  assert.equal(getPath(loadcase, path), "5 mm");
+  // A name from a file may hold anything.
+  assert.deepEqual(splitPath(joinPath(["part", 'a"b.c\\', "d"])), ["part", 'a"b.c\\', "d"]);
 });
 
 test("a problem leads to the field it names", () => {
