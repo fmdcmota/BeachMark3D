@@ -79,8 +79,12 @@ function header() {
       if (testing) delete run.dataset.keys;
       else run.dataset.keys = "Ctrl+Enter";
     }
-    $("[data-do=undo]", head).setAttribute("aria-disabled", String(!app.canUndo()));
-    $("[data-do=redo]", head).setAttribute("aria-disabled", String(!app.canRedo()));
+    // The store takes no step back while a test runs.
+    for (const [name, able] of [["undo", app.canUndo()], ["redo", app.canRedo()]]) {
+      const step = $(`[data-do=${name}]`, head);
+      step.setAttribute("aria-disabled", String(testing || !able));
+      step.dataset.tip = `${name === "undo" ? "Undo" : "Redo"}${testing ? ": not while a test runs" : ""}`;
+    }
     head.classList.toggle("working", Boolean(busy));
     document.title = design ? `${design.name} - BeachMark3D` : "BeachMark3D";
     page.classList.toggle("empty", !design);
