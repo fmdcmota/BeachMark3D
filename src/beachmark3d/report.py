@@ -234,7 +234,10 @@ def _joint_loads(ctx: Context) -> list[dict]:
         # A fixed or sliding joint holds the torque about its axis. On a turning joint it is
         # only friction and the drive.
         if ctx.mech.joints[name].kind in ("fixed", "prismatic"):
-            row["torque"] = _peak(np.abs(r[0, :, 5]))
+            torque = _peak(np.abs(r[0, :, 5])) or 0.0
+            # An arm of under 0.01 mm is rounding, not a torque that the joint holds.
+            force = max(row["radial"] or 0.0, row["axial"] or 0.0)
+            row["torque"] = torque if torque > 1e-5 * force else 0.0
             row["torque_unit"] = "N*m"
         iface = ctx.mech.interfaces.get(name)
         if iface and "d" in iface.dims:
