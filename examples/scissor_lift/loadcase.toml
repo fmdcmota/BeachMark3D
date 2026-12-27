@@ -20,6 +20,7 @@ direction = [0, 0, -1]
 type = "power_screw"
 d = "=screw.d"
 pitch = "2 mm"
+lead = "8 mm"  # four starts
 length = "=nut.length"
 free_length = "164 mm"
 screw = "mild steel"
