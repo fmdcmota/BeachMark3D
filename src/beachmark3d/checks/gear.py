@@ -1,0 +1,380 @@
+"""Spur gear teeth: bending, flank contact and wear, for both gears of a mesh."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+
+from ..model import GearMesh
+from ..results import MissingInput, Mode, NotAssessed, Suggestion
+from .base import Context, default, goodman, overload_cycles
+from .contact import line_contact
+
+# Lewis form factor Y, 20 degree full depth (Shigley table 14-2). The rack is 0.485.
+TEETH = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30, 34, 38, 43, 50, 60,
+         75, 100, 150, 300, 400]  # fmt: skip
+FORM = [0.245, 0.261, 0.277, 0.290, 0.296, 0.303, 0.309, 0.314, 0.322, 0.328, 0.331, 0.337,
+        0.346, 0.353, 0.359, 0.371, 0.384, 0.397, 0.409, 0.422, 0.435, 0.447, 0.460, 0.472,
+        0.480]  # fmt: skip
+RACK = 0.485
+
+
+def form_factor(teeth: np.ndarray) -> np.ndarray:
+    """Y, interpolated linearly in 1/N so that it runs smoothly to the rack."""
+    x = [0.0] + [1 / n for n in reversed(TEETH)]
+    return np.interp(1 / teeth, x, [RACK] + FORM[::-1])
+
+
+def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
+    force = ctx.motion.mesh_force.get(mesh.name)
+    if force is None:
+        raise MissingInput("the tooth force could not be solved", [f"{mesh.name}.mesh_force"])
+    za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
+    zb = ctx.dim(mesh, "teeth_b", "the number of teeth of gear b")
+    m = ctx.dim(mesh, "module", "the module")
+    alpha = ctx.dim(mesh, "pressure_angle", "the pressure angle")
+    width = ctx.dim(mesh, "face_width", "the face width")
+    joint = {"a": mesh.joint_a, "b": mesh.joint_b}
+    other = "b" if side == "a" else "a"
+    if mesh.internal and np.any(zb <= za):
+        raise MissingInput("a ring gear needs more teeth than its pinion", [f"{mesh.name}.teeth_b"])
+    z = za if side == "a" else zb
+    d = z * m
+    spin = np.abs(ctx.motion.spin[joint[side]])
+    revs = float(spin.mean() * ctx.motion.period / (2 * np.pi))
+    mate_spin = float(np.abs(ctx.motion.spin[joint[other]]).mean())
+    mat = ctx.material(mesh.materials.get(side), mesh.name, side)
+    mate = ctx.material(mesh.materials.get(other), mesh.name, other)
+    # Pitch line speed, the same for both gears.
+    speed = np.abs(ctx.motion.spin[mesh.joint_a])[None, :] * (za * m / 2)[:, None]
+    kv = (6.1 + speed) / 6.1 if mat.kind == "metal" else np.ones_like(speed)
+    keys = [
+        f"{mesh.name}.{n}" for n in ("teeth_a", "teeth_b", "module", "pressure_angle", "face_width")
+    ]
+
+    limits = []
+    ratios = _contact_ratios(za, zb, m, alpha, mesh.internal)
+    total = ratios[0][0] + ratios[1][0]
+    if total < 1.2:
+        limits.append(f"The contact ratio is only {total:.2f}, so the teeth may run roughly.")
+    if not 3 <= width[0] / m[0] <= 16:
+        limits.append("The face width is outside 3 to 16 modules, where these formulas hold.")
+    if z[0] < 17:
+        limits.append("Below 17 teeth the tooth roots are likely undercut and weaker than assumed.")
+    meshes = [g for g in ctx.mech.gears.values() if joint[side] in (g.joint_a, g.joint_b)]
+    if len(meshes) > 1:
+        limits.append("This gear meshes in more than one place; the loadings are not combined.")
+
+    return SimpleNamespace(
+        mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
+        alpha=alpha, width=width, d=d, revs=revs, mate_spin=mate_spin,
+        force=np.abs(force), kv=kv, ratios=ratios, keys=keys, limits=limits,
+        part=ctx.mech.joints[joint[side]].child,
+    )  # fmt: skip
+
+
+def _contact_ratios(za, zb, m, alpha, internal):
+    """Addendum contact ratios of gear a and gear b, standard teeth of addendum m."""
+
+    def tip_tan(z, outward):
+        cos = z * np.cos(alpha) / (z + 2 * outward)
+        if np.any(cos > 1):
+            raise MissingInput("the ring gear tips reach inside its base circle", ["teeth_b"])
+        return np.tan(np.arccos(cos))
+
+    a = za * (tip_tan(za, 1) - np.tan(alpha)) / (2 * np.pi)
+    if internal:
+        b = zb * (np.tan(alpha) - tip_tan(zb, -1)) / (2 * np.pi)
+    else:
+        b = zb * (tip_tan(zb, 1) - np.tan(alpha)) / (2 * np.pi)
+    return a, b
+
+
+def _engagements(g) -> float:
+    """Loadings of the busiest tooth in one cycle of the mechanism."""
+    if g.revs < 1:
+        g.limits.append("The gear turns less than once per cycle; its busiest teeth count once.")
+    return max(g.revs, 1.0)
+
+
+def _not_turning(g, title):
+    if g.revs > 1e-9:
+        return None
+    if g.mate_spin <= 1e-9:
+        return False
+    return NotAssessed(
+        g.mesh.name,
+        f"gear {g.side} ({g.part}) {title}",
+        "This gear does not turn on its joint, so its tooth engagements cannot be counted.",
+    )
+
+
+def _strength_factor(ctx: Context, g) -> np.ndarray:
+    """1, or the layer ratio when printed layers may cross the tooth root."""
+    if not (g.mat.printed and g.mat.kind == "polymer"):
+        return np.ones_like(g.m)
+    build = ctx.mech.bodies[g.part].build_dir
+    axis = ctx.mech.joints[g.joint].frame_child.rot[:, 2]
+    if build is not None and abs(build @ axis) / np.linalg.norm(build) > 0.99:
+        return np.ones_like(g.m)
+    why = "is not known" if build is None else "is not along the gear axis"
+    g.limits.append(f"The printing direction {why}, so the strength across layers is used.")
+    g.keys.append(f"{g.mat.name}.layer_ratio")
+    return ctx.prop(g.mat, "layer_ratio")
+
+
+def _bending_stress(ctx: Context, g):
+    if not np.all(np.isclose(g.alpha, np.radians(20), atol=1e-3)):
+        raise MissingInput(
+            "the tooth form factor is only known for a 20 degree pressure angle",
+            [f"{g.mesh.name}.pressure_angle"],
+        )
+    if np.any(g.z < 12):
+        raise MissingInput(
+            "there is no tooth form factor below 12 teeth", [f"{g.mesh.name}.teeth_{g.side}"]
+        )
+    tangential = np.max(g.kv * g.force, axis=1) * np.cos(g.alpha)
+    y = form_factor(g.z)
+    if g.mesh.internal and g.side == "b":
+        g.limits.append("Ring gear teeth use the factor for an outside gear, which is cautious.")
+    if g.mat.kind == "polymer" and g.revs > 0:
+        g.limits.append("No speed factor is applied: none is proven for plastic gears.")
+    return tangential / (g.width * g.m * y), y
+
+
+def _width_fix(g, reserve, why) -> list[Suggestion]:
+    """Reserve grows in proportion to the face width."""
+    if not reserve[0] < 1.5:
+        return []
+    now = g.width[0] * 1000
+    to = float(np.ceil(now * 1.5 / reserve[0] * 2) / 2)
+    out = [Suggestion(f"{g.mesh.name}.face_width", "increase", float(now), to, "mm", why)]
+    if to > 16 * g.m[0] * 1000:
+        module = g.m[0] * 1000
+        bigger = float(np.ceil(module * np.sqrt(1.5 / reserve[0]) * 4) / 4)
+        out.append(
+            Suggestion(
+                f"{g.mesh.name}.module",
+                "increase",
+                float(module),
+                bigger,
+                "mm",
+                "That width is too wide for these teeth; larger teeth are stronger.",
+            )
+        )
+    return out
+
+
+def _mode(g, name, kind, title, reserve, cycles, method, figures, why) -> Mode:
+    return Mode(
+        id=f"{g.mesh.name}.{g.side}_tooth_{name}",
+        where=g.mesh.name,
+        part=g.part,
+        kind=kind,
+        title=f"gear {g.side} {title}",
+        reserve=reserve,
+        cycles=cycles,
+        method=method,
+        figures=figures,
+        limits=g.limits,
+        inputs=g.keys,
+        fixes=_width_fix(g, reserve, why),
+    )
+
+
+def bending_yield(ctx: Context, mesh: GearMesh, side: str):
+    g = _setup(ctx, mesh, side)
+    stress, y = _bending_stress(ctx, g)
+    strength = ctx.prop(g.mat, "yield_strength") * _strength_factor(ctx, g)
+    g.keys.append(f"{g.mat.name}.yield_strength")
+    with np.errstate(divide="ignore"):
+        reserve = strength / stress
+    return _mode(
+        g,
+        "bending",
+        "overload",
+        "tooth breaks off or bends",
+        reserve,
+        overload_cycles(reserve),
+        "Lewis bending, sigma = Kv Wt / (b m Y), against yield (Shigley ch. 14)",
+        {
+            "bending stress": (float(stress[0]), "MPa"),
+            "strength": (float(strength[0]), "MPa"),
+            "form factor Y": (float(y[0]), ""),
+        },
+        "A wider tooth carries the load with less stress.",
+    )
+
+
+def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
+    g = _setup(ctx, mesh, side)
+    still = _not_turning(g, "tooth fatigue")
+    if still is not None:
+        return still or None
+    nominal, _ = _bending_stress(ctx, g)
+    kf = ctx.optional(
+        mesh,
+        "fillet_factor",
+        default(1.45, "", "stress concentration at the tooth root, for fatigue", 1.3, 1.6),
+    )
+    stress = kf * nominal
+    factor = _strength_factor(ctx, g)
+    ultimate = ctx.prop(g.mat, "ultimate") * factor
+    fatigue = ctx.prop(g.mat, "fatigue_1e6") * factor
+    slope = ctx.prop(g.mat, "fatigue_slope")
+    g.keys += [f"{mesh.name}.fillet_factor"]
+    g.keys += [f"{g.mat.name}.{p}" for p in ("ultimate", "fatigue_1e6", "fatigue_slope")]
+    count = _engagements(g)
+    reserve, life = goodman(
+        np.zeros_like(stress), stress, fatigue, slope, ultimate, ctx.cycles_wanted * count
+    )
+    life = np.where(stress >= ultimate, 0.0, life)
+    return _mode(
+        g,
+        "fatigue",
+        "fatigue",
+        "tooth cracks at the root",
+        reserve,
+        life / count,
+        "Lewis stress with fillet factor, 0 to peak, Goodman on a Basquin line",
+        {
+            "peak root stress": (float(stress[0]), "MPa"),
+            "engagements per cycle": (float(count), ""),
+        },
+        "A wider tooth carries the load with less stress.",
+    )
+
+
+def flank_contact(ctx: Context, mesh: GearMesh, side: str):
+    g = _setup(ctx, mesh, side)
+    if g.mat.kind == "polymer":
+        return NotAssessed(
+            mesh.name,
+            f"gear {side} ({g.part}) flank fatigue",
+            "No flank fatigue data for plastic teeth is built in.",
+            ("flank strength against cycles for this plastic, at the working temperature",),
+        )
+    r1, r2 = g.za * g.m * np.sin(g.alpha) / 2, g.zb * g.m * np.sin(g.alpha) / 2
+    if mesh.internal:
+        r2 = -r2
+    load = np.max(g.kv * g.force, axis=1)
+    E1, nu1 = ctx.prop(g.mat, "E"), ctx.prop(g.mat, "nu")
+    E2, nu2 = ctx.prop(g.mate, "E"), ctx.prop(g.mate, "nu")
+    pmax, _, tau = line_contact(load / g.width, r1, r2, E1, nu1, E2, nu2)
+    strength = ctx.prop(g.mat, "yield_strength")
+    g.keys += [f"{x.name}.{p}" for x in (g.mat, g.mate) for p in ("E", "nu")]
+    g.keys.append(f"{g.mat.name}.yield_strength")
+    g.limits.append("This is the onset of surface yield, not a pitting life.")
+    with np.errstate(divide="ignore"):
+        reserve = (0.577 * strength / tau) ** 2
+    return _mode(
+        g,
+        "surface",
+        "overload",
+        "tooth face dents",
+        reserve,
+        overload_cycles(reserve),
+        "Hertz at the pitch point, shear 0.30 pmax against 0.577 x yield (Shigley 14-11)",
+        {"peak contact pressure": (float(pmax[0]), "MPa"), "strength": (float(strength[0]), "MPa")},
+        "A wider tooth lowers the contact pressure.",
+    )
+
+
+def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
+    """Mean wear depth of a flank by Archard's law, h = k times pressure times sliding.
+
+    With x the distance from the pitch point along the line of action, a tooth pair
+    slides x (1/z1 + 1/z2) 2 pi / pb for each unit of x (pb the base pitch; minus for a
+    ring gear). Take the full force F where one pair touches and F/2 where two do, and
+    let e1, e2 be the addendum contact ratios. Integrating force times sliding over the
+    path gives F pb Hv, with the loss factor
+
+        Hv = pi (1/z1 + 1/z2) (1 - e1 - e2 + e1^2 + e2^2)
+
+    So one engagement removes the volume k F pb Hv. Spread over the face width b and the
+    active involute length l = (rho_end^2 - rho_start^2) / (2 rb), where rho is the
+    flank's radius of curvature and rb the base radius, the mean depth is
+    h = k F Hv pb / (b l).
+    """
+    g = _setup(ctx, mesh, side)
+    if g.mat.kind != "polymer" and "bronze" not in g.mat.name.lower():
+        return NotAssessed(
+            mesh.name,
+            f"gear {side} ({g.part}) tooth wear",
+            "Wear of hard metal teeth depends on their lubrication and is not worked out.",
+            ("wear data for this pair",),
+        )
+    still = _not_turning(g, "tooth wear")
+    if still is not None:
+        return still or None
+    given = mesh.dims.get("wear_rate")
+    if given is None:
+        a, b = (g.mat, g.mate) if side == "a" else (g.mate, g.mat)
+        pair = ctx.library.pair(a.name, b.name, "dry")
+        given = pair.wear_rate if pair else None
+        if given is None:
+            raise MissingInput(f"no wear rate for {a.name} on {b.name}", [f"{mesh.name}.wear_rate"])
+        g.limits.append("The wear rate is for dry running.")
+    k = ctx.sampler.draw(f"{mesh.name}.wear_rate", given)
+
+    e1, e2 = g.ratios
+    if not (1 <= e1[0] + e2[0] < 2 and 0 <= e1[0] <= 1 and 0 <= e2[0] <= 1):
+        g.limits.append("The contact ratios are unusual, so the wear sharing formula is rough.")
+    sign = -1 if mesh.internal else 1
+    hv = np.pi * (1 / g.za + sign / g.zb) * (1 - e1 - e2 + e1**2 + e2**2)
+    pb = np.pi * g.m * np.cos(g.alpha)
+    rho = g.d * np.sin(g.alpha) / 2
+    own, mate = (e1, e2) if side == "a" else (e2, e1)
+    if mesh.internal:  # the same ends for the pinion and the ring
+        start, end = rho - e2 * pb, rho + e1 * pb
+    else:
+        start, end = rho - mate * pb, rho + own * pb
+    active = (end**2 - np.maximum(start, 0) ** 2) / (g.d * np.cos(g.alpha))
+
+    # Average force over the gear's travel: each tooth in turn meets the whole cycle.
+    weight = np.abs(ctx.motion.spin[g.joint])
+    force = g.force @ weight / weight.sum()
+    if g.force[0].max() > 1.2 * force[0]:
+        g.limits.append("The load varies; teeth that always meet the peak wear faster.")
+    depth = k * force * hv * pb / (g.width * active)
+    count = _engagements(g)
+    limit = ctx.optional(
+        mesh,
+        "wear_limit",
+        default(0.1 * g.m[0], "mm", "wear allowed: 0.1 of the module", 0.05 * g.m[0], 0.2 * g.m[0]),
+    )
+    g.keys += [f"{mesh.name}.wear_rate", f"{mesh.name}.wear_limit"]
+    g.limits.append("All the wear of the pair is counted on this gear, which is cautious.")
+    with np.errstate(divide="ignore"):
+        cycles = limit / (depth * count)
+    return _mode(
+        g,
+        "wear",
+        "wear",
+        "teeth wear thin",
+        cycles / ctx.cycles_wanted,
+        cycles,
+        "Archard wear with the spur gear loss factor Hv from the contact ratios",
+        {
+            "wear per engagement": (float(depth[0]), "um"),
+            "wear allowed": (float(limit[0]), "mm"),
+            "loss factor Hv": (float(hv[0]), ""),
+        },
+        "A wider tooth spreads the wear.",
+    )
+
+
+def _for_gear(check, side):
+    def run(ctx: Context, mesh: GearMesh):
+        return check(ctx, mesh, side)
+
+    run.__name__ = f"{check.__name__}_{side}"
+    return run
+
+
+GEAR = [
+    _for_gear(check, side)
+    for side in "ab"
+    for check in (bending_yield, bending_fatigue, flank_contact, tooth_wear)
+]
