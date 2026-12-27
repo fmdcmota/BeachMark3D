@@ -158,7 +158,8 @@ def _joint_loads(ctx: Context) -> list[dict]:
     for name, r in motion.reaction.items():
         radial = np.hypot(r[..., 0], r[..., 1])
         det = motion.determinate.get(name)
-        shared = det is not None and det.matters
+        shared = det is not None and not det.fixed
+        others = [n for n, d in motion.determinate.items() if n != name and not d.fixed]
         row = {
             "joint": name,
             "radial": _peak(radial[0]),
@@ -178,13 +179,25 @@ def _joint_loads(ctx: Context) -> list[dict]:
             row["surface_speed_unit"] = "mm/s"
         row["note"] = ""
         row["unique"] = not shared
-        if shared:
+        row["spread"] = _num(det.spread) if det else None
+        if shared and det.matters:
             row["note"] = (
-                "This load is not unique. It is shared with other joints, and moves by up to "
-                f"{_pct(det.spread)} with how stiff each one is."
+                f"This load is not unique. It is shared with {', '.join(others) or 'the drive'}. "
+                f"How stiff each joint is moves it by up to {_pct(det.spread)}."
             )
         out.append(row)
     return out
+
+
+def _sharing(ctx: Context) -> list[str]:
+    """What to say about joints that hold more than they need to, where it changes little."""
+    little = [n for n, d in ctx.motion.determinate.items() if not d.fixed and not d.matters]
+    if not little:
+        return []
+    return [
+        f"{', '.join(little)}: held in more ways than needed, so statics alone does not give "
+        "their loads. How stiff each joint is moves them by less than 2%."
+    ]
 
 
 def _drive(ctx: Context) -> dict | None:
@@ -251,7 +264,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "loads": {
             "joints": _joint_loads(ctx),
             "drive": _drive(ctx),
-            "notes": list(ctx.motion.notes),
+            "notes": _sharing(ctx) + list(ctx.motion.notes),
             "gaps": [
                 {"where": g.where, "reason": g.reason, "effect": g.effect} for g in ctx.mech.gaps
             ],

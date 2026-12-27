@@ -1,0 +1,13 @@
+partdown 3
+part "Pinion" {
+  material "PLA"
+  made by print
+  param teeth: count = 15 "Teeth"
+  param face = 8 mm "Face width"
+  param bore_d = 5 mm "Bore"
+
+  sketch plan on xy(-face / 2) { outline = gear(teeth, module: 2 mm, pressure_angle: 20 deg) - circle(d: bore_d) }
+  body = extrude(plan, face)
+
+  frame bore = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,17 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  param span = 60 mm "Bush to ball bearing"
+  param centres = 60 mm "Motor to drum shaft"
+  param overhang = 15 mm "Ball bearing to gear"
+
+  sketch base_plan on xy(-40 mm) { outline = rect(110 mm, 90 mm, center: [-30 mm, 35 mm]) }
+  base = extrude(base_plan, 6 mm)
+
+  // Shafts lie along y, level with each other. Each frame is at the middle of its bearing.
+  frame bush_seat = place(origin: [0, 0, 0], z: [0, 1, 0], x: [1, 0, 0])
+  frame bearing_seat = place(origin: [0, span, 0], z: [0, 1, 0], x: [1, 0, 0])
+  // The motor frame is in the plane of the teeth.
+  frame motor_axis = place(origin: [-centres, span + overhang, 0], z: [0, 1, 0], x: [1, 0, 0])
+}

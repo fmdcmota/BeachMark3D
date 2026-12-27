@@ -36,6 +36,11 @@ class Determinacy:
     spread: float = 0.0
 
     @property
+    def fixed(self) -> bool:
+        """Whether statics alone gives this joint's whole load."""
+        return self.radial and self.axial and self.moment
+
+    @property
     def matters(self) -> bool:
         return self.spread > 0.02
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .model import Body, Mechanism, Origin, Value
+from .model import GROUND, Body, Mechanism, Origin, Value
 
 _TIMEOUT = 60  # s
 
@@ -52,7 +52,8 @@ def _measure(exe: str, path: Path) -> dict:
 
 def fill_mass(mech: Mechanism, design_dir, library, exe: str | None = None) -> list[str]:
     """Give a mass, centre and inertia to bodies with no stated mass. Returns warnings."""
-    wanted = [b for b in mech.bodies.values() if b.mass is None]
+    still = mech.fixed_to(GROUND)  # their weight moves nothing
+    wanted = [b for b in mech.bodies.values() if b.mass is None and b.name not in still]
     if not wanted:
         return []
     exe = exe or shutil.which("partup")

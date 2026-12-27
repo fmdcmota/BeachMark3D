@@ -1,0 +1,16 @@
+partdown 3
+assembly "Geared winch" {
+  use base = part("frame.part")
+  use shaft = part("shaft.part")
+  use drum = part("drum.part")
+  use wheel = part("wheel.part")
+  use pinion = part("pinion.part")
+
+  // The motor's own bearings carry the pinion.
+  joint motor = revolute(base.motor_axis, pinion.bore, same_way: true, at: 0 deg, free: true)
+  // The shaft turns in a plain bush and a ball bearing, 60 mm apart.
+  joint bush = revolute(base.bush_seat, shaft.bush_end, same_way: true, at: 0 deg, free: true)
+  close bearing = revolute(base.bearing_seat, shaft.bearing_seat, same_way: true)
+  joint drum_key = fixed(shaft.drum_seat, drum.bore, same_way: true)
+  joint wheel_key = fixed(shaft.wheel_seat, wheel.bore, same_way: true)
+}
