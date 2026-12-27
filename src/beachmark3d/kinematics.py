@@ -244,7 +244,10 @@ class Linkage:
         self.notes: list[str] = []
         # A fixed joint that something is said about stays: its own checks, or a gear mesh
         # that goes by its name, as for a ring gear held still.
-        named = {*mech.interfaces, *(n for g in mech.gears.values() for n in (g.joint_a, g.joint_b))}
+        named = {
+            *mech.interfaces,
+            *(n for g in mech.gears.values() for n in (g.joint_a, g.joint_b)),
+        }
         merged = [
             j
             for j in mech.joints.values()

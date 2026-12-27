@@ -161,10 +161,10 @@ def _unsure(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     for where, reason in ctx.motion.beyond.items():
         missed.append(NotAssessed(where, "the stop at its limit", reason, loads_missing=True))
     for where, (title, reason) in ctx.motion.unsure.items():
-        if where not in mech.interfaces and where not in mech.gears and where != "drive":
-            continue
         gap = NotAssessed(where, title, reason, loads_missing=True)
-        missed.append(gap)
+        # A joint with nothing to check at it is listed already, if a link ends there or not.
+        if where in mech.interfaces or where in mech.gears or where == "drive":
+            missed.append(gap)
         for mode in modes:
             member = mech.members.get(mode.where)
             if mode.where == where:

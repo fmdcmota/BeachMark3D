@@ -745,7 +745,10 @@ def test_another_joint_past_its_limit_is_said():
     mech.joints["guide"].limit = (0.05, 0.08)
     beyond = solve(mech, Sampler(0), Library()).beyond
     assert list(beyond) == ["guide"]
-    assert "goes to 45" in beyond["guide"] and "but the design allows 50 mm to 80 mm" in beyond["guide"]
+    assert (
+        "goes to 45" in beyond["guide"]
+        and "but the design allows 50 mm to 80 mm" in beyond["guide"]
+    )
     mech.joints["guide"].limit = (0.045, 0.075)
     assert not solve(mech, Sampler(0), Library()).beyond
 
@@ -800,7 +803,10 @@ def test_a_ring_gear_on_a_fixed_joint_that_only_the_meshes_name():
         }
         return GearMesh(name, a, b, sizes, **more)
 
-    gears = [mesh("inner", "in", "pin", 20, 20), mesh("outer", "pin", "mount", 20, 60, internal=True)]
+    gears = [
+        mesh("inner", "in", "pin", 20, 20),
+        mesh("outer", "pin", "mount", 20, 60, internal=True),
+    ]
     mech = mechanism(
         bodies,
         joints,

@@ -425,8 +425,9 @@ def _steps(link: Linkage, steps: int, turns: int) -> int:
     """Enough steps to follow the fastest shaft, at a different angle on each of its turns,
     and to apply every peak and dip of every load's schedule.
 
-    The steps stay equal, as averages and sums over the cycle rest on that. With no common factor between the steps and the turns of a shaft, the steps fall at
-    evenly spaced angles of it, however fast it is.
+    The steps stay equal, as averages and sums over the cycle rest on that. With no common
+    factor between the steps and the turns of a shaft, the steps fall at evenly spaced
+    angles of it, however fast it is.
     """
     drive = link.mech.drive
     sweep = drive.mode != "continuous"
@@ -443,7 +444,6 @@ def _steps(link: Linkage, steps: int, turns: int) -> int:
             "each turn; loads are right, but stress cycles on parts it moves may be undercounted"
         )
     whole = [round(s) for s in spins if s > 0.5 and abs(s - round(s)) < 1e-6]
-    first = steps
     while True:
         if sweep or all(math.gcd(steps, s) == 1 for s in whole):
             missed = _missed(link.mech, steps, turns)
