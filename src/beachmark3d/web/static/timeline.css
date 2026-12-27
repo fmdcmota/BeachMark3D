@@ -1,0 +1,93 @@
+/* The panel under the model: a row of controls, and one plot or the whole life. */
+.tm { container-type: inline-size; font-variant-numeric: tabular-nums; }
+.tm-bar { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; }
+.tested .tm-bar { border-bottom: 1px solid var(--line); }
+.tm-views { display: flex; gap: 2px; white-space: nowrap; margin-right: 4px; }
+.tm-scrub { flex: 1; min-width: 60px; }
+.tm-time { min-width: 15ch; text-align: right; white-space: nowrap; }
+.tm-speed { width: 64px; flex: none; }
+.tm.life .tm-speed { visibility: hidden; }
+
+.tm-body { height: clamp(120px, 17vh, 142px); padding: 4px 12px 2px 8px; overflow: hidden; }
+.tm:not(.tested) .tm-body { height: auto; padding: 0 12px 6px; }
+
+/* One cycle */
+.tm-plot { display: grid; grid: "unit head" auto "y area" minmax(0, 1fr) ". x" 16px / 40px minmax(0, 1fr); column-gap: 8px; height: 100%; }
+.tm-unit { grid-area: unit; text-align: right; font-size: 12px; color: var(--text-2); }
+.tm-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; white-space: nowrap; }
+.tm-value { font-weight: 600; }
+.tm-head .tm-old { margin-left: auto; }
+.tm-y, .tm-x { position: relative; font-size: 12px; line-height: 16px; color: var(--text-2); }
+.tm-y { grid-area: y; }
+.tm-y span { position: absolute; right: 0; transform: translateY(-50%); }
+.tm-x { grid-area: x; }
+.tm-x span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.tm-x .start, .tm-tick.start { transform: none; }
+.tm-x .end, .tm-tick.end { transform: translateX(-100%); }
+.tm-area { grid-area: area; position: relative; min-height: 0; margin-top: 2px; cursor: ew-resize; touch-action: none; }
+.tm-area svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tm-area line, .tm-line { fill: none; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tm-rule { stroke: var(--line); shape-rendering: crispEdges; }
+.tm-zero { stroke: var(--edge); shape-rendering: crispEdges; }
+.tm-limit { stroke: var(--warn); }
+.tm-area .tm-line { stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
+.tm-tag { position: absolute; transform: translateY(-100%); padding: 0 4px; font-size: 12px; line-height: 14px; color: var(--warn); background: var(--panel); white-space: nowrap; pointer-events: none; }
+.tm-tag.under { transform: translateY(1px); }
+.tm-tag.start { left: 0; }
+.tm-tag.end { right: 0; }
+.tm-area .tm-cursor, .tm-track .tm-cursor { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--accent); pointer-events: none; }
+.tm-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+
+/* Whole life: "wanted" on top, then the rank numbers, their ticks on the axis, and the times. */
+.tm-axis { padding: 0 8px; }
+.tm-track { position: relative; height: 50px; margin-bottom: 2px; cursor: ew-resize; touch-action: none; }
+.tm-track::after { content: ""; position: absolute; left: 0; right: 0; top: 34px; height: 1px; background: var(--edge); }
+.tm-tick { position: absolute; top: 35px; transform: translateX(-50%); line-height: 15px; color: var(--text-2); white-space: nowrap; }
+.tm-tick::before { content: ""; position: absolute; left: 50%; top: 0; width: 1px; height: 3px; background: var(--edge); }
+.tm-tick.start::before { left: 0; }
+.tm-tick.end::before { left: 100%; }
+.tm-wanted { position: absolute; top: 0; height: 34px; border-left: 1px solid var(--text); pointer-events: none; }
+.tm-wanted span { position: absolute; top: -2px; right: 4px; line-height: 14px; white-space: nowrap; }
+.tm-mark { position: absolute; top: 11px; width: 16px; height: 17px; margin-left: -8px; padding: 0; border: 0; border-radius: 3px; background: none; line-height: 16px; background: var(--panel); z-index: 1; }
+.tm-mark:hover, .tm-mark.hovered { background: var(--hover); }
+.tm-mark.selected { background: var(--selected); outline: 1px solid var(--accent); outline-offset: -1px; }
+.tm-at { position: absolute; top: 28px; width: 1px; height: 7px; margin-left: -0.5px; background: var(--text); pointer-events: none; }
+.tm-at.selected { width: 3px; margin-left: -1.5px; background: var(--accent); }
+.tm-range { position: absolute; top: 19px; height: 1px; background: var(--text-2); pointer-events: none; }
+.tm-range::before, .tm-range::after { content: ""; position: absolute; left: 0; top: -2px; width: 1px; height: 5px; background: var(--text-2); }
+.tm-range::after { left: auto; right: 0; }
+.tm-track .tm-cursor { bottom: 15px; }
+.tm-none { position: absolute; left: 0; top: 13px; }
+.tm-damage { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.tm-damage th, .tm-damage td { height: 17px; padding: 0 4px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-damage th { font-weight: 400; color: var(--text-2); border-bottom: 1px solid var(--line); }
+.tm-damage .tm-old { margin-left: 16px; }
+.tm-damage th:first-child { width: 24px; }
+.tm-damage th:last-child { width: 104px; }
+.tm-damage :is(th, td).num { text-align: right; }
+.tm-damage tbody tr { cursor: pointer; }
+.tm-damage tbody tr:is(:hover, .hovered) { background: var(--hover); }
+.tm-damage tbody tr.selected { background: var(--selected); }
+.tm-damage .past .tm-share { color: var(--bad); font-weight: 600; }
+
+/* A test of an earlier setup claims no state. */
+.old .tm-limit { stroke: var(--text-2); }
+.old .tm-tag { color: var(--text-2); }
+.old .tm-damage .past .tm-share { color: inherit; font-weight: 400; }
+
+@container (max-width: 559px) {
+  .tm-bar { flex-wrap: wrap; row-gap: 0; }
+  .tm-speed { order: 1; margin-left: auto; }
+  .tm-bar::after { content: ""; order: 2; flex-basis: 100%; }
+  .tm-play { order: 3; }
+  .tm-scrub { order: 4; }
+  .tm-time { order: 5; }
+}
+@media (max-width: 860px) {
+  .tm-bar { padding: 4px 8px; }
+  .tm-views .tool { height: 40px; }
+  .tm-scrub { height: 40px; }
+  .tm-body { height: 160px; }
+  .tm.life .tm-body { height: auto; }
+  .tm-damage td { height: 24px; }
+}

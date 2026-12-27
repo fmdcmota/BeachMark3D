@@ -7,14 +7,14 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  logPosition, logValue, reserveAt, reserveBar, sampleCycle, stripRange, timeTicks,
+  lineStrip, logPosition, logValue, reserveAt, reserveBar, sampleCycle, stripRange, timeTicks,
 } from "../../src/beachmark3d/web/static/charts.js";
 import { duration, percent, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
   askPath, changedSince, fieldPath, firstTime, headline, inputName, modeName, timeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
-  damageAt, defaultSpeed, lifeMarks, selectedLoad, speedNote, stateText,
+  damageAt, defaultSpeed, lifeMarks, selectedLoad, stateText,
 } from "../../src/beachmark3d/web/static/timeline.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -159,8 +159,9 @@ test("heat follows the warming curve and loads are there from the start", () => 
   near(damageAt(row("a.pv", { kind: "heat" }), 0, 200), 0);
   near(damageAt(row("drive.stall", { kind: "function" }), 0), 1.25);
   near(damageAt(row("a.shear", { kind: "overload", reserve: { unlimited: { median: true } } }), 9), 0);
-  assert.equal(stateText(hot, 0.62), "heat at 62% of limit");
-  assert.equal(stateText(row("a.bush_wear"), 0.001), "wear used <1%");
+  assert.equal(stateText(0.62), "62%");
+  assert.equal(stateText(0.001), "<1%");
+  assert.equal(stateText(1.25), "past its limit");
 });
 
 test("friendly durations", () => {
@@ -222,13 +223,17 @@ test("markers only for failures that are likely and on the axis", () => {
   assert.deepEqual(lifeMarks(report).map((m) => m.row.rank), [1]);
 });
 
+test("rank numbers of failures at the same time are written apart, each tick at its time", () => {
+  const marks = lifeMarks(made([row("a.bush_wear", { rank: 1 }), row("b.bush_wear", { rank: 2 })], 0.2));
+  assert.equal(marks[0].at, marks[1].at);
+  assert.ok(marks[1].number - marks[0].number > 0.03);
+});
+
 test("playback speed suits the period", () => {
   assert.equal(defaultSpeed(2), 1);
   assert.equal(defaultSpeed(0.5), 0.25); // 0.5 / 0.25 = 2 s a cycle
   assert.equal(defaultSpeed(0.05), 0.1);
   assert.equal(defaultSpeed(24), 2); // 24 / 2 = 12 s a cycle
-  assert.equal(speedNote(0.1), "shown at 1/10 speed");
-  assert.equal(speedNote(1), "real time");
 });
 
 test("cycle series, chart range and the selected load", () => {
@@ -237,6 +242,11 @@ test("cycle series, chart range and the selected load", () => {
   near(sampleCycle([0, 4, 8, 4], 0), 2); // between the last and the first
   assert.equal(stripRange([0, 1], 2).lo, 0);
   assert.ok(stripRange([-1, 1], 2).lo < -2);
+  const html = lineStrip({ values: [-0.1, 0.4], limit: 0.8, unit: "N*m", label: "Motor torque", period: 3 });
+  assert.match(html, /peak 0\.4 N·m, available 0\.8 N·m/);
+  assert.match(html, />0\.8 N·m available</);
+  assert.match(html, />-0\.5<.*>0<.*>0\.5</); // round steps, below zero too
+  assert.match(html, />3 s</);
   const result = {
     loads: { joints: { pin: { force: [[3, 4, 0]] } }, meshes: {} },
     places: { "pin.bush_wear": { kind: "joint", name: "pin" } },

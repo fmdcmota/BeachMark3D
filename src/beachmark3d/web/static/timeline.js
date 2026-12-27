@@ -1,8 +1,9 @@
-// The bar under the viewport: one cycle of the motion, or the whole life on a log time axis.
+// The panel under the model: one cycle of the motion, or the whole life on a log time axis.
 
 import { lineStrip, logPosition, logValue, moveStrip, timeTicks } from "./charts.js";
 import { modeName } from "./results.js";
-import { duration, esc, fmt, nice } from "./text.js";
+import { icon } from "./icons.js";
+import { duration, esc, nice, percent } from "./text.js";
 
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
 const SWEEP_MS = 12000;
@@ -15,11 +16,6 @@ export function defaultSpeed(period) {
   if (period < 1) return SPEEDS.findLast((s) => period / s >= 1.5) ?? SPEEDS[0];
   if (period > 12) return SPEEDS.find((s) => period / s <= 12) ?? SPEEDS.at(-1);
   return 1;
-}
-
-export function speedNote(speed) {
-  if (speed === 1) return "real time";
-  return speed < 1 ? `shown at 1/${Math.round(1 / speed)} speed` : `shown at ${speed}× speed`;
 }
 
 /**
@@ -41,25 +37,14 @@ export function damageAt(mode, hours, wanted = Infinity) {
   return load;
 }
 
-const STATE = {
-  wear: (p) => `wear used ${p}`,
-  fatigue: (p) => `fatigue life used ${p}`,
-  heat: (p) => `heat at ${p} of limit`,
-  overload: (p) => `load at ${p} of limit`,
-  function: (p) => `demand at ${p} of available`,
-};
-
-export function stateText(mode, x) {
-  const p = x > 9.99 ? "over 999%" : x > 0 && x < 0.005 ? "<1%" : `${Math.round(x * 100)}%`;
-  return (STATE[mode.kind] ?? STATE.overload)(p);
-}
+/** The share of its limit that a failure has reached, as the table says it. */
+export const stateText = (x) => (x >= 1 ? "past its limit" : percent(x));
 
 export const lifeEnd = (report) => Math.max(report.life_wanted.value * 3, 1);
 
 /** The failures worth a marker: at least 1 sample in 20, with a median time on the axis. */
 export function lifeMarks(report) {
   const end = lifeEnd(report);
-  const lanes = [-1, -1, -1];
   return report.ranking
     .filter((r) => r.fail_share >= 0.05 && !r.life.never.median && r.life.median !== null)
     .filter((r) => r.life.median <= end)
@@ -74,15 +59,20 @@ export function lifeMarks(report) {
       };
     })
     .sort((a, b) => a.at - b.at)
-    .map((mark) => {
-      let lane = lanes.findIndex((last) => mark.at - last > 0.07);
-      if (lane < 0) lane = lanes.indexOf(Math.min(...lanes));
-      lanes[lane] = mark.at;
-      return { ...mark, lane };
-    });
+    .map(spread);
 }
 
-/** The load worth drawing beside the drive effort for what is selected. */
+const APART = 0.035; // of the axis: room for one rank number beside the next
+
+/** Puts `number`, where a mark's rank is written, clear of its neighbours and of the ends. */
+function spread(mark, i, marks) {
+  const least = i ? marks[i - 1].number + APART : 0.01;
+  const most = 0.99 - (marks.length - 1 - i) * APART;
+  mark.number = Math.min(most, Math.max(least, mark.at));
+  return mark;
+}
+
+/** The load at what is selected, or null where the motor's own effort is the thing to plot. */
 export function selectedLoad(result, selected) {
   if (!result?.loads || !selected) return null;
   const ref = selected.kind === "mode" ? result.places?.[selected.name] : selected;
@@ -90,95 +80,104 @@ export function selectedLoad(result, selected) {
   const joint = ref.kind === "joint" && result.loads.joints?.[ref.name];
   if (joint) {
     const values = joint.force.map((f) => Math.hypot(...f));
-    return { values, unit: "N", label: `Load on ${nice(ref.name)}` };
+    return { values, unit: "N", label: `Force at ${nice(ref.name)}` };
   }
   const mesh = ref.kind === "mesh" && result.loads.meshes?.[ref.name];
   if (mesh) return { values: mesh.size, unit: "N", label: `Tooth force at ${nice(ref.name)}` };
   return null;
 }
 
-const PLAY = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4.500v11l8.500-5.500z"/></svg>';
-const PAUSE = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 5v10M12.500 5v10"/></svg>';
+// icons.js has no pause.
+const PAUSE = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5v10M12.5 5v10"/></svg>';
 
 const FRAME = `
-<div class="timeline">
-  <div class="tl-bar">
-    <div class="seg" role="group" aria-label="Timeline view">
-      <button type="button" data-view="cycle">One cycle</button>
-      <button type="button" data-view="life">Whole life</button>
+<div class="tm">
+  <div class="tm-bar">
+    <div class="tm-views" role="group" aria-label="Timeline view">
+      <button type="button" class="tool" data-view="cycle">One cycle</button>
+      <button type="button" class="tool" data-view="life">Whole life</button>
     </div>
-    <button type="button" class="btn icon tl-play"></button>
-    <input type="range" class="tl-scrub" min="0" max="1000" step="1" aria-label="Position in time">
-    <span class="tl-time num"></span>
-    <span class="tl-speed">
-      <select class="select" aria-label="Playback speed">
-        ${SPEEDS.map((s) => `<option value="${s}">${s}×</option>`).join("")}
-      </select>
-      <span class="tl-note small muted"></span>
-    </span>
+    <button type="button" class="btn square tm-play"></button>
+    <input type="range" class="tm-scrub" min="0" max="1000" step="1" aria-label="Position in time">
+    <span class="tm-time num"></span>
+    <select class="select tm-speed" aria-label="Playback speed">
+      ${SPEEDS.map((s) => `<option value="${s}">${s}×</option>`).join("")}
+    </select>
   </div>
-  <div class="tl-chart"></div>
+  <div class="tm-body"></div>
 </div>`;
 
 const percentAt = (u) => `${(u * 100).toFixed(2)}%`;
+const OLD = '<span class="tm-old quiet small">From the test before the last change</span>';
 
 function axisHtml(report) {
   const end = lifeEnd(report);
   const wanted = report.life_wanted.value;
   const ticks = timeTicks(FIRST, end, 0.12)
-    .map(
-      (t) =>
-        `<span class="tick" style="left:${percentAt(t.at)}">` +
-        `${t.at < 0.97 ? esc(t.label) : ""}</span>`,
-    )
+    .map(({ at, label }) => {
+      const side = at < 0.03 ? " start" : at > 0.95 ? " end" : "";
+      return `<span class="tm-tick${side}" style="left:${percentAt(at)}">${esc(label)}</span>`;
+    })
     .join("");
-  const marks = lifeMarks(report)
-    .map(({ row, at, low, high, lane }) => {
+  const found = lifeMarks(report);
+  // How far apart the 5 and 95 percent lives lie, for the failure that leads.
+  const lead = found.find((m) => m.row === report.ranking[0]);
+  const range = lead
+    ? `<span class="tm-range" style="left:${percentAt(lead.low)};width:${percentAt(lead.high - lead.low)}"></span>`
+    : "";
+  const marks = found
+    .map(({ row, at, number }) => {
       const tip = `${row.rank}. ${modeName(row)}: ${duration(row.life.median)}, 5 to 95 range ` +
         `${duration(row.life.low)} to ${row.life.never.high ? "never" : duration(row.life.high)}`;
       return (
-        `<span class="range lane${lane}" style="left:${percentAt(low)};width:${percentAt(high - low)}"></span>` +
-        `<button type="button" class="mark lane${lane} num" style="left:${percentAt(at)}" ` +
+        `<span class="tm-at" data-mode="${esc(row.mode)}" style="left:${percentAt(at)}"></span>` +
+        `<button type="button" class="tm-mark num" style="left:${percentAt(number)}" ` +
         `data-mode="${esc(row.mode)}" title="${esc(tip)}" aria-label="${esc(tip)}">${row.rank}</button>`
       );
     })
     .join("");
-  const none = marks
-    ? ""
-    : `<span class="no-mark small faint">No likely failure on this time scale</span>`;
+  const none = marks ? "" : '<span class="tm-none quiet">No likely failure on this time scale</span>';
   return (
-    `<div class="life-axis"><div class="life-track">${ticks}` +
-    `<span class="wanted" style="left:${percentAt(logPosition(wanted, FIRST, end))}">` +
+    `<div class="tm-axis small"><div class="tm-track">` +
+    `<span class="tm-wanted" style="left:${percentAt(logPosition(wanted, FIRST, end))}">` +
     `<span class="num">wanted ${esc(duration(wanted))}</span></span>` +
-    `${none}${marks}<span class="life-cursor"></span></div></div>`
+    `${none}${range}${marks}${ticks}<span class="tm-cursor"></span></div></div>`
   );
 }
 
-function lifeHtml(report) {
-  const rows = report.ranking
-    .slice(0, 3)
+/** The three failures to follow through the life: the leading ones, and the selected one. */
+function followed(report, selected) {
+  const rows = report.ranking.slice(0, 3);
+  const picked = selected?.kind === "mode" && report.ranking.find((r) => r.mode === selected.name);
+  if (picked && !rows.includes(picked)) rows[rows.length - 1] = picked;
+  return rows;
+}
+
+function damageHtml(rows, old) {
+  const body = rows
     .map(
       (row) =>
-        `<li data-mode="${esc(row.mode)}"><span class="rank num">${row.rank}</span>` +
-        `<span class="name">${esc(modeName(row))}</span><span class="meter"><i></i></span>` +
-        `<span class="state num"></span></li>`,
+        `<tr data-mode="${esc(row.mode)}"><td class="num">${row.rank}</td>` +
+        `<td title="${esc(modeName(row))}">${esc(modeName(row))}</td><td class="num tm-share"></td></tr>`,
     )
     .join("");
   return (
-    axisHtml(report) +
-    `<ul class="damage">${rows}</ul>` +
-    `<p class="illustration small faint">Illustration from the median estimate</p>`
+    `<table class="tm-damage small"><thead><tr><th></th>` +
+    `<th>Failure${old ? ` ${OLD}` : ""}</th><th class="num">Share of limit</th></tr></thead>` +
+    `<tbody>${body}</tbody></table>`
   );
 }
 
 export function mount(root, app) {
   root.innerHTML = FRAME;
   const $ = (selector) => root.querySelector(selector);
-  const chart = $(".tl-chart");
-  const scrub = $(".tl-scrub");
-  const play = $(".tl-play");
-  const speed = $(".select");
-  let strips = [];
+  const panel = $(".tm");
+  const body = $(".tm-body");
+  const scrub = $(".tm-scrub");
+  const play = $(".tm-play");
+  const speed = $(".tm-speed");
+  const lifeButton = $('[data-view="life"]');
+  let plot = null; // the drawn plot and its values
   let drawn;
   let period;
   let sweeping = 0;
@@ -228,48 +227,57 @@ export function mount(root, app) {
     update();
   }
 
-  function drawCycle() {
-    const loads = app.state.result?.loads;
+  function drawCycle(load) {
+    const { result, standIn, stale } = app.state;
+    const loads = result?.loads;
     if (!loads) {
       const text = !motion()
-        ? "Say which joint the motor moves, and how fast, to see it move."
-        : app.state.standIn
-          ? "Shown at a slow stand-in speed until you say how it is driven."
-          : "Run a test to see the drive effort through the cycle.";
-      chart.innerHTML = `<p class="tl-empty muted">${text}</p>`;
+        ? "Say which joint the motor moves, and how fast, to see it move"
+        : standIn
+          ? "Shown at a slow stand-in speed until you say how it is driven"
+          : "Run a test to plot the motor torque through the cycle";
+      body.innerHTML = `<p class="tm-empty quiet">${text}</p>`;
       return;
     }
-    const series = [
-      { values: loads.effort, limit: loads.available, unit: loads.unit, label: "Drive effort" },
-    ];
-    const extra = selectedLoad(app.state.result, app.state.selected);
-    if (extra) series.push(extra);
-    chart.innerHTML = series.map(lineStrip).join("");
-    chart.classList.toggle("old", app.state.stale);
-    if (app.state.stale) chart.insertAdjacentHTML("afterbegin", `<p class="tl-old small">From the last test, before the setup changed</p>`);
-    strips = [...chart.querySelectorAll(".strip")].map((el, i) => [el, series[i].values]);
+    const series = load ?? {
+      values: loads.effort,
+      limit: loads.available,
+      unit: loads.unit,
+      label: loads.unit === "N" ? "Motor force" : "Motor torque",
+    };
+    body.innerHTML = lineStrip({ ...series, period: result.motion.period });
+    const el = body.firstElementChild;
+    if (stale) el.querySelector(".tm-head").insertAdjacentHTML("beforeend", OLD);
+    plot = [el, series.values];
   }
 
   function draw() {
+    const { result, selected, standIn, stale } = app.state;
     const m = motion();
     if (m?.period !== period) {
       period = m?.period;
       if (period) app.clock.set({ speed: defaultSpeed(period) });
     }
     const life = isLife();
-    const extra = life ? null : selectedLoad(app.state.result, app.state.selected)?.label;
-    const next = [app.state.result, m, life, extra, app.state.standIn, app.state.stale];
+    const load = life ? null : selectedLoad(result, selected);
+    const rows = life ? followed(report(), selected) : [];
+    const next = [result, m, life, load?.label, rows.map((r) => r.mode).join(), standIn, stale];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
-      strips = [];
-      if (!life) stopSweep();
-      if (life) chart.innerHTML = lifeHtml(report());
-      else drawCycle();
+      plot = null;
+      if (life) body.innerHTML = axisHtml(report()) + damageHtml(rows, stale);
+      else {
+        stopSweep();
+        drawCycle(load);
+      }
+      panel.classList.toggle("life", life);
+      panel.classList.toggle("old", stale);
+      panel.classList.toggle("tested", !!result);
       for (const button of root.querySelectorAll("[data-view]")) {
         button.setAttribute("aria-pressed", String((button.dataset.view === "life") === life));
-        button.disabled = button.dataset.view === "life" && !report();
       }
-      root.firstElementChild.classList.toggle("is-life", life);
+      lifeButton.disabled = !report();
+      lifeButton.title = report() ? "" : "Run a test to see the whole life";
       play.disabled = scrub.disabled = speed.disabled = !m && !life;
     }
     update();
@@ -282,45 +290,41 @@ export function mount(root, app) {
     if (play.getAttribute("aria-label") !== label) {
       play.setAttribute("aria-label", label);
       play.title = label;
-      play.innerHTML = playing ? PAUSE : PLAY;
+      play.innerHTML = playing ? PAUSE : icon("play");
     }
     speed.value = String(app.clock.speed);
-    $(".tl-note").textContent = speedNote(app.clock.speed);
     if (isLife()) updateLife();
     else updateCycle();
-    scrub.setAttribute("aria-valuetext", $(".tl-time").textContent);
+    scrub.setAttribute("aria-valuetext", $(".tm-time").textContent);
   }
 
   function updateCycle() {
     const t = app.clock.t || 0;
     scrub.value = String(Math.round(t * 1000));
     const p = motion()?.period;
-    $(".tl-time").textContent = p ? `${(t * p).toFixed(2)} of ${p.toFixed(2)} s` : "";
-    for (const [strip, values] of strips) moveStrip(strip, values, t);
+    $(".tm-time").textContent = p ? `${(t * p).toFixed(2)} of ${p.toFixed(2)} s` : "";
+    if (plot) moveStrip(plot[0], plot[1], t);
   }
 
   function updateLife() {
     const r = report();
     const u = logPosition(hours(), FIRST, lifeEnd(r));
     scrub.value = String(Math.round(u * 1000));
-    $(".tl-time").textContent = `${duration(hours())} of running`;
-    const cursor = chart.querySelector(".life-cursor");
+    $(".tm-time").textContent = `after ${duration(hours())}`;
+    const cursor = body.querySelector(".tm-cursor");
     if (!cursor) return;
     cursor.style.left = percentAt(u);
-    for (const li of chart.querySelectorAll(".damage li")) {
-      const row = r.ranking.find((x) => x.mode === li.dataset.mode);
-      const x = damageAt(row, hours(), report().life_wanted.value);
-      li.classList.toggle("over", x >= 1);
-      li.querySelector("i").style.width = percentAt(Math.min(1, x));
-      const text = stateText(row, x);
-      li.querySelector(".state").textContent = text;
-      li.title = `${modeName(row)}: ${text} after ${duration(hours())} (${fmt(x)} of the limit)`;
+    for (const tr of body.querySelectorAll("tbody tr")) {
+      const row = r.ranking.find((x) => x.mode === tr.dataset.mode);
+      const x = damageAt(row, hours(), r.life_wanted.value);
+      tr.classList.toggle("past", x >= 1);
+      tr.querySelector(".tm-share").textContent = stateText(x);
     }
   }
 
   function mark() {
     const { selected, hovered } = app.state;
-    for (const el of chart.querySelectorAll("[data-mode]")) {
+    for (const el of body.querySelectorAll("[data-mode]")) {
       const is = (ref) => ref?.kind === "mode" && ref.name === el.dataset.mode;
       el.classList.toggle("selected", is(selected));
       el.classList.toggle("hovered", is(hovered));
@@ -335,10 +339,10 @@ export function mount(root, app) {
       app.clock.set({ mode: view.dataset.view, playing: false });
       draw();
     } else if (mode) app.select({ kind: "mode", name: mode.dataset.mode });
-    else if (e.target.closest(".tl-play")) toggle();
+    else if (e.target.closest(".tm-play")) toggle();
   });
   for (const [event, on] of [["pointerover", true], ["pointerout", false]]) {
-    chart.addEventListener(event, (e) => {
+    body.addEventListener(event, (e) => {
       const el = e.target.closest("[data-mode]");
       if (el) app.hover(on ? { kind: "mode", name: el.dataset.mode } : null);
     });
@@ -349,9 +353,9 @@ export function mount(root, app) {
     update();
   });
 
-  // Dragging on a chart or on the life axis moves time.
-  chart.addEventListener("pointerdown", (e) => {
-    const area = e.target.closest(".strip-plot, .life-track");
+  // Dragging on the plot or on the life axis moves time.
+  body.addEventListener("pointerdown", (e) => {
+    const area = e.target.closest(".tm-area, .tm-track");
     if (!area || e.target.closest("button")) return;
     const box = area.getBoundingClientRect();
     const move = (at) => seek((at.clientX - box.left) / box.width);
