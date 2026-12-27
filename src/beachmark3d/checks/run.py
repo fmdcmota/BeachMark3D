@@ -1,0 +1,246 @@
+"""Runs every check that applies to a mechanism, and records what nobody checked."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+
+from ..model import GROUND
+from ..results import MissingInput, Mode, NotAssessed, Suggestion
+from ..units import parse_unit
+from .base import Context, overload_cycles
+
+
+def _tables() -> dict:
+    """Check functions by interface kind, member kind, "gear" and "contact"."""
+    from .bearing import ROLLING_BEARING
+    from .contact import CONTACT
+    from .fastener import POWER_SCREW, PRESS_FIT, SCREW
+    from .gear import GEAR
+    from .member import LINK, SHAFT
+    from .pin import PLAIN_PIN, SLIDER
+
+    return {
+        "plain_pin": PLAIN_PIN,
+        "slider": SLIDER,
+        "rolling_bearing": ROLLING_BEARING,
+        "screw": SCREW,
+        "power_screw": POWER_SCREW,
+        "press_fit": PRESS_FIT,
+        "link": LINK,
+        "shaft": SHAFT,
+        "gear": GEAR,
+        "contact": CONTACT,
+    }
+
+
+def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
+    mech, tables = ctx.mech, _tables()
+    modes: list[Mode] = []
+    missed: list[NotAssessed] = []
+
+    items = [
+        (i.joint, i.kind, i)
+        for i in mech.interfaces.values()
+        # The solver finds no load at a cam contact; that joint is listed below instead.
+        if getattr(mech.joints.get(i.joint), "kind", "") != "rides"
+    ]
+    items += [(g.name, "gear", g) for g in mech.gears.values()]
+    items += [(c.name, "contact", c) for c in mech.contacts.values()]
+    items += [(m.body, m.kind, m) for m in mech.members.values()]
+    for where, kind, item in items:
+        if kind not in tables:
+            missed.append(NotAssessed(where, f"{kind} checks", f"there is no check for a {kind}"))
+            continue
+        for check in tables[kind]:
+            try:
+                found = check(ctx, item)
+            except MissingInput as e:
+                title = (check.__doc__ or check.__name__).strip().splitlines()[0].rstrip(".")
+                found = NotAssessed(where, title, e.reason, tuple(e.needs))
+            if isinstance(found, Mode):
+                modes.append(found)
+            elif found is not None:
+                missed.append(found)
+
+    _drive(ctx, modes, missed)
+    _unchecked(mech, missed)
+
+    for mode in modes:
+        det = ctx.motion.determinate.get(mode.where)
+        if det and not (det.radial and det.axial and det.moment):
+            mode.limits.append(
+                "The load on this joint is not fixed by equilibrium alone: it depends on how "
+                "stiff the joints are, which was varied between samples."
+            )
+    return modes, _merge(missed)
+
+
+def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
+    out: dict[tuple, NotAssessed] = {}
+    for e in entries:
+        # Entries that need nothing are different gaps even at one place.
+        key = (e.where, e.needs or (e.title, e.reason))
+        old = out.get(key)
+        if old is None:
+            out[key] = e
+        elif e.title not in old.title.split("; "):
+            out[key] = replace(old, title=f"{old.title}; {e.title}")
+    return list(out.values())
+
+
+def _round_up(x: float) -> float:
+    """Two significant figures, never rounded down."""
+    step = 10 ** (np.floor(np.log10(x)) - 1)
+    return float(f"{np.ceil(x / step - 1e-9) * step:.12g}")
+
+
+def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
+    mech, motion, drive = ctx.mech, ctx.motion, ctx.mech.drive
+    joint = mech.joints.get(drive.joint) if drive else None
+    linear = joint is not None and joint.kind == "prismatic"
+    jammed = motion.jammed.any(axis=1)
+    frictions = [k for k in ctx.sampler.records if k.endswith(".friction")]
+
+    if drive is None or drive.effort is None:
+        missed.append(
+            NotAssessed(
+                "drive",
+                "motor stalls",
+                "the torque or force the motor can give is not given",
+                ("drive.motor_torque",),
+            )
+        )
+    else:
+        have = ctx.sampler.draw("drive.effort", drive.effort)
+        peak = np.where(motion.jammed, 0.0, np.abs(motion.effort)).max(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            # A jam is its own failure, so it is not counted as a stall as well.
+            reserve = np.where(jammed | (peak == 0), np.inf, have / peak)
+        unit = drive.effort.unit or ("N" if linear else "N*m")
+        fixes = []
+        # A bigger motor does not free a jam, so none is suggested for one.
+        if not jammed[0] and reserve[0] < 1.5:
+            scale = parse_unit(unit)[0]
+            fixes.append(
+                Suggestion(
+                    "drive.motor_torque",
+                    "increase",
+                    float(have[0] / scale),
+                    _round_up(1.5 * peak[0] / scale),
+                    unit,
+                    "gives the motor 1.5 times the peak demand",
+                )
+            )
+        modes.append(
+            Mode(
+                "drive.stall",
+                "drive",
+                "motor",
+                "function",
+                "motor stalls",
+                reserve,
+                overload_cycles(reserve),
+                "available motor effort / peak effort over one cycle (solver)",
+                figures={"peak demand": (float(peak[0]), unit), "available": (have[0], unit)},
+                inputs=["drive.effort", *frictions],
+                fixes=fixes,
+            )
+        )
+
+    if motion.jammed.any():
+        reserve = np.where(jammed, 0.0, np.inf)
+        # The nominal case if it jams, otherwise the first sample that does.
+        sample = int(np.argmax(jammed))
+        step = int(np.argmax(motion.jammed[sample]))
+        modes.append(
+            Mode(
+                "drive.jam",
+                "drive",
+                "mechanism",
+                "function",
+                "friction locks the mechanism",
+                reserve,
+                overload_cycles(reserve),
+                "solver: no finite drive effort balances the friction forces",
+                figures={
+                    "first jammed position": (float(motion.drive[step]), "mm" if linear else "deg")
+                },
+                inputs=frictions,
+                fixes=[
+                    Suggestion(
+                        "friction",
+                        "decrease",
+                        None,
+                        None,
+                        "",
+                        "lubricate or change materials, or lengthen the sliding guides",
+                    )
+                ],
+            )
+        )
+
+
+def _names(names: list[str]) -> str:
+    return ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+
+
+def _unchecked(mech, missed: list[NotAssessed]) -> None:
+    fixed = []
+    for name, joint in mech.joints.items():
+        if joint.kind == "rides":
+            missed.append(
+                NotAssessed(name, "cam contact", "the load on a cam contact cannot be worked out")
+            )
+        elif name in mech.interfaces:
+            continue
+        elif joint.kind == "fixed":
+            fixed.append(name)
+        else:
+            missed.append(
+                NotAssessed(
+                    name,
+                    "moving joint",
+                    "what the parts touch with at this joint is not given",
+                    (f"{name}.interface",),
+                )
+            )
+    if fixed:
+        missed.append(
+            NotAssessed(
+                "fixed joints",
+                "strength of fixed joints",
+                f"{len(fixed)} fixed joint(s) have no screw or press fit given: {_names(fixed)}",
+            )
+        )
+
+    held = []
+    for iface in mech.interfaces.values():
+        joint = mech.joints.get(iface.joint)
+        if joint and iface.kind in ("screw", "press_fit"):
+            held.append({joint.parent, joint.child})
+    for kind, a, b in mech.fits:
+        if {a, b} not in held:
+            missed.append(
+                NotAssessed(
+                    f"{a} / {b}",
+                    f"{kind} fit",
+                    f"the {kind} fit between {a} and {b} has no sizes to check",
+                )
+            )
+
+    bare = [name for name in mech.bodies if name != GROUND and name not in mech.members]
+    if bare:
+        missed.append(
+            NotAssessed(
+                "bodies",
+                "strength of the parts themselves",
+                f"{len(bare)} part(s) were not checked for strength: {_names(bare)}",
+            )
+        )
+
+    for gap in mech.gaps:
+        if gap.where in mech.joints or gap.where in mech.bodies:
+            reason = f"{gap.reason}; {gap.effect}" if gap.effect else gap.reason
+            missed.append(NotAssessed(gap.where, "part of the design not used", reason))

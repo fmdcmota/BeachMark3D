@@ -133,7 +133,7 @@ class Influence:
 @dataclass
 class Ranking:
     verdict: str  # one or two plain sentences
-    confidence: str  # clear, leaning or too close to call
+    confidence: str  # clear, leaning, too close to call, or nominal values only
     survive_share: float  # nothing assessed fails within the wanted life
     standings: list[Standing]  # most likely first failure first
     influences: list[Influence]  # every input used, the most influential first
