@@ -1,0 +1,744 @@
+"""Reads the load case: the TOML file that says what the CAD source cannot know.
+
+The tables `INTERFACES`, `MEMBERS`, `GEAR_SIZES` and `CONTACT_SIZES` below list every
+size and option a joint, part, gear or contact accepts. All of them are optional here;
+a check that needs a missing one says so.
+
+Every problem in the file is collected and reported at once. Nothing is added to the
+mechanism unless the whole file is good.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+import tomllib
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from . import units
+from .model import (
+    Contact,
+    Drive,
+    Duty,
+    GearMesh,
+    Interface,
+    Load,
+    Mechanism,
+    Member,
+    Origin,
+    Value,
+)
+
+
+class LoadCaseError(ValueError):
+    """The load case cannot be used. `errors` lists every problem found."""
+
+    def __init__(self, path, errors: list[str]):
+        self.errors = errors
+        count = f"{len(errors)} problem{'s' if len(errors) != 1 else ''}"
+        super().__init__(f"{count} in {path}:\n" + "\n".join(f"  - {e}" for e in errors))
+
+
+_L, _F, _N = units.LENGTH, units.FORCE, units.NONE
+_WEAR_RATE = units.parse_unit("mm3/N/m")[1]
+_H = units.parse_unit("W/m2/K")[1]
+_INERTIA = units.parse_unit("kg*m2")[1]
+_SPEEDS = {True: units.SPIN, False: units.SPEED}  # keyed by "the drive turns"
+
+# A size is name: (dimensions, sign, meaning). Sign is "+", "0+" (zero allowed) or "any".
+# An option is name: allowed words, or None for any word.
+_WEAR_LIMIT = (_L, "+", "wear depth at which it has failed")
+_RUBBING = {
+    "friction": (_N, "0+", "friction coefficient, if you know better than the table"),
+    "wear_rate": (_WEAR_RATE, "0+", "wear rate, such as '2e-5 mm3/N/m'"),
+    "wear_limit": _WEAR_LIMIT,
+}
+_COOL = (_H, "+", "heat lost to the air, such as '10 W/m2/K'")
+
+INTERFACES = {
+    "plain_pin": {
+        "sizes": {
+            "d": (_L, "+", "pin diameter"),
+            "length": (_L, "+", "length of the bush that the pin bears on"),
+            "clearance": (_L, "0+", "diametral clearance"),
+            "side": (_L, "+", "width of each side of a double support"),
+            "gap": (_L, "0+", "gap between the bush and each support"),
+            "h": _COOL,
+        },
+        "roles": ("pin", "bush"),
+        "options": {"support": ("single", "double"), "pin_fixed_to": ("parent", "child")},
+    },
+    "slider": {
+        "sizes": {
+            "width": (_L, "+", "width of the sliding faces"),
+            "length": (_L, "+", "guided length"),
+            "h": _COOL,
+        },
+        "roles": ("runner", "rail"),
+        "options": {},
+    },
+    "rolling_bearing": {
+        "sizes": {
+            "C": (_F, "+", "dynamic load rating from the catalogue"),
+            "C0": (_F, "+", "static load rating from the catalogue"),
+            "f0": (_N, "+", "bearing geometry factor f0 from the catalogue"),
+            "d": (_L, "+", "bore diameter"),
+        },
+        "roles": (),
+        "options": {"element": ("ball", "roller")},
+    },
+    "power_screw": {
+        "sizes": {
+            "d": (_L, "+", "thread outside diameter"),
+            "lead": (_L, "+", "travel per turn"),
+            "pitch": (_L, "+", "thread pitch"),
+            "length": (_L, "+", "engaged length of the nut"),
+            "free_length": (_L, "+", "unsupported length of the screw"),
+            "end_factor": (_N, "+", "buckling end condition factor"),
+        },
+        "roles": ("screw", "nut"),
+        "options": {"must_hold": ("yes", "no")},
+    },
+    "screw": {
+        "sizes": {
+            "d": (_L, "+", "thread diameter"),
+            "pitch": (_L, "+", "thread pitch"),
+            "length": (_L, "+", "engaged length of thread"),
+            "preload": (_F, "0+", "tightening force in each screw"),
+            "count": (_N, "+", "number of screws"),
+            "thread_factor": (_N, "+", "thread strength factor"),
+        },
+        "roles": ("screw", "nut"),
+        "options": {"pull": ("positive", "negative")},
+    },
+    "press_fit": {
+        "sizes": {
+            "d": (_L, "+", "shaft diameter"),
+            "hub_od": (_L, "+", "outside diameter of the hub"),
+            "length": (_L, "+", "length of the fit"),
+            "interference": (_L, "0+", "diametral interference"),
+            "relaxation": (_N, "+", "share of the grip kept after creep, 1 for none lost"),
+        },
+        "roles": ("shaft", "hub"),
+        "options": {},
+    },
+}
+for _spec in INTERFACES.values():
+    _spec["sizes"] |= _RUBBING
+    _spec["options"]["lubrication"] = None
+
+# "type" already says what kind of interface it is, so the bearing's kind is written
+# "element" and stored under "type", the name the bearing check reads.
+_STORED_AS = {"element": "type"}
+_LAYER_FACTOR = (_N, "+", "strength across the printed layers over strength along them")
+
+MEMBERS = {
+    "link": {
+        "sizes": {
+            "width": (_L, "+", "width of the bar"),
+            "thickness": (_L, "+", "thickness of the bar"),
+            "d": (_L, "+", "diameter, for a round bar"),
+            "eye_width": (_L, "+", "width across the eye around a pin hole"),
+            "edge": (_L, "+", "hole centre to the end of the part"),
+            "k_across": (_N, "+", "buckling length factor out of the plane"),
+            "layer_factor": _LAYER_FACTOR,
+        },
+        "options": {},
+    },
+    "shaft": {
+        "sizes": {
+            "d": (_L, "+", "shaft diameter"),
+            "stress_factor": (_N, "+", "stress concentration factor"),
+            "surface_factor": (_N, "+", "fatigue strength factor for the surface finish"),
+            "layer_factor": _LAYER_FACTOR,
+        },
+        "options": {"finish": ("ground", "machined", "hot_rolled")},
+    },
+}
+GEAR_SIZES = {
+    "teeth_a": (_N, "+", "teeth on the gear at joint_a"),
+    "teeth_b": (_N, "+", "teeth on the gear at joint_b"),
+    "module": (_L, "+", "gear module"),
+    "pressure_angle": (units.ANGLE, "+", "pressure angle"),
+    "face_width": (_L, "+", "face width"),
+    "fillet_factor": (_N, "+", "stress concentration at the tooth root"),
+} | _RUBBING
+CONTACT_SIZES = {
+    "force": (_F, "+", "force between cam and follower"),
+    "r1": (_L, "+", "radius of the cam at the contact"),
+    "r2": (_L, "any", "radius of the follower, negative if hollow"),
+    "width": (_L, "+", "width of the contact"),
+    "cycles_per_turn": (_N, "+", "contacts per cycle"),
+}
+
+
+def _key(name: str) -> str:
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else f'"{name}"'
+
+
+class _Reader:
+    def __init__(self, mech: Mechanism):
+        self.mech = mech
+        self.errors: list[str] = []
+
+    def error(self, where: str, text: str) -> None:
+        self.errors.append(f"{where}: {text}")
+
+    def known(self, name, valid, where: str, what: str) -> bool:
+        valid = [str(v) for v in valid]
+        if name in valid:
+            return True
+        close = difflib.get_close_matches(str(name), valid, n=1)
+        hint = f" Did you mean {close[0]!r}?" if close else ""
+        choices = ", ".join(valid) or "none"
+        self.error(where, f"unknown {what} {name!r}.{hint} Valid: {choices}")
+        return False
+
+    def keys(self, table: dict, valid, where: str) -> None:
+        for key in table:
+            self.known(key, valid, where, "key")
+
+    def table(self, raw, where: str) -> dict:
+        if isinstance(raw, dict):
+            return raw
+        self.error(where, "must be a table")
+        return {}
+
+    def text(self, table: dict, key: str, where: str) -> str | None:
+        raw = table.get(key)
+        if raw is None or (isinstance(raw, str) and raw):
+            return raw
+        self.error(f"{where}.{key}", "must be a piece of text in quotes")
+        return None
+
+    def options(self, table: dict, spec: dict, where: str) -> dict[str, str]:
+        out = {}
+        for name, choices in spec.items():
+            text = self.text(table, name, where)
+            if text and (not choices or self.known(text, choices, f"{where}.{name}", name)):
+                out[name] = text
+        return out
+
+    # Quantities
+
+    def _quantity(self, raw, where: str, dims, delta: bool = False) -> tuple[float, str] | None:
+        """(SI number, unit) of a plain quantity. `delta` reads a difference of temperatures."""
+        if isinstance(raw, bool) or not isinstance(raw, str | int | float):
+            self.error(where, "must be a quantity such as '5 mm'")
+            return None
+        try:
+            q = units.parse(str(raw), dims, where)
+        except units.UnitError as exc:
+            self.errors.append(str(exc))
+            return None
+        unit = re.sub(r"^\s*[-+\d./]+(?:[eE][+-]?\d+)?\s*", "", str(raw)).strip()
+        si = q.si
+        if delta and unit in ("degC", "degF"):
+            si -= units.parse(f"0 {unit}").si
+        return si, unit
+
+    def _param(self, ref: str, where: str, dims) -> Value | None:
+        bodies = self.mech.bodies
+        body = next((b for b in bodies if ref.startswith(b + ".")), None)
+        if body is None:
+            self.known(ref.split(".")[0], bodies, where, "body in a '=body.param' reference")
+            return None
+        name = ref[len(body) + 1 :]
+        params = bodies[body].params
+        if not self.known(name, params, where, f"parameter of {body}"):
+            return None
+        value = params[name]
+        if value.unit == "degC":
+            have = units.TEMPERATURE
+        else:
+            have = units.parse_unit(value.unit)[1] if value.unit else units.NONE
+        if have != dims:
+            self.error(where, f"={ref} has the wrong kind of unit ({value.unit or 'none'})")
+            return None
+        return value
+
+    def value(self, raw, where: str, dims, sign: str = "+") -> Value | None:
+        low = high = None
+        if isinstance(raw, dict):
+            self.keys(raw, ("value", "low", "high"), where)
+            if "value" not in raw:
+                self.error(where, "needs a 'value'")
+                return None
+            low, high = raw.get("low"), raw.get("high")
+            raw = raw["value"]
+        parts = re.split(r"\+/-|±", raw) if isinstance(raw, str) else [raw]
+        plus_minus = None
+        if len(parts) == 2:
+            raw, plus_minus = parts[0].strip(), parts[1].strip()
+
+        if isinstance(raw, str) and raw.startswith("="):
+            out = self._param(raw[1:].strip(), where, dims)
+        else:
+            read = self._quantity(raw, where, dims)
+            out = None if read is None else Value(*read, Origin.USER, f"load case {where}")
+        if out is None:
+            return None
+        if plus_minus is not None:
+            read = self._quantity(plus_minus, where, dims, delta=True)
+            if read is None:
+                return None
+            out = replace(out, low=out.nominal - abs(read[0]), high=out.nominal + abs(read[0]))
+        for side, given in (("low", low), ("high", high)):
+            if given is not None:
+                read = self._quantity(given, f"{where}.{side}", dims)
+                if read is None:
+                    return None
+                out = replace(out, **{side: read[0]})
+        return self._checked(out, where, sign)
+
+    def _checked(self, v: Value, where: str, sign: str) -> Value | None:
+        if (sign == "+" and v.nominal <= 0) or (sign == "0+" and v.nominal < 0):
+            self.error(where, "must be above zero" if sign == "+" else "must not be negative")
+            return None
+        low = v.nominal if v.low is None else v.low
+        high = v.nominal if v.high is None else v.high
+        if not low <= v.nominal <= high or (v.nominal > 0 and low <= 0):
+            self.error(where, "the range must hold the value and stay above zero")
+            return None
+        return v
+
+    def sizes(self, table: dict, spec: dict, where: str) -> dict[str, Value]:
+        out = {}
+        for name, (dims, sign, _) in spec.items():
+            if name in table:
+                value = self.value(table[name], f"{where}.{name}", dims, sign)
+                if value is not None:
+                    out[name] = value
+        return out
+
+    def load_value(self, raw, where: str, dims, percent: int) -> Value | None:
+        """A load or motor limit. Without a spread, one is assumed and said so."""
+        out = self.value(raw, where, dims)
+        if out is None or out.low is not None or out.high is not None:
+            return out
+        f = percent / 100
+        note = f"spread assumed: +/-{percent}%"
+        return replace(out, low=out.nominal * (1 - f), high=out.nominal * (1 + f), note=note)
+
+    def vector(self, raw, where: str, dims=units.NONE) -> np.ndarray | None:
+        if not isinstance(raw, list) or len(raw) != 3:
+            self.error(where, "must be a list of three numbers [x, y, z]")
+            return None
+        read = [self._quantity(x, where, dims) for x in raw]
+        return None if None in read else np.array([r[0] for r in read])
+
+    def unit_vector(self, raw, where: str) -> np.ndarray | None:
+        v = self.vector(raw, where)
+        if v is None:
+            return None
+        length = np.linalg.norm(v)
+        if length == 0:
+            self.error(where, "must not be all zeros")
+            return None
+        return v / length
+
+    # Tables
+
+    def drive(self, raw) -> Drive | None:
+        where = "[drive]"
+        if raw is None:
+            self.error(where, "is missing: give the driven joint and its speed or sweep")
+            return None
+        t = self.table(raw, where)
+        keys = ("joint", "speed", "sweep", "stroke_time", "motor_torque", "motor_force")
+        self.keys(t, keys, where)
+        joints = self.mech.joints
+        movable = [
+            n for n, j in joints.items() if j.kind in ("revolute", "cylindrical", "prismatic")
+        ]
+        name = self.text(t, "joint", where)
+        if name is None:
+            self.error(where, f"joint is missing. Valid: {', '.join(movable)}")
+        if ("speed" in t) == ("sweep" in t):
+            self.error(where, "give either speed, or sweep with stroke_time (not both)")
+        if name is None or not self.known(name, movable, f"{where}.joint", "drive joint"):
+            return None
+        turns = joints[name].kind != "prismatic"
+        out = Drive(name)
+        span = units.ANGLE if turns else units.LENGTH
+        if "speed" in t:
+            read = self._quantity(t["speed"], f"{where}.speed", _SPEEDS[turns])
+            if read and read[0] == 0:
+                self.error(f"{where}.speed", "must not be zero")
+            elif read:
+                out.speed = read[0]
+        elif "sweep" in t:
+            ends = t["sweep"]
+            if not isinstance(ends, list) or len(ends) != 2:
+                self.error(f"{where}.sweep", "must be [start, stop], such as ['0 deg', '90 deg']")
+            else:
+                read = [self._quantity(x, f"{where}.sweep", span) for x in ends]
+                if None not in read:
+                    out.mode, out.start, out.stop = "sweep", read[0][0], read[1][0]
+                    if out.start == out.stop:
+                        self.error(f"{where}.sweep", "start and stop must differ")
+            if "stroke_time" not in t:
+                self.error(where, "stroke_time is missing (time for one stroke, such as '1 s')")
+            else:
+                time = self.value(t["stroke_time"], f"{where}.stroke_time", units.TIME)
+                out.stroke_time = time.nominal if time else 0.0
+        right, wrong = ("motor_torque", "motor_force") if turns else ("motor_force", "motor_torque")
+        if wrong in t:
+            self.error(f"{where}.{wrong}", f"{name} is a {joints[name].kind} joint: use {right}")
+        if right in t:
+            dims = units.TORQUE if turns else units.FORCE
+            out.effort = self.load_value(t[right], f"{where}.{right}", dims, 10)
+        return out
+
+    def duty(self, raw) -> Duty | None:
+        t = self.table({} if raw is None else raw, "[duty]")
+        self.keys(t, ("life", "ambient"), "[duty]")
+        life = None
+        if "life" in t:
+            life = self.value(t["life"], "[duty].life", units.TIME)
+        else:
+            self.error("[duty]", "life is missing (running time wanted, such as '200 h')")
+        if "ambient" in t:
+            ambient = self.value(t["ambient"], "[duty].ambient", units.TEMPERATURE)
+        else:
+            why = "room temperature assumed, 25 degC (15 to 35)"
+            ambient = Value(298.15, "degC", Origin.DEFAULT, why, 288.15, 308.15)
+        return Duty(life, ambient) if life and ambient else None
+
+    def loads(self, raw) -> list[Load]:
+        if not isinstance(raw, list):
+            self.error("[[load]]", "write each load as [[load]] with double brackets")
+            return []
+        out = []
+        keys = ("name", "body", "at", "force", "moment", "direction", "schedule")
+        for i, entry in enumerate(raw, 1):
+            where = f"[[load]] {i}"
+            t = self.table(entry, where)
+            name = self.text(t, "name", where) or f"load {i}"
+            where = f"[[load]] {i} ({name})"
+            self.keys(t, keys, where)
+            body = self.text(t, "body", where)
+            if body is None:
+                self.error(where, f"body is missing. Valid: {', '.join(self.mech.bodies)}")
+            elif not self.known(body, self.mech.bodies, f"{where}.body", "body"):
+                body = None
+
+            point = np.zeros(3)
+            at = t.get("at")
+            if isinstance(at, str) and body:
+                frames = self.mech.bodies[body].frames
+                if self.known(at, frames, f"{where}.at", f"frame of {body}"):
+                    point = frames[at].origin.copy()
+            elif at is not None and not isinstance(at, str):
+                found = self.vector(at, f"{where}.at", units.LENGTH)
+                point = point if found is None else found
+
+            size, kind = None, "moment" if "moment" in t else "force"
+            if ("force" in t) == ("moment" in t):
+                self.error(where, "give exactly one of force or moment")
+            else:
+                dims = units.FORCE if kind == "force" else units.TORQUE
+                size = self.load_value(t[kind], f"{where}.{kind}", dims, 20)
+
+            direction, vector = t.get("direction"), None
+            if direction == "against_motion":
+                pass
+            elif isinstance(direction, list):
+                direction, vector = "with_world", self.unit_vector(direction, f"{where}.direction")
+            elif isinstance(direction, dict) and list(direction) == ["part"]:
+                vector = self.unit_vector(direction["part"], f"{where}.direction.part")
+                direction = "with_body"
+            else:
+                self.error(
+                    f"{where}.direction",
+                    "must be 'against_motion', [x, y, z] in world axes, or {part = [x, y, z]}",
+                )
+
+            schedule = t.get("schedule")
+            if schedule is not None:
+                schedule = self.schedule(schedule, f"{where}.schedule")
+            if body and size:
+                out.append(Load(name, body, size, point, kind, direction, vector, schedule, where))
+        return out
+
+    def schedule(self, raw, where: str) -> list[tuple[float, float]] | None:
+        try:
+            pairs = [(float(a), float(b)) for a, b in raw]
+            times = [a for a, _ in pairs]
+            if pairs and times == sorted(times) and 0 <= times[0] and times[-1] <= 1:
+                return pairs
+        except (TypeError, ValueError):
+            pass
+        self.error(where, "must be pairs [fraction of the cycle 0 to 1, scale] in rising order")
+        return None
+
+    def materials(self, t: dict, roles, where: str) -> dict[str, str]:
+        return {r: m for r in roles if (m := self.text(t, r, where))}
+
+    def interface(self, joint: str, raw) -> Interface | None:
+        where = f"[joint.{joint}]"
+        t = self.table(raw, where)
+        if not self.known(joint, self.mech.joints, where, "joint"):
+            return None
+        kind = self.text(t, "type", where)
+        if kind is None:
+            self.error(where, f"type is missing: choose one of {', '.join(INTERFACES)}")
+            return None
+        if not self.known(kind, INTERFACES, f"{where}.type", "interface type"):
+            return None
+        spec = INTERFACES[kind]
+        self.keys(t, ["type", *spec["sizes"], *spec["roles"], *spec["options"]], where)
+        ends = {self.mech.joints[joint].parent: "parent", self.mech.joints[joint].child: "child"}
+        if t.get("pin_fixed_to") in ends:  # a part's name is easier to get right
+            t = t | {"pin_fixed_to": ends[t["pin_fixed_to"]]}
+        options = self.options(t, spec["options"], where)
+        return Interface(
+            joint,
+            kind,
+            self.sizes(t, spec["sizes"], where),
+            self.materials(t, spec["roles"], where),
+            {_STORED_AS.get(k, k): v for k, v in options.items()},
+            f"load case {where}",
+        )
+
+    def gear(self, name: str, raw) -> GearMesh:
+        where = f"[gear.{name}]"
+        t = self.table(raw, where)
+        self.keys(t, ["joint_a", "joint_b", "internal", "a", "b", *GEAR_SIZES], where)
+        joints = {}
+        for side in ("a", "b"):
+            joint = self.text(t, f"joint_{side}", where)
+            if joint is None:
+                self.error(where, f"joint_{side} is missing")
+            elif self.known(joint, self.mech.joints, f"{where}.joint_{side}", "joint"):
+                joints[side] = joint
+        internal = t.get("internal", False)
+        if not isinstance(internal, bool):
+            self.error(f"{where}.internal", "must be true or false")
+        dims = self.sizes(t, GEAR_SIZES, where)
+        for side, joint in joints.items():
+            params = self.mech.bodies[self.mech.joints[joint].child].params
+            for key in ("teeth", "module", "pressure_angle"):
+                found = params.get(f"gear.{key}")
+                target = f"teeth_{side}" if key == "teeth" else key
+                if found is None or target in t:
+                    continue
+                if target in dims and not np.isclose(dims[target].nominal, found.nominal):
+                    self.error(where, f"the two gears have different {key}")
+                dims[target] = found
+        return GearMesh(
+            name,
+            joints.get("a", ""),
+            joints.get("b", ""),
+            dims,
+            self.materials(t, ("a", "b"), where),
+            internal is True,
+            f"load case {where}",
+        )
+
+    def contact(self, name: str, raw) -> Contact:
+        where = f"[contact.{name}]"
+        t = self.table(raw, where)
+        self.keys(t, ["kind", "a", "b", *CONTACT_SIZES], where)
+        if "kind" in t:
+            self.known(t["kind"], ["cam"], f"{where}.kind", "contact kind")
+        rest = {k: v for k, v in CONTACT_SIZES.items() if k != "force"}
+        dims = self.sizes(t, rest, where)
+        if "force" in t:
+            force = self.load_value(t["force"], f"{where}.force", units.FORCE, 20)
+            if force:
+                dims["force"] = force
+        materials = self.materials(t, ("a", "b"), where)
+        return Contact(name, dims, materials, f"load case {where}")
+
+    def part(self, name: str, raw) -> tuple[dict, Member | None]:
+        """Changes to a body, and the straight bar it is to be treated as, if any."""
+        where = f"[part.{name}]"
+        t = self.table(raw, where)
+        if not self.known(name, self.mech.bodies, where, "body"):
+            return {}, None
+        kind = self.text(t, "type", where)
+        if kind is not None and not self.known(kind, MEMBERS, f"{where}.type", "part type"):
+            return {}, None
+        spec = MEMBERS.get(kind, {"sizes": {}, "options": {}})
+        member_keys = ["from", "to", *spec["sizes"], *spec["options"]] if kind else []
+        self.keys(t, ["type", "layers", "mass", "com", "inertia", "material", *member_keys], where)
+
+        change: dict = {}
+        if "mass" in t:
+            change["mass"] = self.value(t["mass"], f"{where}.mass", units.MASS)
+        if "com" in t:
+            change["com"] = self.vector(t["com"], f"{where}.com", units.LENGTH)
+        if "inertia" in t:
+            change["inertia"] = self.inertia(t["inertia"], f"{where}.inertia")
+        if "material" in t:
+            change["material"] = self.text(t, "material", where)
+        layers = self.text(t, "layers", where)
+        if layers and self.known(layers, ("x", "y", "z"), f"{where}.layers", "direction"):
+            change["build_dir"] = np.eye(3)["xyz".index(layers)]
+        change = {k: v for k, v in change.items() if v is not None}
+        if kind is None:
+            return change, None
+
+        touching = [n for n, j in self.mech.joints.items() if name in (j.parent, j.child)]
+        ends = []
+        for key in ("from", "to"):
+            joint = self.text(t, key, where)
+            if joint is None:
+                self.error(where, f"{key} is missing: a joint of {name} ({', '.join(touching)})")
+            elif self.known(joint, touching, f"{where}.{key}", f"joint of {name}"):
+                ends.append(joint)
+        options = self.options(t, spec["options"], where)
+        if layers:
+            options["layers"] = layers
+        dims = self.sizes(t, spec["sizes"], where)
+        if len(ends) < 2:
+            return change, None
+        return change, Member(name, kind, *ends, dims, options, f"load case {where}")
+
+    def inertia(self, raw, where: str) -> np.ndarray | None:
+        """Three moments about the part's axes, or the full 3 by 3 matrix."""
+        if isinstance(raw, list) and len(raw) == 3 and all(isinstance(r, list) for r in raw):
+            rows = [self.vector(r, where, _INERTIA) for r in raw]
+            return None if any(r is None for r in rows) else np.array(rows)
+        found = self.vector(raw, where, _INERTIA)
+        return None if found is None else np.diag(found)
+
+    def gravity(self, raw) -> np.ndarray | None:
+        if raw is False:
+            return np.zeros(3)
+        t = self.table(raw, "[gravity]")
+        self.keys(t, ["direction"], "[gravity]")
+        if "direction" not in t:
+            return None
+        v = self.unit_vector(t["direction"], "[gravity].direction")
+        return None if v is None else v * 9.80665
+
+
+def apply(mech: Mechanism, path) -> Mechanism:
+    """Add the load case in `path` to `mech`, and return it."""
+    try:
+        data = tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise LoadCaseError(path, [f"cannot read the file: {exc.strerror}"]) from exc
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise LoadCaseError(path, [f"not valid TOML: {exc}"]) from exc
+
+    r = _Reader(mech)
+    top = ("drive", "duty", "load", "no_external_load", "gravity", "joint", "gear", "contact")
+    r.keys(data, [*top, "part"], "top level")
+    drive = r.drive(data.get("drive"))
+    duty = r.duty(data.get("duty"))
+    loads = r.loads(data.get("load", []))
+    unloaded = data.get("no_external_load", False)
+    if not data.get("load") and unloaded is not True:
+        r.error("[[load]]", "no load given. Add one, or write no_external_load = true at the top")
+    elif data.get("load") and unloaded is True:
+        r.error("no_external_load", "is true, but loads are given too")
+    gravity = r.gravity(data.get("gravity", {}))
+
+    def tables(key: str):
+        return r.table(data.get(key, {}), f"[{key}]").items()
+
+    interfaces = {n: r.interface(n, t) for n, t in tables("joint")}
+    gears = {n: r.gear(n, t) for n, t in tables("gear")}
+    contacts = {n: r.contact(n, t) for n, t in tables("contact")}
+    parts = {n: r.part(n, t) for n, t in tables("part")}
+    if r.errors:
+        raise LoadCaseError(path, r.errors)
+
+    mech.drive, mech.duty, mech.loads = drive, duty, loads
+    if gravity is not None:
+        mech.gravity = gravity
+    mech.interfaces.update(interfaces)
+    mech.gears.update(gears)
+    mech.contacts.update(contacts)
+    for name, (change, member) in parts.items():
+        for key, value in change.items():
+            setattr(mech.bodies[name], key, value)
+        if member:
+            mech.members[name] = member
+    return mech
+
+
+_SUGGESTED = {"revolute": "plain_pin", "cylindrical": "plain_pin", "prismatic": "slider"}
+
+
+def _blanks(spec: dict) -> list[str]:
+    """Commented-out lines for every size and option of one kind of thing."""
+    lines = [f'# {k} = ""  # {what}' for k, (_, _, what) in spec["sizes"].items()]
+    for name, choices in spec["options"].items():
+        lines.append(f'# {name} = ""' + (f"  # {' or '.join(choices)}" if choices else ""))
+    return lines
+
+
+def template(mech: Mechanism) -> str:
+    """Text of a load case for `mech`, with blanks to fill in."""
+    moving = {n: j for n, j in mech.joints.items() if j.kind != "fixed"}
+    turning = [n for n, j in moving.items() if j.kind == "revolute" and not j.closure]
+    guess = (turning or list(moving) or ["joint name"])[0]
+    bodies = ", ".join(mech.bodies)
+    lines = [
+        "# What the CAD cannot know about this mechanism.",
+        "# Remove the '#' in front of a line and fill it in.",
+        f"# Bodies: {bodies}",
+    ]
+    for name, body in mech.bodies.items():
+        if body.params:
+            refs = ", ".join(f"={name}.{p}" for p in body.params)
+            lines.append(f"# Sizes of {name} you can refer to: {refs}")
+    lines += [f"# Fit in the design: {kind}, {a} and {b}" for kind, a, b in mech.fits]
+    lines += [
+        "",
+        "[drive]",
+        f'# joint = "{guess}"  # a guess: the joint the motor turns or pushes',
+        '# speed = "60 rpm"  # or: sweep = ["0 deg", "90 deg"] with stroke_time = "1 s"',
+        '# motor_torque = ""  # what the motor can give, such as "0.5 N*m" (motor_force to slide)',
+        "",
+        "[duty]",
+        '# life = ""  # running time wanted, such as "200 h"',
+        '# ambient = "25 degC"',
+        "",
+        "# A mechanism with nothing pushing on it needs: no_external_load = true (above [drive])",
+        "# [[load]]",
+        '# name = "work load"',
+        f'# body = ""  # one of: {bodies}',
+        '# at = ""  # a frame of that body, or ["0 mm", "0 mm", "0 mm"]; default its origin',
+        '# force = ""  # such as "30 N" (or moment = "1 N*m")',
+        '# direction = "against_motion"  # or [0, 0, -1] in world axes, or {part = [1, 0, 0]}',
+    ]
+    for name, joint in moving.items():
+        kind = _SUGGESTED.get(joint.kind)
+        lines += [
+            "",
+            f"# {joint.kind} joint between {joint.parent} and {joint.child}",
+            f"[joint.{_key(name)}]",
+            f'# type = "{kind or ""}"  # {", ".join(INTERFACES)}',
+        ]
+        if kind is None:
+            continue
+        spec = INTERFACES[kind]
+        lines += _blanks(spec)
+        child = mech.bodies.get(joint.child)
+        parent = mech.bodies.get(joint.parent)
+        made = ", ".join(f"{b.name} is {b.material}" for b in (parent, child) if b and b.material)
+        if made:
+            lines.append(f"# In the design, {made}.")
+        first, second = (child, parent) if kind == "slider" else (parent, child)
+        for role, body in zip(spec["roles"], (first, second), strict=True):
+            material = body.material if body else None
+            lines.append(f'# {role} = "{material or ""}"  # material of the {role}')
+    lines += ["", "# A part that could bend, buckle or break can be checked as a straight bar."]
+    for kind, spec in MEMBERS.items():
+        lines += [
+            "# [part.name]",
+            f'# type = "{kind}"',
+            '# from = ""  # joint at one end',
+            '# to = ""  # joint at the other end',
+            '# layers = "z"  # printing direction of the part: x, y or z',
+            *_blanks(spec),
+        ]
+    return "\n".join(lines) + "\n"
