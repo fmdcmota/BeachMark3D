@@ -300,29 +300,49 @@ def _between(u: np.ndarray, v: np.ndarray) -> float:
     return math.acos(min(max(float(u @ v) / size, -1.0), 1.0)) if size > 1e-18 else 0.0
 
 
-def _rounded(points: np.ndarray, radii: list[float]) -> np.ndarray:
-    """A closed outline with each corner replaced by a tangent arc."""
-    n, out = len(points), []
+def _rounded(points: np.ndarray, radii: list[float], clear=None) -> tuple[np.ndarray, bool]:
+    """A closed outline with each corner replaced by a tangent arc, and whether one stayed sharp.
+
+    Where two arcs want more of an edge than it has, they share it. With `clear(point, reach)`
+    given, a corner is instead left sharp unless its whole arc fits and nothing is within reach.
+    """
+    n = len(points)
+    edges = np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1)
+    want, angles = np.zeros(n), np.zeros(n)
     for i, p in enumerate(points):
         r = radii[i % len(radii)] if radii else 0.0
         before, after = points[i - 1] - p, points[(i + 1) % n] - p
-        la, lb = np.linalg.norm(before), np.linalg.norm(after)
-        if r <= 0 or la < 1e-9 or lb < 1e-9:
+        if r <= 0 or min(edges[i - 1], edges[i]) < 1e-9:
+            continue
+        cos = before @ after / (edges[i - 1] * edges[i])
+        angle = math.acos(float(np.clip(cos, -1, 1)))
+        if 0.02 <= angle <= math.pi - 0.02:
+            angles[i], want[i] = angle, r / math.tan(angle / 2)
+    share = np.ones(n)
+    for i in range(n):
+        ends = [i, (i + 1) % n]
+        total = want[ends].sum()
+        if total > edges[i] + 1e-9:
+            share[ends] = np.minimum(share[ends], edges[i] / total)
+    out, sharp = [], False
+    for i, p in enumerate(points):
+        reach = want[i] * share[i]
+        if reach and clear is not None and (share[i] < 1 or not clear(p, reach)):
+            # Where the outline hardly turns there is no corner to speak of.
+            sharp |= angles[i] < math.pi - 0.2
+            reach = 0.0
+        if not reach:
             out.append(p)
             continue
-        u, v = before / la, after / lb
-        angle = math.acos(float(np.clip(u @ v, -1, 1)))
-        if angle < 0.02 or angle > math.pi - 0.02:
-            out.append(p)
-            continue
-        reach = min(r / math.tan(angle / 2), la / 2, lb / 2)
-        r = reach * math.tan(angle / 2)
-        centre = p + _unit(u + v) * r / math.sin(angle / 2)
+        u = _unit(points[i - 1] - p)
+        v = _unit(points[(i + 1) % n] - p)
+        r = reach * math.tan(angles[i] / 2)
+        centre = p + _unit(u + v) * r / math.sin(angles[i] / 2)
         first, last = p + u * reach - centre, p + v * reach - centre
         start = math.atan2(first[1], first[0])
         sweep = (math.atan2(last[1], last[0]) - start + math.pi) % (2 * math.pi) - math.pi
         out.extend(_arc(centre, r, start, sweep))
-    return np.array(out)
+    return np.array(out), sharp
 
 
 def _turned(points: np.ndarray, degrees: float) -> np.ndarray:
@@ -521,6 +541,117 @@ def _loops(region: dict) -> list[np.ndarray]:
             x, y, t = places[0]
             return [p @ _turn2(t).T + [x, y] for p in _loops(region["of"])]
     raise Unsupported("this outline is made of several pieces")
+
+
+def _flat(region: dict, rot=None, at=None) -> dict:
+    """The outline with every place and repeat written out: only shapes and how they combine."""
+    rot = np.eye(2) if rot is None else rot
+    at = np.zeros(2) if at is None else at
+    op = region["op"]
+    if op == "circle":
+        return {**region, "at": _clean(at + rot @ np.array(region["at"]))}
+    if op == "polygon":
+        return {**region, "points": [_clean(p) for p in np.array(region["points"]) @ rot.T + at]}
+    if op in ("union", "intersect", "cut"):
+        return {**region, "of": [_flat(r, rot, at) for r in region["of"]]}
+    if op == "offset":
+        return {**region, "of": _flat(region["of"], rot, at)}
+    places = region["places"] if op == "repeat" else [[*region["at"], region["turn"]]]
+    copies = [
+        _flat(region["of"], rot @ _turn2(turn), at + rot @ np.array([x, y]))
+        for x, y, turn in places
+    ]
+    return copies[0] if len(copies) == 1 else {"op": "union", "of": copies}
+
+
+def _outline_loops(region: dict) -> list[np.ndarray]:
+    """Every circle and polygon edge of an outline, as loops of points."""
+    out = []
+    for leaf, rot, at, sign, grow in _outlines(region):
+        if leaf["op"] == "polygon":
+            out.append(np.array(leaf["points"]) @ rot.T + at)
+        elif leaf["r"] + sign * grow > 0:
+            centre = at + rot @ np.array(leaf["at"])
+            out.append(_arc(centre, leaf["r"] + sign * grow, 0, 2 * math.pi)[:-1])
+    return out
+
+
+def _side(a: np.ndarray, b: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """Which side of the line from a to b each p is on, as -1, 0 or 1."""
+    d, e = b - a, p - a
+    cross = d[..., 0] * e[..., 1] - d[..., 1] * e[..., 0]
+    return np.where(np.abs(cross) < 1e-6 * np.linalg.norm(d, axis=-1), 0.0, np.sign(cross))
+
+
+def _meet(p: np.ndarray, q: np.ndarray) -> bool:
+    """Whether the edges of two loops cross or touch."""
+    if np.any(p.max(0) < q.min(0) - 1e-6) or np.any(q.max(0) < p.min(0) - 1e-6):
+        return False
+    if len(p) * len(q) > 4_000_000:
+        return True  # too long to compare: the cautious answer
+    a, b = p[:, None], np.roll(p, -1, axis=0)[:, None]
+    c, d = q[None], np.roll(q, -1, axis=0)[None]
+    # Boxes of the two segments overlap, and neither has both ends on one side of the other.
+    near = np.all(np.maximum(a, b) >= np.minimum(c, d) - 1e-6, axis=-1)
+    near &= np.all(np.maximum(c, d) >= np.minimum(a, b) - 1e-6, axis=-1)
+    near &= _side(a, b, c) * _side(a, b, d) <= 0
+    near &= _side(c, d, a) * _side(c, d, b) <= 0
+    return bool(near.any())
+
+
+def _regions_meet(a: dict, b: dict) -> bool:
+    return any(_meet(p, q) for p in _outline_loops(a) for q in _outline_loops(b))
+
+
+def _clearance(p: np.ndarray, region: dict, solid: bool) -> float:
+    """How far a point is from the material of an outline, or with `solid` off from its edges."""
+    best = math.inf
+    for leaf, rot, at, sign, grow in _outlines(region):
+        if solid and sign < 0:
+            continue
+        if leaf["op"] == "circle":
+            distance = math.dist(p, at + rot @ np.array(leaf["at"])) - leaf["r"] - sign * grow
+        else:
+            loop = np.array(leaf["points"]) @ rot.T + at
+            d = np.roll(loop, -1, axis=0) - loop
+            t = np.clip(((p - loop) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
+            distance = float(np.linalg.norm(p - loop - t[:, None] * d, axis=1).min())
+            distance = (-distance if _inside_outline(p, loop, 0.0) else distance) - sign * grow
+        best = min(best, max(distance, 0.0) if solid else abs(distance))
+    return best
+
+
+def _round_corners(region: dict, radius: float, others=()) -> tuple[dict, bool]:
+    """A flat outline with the corners rounded that the radius fits, and whether any stayed sharp.
+
+    `others` are (outline, solid) that this one is combined with: a corner within reach of one
+    is left alone, so that no notch or gap opens where they join.
+    """
+    op = region["op"]
+    if op == "circle":
+        return region, False
+    if op == "polygon":
+
+        def clear(p, reach):
+            return all(_clearance(p, o, solid) >= reach - 1e-6 for o, solid in others)
+
+        points, sharp = _rounded(np.array(region["points"]), [radius], clear)
+        return _polygon(points), sharp
+    if op == "offset":
+        return region, any(leaf["op"] == "polygon" for leaf, *_ in _outlines(region))
+    of = region["of"]
+    out, sharp = [], False
+    for i, child in enumerate(of):
+        # A tool of a cut has to stay clear of the base's edges, not of its inside.
+        beside = [
+            (o, op == "union" or op == "cut" and not (i and j == 0))
+            for j, o in enumerate(of)
+            if j != i
+        ]
+        made, left = _round_corners(child, radius, [*others, *beside])
+        out.append(made)
+        sharp |= left or any(_regions_meet(child, o) for o in of[i + 1 :])
+    return {**region, "of": out}, sharp
 
 
 def _resample(loop: np.ndarray, n: int) -> np.ndarray:
@@ -745,6 +876,7 @@ class _Reader:
         self.box: np.ndarray | None = None
         self.calls = 0
         self.level = 0
+        self.line = 0  # of the statement being read
 
     # ---- values
 
@@ -1018,19 +1150,29 @@ class _Reader:
                 if of["op"] == "circle":
                     return _circle(of["r"] + d, of["at"])
                 return {"op": "offset", "of": of, "by": _clean([d])[0]}
-            if of["op"] == "polygon":
-                return _polygon(_rounded(np.array(of["points"]), [abs(d)]))
-            for by in (d, -2 * d, d):
-                of = {"op": "offset", "of": of, "by": _clean([by])[0]}
-            return of
+            return self.rounding(of, abs(d))
         raise Unsupported(f"the outline '{name}'")
+
+    def rounding(self, of: dict, radius: float) -> dict:
+        """round() of an outline. No booleans are computed, so corners where outlines join
+        stay sharp."""
+        if _copies(of) > 200:
+            made, sharp = of, True
+        else:
+            flat = _flat(of)
+            made, sharp = _round_corners(flat, radius)
+            made = of if made == flat else made
+        if sharp:
+            what = "corners of round() that do not fit, or where outlines join"
+            self.gap(what, self.line, "left sharp", material=False)
+        return made
 
     def outline(self, points: np.ndarray, corner, turn: float, centre) -> dict:
         if len(points) > 5000:
             raise ValueError("the outline has too many points")
         if corner is not None:
             radii = corner if isinstance(corner, list) else [corner]
-            points = _rounded(points, [_mm(r) for r in radii])
+            points, _ = _rounded(points, [_mm(r) for r in radii])
         return _polygon(_turned(points, turn) + centre)
 
     def path_region(self, name: str, args: list, options: dict, scope: dict):
@@ -1827,6 +1969,7 @@ class _Reader:
     # ---- statements
 
     def statement(self, line: int, toks: list) -> None:
+        self.line = line
         word = toks[0][1]
         assigns = len(toks) > 2 and toks[1][1] == "="
         if assigns:

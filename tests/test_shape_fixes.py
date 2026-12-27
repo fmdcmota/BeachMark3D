@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from test_shape import checks, make, round_surfaces, solid
+from test_shape import area, checks, inside2, make, round_surfaces, solid
 
 from beachmark3d.partdown.part import face_frame, read_part
 from beachmark3d.partdown.shape import read_shape
@@ -104,3 +104,54 @@ def test_turned_outline_with_both_sides_of_the_axis(tmp_path):
 def test_turned_outline_across_the_axis_has_one_surface(tmp_path, outline, radius):
     made = solid(tmp_path, f"sketch s on xz {{ b = {outline} }}\nr = revolve(s, axis: y)")
     assert round_surfaces(made) == [(radius, False, [(0, 0, -20), (0, 0, 20)])]
+
+
+# ---- rounded corners
+
+
+def outline_of(tmp_path, outline):
+    """The drawn outline of a plate 1 mm thick, and the gaps."""
+    made = solid(tmp_path, f"sketch s on xy {{ b = {outline} }}\np = extrude(s, 1)")
+    return made.tree["region"], [g.what for g in made.gaps]
+
+
+def test_one_large_corner_keeps_its_radius(tmp_path):
+    region, gaps = outline_of(
+        tmp_path, "polygon([[0,0], [20,0], [20,5], [0,5]], corner: [0, 4, 0, 0])"
+    )
+    # 100 less one corner of radius 4: 100 - 16 (1 - pi / 4) = 96.57.
+    assert area(region["points"]) == pytest.approx(96.566, rel=0.002) and not gaps
+
+
+def test_round_keeps_a_small_hole(tmp_path):
+    region, gaps = outline_of(tmp_path, "round(rect(40, 20) - circle(d: 4), 3)")
+    plate, hole = region["of"]
+    # Four corners of radius 3 come off: 800 - 9 (4 - pi) = 792.27. The hole stays.
+    assert area(plate["points"]) == pytest.approx(792.274, rel=0.002)
+    assert hole == {"op": "circle", "r": 2.0, "at": [0.0, 0.0]} and not gaps
+
+
+def test_round_keeps_a_thin_arm(tmp_path):
+    region, gaps = outline_of(tmp_path, "round(rect(20, 20) + rect(30, 3, center: [20, 0]), 2)")
+    block, arm = region["of"]
+    # The block's corners round: 400 - 4 (4 - pi) = 396.57. A 3 mm end cannot take radius 2.
+    assert area(block["points"]) == pytest.approx(396.566, rel=0.002)
+    assert area(arm["points"]) == pytest.approx(90)
+    assert inside2(region, (34.9, 1.4)) and gaps == [
+        "corners of round() that do not fit, or where outlines join"
+    ]
+
+
+def test_round_does_not_notch_where_outlines_join(tmp_path):
+    region, gaps = outline_of(tmp_path, "round(rect(10, 10) + rect(10, 10, center: [10, 0]), 2)")
+    assert inside2(region, (5, 4.9)) and not inside2(region, (-4.9, 4.9)) and gaps
+    region, gaps = outline_of(tmp_path, "round(rect(20, 10) - rect(4, 4, center: [10, 0]), 1)")
+    # The notch in the right side keeps its corners; the far corners still round.
+    assert not inside2(region, (9, 0)) and not inside2(region, (-9.9, 4.9)) and gaps
+
+
+def test_round_of_copies(tmp_path):
+    region, gaps = outline_of(tmp_path, "round(repeat(rect(4, 4), at: [[0, 0], [10, 0]]), 1)")
+    # Two squares apart, each 16 - (4 - pi) = 15.14.
+    assert [area(r["points"]) for r in region["of"]] == pytest.approx([15.14] * 2, rel=0.01)
+    assert not gaps
