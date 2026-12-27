@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -23,12 +24,31 @@ def data_folder(env: Mapping[str, str] = os.environ) -> Path:
     return Path(base) / "BeachMark3D"
 
 
+def usable_folder(env: Mapping[str, str] = os.environ) -> tuple[Path, bool]:
+    """The data folder, or a temporary one if nothing can be written there; and whether it
+    is temporary."""
+    folder = data_folder(env)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            return folder, False
+    except OSError:
+        return Path(tempfile.mkdtemp(prefix="beachmark3d-")), True
+
+
+THEMES = ("light", "dark", "system")
+
+
 def load(folder: Path) -> dict:
     try:
         saved = json.loads((folder / "window.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return saved if isinstance(saved, dict) else {}
+    if not isinstance(saved, dict):
+        return {}
+    if saved.get("chosen") not in THEMES:
+        saved.pop("chosen", None)
+    return saved
 
 
 def save(folder: Path, saved: dict) -> None:
@@ -51,9 +71,25 @@ def place(saved: dict, screens: list[Rect], scale: float) -> Rect:
         for x0, y0, x1, y1 in screens:
             seen = min(right, x1) - max(left, x0)
             if seen >= 100 and y0 - 10 <= top < y1 - 30 and right > left and bottom > top:
+                # A snapped window reaches a few pixels past the screen, by its frame.
+                left, right = _inside(left, right, x0 - 10, x1 + 10)
+                top, bottom = _inside(top, bottom, y0 - 10, y1 + 10)
                 return left, top, right, bottom
     x0, y0, x1, y1 = screens[0]
     width = min(round(FIRST[0] * scale), x1 - x0)
     height = min(round(FIRST[1] * scale), y1 - y0)
     left, top = x0 + (x1 - x0 - width) // 2, y0 + (y1 - y0 - height) // 2
     return left, top, left + width, top + height
+
+
+def _inside(start: int, end: int, low: int, high: int) -> tuple[int, int]:
+    """The stretch from `start` to `end`, cut and moved to lie between `low` and `high`."""
+    length = min(end - start, high - low)
+    start = min(max(start, low), high - length)
+    return start, start + length
+
+
+def least(scale: float, work: Rect) -> tuple[int, int]:
+    """The smallest the window may be made: never more than the screen has room for."""
+    x0, y0, x1, y1 = work
+    return min(round(LEAST[0] * scale), x1 - x0), min(round(LEAST[1] * scale), y1 - y0)

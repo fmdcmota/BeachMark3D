@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import tempfile
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -119,25 +121,36 @@ def browser_command(browser: str, address: str, profile: str) -> list[str]:
     ]
 
 
-def run_browser(browser: str, address: str, data: Path, *, windows: bool = False) -> None:
-    """Show the app in `browser` and wait until that window is closed."""
+def run_browser(
+    browser: str, address: str, data: Path, *, windows: bool = False, least: float = 3.0
+) -> str | None:
+    """Show the app in `browser` and wait until that window is closed. If it ended too soon
+    to have shown anything, the answer says how."""
     with _slot(data) as name:
         profile = rf"{_windows_data()}\{name}" if windows else str(data / name)
         command = browser_command(browser, address, profile)
-        subprocess.run(command, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with tempfile.TemporaryFile() as said:
+            started = time.monotonic()
+            done = subprocess.run(command, check=False, stdout=subprocess.DEVNULL, stderr=said)
+            took = time.monotonic() - started
+            said.seek(0)
+            lines = said.read().decode(errors="replace").strip().splitlines()
+    # A later error is one of a window that was there and has been used.
+    if took >= (10 * least if done.returncode else least):
+        return None
+    last = f": {lines[-1].strip()[:200]}" if lines else ""
+    return f"ended at once with code {done.returncode}{last}"
 
 
 def _windows_data() -> str:
     """The data folder as Windows names it, asked from WSL."""
-    found = subprocess.run(
-        ["cmd.exe", "/d", "/c", "echo %LOCALAPPDATA%"],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        cwd="/mnt/c",
-        check=True,
-    )
-    return found.stdout.strip() + r"\BeachMark3D"
+    # /u answers in UTF-16; without it the console's code page loses letters of a name.
+    command = ["cmd.exe", "/u", "/d", "/c", "echo %LOCALAPPDATA%"]
+    try:
+        found = subprocess.run(command, capture_output=True, cwd="/mnt/c", check=True)
+    except subprocess.CalledProcessError as error:
+        raise OSError(0, "cmd.exe does not say where the data goes") from error
+    return found.stdout.decode("utf-16-le", errors="replace").strip() + r"\BeachMark3D"
 
 
 @contextmanager
