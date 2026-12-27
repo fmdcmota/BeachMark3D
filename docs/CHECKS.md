@@ -911,6 +911,8 @@ A `follows` between two turning joints, or between a turning joint and a slide t
 
 To have a side assessed, give the force as a `[[load]]` on the part with `pull_of = "<the joint that follows>"`. Two slides tied to each other are not looked at.
 
+A load `against_motion` at a point that never moves, or a moment on a part that never turns, has no direction. It stops the run with a message, so that it is never left out of the results.
+
 ## Ranking
 
 A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.

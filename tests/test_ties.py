@@ -268,3 +268,39 @@ def test_a_screw_that_fails_even_untightened_is_still_shown(tmp_path):
     _, modes, _ = puller(tmp_path, preload=None, length="1 mm")
     assert reserve(modes, "bolt.thread_strip") < 1
     assert any("not tightened" in limit for limit in modes["bolt.thread_strip"].limits)
+
+
+ARM = (
+    'partdown 3\npart "Arm" {\n'
+    "  frame a = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])\n"
+    "  frame tip = place(origin: [100 mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])\n}\n"
+)
+
+
+def paddle(tmp_path, **load):
+    (tmp_path / "base.part.txt").write_text(BASE)
+    (tmp_path / "arm.part.txt").write_text(ARM)
+    path = tmp_path / "paddle.asm.txt"
+    path.write_text(
+        'partdown 3\nassembly "Paddle" {\n'
+        '  use base = part("base.part")\n  use arm = part("arm.part")\n'
+        "  joint hub = revolute(base.a, arm.a, same_way: true, at: 0 deg, free: true)\n}\n"
+    )
+    case = dict(
+        drive=dict(joint="hub", speed="60 rpm", motor_torque="1 N*m"),
+        duty={"life": "100 h"},
+        gravity=False,
+        load=[dict(name="drag", body="arm", direction="against_motion") | load],
+        joint={"hub": PIN},
+    )
+    return api.analyse_mechanism(api.read_design(path), case, samples=0)
+
+
+def test_a_load_with_no_motion_to_act_against_stops_the_run(tmp_path):
+    with pytest.raises(api.InputError, match="never moves, so it has no direction"):
+        paddle(tmp_path, force="50 N")
+    # At the tip the motor needs 50 N x 0.1 m = 5 N m and has 1 N m, before pin friction
+    ctx, ranking = paddle(tmp_path, force="50 N", at="tip")
+    (stall,) = [s.mode for s in ranking.standings if s.mode.id == "drive.stall"]
+    assert 5.0 < ctx.motion.effort[0].max() < 5.2
+    assert stall.reserve[0] < 0.2

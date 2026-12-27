@@ -39,6 +39,7 @@ PER_TURN = 24  # steps for each turn of the fastest shaft, where that is not too
 MOST_STEPS = 4  # times the steps asked for
 LENGTH = 0.01  # m, engaged length of a joint that gives none
 PLAIN = 30  # plain steps tried on the friction before following it up from zero
+STILL = 1e-9  # m/s or rad/s: slower than this is rounding, not motion
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
 BEARING_MU = Value(0.002, "", Origin.DEFAULT, "rolling bearing friction", 0.0015, 0.003)
 ROLES = {
@@ -88,6 +89,7 @@ def solve(
     steps, notes = len(cycle["time"]), link.notes
     vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
     _check_driven(link, cycle, vectors, svd[2], rank)
+    _check_directions(link, cycle)
     b = np.zeros((sampler.n, steps, 6 * link.n))
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
@@ -383,6 +385,31 @@ def _check_driven(link, cycle, vectors, vt, rank):
         raise SolveError(f"nothing drives or holds {names(harmed)}, and loads act on it{why}")
     if loose:
         link.notes.append(f"{names(loose)} can move freely; no load or inertia depends on it")
+
+
+def _check_directions(link, cycle):
+    """Refuse a load against the motion that has no motion to be against, all cycle long.
+
+    It would have no direction, and so would be dropped from every result.
+    """
+    for load in link.mech.loads:
+        if load.direction != "against_motion" or load.size.nominal == 0:
+            continue
+        g = link.group[load.body]
+        if load.kind == "moment":
+            turning = g < link.n and np.abs(cycle["v"][:, 6 * g + 3 : 6 * g + 6]).max() > STILL
+            if turning:
+                continue
+            what = f"{load.body}, which never turns"
+        elif np.abs(_point(link, cycle, load.body, load.point)[1]).max() > STILL:
+            continue
+        else:
+            what = f"a point of {load.body} that never moves"
+        fix = "a direction" if load.kind == "moment" else "`at`, or a direction"
+        raise SolveError(
+            f"load '{load.name}' acts against the motion of {what}, so it has no direction. "
+            f"Give {fix}"
+        )
 
 
 def _frictions(link, cycle, sampler, library, notes):
