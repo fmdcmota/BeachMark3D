@@ -17,7 +17,7 @@ frame: origin [x, y, z], rot (3 by 3, columns are the x, y, z axes).
 joint: name, kind, parent, child, frame_parent, frame_child, closure, turn, slide,
 limit [low, high], follows, ratio, lead, free, source.
 interface: joint, kind, dims (values), materials, options, source.
-gear: name, joint_a, joint_b, dims, materials, internal, source.
+gear: name, joint_a, joint_b, dims, materials, internal, source, part_a, part_b.
 contact: name, dims, materials, source.
 member: body, kind, start, end, dims, options, source.
 drive: joint, mode, speed, start, stop, stroke_time, effort (value).
