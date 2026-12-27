@@ -71,6 +71,20 @@ async function start(name) {
 const d = (app) => app.state.loadcase.joint.pin.d;
 const sent = (action) => calls.filter(([a]) => a === action).map(([, p]) => p);
 
+test("the saved report is the test on the screen, or none", async () => {
+  const app = await start();
+  await app.run();
+  calls.length = 0;
+  app.state.view.samples = 1500;
+  app.exportHtml();
+  assert.deepEqual(saved, ["Thing.html"]);
+  assert.equal(calls.length, 0);
+  app.setLoadcase("joint.pin.d", "9 mm");
+  app.exportHtml();
+  assert.equal(saved.length, 1);
+  assert.match(app.state.error, /out of date/);
+});
+
 test("a part may be called what an object already has", async () => {
   for (const name of ["constructor", "__proto__", "toString"]) {
     server = { open: (p) => opened(p, name), run: answer };

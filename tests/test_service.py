@@ -144,7 +144,7 @@ def test_the_pin_pushes_against_the_press(ran):
 
 
 def test_run_report_and_places(sample, ran):
-    assert set(ran) == {"ok", "report", "edits", "motion", "loads", "places"}
+    assert set(ran) == {"ok", "report", "edits", "motion", "loads", "places", "html"}
     assert ran["report"]["design"] == "Slider crank press"
     assert set(ran["places"]) == {m["mode"] for m in ran["report"]["modes"]}
     stall = ran["places"]["drive.stall"]
@@ -235,9 +235,17 @@ def test_toml_action(sample):
     assert tomllib.loads(text) == sample["loadcase"]
 
 
-def test_report_action(sample):
-    got = ask("report", payload(sample, loadcase=sample["loadcase"], samples=100))
-    assert got["html"].lstrip().lower().startswith("<!doctype html")
+def test_the_report_page_is_of_the_run_it_comes_with(sample):
+    name = "Slider crank <press> & co"
+    files = dict(sample["files"])
+    files["main.asm.txt"] = files["main.asm.txt"].replace("Slider crank press", name)
+    asked = {"files": files, "main": sample["main"], "loadcase": sample["loadcase"]}
+    got = ask("run", asked | {"samples": 150})
+    page = got["html"]
+    assert page.lstrip().lower().startswith("<!doctype html")
+    assert got["report"]["design"] == name
+    assert "&lt;press&gt; &amp; co" in page and "<press>" not in page
+    assert got["report"]["samples"] == 150 and "150" in page and len(page) < 500_000
 
 
 def test_load_case_problems_are_listed(sample):

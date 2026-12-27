@@ -255,16 +255,14 @@ export function createApp() {
         fail(error);
       }
     },
-    async exportHtml() {
-      busy("Writing the report");
-      try {
-        const { html } = await call("report", { ...design(), loadcase: app.state.loadcase, samples: app.state.view.samples, masses: masses() });
-        save(`${app.state.design.name}.html`, html, "text/html");
-      } catch (error) {
-        fail(error);
-      } finally {
-        busy(null);
+    /** The report of the test on the screen, as it was written when the test ran. */
+    exportHtml() {
+      const { result, stale } = app.state;
+      if (!result) return;
+      if (stale) {
+        return fail(new Error("The results are out of date. Run the test again, then save the report."));
       }
+      save(`${result.report.design}.html`, result.html, "text/html");
     },
 
     measure(body) {

@@ -362,9 +362,12 @@ def _run(payload: dict) -> dict:
     mech, motion = ctx.mech, ctx.motion
     turns = max(1, round(motion.period / mech.drive.period))
     modes = [s.mode for s in ranking.standings]
-    result = _strict(report.to_dict(ctx, ranking))
+    found = report.to_dict(ctx, ranking)
+    result = _strict(found)
     return {
         "report": result,
+        # Written now, so that the saved report is this test and not another one.
+        "html": report.to_html(found),
         "edits": [edits(c, payload["loadcase"], mech) for c in result["changes"]],
         **scene.clean(
             {
@@ -379,11 +382,6 @@ def _run(payload: dict) -> dict:
 def _strict(result: dict) -> dict:
     """The report as it is, with null for any number that JSON cannot hold."""
     return json.loads(json.dumps(result), parse_constant=lambda _: None)
-
-
-def _report(payload: dict) -> dict:
-    ctx, ranking = _analysed(payload)
-    return {"html": report.to_html(report.to_dict(ctx, ranking))}
 
 
 def _toml(payload: dict) -> dict:
@@ -475,6 +473,5 @@ _ACTIONS = {
     "open": _open,
     "move": _move,
     "run": _run,
-    "report": _report,
     "toml": _toml,
 }
