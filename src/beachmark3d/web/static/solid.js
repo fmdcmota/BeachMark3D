@@ -4,6 +4,12 @@ import Module from "./vendor/manifold.js";
 
 const CHORD = 0.01; // mm a circle's facets may sit inside the true circle at quality 1
 const SHARP = Math.cos((30 * Math.PI) / 180);
+const TANGENT = Math.cos((16 * Math.PI) / 180); // most that the first facet of a curve turns
+const SAME_PLANE = Math.cos((0.1 * Math.PI) / 180);
+// A plane of width w meeting another at an angle a stands off the curve through both by
+// about w * a / 8. Facets of a curve stand off by about CHORD, faces of a part by far more.
+const STAND_OFF = 0.5; // mm, above which a plane is a face whatever it meets
+const BESIDE_STAND_OFF = 0.03; // mm, enough for a face three times as wide as its neighbour
 let kernel = null;
 let loading = null;
 
@@ -548,12 +554,13 @@ function topology(verts, tris) {
   const count = tris.length / 3;
   const nv = verts.length / 3;
   const normals = [];
+  const areas = new Float64Array(count); // twice the area of each triangle
   const slivers = [];
   const edges = new Map();
   for (let t = 0; t < count; t++) {
     const corners = tris.slice(3 * t, 3 * t + 3);
     const n = faceNormal(verts, corners);
-    const length = Math.hypot(...n);
+    const length = (areas[t] = Math.hypot(...n));
     const sides = [0, 1, 2].map((k) => {
       const a = corners[k];
       const b = corners[(k + 1) % 3];
@@ -573,7 +580,83 @@ function topology(verts, tris) {
     const other = edge.faces.find((f) => f !== t);
     if (other !== undefined) normals[t] = normals[other];
   }
-  return { normals, edges: [...edges.values()] };
+  return { normals, areas, edges: [...edges.values()] };
+}
+
+/**
+ * The flat faces among the planes of a mesh: those that meet a neighbour smoothly but are
+ * no facet of a curve. Gives the plane each triangle lies in, which of those planes are
+ * flat faces, and by plane its unit normal.
+ */
+function flatFaces(verts, tris, { normals, areas, edges }) {
+  const count = tris.length / 3;
+  const plane = new Int32Array(count);
+  for (let t = 0; t < count; t++) plane[t] = t;
+  const root = (i) => {
+    while (plane[i] !== i) i = plane[i] = plane[plane[i]];
+    return i;
+  };
+  const smooth = [];
+  for (const edge of edges) {
+    if (edge.faces.length !== 2) continue;
+    const [s, t] = edge.faces;
+    const cos = dot(normals[s], normals[t]);
+    if (cos > SAME_PLANE) plane[root(s)] = root(t);
+    else if (cos > SHARP) smooth.push(edge);
+  }
+  // Each plane's triangles as a chain, and its normal weighted by their areas.
+  const head = new Int32Array(count).fill(-1);
+  const next = new Int32Array(count);
+  const unit = new Float64Array(3 * count);
+  for (let t = 0; t < count; t++) {
+    const at = (plane[t] = root(t));
+    next[t] = head[at];
+    head[at] = t;
+    for (let k = 0; k < 3; k++) unit[3 * at + k] += areas[t] * normals[t][k];
+  }
+  for (let at = 0; at < count; at++) {
+    if (head[at] < 0) continue;
+    const length = Math.hypot(unit[3 * at], unit[3 * at + 1], unit[3 * at + 2]) || 1;
+    for (let k = 0; k < 3; k++) unit[3 * at + k] /= length;
+  }
+  // How far a plane reaches from an edge of its outline.
+  const width = (at, a, b) => {
+    const x = verts[3 * a];
+    const y = verts[3 * a + 1];
+    const z = verts[3 * a + 2];
+    const u = verts[3 * b] - x;
+    const v = verts[3 * b + 1] - y;
+    const w = verts[3 * b + 2] - z;
+    let most = 0;
+    for (let t = head[at]; t >= 0; t = next[t]) {
+      for (let k = 0; k < 3; k++) {
+        const i = 3 * tris[3 * t + k];
+        const p = verts[i] - x;
+        const q = verts[i + 1] - y;
+        const r = verts[i + 2] - z;
+        const out = (q * w - r * v) ** 2 + (r * u - p * w) ** 2 + (p * v - q * u) ** 2;
+        if (out > most) most = out;
+      }
+    }
+    return Math.sqrt(most / (u * u + v * v + w * w || 1));
+  };
+  const flat = new Uint8Array(count);
+  for (const { a, b, faces } of smooth) {
+    const s = plane[faces[0]];
+    const t = plane[faces[1]];
+    if (s === t || (flat[s] && flat[t])) continue;
+    const cos =
+      unit[3 * s] * unit[3 * t] + unit[3 * s + 1] * unit[3 * t + 1] +
+      unit[3 * s + 2] * unit[3 * t + 2];
+    const angle = Math.acos(Math.min(1, cos));
+    const ws = width(s, a, b);
+    const wt = width(t, a, b);
+    const stands = (w, other) =>
+      (w * angle) / 8 > STAND_OFF || ((w * angle) / 8 > BESIDE_STAND_OFF && w > 3 * other);
+    if (stands(ws, wt)) flat[s] = 1;
+    if (stands(wt, ws)) flat[t] = 1;
+  }
+  return { plane, flat, unit };
 }
 
 function toSolid({ verts, tris }, cutFlags) {
@@ -583,7 +666,8 @@ function toSolid({ verts, tris }, cutFlags) {
     flip(tris);
     mass = massProperties(verts, tris);
   }
-  const { normals, edges } = topology(verts, tris);
+  const topo = topology(verts, tris);
+  const { normals, edges } = topo;
   const flag = (t) => (cutFlags ? cutFlags[t] : 0);
   // Corners joined across smooth edges share one output vertex.
   const parent = Int32Array.from(tris, (_, i) => i);
@@ -603,6 +687,27 @@ function toSolid({ verts, tris }, cutFlags) {
       for (const v of [a, b]) lines.push(verts[3 * v], verts[3 * v + 1], verts[3 * v + 2]);
     }
   }
+  // A flat face is shaded with its own normal to its edges, and a curve that runs into it
+  // at a tangent takes that normal there.
+  const { plane, flat, unit } = flatFaces(verts, tris, topo);
+  const beside = new Map(); // smoothed corner -> the flat faces that meet there
+  for (let i = 0; i < tris.length; i++) {
+    const face = plane[(i / 3) | 0];
+    if (!flat[face]) continue;
+    const r = root(i);
+    const faces = beside.get(r);
+    if (!faces) beside.set(r, [face]);
+    else if (!faces.includes(face)) faces.push(face);
+  }
+  const facing = (face, n) =>
+    unit[3 * face] * n[0] + unit[3 * face + 1] * n[1] + unit[3 * face + 2] * n[2];
+  const faceAt = (t, r) => {
+    if (flat[plane[t]]) return plane[t];
+    const faces = beside.get(r);
+    if (!faces) return -1;
+    const best = faces.reduce((a, b) => (facing(b, normals[t]) > facing(a, normals[t]) ? b : a));
+    return facing(best, normals[t]) > TANGENT ? best : -1;
+  };
   const slot = new Map();
   const index = new Uint32Array(tris.length);
   const positions = [];
@@ -611,16 +716,20 @@ function toSolid({ verts, tris }, cutFlags) {
   for (let i = 0; i < tris.length; i++) {
     const t = (i / 3) | 0;
     const r = root(i);
-    let at = slot.get(r);
+    const face = faceAt(t, r);
+    const key = r + tris.length * (face + 1);
+    let at = slot.get(key);
     if (at === undefined) {
       at = slot.size;
-      slot.set(r, at);
+      slot.set(key, at);
       const v = tris[i];
       positions.push(verts[3 * v], verts[3 * v + 1], verts[3 * v + 2]);
-      sums.push(0, 0, 0);
+      if (face < 0) sums.push(0, 0, 0);
+      else sums.push(unit[3 * face], unit[3 * face + 1], unit[3 * face + 2]);
       cut.push(flag(t));
     }
     index[i] = at;
+    if (face >= 0) continue;
     const weight = cornerAngle(verts, tris, t, i % 3);
     for (let k = 0; k < 3; k++) sums[3 * at + k] += weight * normals[t][k];
   }

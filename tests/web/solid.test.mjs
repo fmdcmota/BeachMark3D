@@ -347,3 +347,98 @@ test("parts that run into each other are found, at their worst moment", () => {
   close(found[0].volume, 64);
   assert.deepEqual(overlaps(parts, { skip: (a, b) => a === "a" && b === "b" }), []);
 });
+
+// A rectangle from -x to x and -y to y with corners of radius r, 18 pieces to each corner.
+function rounded(x, y, r) {
+  const points = [[x - r, -y + r], [x - r, y - r], [-x + r, y - r], [-x + r, -y + r]].flatMap(
+    ([cx, cy], corner) =>
+      Array.from({ length: 19 }, (_, i) => {
+        const a = ((corner - 1 + i / 18) * Math.PI) / 2;
+        return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+      }),
+  );
+  return { op: "polygon", points };
+}
+
+// Each triangle with its unit face normal, its corners and their vertex normals.
+function facets({ positions: p, normals: n, index }) {
+  const out = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const ids = [0, 1, 2].map((k) => index[t + k]);
+    const at = ids.map((i) => [0, 1, 2].map((j) => p[3 * i + j]));
+    const u = at[1].map((v, j) => v - at[0][j]);
+    const v = at[2].map((x, j) => x - at[0][j]);
+    const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const length = Math.hypot(...f);
+    if (length < 1e-6) continue;
+    out.push({
+      ids,
+      at,
+      face: f.map((x) => x / length),
+      shaded: ids.map((i) => [0, 1, 2].map((j) => n[3 * i + j])),
+    });
+  }
+  return out;
+}
+
+const degrees = (a, b) =>
+  (Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180) / Math.PI;
+
+// Every triangle in the plane where coordinate `axis` is `value` is shaded flat.
+function flatAt(solid, axis, value) {
+  const there = facets(solid).filter((t) => t.at.every((q) => Math.abs(q[axis] - value) < 1e-3));
+  assert.ok(there.length > 0, `no face at ${axis} = ${value}`);
+  for (const t of there) {
+    for (const m of t.shaded) assert.ok(degrees(m, t.face) < 0.5, `${degrees(m, t.face)} degrees`);
+  }
+}
+
+test("flat faces stay flat up to the rounded corners, which stay smooth", () => {
+  const walls = { op: "cut", of: [rounded(100, 58, 5), rounded(97, 55, 3)] };
+  const s = build(extrude(walls, 36));
+  for (const [axis, values] of [[0, [-100, -97, 97, 100]], [1, [-58, -55, 55, 58]], [2, [0, 36]]]) {
+    for (const value of values) flatAt(s, axis, value);
+  }
+  // Round the outer corner at (95, 53): each vertex has one normal, pointing out from its axis.
+  const corner = facets(s).filter(
+    (t) =>
+      Math.abs(t.face[2]) < 0.5 &&
+      t.at.every((q) => q[0] > 94.999 && q[1] > 52.999 && Math.hypot(q[0] - 95, q[1] - 53) > 4.9),
+  );
+  assert.equal(corner.length, 36);
+  const seen = new Map();
+  for (const t of corner) {
+    t.at.forEach((q, k) => {
+      const out = [(q[0] - 95) / 5, (q[1] - 53) / 5, 0];
+      assert.ok(degrees(t.shaded[k], out) < 2.6, `${degrees(t.shaded[k], out)} degrees`);
+      const key = q.join();
+      assert.equal(seen.get(key) ?? t.ids[k], t.ids[k], "a vertex of the arc is split");
+      seen.set(key, t.ids[k]);
+    });
+  }
+  assert.equal(seen.size, 38);
+});
+
+test("two faces that meet at a shallow angle are each flat", () => {
+  const bent = { op: "polygon", points: [[0, 0], [40, 0], [80, 14], [80, 30], [0, 30]] };
+  const s = build(extrude(bent, 10));
+  flatAt(s, 1, 0);
+  flatAt(s, 1, 30);
+  const slope = facets(s).filter((t) => t.face[1] < -0.5 && t.face[0] > 0.1);
+  assert.equal(slope.length, 2);
+  for (const t of slope) for (const m of t.shaded) assert.ok(degrees(m, t.face) < 0.5);
+});
+
+test("a flat on a round shaft is flat, and the round side does not lean on to it", () => {
+  const trimmed = { op: "cut", of: [circle(10), rect(9, -10, 12, 10)] };
+  const s = build(extrude(trimmed, 20));
+  flatAt(s, 0, 9);
+  for (const t of facets(s)) {
+    if (Math.abs(t.face[2]) > 0.5 || t.face[0] > 0.999) continue;
+    t.at.forEach((q, k) => {
+      const out = [q[0] / 10, q[1] / 10, 0];
+      assert.ok(degrees(t.shaded[k], out) < 5, `${degrees(t.shaded[k], out)} degrees`);
+    });
+  }
+});
+
