@@ -36,7 +36,7 @@ def read_design(path: str | Path) -> Mechanism:
 
 
 def analyse(
-    design: str | Path, loadcase: str | Path, *, samples: int = 400, steps: int = 72, seed: int = 1
+    design: str | Path, loadcase: str | Path, *, samples: int = 1000, steps: int = 72, seed: int = 1
 ) -> tuple[Context, Ranking]:
     """Find the loads through one cycle, check every interface, and rank the failures."""
     from . import loadcase as loadcases

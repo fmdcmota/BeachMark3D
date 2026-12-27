@@ -7,7 +7,7 @@ import numpy as np
 from .checks.base import Context
 from .results import Influence, Mode, NotAssessed, Ranking, Standing
 
-SHUFFLES = 20
+SHUFFLES = 200
 
 
 def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ranking:
@@ -117,8 +117,9 @@ def _influences(ctx, modes, use, leads, survives) -> list[Influence]:
         for _ in range(SHUFFLES):
             mixed = rng.permutation(both)
             noise.append(_distance(mixed[:third], mixed[third:], codes))
-        shift = _distance(outcome[low], outcome[high], codes) - np.mean(noise)
-        influence.shift = float(max(shift, 0.0))
+        # Two random halves differ a little as well. Only a larger difference counts.
+        moved = _distance(outcome[low], outcome[high], codes)
+        influence.shift = float(moved - np.mean(noise)) if moved > max(noise) else 0.0
 
         def leader(some):
             i = int(np.bincount(leads[some]).argmax())

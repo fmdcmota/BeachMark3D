@@ -3,7 +3,7 @@
 [drive]
 joint = "main_bearing"
 speed = "60 rpm"
-motor_torque = "0.7 N*m"
+motor_torque = "0.8 N*m"
 
 [duty]
 life = "200 h"

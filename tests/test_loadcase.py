@@ -55,8 +55,8 @@ def write(tmp_path, text):
 def test_example():
     mech = apply(slider_crank(), EXAMPLE)
     assert mech.drive.speed == pytest.approx(2 * np.pi)  # 60 rpm
-    assert mech.drive.effort.nominal == 0.7
-    assert (mech.drive.effort.low, mech.drive.effort.high) == pytest.approx((0.63, 0.77))
+    assert mech.drive.effort.nominal == 0.8
+    assert (mech.drive.effort.low, mech.drive.effort.high) == pytest.approx((0.72, 0.88))
     assert mech.duty.life.nominal == 200 * 3600
     assert mech.duty.ambient.origin == Origin.DEFAULT
     assert mech.duty.ambient.nominal == pytest.approx(298.15)

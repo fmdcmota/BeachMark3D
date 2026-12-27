@@ -84,7 +84,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("loadcase", help="the .toml file")
     run.add_argument("--json", metavar="FILE", help="write the result as JSON; - prints it")
     run.add_argument("--html", metavar="FILE", help="write the report as one HTML file")
-    run.add_argument("--samples", type=int, default=400, help="default 400")
+    run.add_argument("--samples", type=int, default=1000, help="default 1000")
     run.add_argument("--steps", type=int, default=72, help="steps through one cycle, default 72")
     run.add_argument("--seed", type=int, default=1, help="same seed, same answer")
     run.set_defaults(do=_run)
