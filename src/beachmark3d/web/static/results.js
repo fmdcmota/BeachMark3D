@@ -1,11 +1,14 @@
 // The right side after a test: the answer, the table of failures, what could not be assessed,
 // what to change and what it all rests on.
 
-import { reserveAt, reserveBar, RESERVE_MAX } from "./charts.js";
+import { reserveBar, reserveMove, RESERVE_MAX } from "./charts.js";
 import { morph, reveal } from "./dom.js";
-import { joinPath, quotePath } from "./setup.js";
+import { failureIcon, icon } from "./icons.js";
+import * as setup from "./setup.js";
 import { cap, duration, esc, nice, percent, prose, quantity, times } from "./text.js";
 import { riskLevel, stateClass } from "./theme.js";
+
+const { joinPath, quotePath } = setup;
 
 const SHOWN = 8;
 
@@ -66,20 +69,28 @@ function either(a, b) {
 
 /**
  * The answer in plain words. Follows the branches of the ranking, and claims no more.
- * `title` is the one sentence, and `hot` the part of it that names what fails.
+ * `title` is the one sentence, and `hot` the part of it that names what fails. On screen it is
+ * said in two lines, `lead` and `then`, over a few `facts`.
  */
 export function headline(report) {
   const [top, second] = report.ranking;
+  const unassessed = report.not_assessed.length;
   const out = {
     confidence: report.confidence,
     meaning: "",
-    missing: missingLine(report.not_assessed.length),
+    missing: missingLine(unassessed),
     disclaimer: report.disclaimer,
     hot: "",
     detail: "",
     share: "",
+    then: "",
+    facts: [],
   };
-  if (!top) return { ...out, tone: "unknown", title: "Nothing could be assessed" };
+  if (unassessed) out.facts.push({ text: `${unassessed} not assessed`, goto: "unassessed" });
+  if (!top) {
+    const title = "Nothing could be assessed";
+    return { ...out, tone: "unknown", title, lead: title };
+  }
   const wanted = report.life_wanted.value;
   const survive = report.survive_share;
   const nominal = report.confidence === "nominal values only";
@@ -88,32 +99,43 @@ export function headline(report) {
     out.meaning = `Next most often: ${lower(modeName(second))}.`;
   }
   const life = duration(wanted);
+  const some = survive > 0.5 ? "nothing" : "something";
   out.share = nominal
-    ? `With typical values, ${survive > 0.5 ? "nothing" : "something"} fails within ${life}.`
+    ? `With typical values, ${some} fails within ${life}.`
     : `Something fails within ${life} in ${percent(1 - survive)} of samples.`;
+  out.facts.unshift(
+    ...(nominal
+      ? [{ text: `${some} fails within ${life}` }, { text: "typical values only, no spread" }]
+      : [{ strong: percent(1 - survive), text: `fail within ${life}` }]),
+  );
   const failing = survive <= 0.5;
   const open = !nominal && Math.max(survive, 1 - survive) < 0.65;
   if (!failing && !open) {
-    const calm = report.not_assessed.length ? "neutral" : "ok";
+    const calm = unassessed ? "neutral" : "ok";
+    const title = `Nothing assessed is likely to fail within ${life}`;
     return {
       ...out,
       tone: riskLevel(top.reserve.median) === "ok" ? calm : "warn",
-      title: `Nothing assessed is likely to fail within ${life}`,
+      title,
+      lead: title,
       detail: `Nearest its limit: ${modeName(top)}, which ${margin(top)}.`,
     };
   }
   const close = second !== undefined && report.close;
+  if (second && !close) out.facts.push({ text: `next: ${lower(brief(second))}` });
   const first = close ? either(top, second) : brief(top);
   const hot = open ? lower(first) : first;
   const time = close ? "" : firstTime(report.first_after, nominal);
   const then = time ? `, ${time}` : "";
   let title = `${hot} first${then}`;
+  let lines = { lead: `${hot} first`, then: time };
   if (open) {
-    title = failing
-      ? `No clear answer. Most often first: ${hot}${then}`
-      : `No clear answer. Nearest its limit: ${hot}`;
+    const most = failing ? "most often first" : "nearest its limit";
+    title = `No clear answer. ${cap(most)}: ${hot}${failing ? then : ""}`;
+    lines = { lead: "No clear answer", then: `${most}: ${hot}` };
+    if (failing && time) out.facts.push({ text: time });
   }
-  return { ...out, tone: open ? "warn" : "bad", title, hot };
+  return { ...out, ...lines, tone: open ? "warn" : "bad", title, hot };
 }
 
 const median = (row) => (row.reserve.unlimited?.median ? Infinity : row.reserve.median);
@@ -137,7 +159,10 @@ export function changedSince(before, now) {
 
 /** The load case field a "give" text points at, or null when it names none. */
 export function askPath(need) {
-  const found = /^\[?([a-z][\w-]*(?:\.[\w-]+)+)\]?(?=$|\s)/i.exec(need);
+  const found =
+    /^\[?([a-z][\w-]*(?:\.[\w-]+)+)\]?(?=$|\s)/i.exec(need) ??
+    // A name from a design may hold spaces and quotes.
+    /^((?:[^.[\]]+\.)+[a-z_]\w*)$/i.exec(need);
   return found ? found[1] : null;
 }
 
@@ -176,58 +201,71 @@ function changeText(report, c) {
   return `${what}${from} to ${quantity(c.to, c.unit)}`;
 }
 
-/** A number and its unit stay on one line. */
-const tied = (text) => esc(text).replace(/(\d) (h|min|s)\b/g, "$1&nbsp;$2");
-
 const link = (attr, value, text) =>
   `<button type="button" class="link" data-${attr}="${esc(value)}" data-key="${esc(`${attr}-${value}`)}">` +
   `${esc(text)}</button>`;
 
-function fold(key, open, summary, body) {
-  return (
-    `<details data-key="${key}" data-details="${key}"${open.has(key) ? " open" : ""}>` +
-    `<summary data-key="sum-${key}">${esc(summary)}</summary>${body}</details>`
-  );
+/** Text with its web addresses as links that are named after the source. */
+function sourced(text) {
+  return String(text)
+    .split(/(https?:\/\/[^\s,;)]+[^\s,;).])/)
+    .map((piece, i) => {
+      if (!(i % 2)) return esc(prose(piece.replace(/\bdegC\b/g, "°C")));
+      const paper = /PMC\d+/.exec(piece);
+      const name = paper ? `PubMed Central ${paper[0]}` : piece.split("/")[2].replace(/^www\./, "");
+      return `<a class="link" href="${esc(piece)}" target="_blank" rel="noreferrer">${esc(name)}</a>`;
+    })
+    .join("");
 }
+
+const fold = (key, open, summary, body) =>
+  `<details class="more" data-key="${esc(key)}" data-details="${esc(key)}"${open.has(key) ? " open" : ""}>` +
+  `<summary data-key="sum">${icon("chevron", 12)}${esc(summary)}</summary>${body}</details>`;
+
+const group = (key, open, mark, title, body) =>
+  `<details class="group" data-key="${key}" data-details="${key}"${open.has(key) ? " open" : ""}>` +
+  `<summary data-key="sum">${icon(mark)}${esc(title)}</summary><div class="inner">${body}</div></details>`;
 
 const section = (key, title, body, note = "") =>
   `<section class="part" data-key="${key}" aria-label="${esc(title)}">` +
-  `<h3 tabindex="-1">${esc(title)}${note ? ` <span class="quiet small">${esc(note)}</span>` : ""}</h3>` +
+  `<h3 tabindex="-1">${esc(title)}</h3>${note ? `<p class="quiet small note">${esc(note)}</p>` : ""}` +
   `${body}</section>`;
 
-function answerHtml(h) {
-  const tone = { bad: "fails", warn: "near" }[h.tone] ?? "";
-  const [before, after] = h.hot ? h.title.split(h.hot) : [h.title, ""];
-  const hot = h.hot ? `<span class="${tone}">${esc(h.hot)}</span>` : "";
-  const cut = h.missing.indexOf(".");
+/** A number and its unit stay on one line. */
+const tied = (text) => esc(text).replace(/(\d) (h|min|s)\b/g, "$1&nbsp;$2");
+
+function answerHtml(report) {
+  const h = headline(report);
+  const [top] = report.ranking;
+  const tone = { bad: "fails", warn: "near" }[h.tone];
+  const mark = tone ? failureIcon(top.mode) : top ? "" : "question";
+  const fact = (f) =>
+    `<li>${f.strong ? `<strong>${esc(f.strong)}</strong> ` : ""}` +
+    `${f.goto ? link("goto", f.goto, f.text) : tied(f.text)}</li>`;
   return (
-    `<section class="answer" data-key="answer" aria-label="Answer">` +
-    `<h2>${tied(before)}${hot}${tied(after)}</h2>` +
+    `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
+    `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
+    `<div><h2>${tied(h.lead)}</h2>${h.then ? `<p class="then">${tied(h.then)}</p>` : ""}</div></div>` +
     (h.detail ? `<p>${esc(h.detail)}</p>` : "") +
-    (h.share ? `<p>${esc(h.meaning)}</p>` : "") +
-    (h.missing
-      ? `<p>${link("goto", "unassessed", h.missing.slice(0, cut))}${esc(h.missing.slice(cut))}</p>`
-      : "") +
-    (h.share ? `<p class="num">${esc(h.share)}</p>` : "") +
+    (h.facts.length ? `<ul class="facts num">${h.facts.map(fact).join("")}</ul>` : "") +
     `<p class="quiet small">${esc(h.disclaimer)}</p></section>`
   );
 }
 
+const reserveWord = (value) => (Number.isFinite(value) ? times(value) : "no limit");
+
 function sinceHtml(diff) {
-  const { first, moved, gone } = diff;
-  const name = (row) => (row ? `${brief(row)} first` : "nothing ranked");
-  const line = first.changed
-    ? `Before: ${name(first.was)}. Now: ${name(first.now)}.`
-    : `Still first: ${first.now ? brief(first.now) : "nothing"}.`;
-  const count = moved.size;
-  const shift = count
-    ? `${count} reserve${count > 1 ? "s" : ""} moved by more than 5%.`
-    : "No reserve moved by more than 5%.";
+  const { first, gone } = diff;
+  if (!first.was || !first.now) return "";
+  const [was, now] = [first.was, first.now].map((row) => reserveWord(median(row)));
   const lost = gone.length ? ` No longer listed: ${gone.map(modeName).join(", ")}.` : "";
-  return `<p class="since num" data-key="since">${esc(`${line} ${shift}${lost}`)}</p>`;
+  const change = was === now ? `unchanged at ${now}` : `${was} to ${now}`;
+  return (
+    `<p class="since num" data-key="since">${esc(`Reserve of the first failure: ${change}.${lost}`)}</p>`
+  );
 }
 
-/** An input's value with its unit, its range, and whether it was assumed. */
+/** An input's value with its unit, its spread, and whether it was assumed. */
 function valueHtml(input) {
   const ranged = input.low !== null || input.high !== null;
   const range = ranged
@@ -243,50 +281,104 @@ function nameHtml(app, report, key) {
   return path ? link("ask", path, inputName(report, key)) : esc(inputName(report, key));
 }
 
-function pairs(rows) {
+const pairs = (rows) =>
+  `<dl class="pairs">${rows.map(([a, b]) => `<dt>${a}</dt><dd class="num">${b}</dd>`).join("")}</dl>`;
+
+const list = (items) => `<ul class="bare">${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+
+/** The figure that is reached and the one it must stay under, and what to call the two. */
+const DECIDING = [
+  ["temperature reached", "highest service temperature", "Temperature reached"],
+  ["peak demand", "available", "Needed from the motor"],
+  ["peak stress", "yield strength", "Peak stress, against yield"],
+  ["bending stress", "strength", "Bending stress, against strength"],
+  ["peak contact pressure", "strength", "Contact pressure, against strength"],
+  ["peak contact pressure", "strength used", "Contact pressure, against strength"],
+  ["peak compression", "critical load", "Compression, against buckling load"],
+  ["edge pressure", "allowed pressure", "Edge pressure, against allowed"],
+  ["load per screw", "strip load", "Load per screw, against stripping"],
+];
+
+/** The two figures that decide a failure, or null. Wear is told as the depth after the wanted life. */
+export function deciding(figures, row, hours) {
+  for (const [reached, limit, label] of DECIDING) {
+    if (figures[reached] && figures[limit]) {
+      return { label, value: figures[reached].value, limit: figures[limit], used: [reached, limit] };
+    }
+  }
+  const allowed = figures["wear limit"] ? "wear limit" : "wear allowed";
+  const { median: reserve, unlimited } = row.reserve;
+  if (!figures[allowed] || !(reserve > 0) || unlimited.median) return null;
+  return {
+    label: `Depth worn in ${duration(hours)}`,
+    value: figures[allowed].value / reserve,
+    limit: figures[allowed],
+    used: [allowed],
+  };
+}
+
+function barHtml(pair, row) {
+  const top = Math.max(pair.value, pair.limit.value) * 1.08 || 1;
+  const at = (v) => `${Math.max(0, (100 * v) / top).toFixed(1)}%`;
+  const state = stateClass(row.reserve.median);
   return (
-    `<table class="pairs"><tbody>` +
-    rows.map(([a, b]) => `<tr><th scope="row">${a}</th><td class="num">${b}</td></tr>`).join("") +
-    `</tbody></table>`
+    `<div class="against" data-key="against"><p><span>${esc(pair.label)}</span> ` +
+    `<span class="num"><strong class="${state}">${esc(quantity(pair.value, pair.limit.unit))}</strong>` +
+    ` of ${esc(quantity(pair.limit.value, pair.limit.unit))}</span></p>` +
+    `<div class="meter ${riskLevel(row.reserve.median)}" aria-hidden="true">` +
+    `<span style="width:${at(pair.value)}"></span><i style="left:${at(pair.limit.value)}"></i></div></div>`
   );
 }
 
-const list = (items) => `<ul>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+/** What a reserve means, as one sentence. */
+function sentence(row, hours) {
+  const { reserve, mode } = row;
+  if (reserve.unlimited?.median) return "No load makes it fail.";
+  if (mode.endsWith(".drives_back") || mode.endsWith(".hub_split")) return `It ${margin(row)}.`;
+  const many = reserve.median > RESERVE_MAX ? `more than ${RESERVE_MAX}` : Number(reserve.median.toPrecision(2));
+  return reserve.median < 1
+    ? `It lasts ${duration(hours)} only if the loads are ${many} times as large.`
+    : `The loads could be ${many} times as large before it fails within ${duration(hours)}.`;
+}
 
-function detailHtml(app, report, row, was) {
+function detailHtml(app, report, row, was, open) {
   const mode = report.modes.find((m) => m.mode === row.mode);
   const inputs = new Map(report.inputs.map((i) => [i.key, i]));
   const used = (mode?.inputs ?? [])
     .map((key) => inputs.get(key))
     .filter(Boolean)
     .sort((a, b) => b.shift - a.shift || b.assumed - a.assumed);
-  const most = used.filter((i) => i.has_effect).slice(0, 2);
   const bound = (k) => (row.reserve.unlimited[k] ? "no limit" : times(row.reserve[k]));
   const wanted = report.life_wanted.value;
   const adds = row.part !== row.where && row.mode !== "drive.stall";
-  const figures = Object.entries(mode?.figures ?? {}).map(([k, v]) => [
-    esc(cap(k)),
-    esc(quantity(v.value, v.unit)),
-  ]);
+  const figures = mode?.figures ?? {};
+  const pair = deciding(figures, row, wanted);
+  const rows = [
+    ["5 to 95% range", `${esc(bound("low"))} to ${esc(bound("high"))}`],
+    [`Fails within ${tied(duration(wanted))}`, `${percent(row.fail_share)} of samples`],
+    ["Time to fail", tied(timeText(row.life, wanted))],
+    ...(was ? [["Reserve in the test before", esc(reserveWord(was.was))]] : []),
+    ...(adds ? [["Gives way", esc(`${cap(nice(row.part))} at ${nice(row.where)}`)]] : []),
+    ...Object.entries(figures)
+      .filter(([name]) => !pair?.used.includes(name))
+      .map(([name, v]) => [esc(cap(name)), esc(quantity(v.value, v.unit))]),
+  ];
   return (
-    (adds ? `<p>${esc(cap(nice(row.part)))} at ${esc(nice(row.where))}.</p>` : "") +
-    `<p class="num">Reserve ${esc(bound("median"))}, 5 to 95% range ${esc(bound("low"))} to ` +
-    `${esc(bound("high"))}. Fails within ${esc(duration(wanted))} in ${percent(row.fail_share)} ` +
-    `of samples. Running time: ${esc(timeText(row.life, wanted))}.` +
-    (was ? ` Reserve in the test before: ${esc(times(was.was))}.` : "") +
-    `</p>` +
+    `<p class="big num ${stateClass(median(row))}">${esc(reserveWord(median(row)))}` +
+    `<span class="quiet small"> reserve</span></p>` +
+    `<p>${tied(sentence(row, wanted))}</p>` +
+    (pair ? barHtml(pair, row) : "") +
+    pairs(rows) +
     (report.changes.some((c) => c.mode === row.mode)
-      ? `<p>${link("goto", "changes", "See what to change")}</p>`
+      ? `<p data-key="see">${link("goto", "changes", "See what to change")}</p>`
       : "") +
-    (mode ? `<h4>How it is calculated</h4><p>${esc(cap(prose(mode.method)))}</p>` : "") +
-    (figures.length ? pairs(figures) : "") +
-    (mode?.limits.length ? `<h4>Limits of the method</h4>${list(mode.limits.map(prose))}` : "") +
     (used.length
-      ? `<h4>Inputs</h4>` +
-        (most.length
-          ? `<p>Depends most on: ${most.map((i) => esc(inputName(report, i.key))).join("; ")}.</p>`
-          : "") +
+      ? `<h4>Inputs, the most telling first</h4>` +
         pairs(used.map((i) => [nameHtml(app, report, i.key), valueHtml(i)]))
+      : "") +
+    (mode ? fold("method", open, "How it is calculated", `<p>${esc(cap(prose(mode.method)))}</p>`) : "") +
+    (mode?.limits.length
+      ? fold("mode-limits", open, "Limits of this check", list(mode.limits.map(prose)))
       : "")
   );
 }
@@ -297,87 +389,71 @@ export function rowFacts(report, row) {
   return [`${leads} ${percent(row.lead_share)}`, `fails in ${percent(row.fail_share)}`];
 }
 
-function rowHtml(app, report, row, diff) {
+function rowHtml(app, report, row, diff, open) {
   const reserve = row.reserve.unlimited.median ? null : row.reserve.median;
-  const value = reserve === null ? "no limit" : times(reserve);
   const was = diff?.moved.get(row.mode);
   const chosen = app.state.selected;
-  const open = chosen?.kind === "mode" && chosen.name === row.mode;
-  const facts = rowFacts(report, row);
+  const shown = chosen?.kind === "mode" && chosen.name === row.mode;
   return (
-    `<div class="mode${was ? " moved" : ""}" role="rowgroup" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
-    `<div class="line" role="row">` +
-    `<span class="rank num" role="cell">${row.rank}</span>` +
-    `<span class="cells" role="cell">` +
-    `<button type="button" class="name" aria-expanded="${open}" data-key="${esc(row.mode)}">` +
-    `${esc(modeName(row))}</button>` +
-    `<span class="facts quiet small num">${facts.map((f) => `<span>${esc(f)}</span>`).join(", ")}</span>` +
-    `</span><span class="cells" role="cell">` +
-    `<span class="reserve num">` +
-    (was ? `<span class="quiet small">was ${esc(times(was.was))}</span> ` : "") +
-    `<span class="${stateClass(reserve)}">${esc(value)}</span></span>` +
+    `<li class="mode" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
+    `<button type="button" class="line" aria-expanded="${shown}" data-key="line">` +
+    `<span class="rank num">${row.rank}</span>` +
+    `<span class="sign">${icon(failureIcon(row.mode))}</span>` +
+    `<span class="name">${esc(brief(row))}</span>` +
+    `<span class="reserve num ${stateClass(reserve)}">${esc(reserveWord(reserve ?? Infinity))}</span>` +
+    `<span class="shares quiet small num">${rowFacts(report, row).map((f) => `<span>${esc(f)}</span>`).join(", ")}</span>` +
     reserveBar(row.reserve, riskLevel(reserve), was?.was) +
-    `</span></div>` +
-    (open
-      ? `<div class="detail" role="row"><div role="cell" aria-colspan="3">` +
-        `${detailHtml(app, report, row, was)}</div></div>`
-      : "") +
-    `</div>`
+    `<span class="open">${icon("chevron", 12)}</span></button>` +
+    (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was, open)}</div>` : "") +
+    `</li>`
   );
 }
 
-function tableHtml(app, report, diff, showAll) {
+function tableHtml(app, report, diff, showAll, open) {
   if (!report.ranking.length) return "";
   const mostly = report.survive_share <= 0.5 ? "fails first" : "is nearest to failing";
-  const tick = (v) => `<span style="left:${reserveAt(v) * 100}%">${v}</span>`;
   const rows = showAll ? report.ranking : report.ranking.slice(0, SHOWN);
   const all = report.ranking.length;
   return section(
     "table",
-    "What can fail",
-    `<div class="table" role="table" aria-label="What can fail">` +
-      `<div class="line head quiet small" role="row">` +
-      `<span role="columnheader">#</span>` +
-      `<span role="columnheader">Failure</span>` +
-      `<span class="axis" role="columnheader" title="How many times larger the loads could be">` +
-      `Reserve<span class="ticks num" aria-hidden="true">${tick(0.1)}${tick(1)}${tick(10)}</span>` +
-      `</span></div>` +
-      rows.map((row) => rowHtml(app, report, row, diff)).join("") +
-      `</div>` +
+    "Failures",
+    `<div class="columns quiet tiny" data-key="columns" title="How many times larger the loads could be">` +
+      `<span class="order">Failure</span>` +
+      `<span class="ends"><span>fails</span><span>1×</span><span>holds up</span></span></div>` +
+      `<ol class="table" aria-label="Failures">` +
+      rows.map((row) => rowHtml(app, report, row, diff, open)).join("") +
+      `</ol>` +
       (all > SHOWN
         ? `<p data-key="more">${link("more", "", showAll ? `Show the first ${SHOWN}` : `Show all ${all}`)}</p>`
         : ""),
-    `sorted by how often each ${mostly}`,
+    `Reserve, sorted by how often each ${mostly}`,
   );
 }
 
-function meaningsHtml(report, open) {
+function keyHtml(report, open) {
+  if (!report.ranking.length) return "";
   const lasts = report.survive_share > 0.5;
   const terms = [
-    ["Sample", "one calculation of the whole mechanism, with every uncertain input picked from its range"],
+    ["Sample", "One calculation of the whole mechanism, with every uncertain input picked from its range"],
     lasts
-      ? ["Nearest in", "share of samples in which nothing fails and this is nearest to failing"]
-      : ["First in", "share of samples in which this fails first"],
-    ["Fails in", "share of samples in which it fails within the wanted life"],
-    ["Reserve", "how many times larger the loads could be before it fails within the wanted life. Below 1 it fails"],
-    ["Time at the top", "median of only those samples in which that failure comes first"],
-    ["Bar", "the line is the 5 to 95% range, the tick is the median and the upright line is 1×"],
+      ? ["Nearest in", "Share of samples in which nothing fails and this is nearest to failing"]
+      : ["First in", "Share of samples in which this fails first"],
+    ["Fails in", "Share of samples in which it fails within the wanted life"],
+    ["Reserve", "How many times larger the loads could be before it fails within the wanted life. Below 1 it fails"],
+    ["Band", "The 5 to 95% range of the reserve, coloured as on the model. The tick is the median"],
+    ["Time", "Median of only those samples in which that failure comes first"],
   ];
-  return fold(
-    "meanings",
-    open,
-    "What these numbers mean",
-    `<dl>${terms.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join("")}</dl>`,
-  );
+  return group("key", open, "info", "Key to the numbers", pairs(terms));
 }
 
 function missingHtml(app, report) {
-  if (!report.not_assessed.length) return "";
+  const count = report.not_assessed.length;
+  if (!count) return "";
   const give = (need) => {
     const path = askPath(need);
     if (!path) return esc(cap(need));
     const field = fieldPath(path, app.state.loadcase, app.state.design) ?? path;
-    const joint = /^joint\.([\w-]+)$/.exec(path);
+    const joint = /^joint\.([^.]+)$/.exec(path);
     const text = joint ? `Type and sizes of the ${nice(joint[1])} joint` : inputName(report, need);
     return link("ask", field, text);
   };
@@ -385,82 +461,98 @@ function missingHtml(app, report) {
     const place = nice(n.where);
     const said = n.where === "bodies" || n.title.includes(place.replace(/s$/, ""));
     const name = said ? cap(n.title) : `${cap(place)}: ${n.title}`;
+    // What to fill in is named by the links.
+    const why = n.needs.length ? n.reason.replace(/; give .*$/s, "") : n.reason;
     return (
-      `<li><p class="row"><strong class="grow">${esc(name)}</strong>` +
-      `<span class="unknown">not assessed</span></p>` +
-      `<p class="quiet">${esc(cap(nice(prose(n.reason))))}.</p>` +
-      (n.needs.length ? `<p>Enter: ${n.needs.map(give).join("; ")}</p>` : "") +
+      `<li><p class="name">${esc(name)}</p>` +
+      `<p class="quiet">${esc(cap(nice(prose(why))))}.</p>` +
+      (n.needs.length ? `<p class="fill">${n.needs.map(give).join("<br>")}</p>` : "") +
       `</li>`
     );
   });
   return section(
     "unassessed",
-    "Could not be assessed",
-    `<p>None of these has passed.</p><ul class="entries">${items.join("")}</ul>`,
+    "Not assessed",
+    `<ul class="entries">${items.join("")}</ul>`,
+    count === 1 ? "It could fail first" : "Any of these could fail first",
   );
+}
+
+/** The reserves before and after a tried change, and what else was said of it. */
+export function tried(result) {
+  const found = /^Tried: the reserve goes from (\S+) to (\S+?)(?=$|\s|[,.](?:\s|$))(.*)$/s.exec(result ?? "");
+  if (!found) return null;
+  const [from, to] = [found[1], found[2]].map((x) => Number(x.replace(/[^\d.]/g, "")));
+  if (!from || !to) return null;
+  return { from, to, rest: cap(found[3].replace(/^[,.\s]+/, "")) };
+}
+
+/** The sizes of the design that a change edits: "Sets thick of the rod". */
+export function editedSizes(edits = []) {
+  const sizes = edits.filter((e) => e.part);
+  if (!sizes.length) return "";
+  const names = [...new Set(sizes.map((e) => nice(e.param)))].join(" and ");
+  return `Sets ${names} of the ${sizes.map((e) => nice(e.part)).join(" and ")}`;
 }
 
 function changesHtml(app, report) {
   if (!report.changes.length) return "";
-  const names = new Map(report.ranking.map((r) => [r.mode, modeName(r)]));
+  const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
   const items = report.changes.map((c, i) => {
     const text = changeText(report, c);
+    const effect = tried(c.result);
+    const rest = effect ? effect.rest : prose(c.result);
+    const why = cap(prose(c.why).replace(/\.$/, ""));
+    const whom = names.has(c.mode) ? `, for ${lower(names.get(c.mode))}` : "";
+    const also = [`${why}${whom}`, editedSizes(c.edits), rest.replace(/\.$/, "")].filter(Boolean);
     return (
-      `<li data-key="change${i}"><p class="row"><strong class="grow">${esc(text)}</strong>` +
+      `<li data-key="change${i}"><div class="top"><p class="name">${esc(text)}</p>` +
       (c.edits
         ? `<button type="button" class="btn" data-fix="${i}" data-key="fix${i}" ` +
-          `aria-label="${esc(`Apply: ${text}, and test again`)}" title="Apply and test again"` +
-          `${app.state.busy ? " disabled" : ""}>Apply</button>`
+          `aria-label="${esc(`Apply: ${text}, and test again`)}" data-tip="Apply and test again"` +
+          `${app.state.busy ? ' aria-disabled="true"' : ""}>Apply</button>`
         : "") +
-      `</p><p class="quiet">${esc(names.get(c.mode) ?? "")}. ${esc(cap(prose(c.why).replace(/\.$/, "")))}. ${esc(prose(c.result))}</p>` +
-      (!c.edits && c.manual ? `<p>${esc(c.manual)}</p>` : "") +
+      `</div>` +
+      (effect
+        ? `<div class="effect"><p class="num">${esc(`${times(effect.to)}, from ${times(effect.from)}`)}` +
+          `<span class="quiet">, with typical values</span></p>${reserveMove(effect.from, effect.to)}</div>`
+        : "") +
+      `<p class="quiet small">${esc(also.join(". "))}.</p>` +
+      (!c.edits && c.manual ? `<p class="small">${esc(c.manual)}</p>` : "") +
       `</li>`
     );
   });
-  return section("changes", "What to change", `<ul class="entries">${items.join("")}</ul>`);
+  return section("changes", "Suggested changes", `<ul class="entries">${items.join("")}</ul>`);
 }
 
-function restsHtml(app, report, open) {
+function inputsHtml(app, report, open) {
   const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
   const first = report.survive_share <= 0.5 ? "first" : "nearest";
   const effect = (i, end) =>
-    `${cap(end)}: ${names.get(i[`leads_if_${end}`]) ?? "nothing"} ${first}, ` +
-    `${percent(i[`fails_if_${end}`])} fail.`;
-  const table = (items) =>
-    `<table class="pairs rests"><tbody>` +
-    items
-      .map(
-        (i) =>
-          `<tr><th scope="row">${nameHtml(app, report, i.key)}</th><td class="num">${valueHtml(i)}</td></tr>` +
-          `<tr class="about"><td colspan="2" class="quiet small">` +
-          (i.has_effect ? `<p>${esc(effect(i, "low"))} ${esc(effect(i, "high"))}</p>` : "") +
-          `<p>${esc(cap(i.from.replace(/\bdegC\b/g, "°C")))}${i.note ? `, ${esc(i.note)}` : ""}</p></td></tr>`,
-      )
-      .join("") +
-    `</tbody></table>`;
+    `<p class="small"><span class="quiet">If ${end}:</span> ` +
+    `${esc(`${lower(names.get(i[`leads_if_${end}`]) ?? "nothing")} ${first}, ${percent(i[`fails_if_${end}`])} fail`)}</p>`;
+  const entry = (i) =>
+    `<li data-key="${esc(i.key)}"><p class="name">${nameHtml(app, report, i.key)}</p>` +
+    `<p class="num">${valueHtml(i)}</p>` +
+    (i.has_effect ? effect(i, "low") + effect(i, "high") : "") +
+    fold(`from ${i.key}`, open, "Source",
+      `<p class="quiet small">${sourced(cap(i.from))}${i.note ? `, ${sourced(i.note)}` : ""}</p>`) +
+    `</li>`;
+  const entries = (items) => `<ul class="entries">${items.map(entry).join("")}</ul>`;
   const matters = report.inputs.filter((i) => i.has_effect);
-  const rest = report.inputs.filter((i) => !i.has_effect);
+  const shown = matters.slice(0, 3);
+  const rest = [...matters.slice(3), ...report.inputs.filter((i) => !i.has_effect)];
   return section(
     "rests",
-    "What this rests on",
-    (matters.length
-      ? table(matters)
-      : `<p>No single input moves the ranking measurably.</p>`) +
-      (rest.length
-        ? fold("rest", open, `${rest.length} inputs without a measurable effect`, table(rest))
-        : ""),
-    matters.length ? "those that change the answer most come first" : "",
+    "Inputs that matter most",
+    (shown.length ? entries(shown) : `<p>No single input moves the ranking measurably.</p>`) +
+      (rest.length ? fold("rest", open, `${rest.length} other inputs`, entries(rest)) : ""),
   );
 }
 
 function limitsHtml(report, open) {
   const limits = [...new Set(report.modes.flatMap((m) => m.limits))];
-  if (!limits.length) return "";
-  return section(
-    "limits",
-    "Limits of the method",
-    fold("limits", open, `${limits.length} limits of the checks used here`, list(limits.map(prose))),
-  );
+  return limits.length ? group("limits", open, "ruler", "Limits of the method", list(limits.map(prose))) : "";
 }
 
 function notesHtml(report, open) {
@@ -474,40 +566,107 @@ function notesHtml(report, open) {
     ...notes.map((n) => cap(nice(prose(n)))),
     ...gaps.map((g) => `${cap(nice(g.where))}: ${nice(prose(g.reason))}. ${prose(g.effect)}`),
   ];
-  if (!all.length) return "";
-  const body = list(all);
-  return section(
-    "notes",
-    "Notes on the design",
-    all.length > 3 ? fold("notes", open, `${all.length} notes`, body) : body,
+  return all.length ? group("notes", open, "report", "Notes on the design", list(all)) : "";
+}
+
+/** A field of the setup in words, for one that no question names. */
+function fieldWords(path) {
+  const WORDS = {
+    "drive.joint": "Joint the motor moves", "drive.speed": "Speed", "drive.sweep": "Ends of the sweep",
+    "drive.stroke_time": "Time of a stroke", "duty.life": "Running time", load: "A load",
+  };
+  const load = /^load\.(\d+)\.(\w+)$/.exec(path);
+  if (load) return `Load ${Number(load[1]) + 1}, ${load[2] === "body" ? "the part it acts on" : load[2]}`;
+  const [, ...rest] = setup.splitPath(path);
+  return WORDS[path] ?? cap(nice(rest.join(", ")));
+}
+
+/** Before the first test: what there is to test, and what is still to be said of it. */
+function idleHtml(state) {
+  const { design, loadcase, schema, asks } = state;
+  if (!design || !schema) return "";
+  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const joints = design.joints.filter((j) => j.kind !== "fixed");
+  const { open } = setup.progress(asks, loadcase, schema, undefined, design);
+  const needed = open.map((path) => `<li>${link("ask", path, fieldWords(path))}</li>`);
+  const checks = [
+    ["wear", "Wear of bushes, slides and teeth"],
+    ["overheat", "Heating from friction"],
+    ["crack", "Cracking from repeated load"],
+    ["bend", "Bending, breaking and buckling"],
+    ["stall", "A motor that is too weak"],
+  ];
+  return (
+    `<section class="answer" data-key="idle" aria-label="Before the test">` +
+    `<div class="verdict"><div><h2>${count(design.bodies.length, "part")}, ${count(joints.length, "joint")}</h2>` +
+    `<p class="then">${open.length ? "not tested yet" : "ready to be tested"}</p></div></div></section>` +
+    (needed.length
+      ? section("needed", `${count(open.length, "value")} still needed`, `<ul class="bare">${needed.join("")}</ul>`)
+      : "") +
+    section("looks", "The test looks for",
+      `<ul class="checks">${checks.map(([mark, text]) => `<li>${icon(mark)}${text}</li>`).join("")}</ul>`)
   );
 }
 
-function bannerHtml(state) {
+/** What is wrong with the setup, as fields to go to. */
+function problemsOf(app) {
+  if (setup.problemList) return setup.problemList(app);
+  const found = app.state.problems.length ? app.state.problems : (app.state.result?.problems ?? []);
+  return found.map((text) => ({ path: setup.linkProblem(text), label: "", text: setup.problemText(text) }));
+}
+
+/** Pairs of parts that run into each other now and did not at `before`. */
+export function newOverlaps(now, before) {
+  if (!before) return [];
+  const key = ({ a, b }) => [a, b].sort().join("\n");
+  const old = new Set(before.map(key));
+  return now.filter((pair) => !old.has(key(pair)));
+}
+
+function errorHtml(app, failed) {
+  const { state } = app;
+  const found = problemsOf(app);
+  const text = typeof failed === "string" ? failed : failed.error;
+  const what = found.length
+    ? `${found.length} value${found.length > 1 ? "s" : ""} to correct`
+    : text;
+  const items = found.map((p) => {
+    const name = p.label || (p.path ? fieldWords(p.path) : "");
+    return `<li>${p.path ? link("ask", p.path, name) : ""}${name ? ": " : ""}${esc(p.text)}</li>`;
+  });
+  return (
+    `<div class="banner" data-key="error" role="alert"><p class="fails">` +
+    `${state.errorIn === "test" ? "The test did not run. " : ""}${esc(what)}</p>` +
+    (items.length ? `<ul class="bare">${items.join("")}</ul>` : "") +
+    (state.result && state.stale ? `<p class="quiet">The results below are from an earlier setup.</p>` : "") +
+    `</div>`
+  );
+}
+
+function bannerHtml(app, clashes) {
+  const { state } = app;
   const failed = state.error ?? (state.result?.ok === false ? state.result : null);
+  let out = "";
+  if (clashes.length) {
+    const [{ a, b }] = clashes;
+    const more = clashes.length > 1 ? `, and ${clashes.length - 1} more pair${clashes.length > 2 ? "s" : ""},` : "";
+    out +=
+      `<p class="banner fails" data-key="clash" role="alert">${esc(cap(`${nice(a)} and ${nice(b)}`))}` +
+      `${more} now run into each other. The test does not check this.</p>`;
+  }
   if (state.busy) {
     const what = typeof state.busy === "string" ? state.busy : (state.busy.text ?? "Testing");
     const long = what === "Testing" ? ". This can take up to a minute." : "";
-    return `<p role="status">${esc(what)}${long}</p>`;
+    return `${out}<p class="banner" data-key="busy" role="status">${esc(what)}${long}</p>`;
   }
-  if (failed) {
-    const text = typeof failed === "string" ? failed : failed.error;
-    const problems = state.problems ?? failed.problems ?? [];
-    return (
-      `<div role="alert"><p class="fails">` +
-      (state.errorIn === "test" ? "The test did not run. " : "") +
-      `${esc(text)}</p>${problems.length ? list(problems) : ""}` +
-      (state.result && state.stale ? "<p>The results below are from an earlier setup.</p>" : "") +
-      `</div>`
-    );
-  }
+  if (failed) return out + errorHtml(app, failed);
   if (state.stale && state.result) {
-    return (
-      `<p role="status">The setup has changed since this test. ` +
-      `<button type="button" class="link" data-run data-key="run">Run again</button></p>`
-    );
+    out +=
+      `<p class="banner stale" data-key="stale" role="status">${icon("warning")}` +
+      `<span>The setup has changed since this test</span>` +
+      `<button type="button" class="link" data-run data-key="run">Run again</button></p>`;
   }
-  return "";
+  return out;
 }
 
 const reportOf = (result) => result?.report ?? (result?.ranking ? result : null);
@@ -521,26 +680,28 @@ export function mount(root, app) {
   const said = root.querySelector(".said");
   const open = new Set();
   let showAll = false;
+  let before = null; // the parts that ran into each other when a change was last applied
+  let refocus = false;
 
   const report = () => reportOf(app.state.result);
 
   function drawReport() {
     const r = report();
     if (!r) {
-      morph(body, app.state.busy ? "" : '<p class="quiet idle">No test yet</p>');
+      morph(body, idleHtml(app.state));
       return;
     }
-    const before = reportOf(app.state.before);
-    const diff = before && before !== r ? changedSince(before, r) : null;
+    const last = reportOf(app.state.before);
+    const diff = last && last !== r ? changedSince(last, r) : null;
     morph(
       body,
-      answerHtml(headline(r)) +
+      answerHtml(r) +
         (diff ? sinceHtml(diff) : "") +
-        tableHtml(app, r, diff, showAll) +
-        (r.ranking.length ? meaningsHtml(r, open) : "") +
+        tableHtml(app, r, diff, showAll, open) +
+        keyHtml(r, open) +
         missingHtml(app, r) +
         changesHtml(app, r) +
-        restsHtml(app, r, open) +
+        inputsHtml(app, r, open) +
         limitsHtml(r, open) +
         notesHtml(r, open),
     );
@@ -549,7 +710,7 @@ export function mount(root, app) {
 
   function draw() {
     const { result, busy, stale } = app.state;
-    morph(banners, bannerHtml(app.state));
+    morph(banners, bannerHtml(app, newOverlaps(app.state.overlaps, before)));
     body.classList.toggle("old", !!(busy || stale) && !!result);
     drawReport();
   }
@@ -575,14 +736,24 @@ export function mount(root, app) {
     }
   }
 
+  /** Run something that takes away the button that was pressed, and keep the keyboard here. */
+  function runFrom(start) {
+    refocus = true;
+    start();
+  }
+
   root.addEventListener("click", (e) => {
     const at = (selector) => e.target.closest(selector);
     if (at("[data-fix]")) {
-      app.applyChange(report().changes[Number(at("[data-fix]").dataset.fix)]);
+      if (app.state.busy) return;
+      before = app.state.overlaps;
+      const change = report().changes[Number(at("[data-fix]").dataset.fix)];
+      runFrom(() => app.applyChange(change));
     } else if (at("[data-ask]")) {
       app.emit("ask", { path: at("[data-ask]").dataset.ask });
     } else if (at("[data-run]")) {
-      app.run();
+      root.firstElementChild.focus({ preventScroll: true });
+      runFrom(() => app.run());
     } else if (at("[data-more]")) {
       showAll = !showAll;
       drawReport();
@@ -618,11 +789,18 @@ export function mount(root, app) {
     if (!what?.ran) return;
     root.firstElementChild.scrollTop = 0;
     said.textContent = report() ? `Test finished. ${headline(report()).title}` : "";
+    const lost = document.activeElement === document.body || root.contains(document.activeElement);
+    if (refocus && lost) body.querySelector(".answer")?.focus({ preventScroll: true });
+    refocus = false;
   });
+  app.on("overlaps", draw);
   app.on("busy", draw);
   app.on("view", draw);
   app.on("loadcase", draw);
-  app.on("design", draw);
+  app.on("design", (what) => {
+    if (what?.fresh) before = null;
+    draw();
+  });
   app.on("error", draw);
   app.on("hover", mark);
   app.on("select", () => {

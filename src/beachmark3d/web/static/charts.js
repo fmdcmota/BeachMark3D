@@ -3,6 +3,7 @@
 // colour comes from a CSS class.
 
 import { esc, fmt, percent, duration, unit as printed } from "./text.js";
+import { rampCss, risk } from "./theme.js";
 
 /** Where `x` sits between `lo` and `hi` on a log scale, 0 to 1, held inside the ends. */
 export function logPosition(x, lo, hi) {
@@ -42,36 +43,72 @@ export const RESERVE_MIN = 0.1;
 export const RESERVE_MAX = 10;
 export const reserveAt = (x) => logPosition(x, RESERVE_MIN, RESERVE_MAX);
 
+const share = (u) => `${(u * 100).toFixed(2)}%`;
+
+/** The line at 1x, reaching past the drawing so that it joins those of the rows above and below. */
+const one = (from, to) =>
+  `<line class="rb-one" x1="${share(reserveAt(1))}" x2="${share(reserveAt(1))}" y1="${from}" y2="${to}"/>`;
+
 /**
- * The 5 to 95 range as a line and the median as a tick, against an upright line at 1x.
- * `reserve` is {low, median, high, unlimited:{...}} and `level` colours the tick. The line at 1x
- * reaches up past the drawing, so that it joins the one of the row above.
+ * A gradient with the heat colours of the stretch of the scale from `a` to `b` (0 to 1), and its
+ * name. Bars of the same stretch share the name and the colours.
+ */
+function heat(a, b) {
+  const id = `rb-heat-${Math.round(a * 1000)}-${Math.round(b * 1000)}`;
+  const stops = Array.from({ length: 9 }, (_, i) => {
+    const colour = rampCss(risk(logValue(a + ((b - a) * i) / 8, RESERVE_MIN, RESERVE_MAX)));
+    return `<stop offset="${share(i / 8)}" stop-color="${colour}"/>`;
+  });
+  return { id, html: `<linearGradient id="${id}">${stops.join("")}</linearGradient>` };
+}
+
+/**
+ * The 5 to 95 range as a band in the heat colours and the median as a tick, against an upright
+ * line at 1x. `reserve` is {low, median, high, unlimited:{...}} and `before` the median of the
+ * test before.
  */
 export function reserveBar(reserve, level, before) {
   const at = (key) => (reserve.unlimited?.[key] ? 1 : reserveAt(reserve[key] ?? 0));
-  const pc = (u) => `${(u * 100).toFixed(2)}%`;
   const word = (key) => (reserve.unlimited?.[key] ? "no limit" : fmt(reserve[key]));
-  const tip = `Reserve ${word("median")}, 5 to 95 range ${word("low")} to ${word("high")}`;
+  const was = before ?? null;
+  const tip =
+    `Reserve ${word("median")}, 5 to 95 range ${word("low")} to ${word("high")}` +
+    (was === null ? "" : `, ${Number.isFinite(was) ? fmt(was) : "no limit"} before`);
   const off = reserve.unlimited?.median || reserve.median > RESERVE_MAX;
   const under = !reserve.unlimited?.median && reserve.median < RESERVE_MIN;
-  const ghost =
-    before === undefined || before === null
-      ? ""
-      : `<circle class="rb-was" cx="${pc(reserveAt(before))}" cy="9" r="3"/>`;
+  const low = Math.min(at("low"), 0.985);
+  const high = Math.max(at("high"), low + 0.015);
+  const band = heat(low, high);
   return (
     `<svg class="rb ${level}" role="img" aria-label="${esc(tip)}. Below 1 fails.">` +
     `<title>${esc(tip)}</title>` +
-    `<line class="rb-one" x1="${pc(reserveAt(1))}" x2="${pc(reserveAt(1))}" ` +
-    `y1="-22" y2="20"/>` +
-    `<rect class="rb-band" x="${pc(at("low"))}" y="7.5" ` +
-    `width="${pc(Math.max(at("high") - at("low"), 0.005))}" height="3"/>` +
-    ghost +
+    band.html +
+    one(-80, 90) +
+    `<rect class="rb-track" x="0" y="7" width="100%" height="4" rx="2"/>` +
+    `<rect class="rb-band" fill="url(#${band.id})" x="${share(low)}" y="6" ` +
+    `width="${share(high - low)}" height="6" rx="2"/>` +
+    (was === null ? "" : `<svg x="${share(reserveAt(was))}" overflow="visible">` +
+      `<rect class="rb-was" x="-1" y="2" width="2" height="14"/></svg>`) +
     (off || under
       ? `<svg x="${off ? "100%" : "0"}" y="9" overflow="visible"><path class="rb-mark" d="${
-          off ? "M0 0l-6-5v10z" : "M0 0l6-5v10z"
+          off ? "M0 0l-7-6v12z" : "M0 0l7-6v12z"
         }"/></svg>`
-      : `<svg x="${pc(at("median"))}" y="9" overflow="visible">` +
-        `<rect class="rb-mark" x="-1.5" y="-6" width="3" height="12"/></svg>`) +
+      : `<svg x="${share(at("median"))}" overflow="visible">` +
+        `<rect class="rb-mark" x="-1.5" y="1" width="3" height="16" rx="1"/></svg>`) +
+    `</svg>`
+  );
+}
+
+/** A small arrow on the same scale, from the reserve now to the reserve after a change. */
+export function reserveMove(from, to) {
+  const [a, b] = [from, to].map(reserveAt);
+  const back = b < a ? "-" : "";
+  return (
+    `<svg class="rb rb-move" aria-hidden="true">${one(2, 16)}` +
+    `<rect class="rb-track" x="0" y="8" width="100%" height="2" rx="1"/>` +
+    `<line class="rb-way" x1="${share(a)}" x2="${share(b)}" y1="9" y2="9"/>` +
+    `<svg x="${share(a)}" overflow="visible"><circle class="rb-from" cy="9" r="3"/></svg>` +
+    `<svg x="${share(b)}" y="9" overflow="visible"><path class="rb-head" d="M${back}1 0l${back ? "" : "-"}6-4v8z"/></svg>` +
     `</svg>`
   );
 }

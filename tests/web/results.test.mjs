@@ -11,7 +11,8 @@ import {
 } from "../../src/beachmark3d/web/static/charts.js";
 import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
-  askPath, changedSince, fieldPath, firstTime, headline, inputName, modeName, rowFacts, timeText,
+  askPath, changedSince, deciding, editedSizes, fieldPath, firstTime, headline, inputName, modeName,
+  newOverlaps, rowFacts, timeText, tried,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeMarks, selectedLoad, stateText,
@@ -49,6 +50,11 @@ test("headline of a mechanism that is likely to fail", () => {
   assert.match(h.share, /^Something fails within 200 h in \d+% of samples\.$/);
   assert.equal(h.missing, "2 things could not be assessed. Either could fail earlier.");
   assert.equal(h.disclaimer, "Estimate for comparing designs, not a certification.");
+  // On screen: two lines that read as one sentence, then the facts.
+  assert.equal(h.lead, "Crank pin overheats first");
+  assert.match(h.then, /^typically after about [\d.]+ min$/);
+  assert.match(h.facts.map((f) => `${f.strong ?? ""} ${f.text}`.trim()).join("; "),
+    /^\d+% fail within 200 h; 2 not assessed; next: crank pin bush wears$/);
 });
 
 test("headline of mechanisms that are likely to last is never a plain pass", () => {
@@ -84,6 +90,9 @@ test("headline says when it is open", () => {
   // 50% survive: neither side reaches 65%.
   assert.match(headline(made(two, 0.5)).title, /^No clear answer\. Most often first: crank pin overheats/);
   assert.match(headline(made(two, 0.6)).title, /^No clear answer\. Nearest its limit: crank pin/);
+  const open = headline({ ...made(two, 0.5), first_after: { median: 0.05, never: {} } });
+  assert.equal(open.lead, "No clear answer");
+  assert.equal(open.then, "most often first: crank pin overheats or bush wears");
   assert.equal(headline(made([], 0)).title, "Nothing could be assessed");
   assert.equal(headline(made([two[0]], 1, "nominal values only")).share,
     "With typical values, nothing fails within 200 h.");
@@ -128,6 +137,8 @@ test("the reserve bar says its range in words and marks what is off the axis", (
   const bar = reserveBar({ low: 0.37, median: 0.85, high: 3.4, unlimited: {} }, "bad");
   assert.match(bar, /aria-label="Reserve 0\.85, 5 to 95 range 0\.37 to 3\.4\. Below 1 fails\."/);
   assert.match(bar, /class="rb-one" x1="50\.00%"/);
+  // The band takes the heat colours of where it stands: red below 1, not so far above.
+  assert.match(bar, /<stop offset="0\.00%" stop-color="rgb\(222, 45, 38\)"\/>/);
   assert.match(reserveBar({ low: 2, median: 40, high: 60, unlimited: {} }, "ok"), /<path class="rb-mark"/);
 });
 
@@ -263,7 +274,37 @@ test("what changed since the last run", () => {
   assert.deepEqual(diff.gone, []);
 });
 
+test("a tried change gives the reserves before and after, and keeps what else was said", () => {
+  assert.deepEqual(tried("Tried: the reserve goes from 0.73 to 1.6."), { from: 0.73, to: 1.6, rest: "" });
+  assert.deepEqual(tried("Tried: the reserve goes from 0.4 to 0.9, not enough on its own. Rod bends."),
+    { from: 0.4, to: 0.9, rest: "Not enough on its own. Rod bends." });
+  assert.equal(tried("Not tried"), null);
+  assert.equal(editedSizes([{ part: "rod", param: "thick" }]), "Sets thick of the rod");
+  assert.equal(editedSizes([{ path: ["joint", "a", "d"] }]), "");
+});
+
+test("the two figures that decide a failure", () => {
+  const wear = { "depth per cycle": { value: 1, unit: "um" }, "wear limit": { value: 0.3, unit: "mm" } };
+  const found = deciding(wear, row("a.bush_wear"), 200);
+  assert.equal(found.label, "Depth worn in 200 h");
+  near(found.value, 0.375); // 0.3 mm over a reserve of 0.8
+  const hot = {
+    "temperature reached": { value: 59, unit: "degC" },
+    "highest service temperature": { value: 50, unit: "degC" },
+  };
+  assert.equal(deciding(hot, row("a.overheating"), 200).value, 59);
+  assert.equal(deciding({ PV: { value: 1, unit: "" } }, row("a.pv"), 200), null);
+});
+
+test("only parts that run into each other since a change are reported", () => {
+  const pair = (a, b) => ({ a, b });
+  assert.deepEqual(newOverlaps([pair("rod", "crank"), pair("rod", "ram")], [pair("crank", "rod")]),
+    [pair("rod", "ram")]);
+  assert.deepEqual(newOverlaps([pair("rod", "ram")], null), []);
+});
+
 test("give texts that name a field", () => {
+  assert.equal(askPath("crank \"pin\" 2.eye_width"), 'crank "pin" 2.eye_width');
   assert.equal(askPath("rod.eye_width"), "rod.eye_width");
   assert.equal(askPath("[joint.motor] with its type and sizes"), "joint.motor");
   assert.equal(askPath("flank strength against cycles for this plastic"), null);
