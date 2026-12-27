@@ -36,6 +36,7 @@ class Part:
     failed: dict[str, str] = field(default_factory=dict)  # frame name -> why
     caps: dict[str, tuple] = field(default_factory=dict)  # feature -> (axes, lower, upper, down)
     taken: dict[str, tuple] = field(default_factory=dict)  # frame key -> (feature, frame name)
+    declared: dict[str, tuple] = field(default_factory=dict)  # param -> (label, low, high) in SI
     missing: str = ""  # why the whole part could not be read
     material: str | None = None
     made_by: str | None = None
@@ -214,6 +215,7 @@ def _param(part: Part, toks: list, override, source: str) -> None:
     name, kind, start = toks[1][1], None, 3
     if toks[2][1] == ":":
         kind, start = toks[3][1], 5
+    declaration = toks, start
     if override is None:
         p = Parser(toks, start)
         node = p.expr()
@@ -229,6 +231,39 @@ def _param(part: Part, toks: list, override, source: str) -> None:
         unit = {LENGTH: "mm", ANGLE: "deg"}.get(dims, "")
         part.params[name] = Value(value.si, unit, Origin.DESIGN, source)
     part.env[name] = value
+    part.declared[name] = _described(*declaration, value, part.env)
+
+
+def _described(toks: list, start: int, value, env: dict) -> tuple:
+    """The label and the limits written after a parameter's value, where they can be read."""
+    label, low, high = "", None, None
+    try:
+        p = Parser(toks, start)
+        p.expr()
+        if p.peek() == "in":
+            p.take()
+            node = p.ranged()
+            low, high = limits(node, env, value.dims)
+        if p.pos < len(toks) and toks[p.pos][0] == "str":
+            label = toks[p.pos][1]
+    except Exception:  # they only describe the parameter
+        pass
+    return label, low, high
+
+
+def limits(node: tuple, env: dict, dims) -> tuple[float, float]:
+    """The SI ends of a `low..high` range."""
+    if node[0] != "range":
+        raise ValueError("a limit must be written low..high")
+    low, high = node[1], node[2]
+    # In `-1..1 rad` the unit belongs to both ends.
+    value = evaluate(low, env)
+    top = evaluate(high, env)
+    plain = low[0] == "num" and low[2] is None or low[0] == "neg" and low[1][0] == "num"
+    if plain and high[0] == "num" and high[2] is not None and value.dims == NONE:
+        scale = top.si / high[1] if high[1] else evaluate(("num", 1.0, high[2]), env).si
+        value = Quantity(value.si * scale, top.dims)
+    return si(value, dims), si(top, dims)
 
 
 def _frame(part: Part, name: str, parser: Parser) -> None:

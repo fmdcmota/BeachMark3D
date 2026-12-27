@@ -1,0 +1,8 @@
+partdown 2
+part "Stepped pin" {
+  param dia: length = 6
+  sketch head_plan on xy { head = circle(d: dia + 4) }
+  head = extrude(head_plan, 2)
+  sketch stem_plan on head.top { stem = circle(d: dia) }
+  stem = extrude(stem_plan, 12)
+}

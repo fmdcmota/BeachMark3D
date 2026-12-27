@@ -40,7 +40,8 @@ from .model import GROUND, SCHEMA_VERSION, Mechanism
 
 def _encode(x):
     if dataclasses.is_dataclass(x):
-        return {f.name: _encode(getattr(x, f.name)) for f in dataclasses.fields(x)}
+        kept = (f for f in dataclasses.fields(x) if "drawn" not in f.metadata)
+        return {f.name: _encode(getattr(x, f.name)) for f in kept}
     if isinstance(x, dict):
         return {k: _encode(v) for k, v in x.items()}
     if isinstance(x, list | tuple):
@@ -70,10 +71,11 @@ def _decode(kind, x, where: str):
     if dataclasses.is_dataclass(kind):
         _shape(x, dict, "an object {...}", where)
         hints = typing.get_type_hints(kind)
-        unknown = set(x) - set(hints)
+        fields = [f for f in dataclasses.fields(kind) if "drawn" not in f.metadata]
+        unknown = set(x) - {f.name for f in fields}
         if unknown:
             raise ValueError(f"{where}: unknown key {sorted(unknown)[0]!r}")
-        for f in dataclasses.fields(kind):
+        for f in fields:
             needed = f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
             if needed and f.name not in x:
                 raise ValueError(f"{where}: {f.name!r} is missing")

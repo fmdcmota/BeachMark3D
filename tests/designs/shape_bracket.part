@@ -1,0 +1,21 @@
+partdown 2
+part "Shelf bracket" {
+  color "#3a7bd5"
+  param wide: length = 40
+  param thick: length = 5
+  let reach = wide + 20
+  let post = formula(x, is: [x, 0])
+
+  // Base plate, 60 by 40 by 5, with its left edge at x = 0.
+  sketch base_plan on xy { base = rect(reach, wide, center: [reach / 2, 0]) }
+  base = extrude(base_plan, thick)
+  // Upright at the left end, 5 thick and 35 above the plate.
+  sketch wall_plan on base.top { wall = rect(thick, wide, center: [thick / 2, 0]) }
+  wall = extrude(wall_plan, 35)
+
+  screws = hole(base.top, at: [post(30), post(50)], d: 4, countersink_d: 8)
+  sketch peg_plan on wall.right { peg = circle(d: 6, center: [0, 30]) }
+  peg = extrude(peg_plan, 10)
+  pegs = repeat(peg, count: 2, by: [0, 12, 0])
+  soft = fillet(edges(base.top, base.sides), 1)
+}

@@ -76,6 +76,14 @@ class Body:
     frames: dict[str, Frame] = field(default_factory=dict)
     params: dict[str, Value] = field(default_factory=dict)
     source: str = ""
+    # What the part looks like, for drawing it. No check reads these, and the JSON form
+    # of a mechanism leaves them out.
+    shape: dict | None = field(default=None, metadata={"drawn": True})
+    shape_gaps: list = field(default_factory=list, metadata={"drawn": True})
+    cylinders: list = field(default_factory=list, metadata={"drawn": True})
+    color: str | None = field(default=None, metadata={"drawn": True})
+    # name -> (label, low, high) of each parameter the part declares; the limits are SI
+    param_info: dict = field(default_factory=dict, metadata={"drawn": True})
 
 
 @dataclass

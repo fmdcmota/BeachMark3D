@@ -222,3 +222,33 @@ def test_changed_solid_forgets_its_faces(tmp_path, step):
     assert "changes in a way that is not read" in gaps(mech, "a: p before")
     assert "changes in a way that is not read" in gaps(mech, "j")
     assert "solid geometry" in gaps(mech, "k")
+
+
+def test_parameters_can_be_changed_and_are_described():
+    mech = read(EXAMPLES / "main.asm.txt", params={"crank": {"throw": "19 mm"}})
+    crank = mech.bodies["crank"]
+    assert crank.params["throw"].nominal == pytest.approx(0.019)
+    assert crank.frames["pin"].origin == pytest.approx([0.019, 0, 0])
+    label, low, high = crank.param_info["throw"]
+    assert label == "Crank throw" and (low, high) == pytest.approx((0.008, 0.025))
+    with pytest.raises(PartdownError, match="wrong kind of value"):
+        read(EXAMPLES / "main.asm.txt", params={"crank": {"throw": "30 deg"}})
+
+
+def test_a_mirrored_part_is_drawn_mirrored(tmp_path):
+    (tmp_path / "plate.part").write_text(
+        'partdown 3\npart "Plate" {\n'
+        "  sketch plan on xy {\n    hole = circle(d: 4 mm, center: [10 mm, 0])\n"
+        "    outline = rect(40 mm, 20 mm) - hole\n  }\n"
+        "  body = extrude(plan, 3 mm)\n}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.asm").write_text(
+        'partdown 3\nassembly "Pair" {\n  use left = part("plate.part", mirror: yz)\n}\n',
+        encoding="utf-8",
+    )
+    body = read(tmp_path / "main.asm", shapes=True).bodies["left"]
+    assert body.shape["op"] == "mirror" and body.shape["normal"] == [1, 0, 0]
+    # The hole drawn at x = +10 mm is at -10 mm in the mirror image.
+    assert [c.origin[0] for c in body.cylinders] == pytest.approx([-0.010])
+    assert read(tmp_path / "main.asm").bodies["left"].shape is None

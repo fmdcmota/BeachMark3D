@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import sys
+import traceback
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -10,15 +12,25 @@ from pathlib import Path
 import numpy as np
 
 from ..model import GROUND, Body, Frame, Gap, Joint, Mechanism
-from ..units import ANGLE, LENGTH, NONE, Quantity
+from ..units import ANGLE, LENGTH, NONE, Quantity, UnitError
+from ..units import parse as parse_quantity
 from .expressions import Leftover, Parser, evaluate, make_frame, si
-from .part import FACES, Part, face_frame, part_file, read_part
+from .part import FACES, Part, face_frame, limits, part_file, read_part
+from .shape import part_shape
 from .tokens import PartdownError, load, tokens
 
 _JOINTS = ("fixed", "revolute", "prismatic", "cylindrical")
 _CLOSURES = ("fixed", "revolute", "prismatic", "pin_slot", "rides", "ball")
 _MIRRORS = {"yz": 0, "xz": 1, "xy": 2}
 _LIMIT = 1000  # component instances, so that a bad count cannot exhaust memory
+
+
+class ParamError(PartdownError):
+    """A change to a design parameter that cannot be made."""
+
+    def __init__(self, message: str):
+        Exception.__init__(self, message)
+        self.message = message
 
 
 @dataclass
@@ -33,9 +45,12 @@ class Scope:
 
 
 class Reader:
-    def __init__(self, mech: Mechanism):
+    def __init__(self, mech: Mechanism, params: dict | None = None, shapes: bool = False):
         self.mech = mech
         self.parts: dict[str, Part] = {}  # by body name
+        self.params = params or {}  # use name -> {parameter: text or Quantity}
+        self.shapes = shapes
+        self.changed: set[str] = set()  # use names whose parameters were changed
 
     def gap(self, where: str, reason: str, effect: str, source: str) -> None:
         self.mech.gaps.append(Gap(where, reason, effect, source))
@@ -130,6 +145,9 @@ class Reader:
             if k not in ("mirror", "copies")
         }
         full = scope.prefix + name
+        changes = self.params.get(name, {}) if depth == 0 else {}
+        if changes:
+            self.changed.add(name)
         if function == "assembly":
             if depth >= 8:
                 raise ValueError("assemblies are nested too deeply")
@@ -140,6 +158,10 @@ class Reader:
             if kind != "assembly":
                 raise ValueError("this file is not an assembly")
             scope.nested[name] = Scope(prefix=full + ".")
+            declared = [t[1][1] for t in (tokens(s) for _, s in statements) if _is_param(t)]
+            for key, given in changes.items():
+                _known(name, key, declared)
+                values[key] = _new_value(f"{name}.{key}", given), source
             self.assembly(path, statements, scope.nested[name], values, depth + 1)
             return
         if function != "part":
@@ -152,13 +174,20 @@ class Reader:
         try:
             path = part_file(folder, evaluate(args[0], scope.env))
             part = read_part(path, values)
+            if changes:
+                part = read_part(path, values | _changed(name, part, changes, source))
+        except ParamError:
+            raise
         except (PartdownError, ValueError) as error:
             self.gap(full, str(error), "the body has no frames or material", source)
             path, part = None, Part(missing=str(error))
         for g in part.gaps:
             self.gap(f"{full}: {g.where}", g.reason, g.effect, g.source)
+        shape = self.shape(path, part, full) if self.shapes and path else None
         if mirror:
             part = _mirrored(part, _MIRRORS[mirror])
+            if shape:
+                shape = _mirrored_shape(shape, _MIRRORS[mirror])
         for body in names:
             self.parts[body] = part
             self.mech.bodies[body] = Body(
@@ -170,7 +199,22 @@ class Reader:
                 frames=dict(part.frames),
                 params=dict(part.params),
                 source=path.name if path else source,
+                param_info=dict(part.declared),
             )
+            if shape:
+                drawn = self.mech.bodies[body]
+                drawn.shape, drawn.color = shape.tree, shape.color
+                drawn.shape_gaps, drawn.cylinders = list(shape.gaps), list(shape.cylinders)
+
+    def shape(self, path: Path, part: Part, name: str):
+        """What the part looks like, or None with a gap that says why."""
+        try:
+            return part_shape(path, dict(part.env), part.material)
+        except Exception as error:  # a part that cannot be drawn can still be analysed
+            traceback.print_exc(file=sys.stderr)
+            why = f"the shape could not be read ({type(error).__name__}: {error})"
+            self.gap(name, why, "the part is not drawn", path.name)
+            return None
 
     def endpoint(self, node: tuple, scope: Scope) -> list[tuple[str, Frame | None, str]]:
         """Each (body, frame, why it has none) that an endpoint expression names."""
@@ -330,7 +374,7 @@ class Reader:
                 joint.free = bool(evaluate(options["free"], scope.env))
         if "limit" in options:
             with reading("limit"):
-                joint.limit = _range(options["limit"], scope.env, main)
+                joint.limit = limits(options["limit"], scope.env, main)
         if "follows" in options:
             with reading("follows"):
                 node, path = options["follows"], []
@@ -437,20 +481,6 @@ def _pick(items: list, index: int | None, name: str) -> list:
     return [items[index]]
 
 
-def _range(node: tuple, env: dict, dims) -> tuple[float, float]:
-    if node[0] != "range":
-        raise ValueError("a limit must be written low..high")
-    low, high = node[1], node[2]
-    # In `-1..1 rad` the unit belongs to both ends.
-    value = evaluate(low, env)
-    top = evaluate(high, env)
-    plain = low[0] == "num" and low[2] is None or low[0] == "neg" and low[1][0] == "num"
-    if plain and high[0] == "num" and high[2] is not None and value.dims == NONE:
-        scale = top.si / high[1] if high[1] else evaluate(("num", 1.0, high[2]), env).si
-        value = Quantity(value.si * scale, top.dims)
-    return si(value, dims), si(top, dims)
-
-
 def _mirrored(part: Part, axis: int) -> Part:
     flip = np.ones(3)
     flip[axis] = -1
@@ -461,3 +491,51 @@ def _mirrored(part: Part, axis: int) -> Part:
     caps = {k: (axes * flip, *rest) for k, (axes, *rest) in part.caps.items()}
     com = None if part.com is None else part.com * flip
     return replace(part, frames=frames, caps=caps, com=com)
+
+
+def _mirrored_shape(shape, axis: int):
+    flip = np.ones(3)
+    flip[axis] = -1
+    tree = shape.tree
+    if tree is not None:
+        normal = [1.0 if i == axis else 0.0 for i in range(3)]
+        tree = {"op": "mirror", "of": tree, "normal": normal, "offset": 0.0}
+    cylinders = [replace(c, origin=c.origin * flip, axis=c.axis * flip) for c in shape.cylinders]
+    return replace(shape, tree=tree, cylinders=cylinders)
+
+
+def _is_param(toks: list) -> bool:
+    return len(toks) > 1 and toks[0][1] == "param"
+
+
+def _known(use: str, key: str, declared) -> None:
+    if key not in declared:
+        have = ", ".join(declared) or "none"
+        raise ParamError(f"{use} has no parameter called '{key}'. Its parameters are: {have}")
+
+
+def _new_value(where: str, given) -> Quantity:
+    if isinstance(given, Quantity):
+        return given
+    try:
+        return parse_quantity(str(given), None, where)
+    except UnitError as error:
+        raise ParamError(str(error)) from error
+
+
+def _changed(use: str, part: Part, changes: dict, source: str) -> dict:
+    """Overrides for `read_part`, each checked against the kind of value it replaces."""
+    out = {}
+    for key, given in changes.items():
+        _known(use, key, part.declared)
+        where, old = f"{use}.{key}", part.env.get(key)
+        if not isinstance(old, Quantity):
+            raise ParamError(f"{where} is not a number that can be changed here")
+        new = _new_value(where, given)
+        if new.dims != old.dims:
+            examples = {LENGTH: "a length, such as '19 mm'", ANGLE: "an angle, such as '30 deg'"}
+            wanted = examples.get(old.dims, "a plain number" if old.dims == NONE else "")
+            wanted = wanted or "a number with the same kind of unit as in the design"
+            raise ParamError(f"{where}: '{given}' is the wrong kind of value; give {wanted}")
+        out[key] = new, source
+    return out
