@@ -292,3 +292,29 @@ def test_fatigue_reserve_and_life_agree():
             assert (mode.reserve[0] < 1) == (mode.cycles[0] < ctx.cycles_wanted)
             failed += mode.reserve[0] < 1
     assert 100 < failed < 800  # both sides of the limit were tried
+
+
+def narrow_eyes(ctx, member):
+    eyes(ctx, member)
+    member.dims["eye_width"] = exact(0.005, "mm")  # round a 6 mm pin
+
+
+def test_an_eye_no_wider_than_its_pin_fails_at_once():
+    ctx, member = axial(1000.0)
+    narrow_eyes(ctx, member)
+    mode = link_eye(ctx, member)
+    assert (mode.reserve[0], mode.cycles[0]) == (0, 0)
+    assert mode.title == "the eye of arm is no wider than its pin"
+    assert mode.limits[0].startswith("The eye is no wider than its pin")
+    # Beside the hole 1.5 x 1000 N / (350 MPa x 5 mm) = 0.857 mm: 6.857, so 7 mm.
+    assert mode.fixes[0].to == 7.0
+
+
+def test_a_narrow_eye_fails_from_repeated_load_too():
+    ctx, member = pulsed(1, 1000.0)
+    narrow_eyes(ctx, member)
+    mode = eye_fatigue(ctx, member)
+    assert (mode.reserve[0], mode.cycles[0]) == (0, 0)
+    # Reserve 1.5 at (1/1.5) / (1/220 + 1/450) = 98.5 MPa half swing. 3.5 x 1000 / (2 x gap
+    # x 5) is that at a gap of 3.55 mm: 9.55, so 10 mm.
+    assert mode.fixes[0].to == 10.0

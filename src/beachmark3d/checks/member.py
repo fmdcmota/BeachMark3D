@@ -454,6 +454,14 @@ def _eye_loads(ctx: Context, member: Member, loads: Sections, keys: list[str]):
     return ends
 
 
+NARROW = "The eye is no wider than its pin, so nothing beside the hole holds the pin."
+
+
+def _wider_than_pin(need: float, d: float) -> float:
+    """The eye width that leaves `need` beside the hole, and always some material."""
+    return d + max(need, 0.5e-3)
+
+
 def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     """Tearing of the eyes."""
     if not _has_eyes(member):
@@ -479,13 +487,19 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
         load = history.max(axis=1)
         net = load / (np.maximum(width - d, 1e-9) * t)
         tear = load / (2 * edge * t)
-        with np.errstate(divide="ignore"):
+        with np.errstate(divide="ignore", invalid="ignore"):
             reserve = strength * factor / np.maximum(net, np.sqrt(3) * tear)
-        worst.append((reserve, net, tear, load, d))
+        worst.append((np.where(width > d, reserve, 0.0), net, tear, load, d))
     reserve = np.min([w[0] for w in worst], axis=0)
     _, net, tear, load, d = min(worst, key=lambda w: w[0][0])
+    narrow = any(width[0] <= w[4][0] for w in worst)
     fixes = []
-    if reserve[0] < TARGET:
+    if narrow:
+        now = member.dims["eye_width"].nominal
+        allowed = strength[0] * factor[0] * t[0]
+        to = max(_wider_than_pin(TARGET * w[3][0] / allowed, w[4][0]) for w in worst)
+        fixes = [_fix(member, "eye_width", now, to, "there has to be material beside the hole")]
+    elif reserve[0] < TARGET:
         need = TARGET / reserve[0]
         if net[0] >= np.sqrt(3) * tear[0]:
             now = member.dims["eye_width"].nominal
@@ -495,22 +509,27 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
             now = member.dims["edge"].nominal
             fixes = [_fix(member, "edge", now, now * need, "more material beyond the hole")]
         fixes += _layer_fix(member, factor)
+    figures = {
+        "force": (float(load[0]), "N"),
+        "net tension": (float(net[0]), "MPa"),
+        "tear-out shear": (float(tear[0]), "MPa"),
+    }
+    title, notes = f"an eye of {member.body} tears", []
+    if narrow:
+        figures = {"eye width": (float(width[0]), "mm"), "pin diameter": (float(d[0]), "mm")}
+        title, notes = f"the eye of {member.body} is no wider than its pin", [NARROW]
     return Mode(
         f"{member.body}.eye",
         member.body,
         member.body,
         "overload",
-        f"an eye of {member.body} tears",
+        title,
         reserve,
         overload_cycles(reserve),
         "net tension F/((w-d)t) against yield and tear-out F/(2et) against yield/sqrt(3) "
         "(lug analysis, mechanicalc)",
-        figures={
-            "force": (float(load[0]), "N"),
-            "net tension": (float(net[0]), "MPa"),
-            "tear-out shear": (float(tear[0]), "MPa"),
-        },
-        limits=loads.notes + ["The stress concentration at the hole is not included."],
+        figures=figures,
+        limits=notes + loads.notes + ["The stress concentration at the hole is not included."],
         inputs=keys,
         fixes=fixes,
     )
@@ -534,6 +553,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
     kt = ctx.optional(member, "eye_stress_factor", default(3.5, "", why, 2.5, 5.0))
 
     worst = []  # per end: (reserve, life, lowest stress, highest stress, pin d, sideways share)
+    needs = []  # per end: the eye width that would reach the target
     for d, history, side in _eye_loads(ctx, member, loads, keys):
         per_newton = kt / (np.maximum(width - d, 1e-9) * t)
         low, high = history.min(axis=1) * per_newton, history.max(axis=1) * per_newton
@@ -542,7 +562,12 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
             low, high, fatigue * factor, slope, ultimate * factor, ctx.cycles_wanted * count
         )
         share = side[0].max() / max(history[0].max(), 1e-30)
-        worst.append((reserve, life / count, low, high, d, share))
+        # The reserve goes as the material beside the hole.
+        gap = np.maximum(width - d, 1e-9)[0]
+        needs.append(_wider_than_pin(gap * TARGET / reserve[0], d[0]))
+        wide = width > d
+        reserve, life = np.where(wide, reserve, 0.0), np.where(wide, life / count, 0.0)
+        worst.append((reserve, life, low, high, d, share))
     reserve = np.min([w[0] for w in worst], axis=0)
     life = np.min([w[1] for w in worst], axis=0)
     _, _, low, high, d, share = min(worst, key=lambda w: w[0][0])
@@ -552,10 +577,18 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
             "The load on the eye is partly sideways. Only its size is followed, so a "
             "sideways load that reverses is not counted as a swing."
         )
+    narrow = any(width[0] <= w[4][0] for w in worst)
+    figures = {
+        "alternating stress": (float((high[0] - low[0]) / 2), "MPa"),
+        "mean stress": (float((high[0] + low[0]) / 2), "MPa"),
+    }
+    if narrow:
+        figures = {"eye width": (float(width[0]), "mm"), "pin diameter": (float(d[0]), "mm")}
+        notes = [NARROW] + notes
     fixes = []
     if reserve[0] < TARGET:
         now = member.dims["eye_width"].nominal
-        to = d[0] + (now - d[0]) * TARGET / reserve[0]
+        to = max(needs) if narrow else d[0] + (now - d[0]) * TARGET / reserve[0]
         fixes = [_fix(member, "eye_width", now, to, "more material beside the hole")]
         fixes += _layer_fix(member, factor)
     return Mode(
@@ -568,10 +601,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         life,
         "net section stress F/((w-d)t) x stress concentration, Goodman on a Basquin line "
         "through the strength at 1e6 cycles",
-        figures={
-            "alternating stress": (float((high[0] - low[0]) / 2), "MPa"),
-            "mean stress": (float((high[0] + low[0]) / 2), "MPa"),
-        },
+        figures=figures,
         limits=notes,
         inputs=keys,
         fixes=fixes,
