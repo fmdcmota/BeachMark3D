@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +18,20 @@ def _quoted(path) -> str:
     return f'"{path}"' if " " in str(path) else str(path)
 
 
+def _write(path: str | Path, text: str) -> None:
+    """Write a whole file or none of it, if the run is stopped on the way."""
+    path = Path(path)
+    if path.exists() and not path.is_file():  # a pipe or a device cannot be swapped in
+        path.write_text(text, encoding="utf-8", newline="\n")
+        return
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        part.write_text(text, encoding="utf-8", newline="\n")
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def _init(args) -> int:
     from .loadcase import template
     from .measure import suggest
@@ -28,7 +43,7 @@ def _init(args) -> int:
     draft = suggest(mech)
     text = template(mech, draft)
     try:
-        out.write_text(text, encoding="utf-8", newline="\n")
+        _write(out, text)
     except OSError as error:
         raise InputError(f"cannot write {out}: {error.strerror}") from error
     command = f"beachmark run {_quoted(args.design)} {_quoted(out)}"
@@ -78,7 +93,7 @@ def _run(args) -> int:
     written, failed = [], []
     for path, text in files:
         try:
-            Path(path).write_text(text, encoding="utf-8", newline="\n")
+            _write(path, text)
             written.append(path)
         except OSError as error:
             failed.append(f"cannot write {path}: {error.strerror}")
@@ -201,6 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return args.do(args)
+    except KeyboardInterrupt:
+        print("beachmark: stopped", file=sys.stderr)
+        return 130
     except InputError as error:
         print(f"beachmark: {error}", file=sys.stderr)
         return 2

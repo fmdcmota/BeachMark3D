@@ -62,3 +62,29 @@ def test_out_of_memory_is_one_line(monkeypatch, capsys):
     monkeypatch.setattr("beachmark3d.cli.analyse", full)
     assert main(RUN) == 1
     assert capsys.readouterr().err.startswith("beachmark: not enough memory")
+
+
+@pytest.mark.parametrize(
+    ("command", "called"),
+    [(RUN, "analyse"), (["show", RUN[1]], "read_design"), (["init", RUN[1]], "read_design")],
+)
+def test_ctrl_c_is_one_line(monkeypatch, tmp_path, capsys, command, called):
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(f"beachmark3d.cli.{called}", stop)
+    if command[0] == "init":
+        command = [*command, "-o", str(tmp_path / "new.toml")]
+    assert main(command) == 130
+    assert capsys.readouterr().err == "beachmark: stopped\n"
+
+
+def test_ctrl_c_while_writing_leaves_no_half_file(monkeypatch, tmp_path, capsys):
+    def stop(*args):
+        raise KeyboardInterrupt
+
+    out = tmp_path / "report.html"
+    out.write_text("old", encoding="utf-8")
+    monkeypatch.setattr("os.replace", stop)
+    assert main([*RUN, *QUICK, "--html", str(out)]) == 130
+    assert out.read_text(encoding="utf-8") == "old" and list(tmp_path.iterdir()) == [out]
