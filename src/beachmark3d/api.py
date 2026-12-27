@@ -251,24 +251,29 @@ def _other_down(ctx: Context, steps: int) -> str:
     if mech.down_given or all(b.mass is None for n, b in mech.bodies.items() if n not in still):
         return ""
 
-    def answer(way) -> tuple[bool, object]:
-        """Whether something fails, and which failure leads."""
+    def answer(way) -> tuple[bool, object, dict]:
+        """Whether something fails, which failure leads, and every failure by its id."""
         turned = replace(mech, gravity=9.80665 * np.array(way, float))
         sampler = Sampler(0)
         motion = solve(turned, sampler, ctx.library, steps, ctx.motion.path, compare=False)
         near = Context(turned, motion, sampler, ctx.library)
         found = rank(near, *run_checks(near))
         first = found.standings[0] if found.standings else None
-        return found.survive_share == 0, first.mode if first and first.lead_share else None
+        lead = first.mode if first and first.lead_share else None
+        return found.survive_share == 0, lead, {s.mode.id: s.mode for s in found.standings}
 
-    fails, lead = answer((0, 0, -1))
+    fails, lead, _ = answer((0, 0, -1))
     changed = []
     for way, vector in _OTHER_WAYS.items():
         try:
-            other_fails, other = answer(vector)
+            other_fails, other, modes = answer(vector)
         except SolveError:
             continue
-        if (other_fails, other and other.id) != (fails, lead and lead.id):
+        # Two that stay within 5%, as equal pins do, swap places without it meaning much.
+        was = modes.get(lead.id) if lead else None
+        level = was and other and was.reserve[0] <= 1.05 * other.reserve[0]
+        level = level and was.cycles[0] <= 1.05 * other.cycles[0]
+        if other_fails != fails or (other and other.id) != (lead and lead.id) and not level:
             worst = float(other.reserve[0]) if other else np.inf
             changed.append((not other_fails, worst, way, other))
     if not changed:
