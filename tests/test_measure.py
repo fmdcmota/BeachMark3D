@@ -367,6 +367,218 @@ def test_drive_guess(free, chosen):
     assert note(draft, "drive.joint") == "guess"
 
 
+# Sizes of the finished solid, after every cut. Small parts written as designs.
+
+
+def part(body: str) -> str:
+    frame = "frame axis_ = place(origin: [0, 0, 0], z: [0, 0, 1])"
+    return f'partdown 2\npart "p" {{\n{body}\n{frame}\n}}\n'
+
+
+def design(tmp_path, parts: dict, joints: str):
+    """`parts` name -> body text of a part; `joints` the lines that join them."""
+    uses = "".join(f'use {name} = part("{name}.part")\n' for name in parts)
+    for name, body in parts.items():
+        (tmp_path / f"{name}.part").write_text(part(body), encoding="utf-8")
+    text = f'partdown 2\nassembly "a" {{\n{uses}{joints}\n}}\n'
+    (tmp_path / "main.asm").write_text(text, encoding="utf-8")
+    return read(tmp_path / "main.asm", shapes=True)
+
+
+HINGE = """joint g = fixed(world, base.axis_, same_way: true)
+joint pivot = revolute(base.axis_, arm.axis_, same_way: true)"""
+
+
+def rod(d=6, z=-20, length=40) -> str:
+    return f"sketch s on xy({z}) {{ c = circle(d: {d}) }}\nr = extrude(s, {length})"
+
+
+def plate(thick=10, hole="- circle(d: 6.2)") -> str:
+    return f"sketch s on xy {{ b = rect(60, 20, center: [20, 0]) {hole} }}\np = extrude(s, {thick})"
+
+
+def sizes(mech, joint="pivot"):
+    draft = suggest(mech)
+    return draft.loadcase["joint"][joint], draft
+
+
+@pytest.mark.parametrize(
+    ("arm", "length"),
+    [
+        # 10 thick less a 4 deep counterbore.
+        (plate(hole="") + "\nh = hole(p.top, at: [0, 0], d: 6.2,"
+         " counterbore_d: 12, counterbore_depth: 4)", "6 mm"),
+        # 10 thick less a 7 deep seat.
+        (plate() + "\nsketch t on p.top { c = circle(d: 12) }\nseat = cut(t, depth: 7)", "3 mm"),
+        # A cut that starts 12 above an 8 plate and goes 30 deep: the plate's 8.
+        (plate(8, "") + "\nsketch t on xy(20) { c = circle(d: 6.2) }"
+         "\nbore = cut(t, depth: 30)", "8 mm"),
+        # A 20 block with a 10 slot through the middle: two ears of 5.
+        (plate(20) + "\nsketch u on xy(15) { c = rect(30, 20) }\ngap = cut(u, depth: 10)", "10 mm"),
+    ],
+)  # fmt: skip
+def test_later_cuts_shorten_a_bore(tmp_path, arm, length):
+    mech = design(tmp_path, {"base": rod(), "arm": arm}, HINGE)
+    assert sizes(mech)[0]["length"] == length
+
+
+def test_groove_shortens_a_shaft(tmp_path):
+    # An 8 bore over z 0..8: all of it bears on a plain shaft.
+    mech = design(tmp_path, {"base": rod(10), "arm": plate(8, "- circle(d: 10.2)")}, HINGE)
+    assert sizes(mech)[0]["length"] == "8 mm"
+    # A groove in the shaft over z 2..7 leaves 8 - 5 = 3 mm.
+    ring = "\nsketch g on xy(7) { q = circle(d: 14) - circle(d: 7) }\nu = cut(g, depth: 5)"
+    mech = design(tmp_path, {"base": rod(10) + ring, "arm": plate(8, "- circle(d: 10.2)")}, HINGE)
+    assert sizes(mech)[0]["length"] == "3 mm"
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        # A 2 mm keyway along the bore: 2 of 19 mm of circumference.
+        "- rect(2, 2, center: [0, 3.5])",
+        # An oil hole across the bore.
+        None,
+    ],
+)
+def test_a_small_break_in_a_bore_does_not_count(tmp_path, spoil):
+    arm = plate(8, f"- circle(d: 6.2) {spoil or ''}")
+    if spoil is None:
+        arm += "\nsketch t on yz(20) { c = circle(d: 2, center: [0, 4]) }\no = cut(t, depth: 20)"
+    mech = design(tmp_path, {"base": rod(), "arm": arm}, HINGE)
+    assert sizes(mech)[0]["length"] == "8 mm"
+
+
+def test_a_hole_open_to_one_side_is_not_a_bore(tmp_path):
+    # The outline stops at x = 0, through the middle of the hole.
+    arm = "sketch s on xy { b = rect(30, 20, center: [15, 0]) - circle(d: 6.2) }\np = extrude(s, 8)"
+    mech = design(tmp_path, {"base": rod(), "arm": arm}, HINGE)
+    joint, draft = sizes(mech)
+    assert "length" not in joint
+    assert any(a["path"] == "joint.pivot.length" for a in draft.asks)
+
+
+@pytest.mark.parametrize("hole", [6.05, 6])
+def test_pin_in_a_fork(tmp_path, hole):
+    # A 30 wide block with a 16 slot: ears of (30 - 16) / 2 = 7 mm, one each side of the
+    # 8 mm tongue. The pin is its own part, fixed to the fork, in holes of its size or near.
+    fork = f"""sketch s on xy(-15) {{ b = rect(40, 20, center: [10, 0]) - circle(d: {hole}) }}
+p = extrude(s, 30)
+sketch u on xy(8) {{ c = rect(30, 20) }}
+gap = cut(u, depth: 16)"""
+    tongue = "sketch s on xy(-4) { b = rect(60, 16, center: [-25, 0]) - circle(d: 6.2) }\n"
+    parts = {"base": fork, "pin": rod(6, -15, 30), "arm": tongue + "p = extrude(s, 8)"}
+    joints = HINGE + "\njoint held = fixed(base.axis_, pin.axis_, same_way: true)"
+    joint = sizes(design(tmp_path, parts, joints))[0]
+    assert (joint["length"], joint["support"], joint["side"]) == ("8 mm", "double", "7 mm")
+
+
+SLIDE = """joint g = fixed(world, base.axis_, same_way: true)
+joint slide = prismatic(base.axis_, arm.axis_, same_way: true)"""
+
+
+@pytest.mark.parametrize("hole", ["rect(10.2, 10.2)", "circle(d: 10.2)"])
+def test_slider_length_is_what_the_guide_covers(tmp_path, hole):
+    section = "rect(10, 10)" if "rect" in hole else "circle(d: 10)"
+    guide = f"sketch s on xy {{ b = rect(40, 40) - {hole} }}\np = extrude(s, 20)"
+    runner = f"sketch s on xy(-90) {{ b = {section} }}\np = extrude(s, 200)"
+    joint, draft = sizes(design(tmp_path, {"base": guide, "arm": runner}, SLIDE), "slide")
+    assert joint["length"] == "20 mm"
+    assert note(draft, "joint.slide.length") == "measured"
+
+
+def test_slider_part_way_out_of_its_guide(tmp_path):
+    # The runner spans z 5..35 and the guide 0..20: 15 mm of each, which changes with travel.
+    guide = "sketch s on xy { b = rect(40, 40) - rect(10.2, 10.2) }\np = extrude(s, 20)"
+    runner = "sketch s on xy(5) { b = rect(10, 10) }\np = extrude(s, 30)"
+    joint, draft = sizes(design(tmp_path, {"base": guide, "arm": runner}, SLIDE), "slide")
+    assert joint["length"] == "15 mm"
+    assert note(draft, "joint.slide.length") == "guess"
+
+
+def teeth_of(mech):
+    draft = suggest(mech)
+    return draft.loadcase["gear"]["mesh"]["face_width"], note(draft, "gear.mesh.face_width")
+
+
+@pytest.mark.parametrize(
+    ("first", "width"),
+    [
+        # 10 mm gears, one 6 mm further along the axis: 4 mm in common.
+        ("sketch s on xy { g = gear(20, module: 2) - circle(d: 10) }\np = extrude(s, 10)", "4 mm"),
+        # A 16 mm blank turned down over 10 mm: 6 mm of teeth, all inside the other's 6..16.
+        ("sketch s on xy(6) { g = gear(20, module: 2) - circle(d: 10) }\np = extrude(s, 16)"
+         "\nsketch t on xy(22) { r = circle(d: 60) - circle(d: 16) }\nhub = cut(t, depth: 10)",
+         "6 mm"),
+    ],
+)  # fmt: skip
+def test_gear_face_is_where_both_have_teeth(tmp_path, first, width):
+    second = "sketch s on xy(6) { g = gear(30, module: 2) - circle(d: 10) }\np = extrude(s, 10)"
+    text = {
+        "a": first,
+        "b": second,
+        "base": "sketch s on xy(-10) { b = rect(100, 40) }\np = extrude(s, 4)",
+    }
+    text["base"] += "\nframe two = place(origin: [50, 0, 0], z: [0, 0, 1])"
+    joints = """joint g = fixed(world, base.axis_, same_way: true)
+joint ja = revolute(base.axis_, a.axis_, same_way: true)
+joint jb = revolute(base.two, b.axis_, same_way: true)"""
+    mech = design(tmp_path, text, joints)
+    for name, teeth in (("a", 20), ("b", 30)):
+        mech.bodies[name].params["gear.teeth"] = Value(teeth, "", Origin.DESIGN, "test")
+        mech.bodies[name].params["gear.module"] = Value(0.002, "mm", Origin.DESIGN, "test")
+    assert teeth_of(mech) == (width, "measured")
+
+
+LINK = """joint g = fixed(world, base.axis_, same_way: true)
+joint a = revolute(base.axis_, arm.axis_, same_way: true)
+joint b = revolute(arm.far, out.axis_, same_way: true)"""
+
+
+def bar(extra: str) -> str:
+    """20 wide and 8 thick, with 6.2 holes 100 apart."""
+    return (
+        "sketch s on xy { b = slot(from: [0, 0], to: [100, 0], width: 20) - circle(d: 6.2)"
+        " - circle(d: 6.2, center: [100, 0]) }\np = extrude(s, 8)\n" + extra
+        + "\nframe far = place(origin: [100, 0, 0], z: [0, 0, 1])"
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("extra", "width", "source"),
+    [
+        ("", "20 mm", "measured"),
+        # 20 - 14 = 6, at the middle and off it.
+        ("light = hole(p.top, at: [50, 0], d: 14)", "6 mm", "measured"),
+        ("light = hole(p.top, at: [43.3, 0], d: 14)", "6 mm", "measured"),
+        # Half way through: the section keeps (20 + 6) / 2 = 13 mm of width.
+        ("light = hole(p.top, at: [50, 0], d: 14, depth: 4)", "13 mm", "guess"),
+    ],
+)
+def test_net_width_of_a_bar(tmp_path, extra, width, source):
+    parts = {"base": rod(), "arm": bar(extra), "out": rod()}
+    draft = suggest(design(tmp_path, parts, LINK))
+    assert draft.loadcase["part"]["arm"]["width"] == width
+    assert note(draft, "part.arm.width") == source
+
+
+def test_a_shape_that_cannot_be_checked_gives_only_guesses():
+    # A mesh in the arm's tree, round the bore: whether it fills the bore is not known.
+    holes = [{"op": "circle", "r": 2.6, "at": [0, 0]}]
+    outline = {"op": "polygon", "points": slot(30, 20)}
+    body = extrude({"op": "cut", "of": [outline, *holes]}, 8, 0)
+    corners = [[-5, -5, 0], [5, -5, 0], [0, 5, 0], [0, 0, 8]]
+    lump = {"op": "mesh", "vertices": corners, "triangles": [[0, 1, 2]]}
+    mech = pinned([cyl(5, -2, 10, False)], [cyl(5.2, 0, 8, True)])
+    mech.bodies["arm"].shape = {"op": "union", "of": [body, lump]}
+    joint, draft = sizes(mech)
+    assert joint["length"] == "8 mm"
+    for key in ("d", "length", "clearance", "support"):
+        assert note(draft, f"joint.pivot.{key}") == "guess", key
+    why = next(n["why"] for n in draft.notes if n["path"] == "joint.pivot.length")
+    assert "shape of arm could not be checked" in why
+
+
 # The three example designs, against the load cases written for them by hand.
 
 

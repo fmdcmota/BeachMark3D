@@ -8,7 +8,7 @@ Build it, as a new project. Make it a small Python library with a visual app and
 
 What makes it different is the interaction: friction at one joint raises the load at the next, and the ranking covers every joint, not one part.
 
-**The biggest reason it might fail:** the answer is only as good as the sizes, loads and wear rates people type in. If filling in the load case takes longer than printing the part and trying it, nobody will use it. So the tool measures what it can from the shapes of the parts and asks only for the rest. In the sample that settles 24 answers, guesses 13 more, and leaves four to the user: speed, motor torque, load and wanted life. Wear rates are still the weak point, because no drawing holds them.
+**The biggest reason it might fail:** the answer is only as good as the sizes, loads and wear rates people type in. If filling in the load case takes longer than printing the part and trying it, nobody will use it. So the tool measures what it can from the shapes of the parts and asks only for the rest. In the sample that settles 25 answers, guesses 12 more, and leaves four to the user: speed, motor torque, load and wanted life. Wear rates are still the weak point, because no drawing holds them.
 
 ## What changed from the starting position
 
