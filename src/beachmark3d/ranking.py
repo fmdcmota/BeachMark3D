@@ -101,7 +101,7 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
                 verdict += f" {failing[0].upper()}{failing[1:]}."
     else:
         with_values = "with nominal values only" if n == 1 else f"in {_percent(survive)} of samples"
-        verdict = f"Nothing assessed is likely to fail within the wanted {_length(wanted)}"
+        verdict = f"No failure is likely within the wanted {_length(wanted)}"
         verdict += f" (survives {with_values})"
         if share:
             verdict += (

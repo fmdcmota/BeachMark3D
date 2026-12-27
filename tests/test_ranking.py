@@ -168,7 +168,7 @@ def test_infinite_life_and_all_survive():
     assert a.life == (1e9, 1e9, np.inf)
     assert result.standings[1].reserve == (np.inf, np.inf, np.inf)
     assert result.survive_share == 1 and a.fail_share == 0 and a.lead_share == 1
-    assert "Nothing assessed is likely to fail" in result.verdict
+    assert "No failure is likely within" in result.verdict
     assert "1.3 times" in result.verdict and "could not be assessed" not in result.verdict
 
 
