@@ -24,6 +24,8 @@ CHORD = 0.02  # mm, largest gap between a curve and the straight pieces drawn fo
 MAX_TURN = 96  # straight pieces in a full turn
 MOST_CIRCLES = 5000
 MOST_COPIES = 2000  # solids that one copy or combination of steps may unroll to
+MOST_OUTLINES = 20000  # outlines that a whole solid may unroll to
+MOST_POINTS = 500_000  # polygon corners that an outline or a solid may unroll to
 OVERSHOOT = 0.002  # mm a cut starts outside the face, so that no skin is left
 # Tapping drill for each coarse metric thread.
 PILOT = {
@@ -465,17 +467,52 @@ def _gear(teeth: int, module: float, pressure: float, backlash: float, turn: flo
 # ------------------------------------------------------------------------------- regions
 
 
-def _copies(region: dict) -> int:
-    """How many outlines a region unrolls to."""
-    if "points" in region or region["op"] == "circle":
-        return 1
-    if region["op"] in ("union", "cut", "intersect"):
-        return sum(_copies(r) for r in region["of"])
-    return len(region.get("places", [0])) * _copies(region["of"])
+def _unrolled(node: dict, leaf, seen: dict) -> int:
+    """The sum of `leaf` over an outline or a solid with every copy written out.
+
+    One piece may be used in many places, so each is added up once and remembered.
+    """
+    key = id(node)
+    if key not in seen:
+        of = node.get("of")
+        if "region" in node:
+            seen[key] = _unrolled(node["region"], leaf, seen)
+        elif isinstance(of, list):
+            seen[key] = sum(_unrolled(n, leaf, seen) for n in of)
+        elif of:
+            times = len(node.get("places") or node.get("frames") or [None])
+            seen[key] = times * _unrolled(of, leaf, seen)
+        else:
+            seen[key] = leaf(node)
+    return seen[key]
+
+
+def _copies(node: dict) -> int:
+    """How many outlines an outline or a solid unrolls to."""
+    return _unrolled(node, lambda _: 1, {})
+
+
+def _too_large(nodes: list, outlines: int, times: int = 1) -> bool:
+    """Whether `times` copies of all the nodes together are more than is drawn."""
+    if times * sum(map(_copies, nodes)) > outlines:
+        return True
+    seen: dict = {}
+    return times * sum(_unrolled(n, _corner_count, seen) for n in nodes) > MOST_POINTS
+
+
+def _corner_count(leaf: dict) -> int:
+    return len(leaf.get("points", ()))
+
+
+def _combined(op: str, of: list) -> dict:
+    """One outline made of several, unless that is more than is drawn."""
+    if _too_large(of, MOST_CIRCLES):
+        raise ValueError("there are too many copies in one outline")
+    return {"op": op, "of": of}
 
 
 def _repeated(of: dict, places: list) -> dict:
-    if len(places) * _copies(of) > MOST_CIRCLES:
+    if _too_large([of], MOST_CIRCLES, len(places)):
         raise ValueError("there are too many copies in one outline")
     return {"op": "repeat", "of": of, "places": places}
 
@@ -791,13 +828,18 @@ def _corners(box: np.ndarray) -> np.ndarray:
     return np.array([[x, y, z] for x in box[:, 0] for y in box[:, 1] for z in box[:, 2]])
 
 
-def _size(node: dict) -> int:
+def _size(node: dict, seen: dict | None = None) -> int:
     """How many solids a tree unrolls to."""
-    if node["op"] in ("union", "cut", "intersect"):
-        return sum(_size(n) for n in node["of"])
-    if "of" in node:
-        return len(node.get("frames", [None])) * _size(node["of"])
-    return 1
+    seen = {} if seen is None else seen
+    key = id(node)
+    if key not in seen:
+        if node["op"] in ("union", "cut", "intersect"):
+            seen[key] = sum(_size(n, seen) for n in node["of"])
+        elif "of" in node:
+            seen[key] = len(node.get("frames", [None])) * _size(node["of"], seen)
+        else:
+            seen[key] = 1
+    return seen[key]
 
 
 def _union(nodes: list) -> dict:
@@ -1140,6 +1182,8 @@ class _Reader:
             seeds = [self.pair(p) for p in self.value(args[0], scope)]
             axis = options["across"][1]
             signs = {"x": [(1, -1)], "y": [(-1, 1)], "both": [(-1, 1), (1, -1), (-1, -1)]}[axis]
+            if len(seeds) * (len(signs) + 1) > 2000:
+                raise ValueError("the mirrored list has too many places")
             points = seeds + [p * s for s in signs for p in seeds]
         return [[q(p[0]), q(p[1])] for p in points]
 
@@ -1225,7 +1269,7 @@ class _Reader:
                 return a if node[1] == "-" or b is None else b
             op = {"+": "union", "-": "cut", "*": "intersect", "&": "intersect"}[node[1]]
             of = a["of"] + [b] if a["op"] == op and op != "intersect" else [a, b]
-            return {"op": op, "of": of}
+            return _combined(op, of)
         if node[0] != "call" or node[1][0] != "name":
             raise ValueError("this outline is not supported")
         _, (_, name), args, options = node
@@ -1499,7 +1543,13 @@ class _Reader:
         if material:
             self.shape.complete = False
 
+    def room(self, node: dict) -> None:
+        """Refuse what would take the solid past the most that is drawn, before the work."""
+        if _too_large([n for n in (self.body, node) if n], MOST_OUTLINES):
+            raise ValueError("there are too many copies")
+
     def apply(self, action: str, node: dict) -> None:
+        self.room(node)
         box = _box3(node)
         if action == "add":
             self.added.append(box)
@@ -1562,6 +1612,7 @@ class _Reader:
         sketch = self.sketches[args[0][1]]
         if sketch.region is None:
             raise Unsupported(sketch.why or "the outline could not be read")
+        self.room(sketch.region)
         return sketch
 
     def span(self, frame: Frame3) -> tuple[float, float]:
@@ -1986,7 +2037,18 @@ class _Reader:
             if chosen and (transforms or mirror):
                 groups.append((action, chosen, _union([node for f in chosen for node in f.nodes])))
         times = 2 if mirror else len(transforms) + (word != "move")
-        if sum(_size(seed) for _, _, seed in groups) * times > MOST_COPIES:
+        seeds = [seed for _, _, seed in groups]
+        surfaces = sum(len(f.cylinders) for _, chosen, _ in groups for f in chosen)
+        if (
+            sum(map(_size, seeds)) * times > MOST_COPIES
+            or _too_large([*seeds, *([self.body] if self.body else [])], MOST_OUTLINES)
+            or _too_large(seeds, MOST_OUTLINES, times)
+        ):
+            raise ValueError("there are too many copies")
+        if surfaces * times > MOST_CIRCLES:
+            raise ValueError("there are too many round surfaces")
+        # With nothing to move, the copies are the steps themselves, named as often as written.
+        if not groups and sum(len(self.features[n].nodes) for n in names) > MOST_COPIES:
             raise ValueError("there are too many copies")
         nodes, cylinders = [], []
         record = Feature("add", [], [])
@@ -2019,7 +2081,7 @@ class _Reader:
         if a is None or b is None:
             raise Unsupported("it combines a step that could not be drawn")
         first, second = _union(a.nodes), _union(b.nodes)
-        if _size(first) + _size(second) > MOST_COPIES:
+        if _size(first) + _size(second) > MOST_COPIES or _too_large([first, second], MOST_OUTLINES):
             raise ValueError("there are too many copies")
         op = {"union": "union", "difference": "cut", "intersection": "intersect"}[word]
         node = {"op": op, "of": [first, second], "id": name, "line": line}
@@ -2272,7 +2334,7 @@ class _Reader:
                 pos = parser.pos
             loose = [r for n, r in names.items() if n not in used]
             if loose:
-                sketch.region = loose[0] if len(loose) == 1 else {"op": "union", "of": loose}
+                sketch.region = loose[0] if len(loose) == 1 else _combined("union", loose)
                 _box2(sketch.region)
             else:
                 sketch.why = sketch.lost or "the outline is empty"

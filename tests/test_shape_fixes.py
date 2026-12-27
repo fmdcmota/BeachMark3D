@@ -358,3 +358,57 @@ def test_down_on_a_cut_with_a_depth_is_reported(tmp_path, depth, gaps):
     )
     assert len(made.gaps) == gaps
     checks(made, [(0, 0, 5.9)], [(0, 0, 6.1)])
+
+
+# ---- outlines and steps that double
+
+SQUARE = "rect(1, 1)"
+
+
+@pytest.mark.parametrize(
+    "outline",
+    [
+        "a{p} + a{p}",
+        "a{p} - a{p}",
+        "a{p} & a{p}",
+        "offset(a{p} + a{p}, 0.01)",
+        "mirror(a{p}, across: x) + a{p}",
+        "move(a{p}, by: [1, 0]) + turn(a{p}, 10)",
+        "repeat(a{p}, at: [[0, 0], [1, 0]])",
+        "spin(a{p}, count: 3)",
+    ],
+)
+@pytest.mark.parametrize("first", [SQUARE, "gear(60, module: 1)"])
+def test_doubling_outlines_stop_at_a_limit(tmp_path, outline, first):
+    lines = [f"a{i} = " + outline.format(p=i - 1) for i in range(1, 30)]
+    body = "sketch s on xy {{ a0 = {}\n{} }}\np = extrude(s, 1)".format(first, "\n".join(lines))
+    made = shape(tmp_path, body)
+    assert not made.complete and "too many copies" in made.gaps[0].effect
+
+
+def doubled(times):
+    return "\n".join(f"a{i + 1} = a{i} + a{i}" for i in range(times))
+
+
+def test_loose_outlines_count_together(tmp_path):
+    loose = "\n".join(f"b{i} = move(a11, by: [{i}, 0])" for i in range(10))
+    body = f"sketch s on xy {{ a0 = circle(d: 1)\n{doubled(11)}\n{loose} }}\np = extrude(s, 1)"
+    made = shape(tmp_path, body)
+    assert not made.complete and "too many copies" in made.gaps[0].effect
+
+
+def test_many_solids_from_a_large_outline_stop_at_a_limit(tmp_path):
+    steps = "\n".join(f"p{i} = extrude(s, 1)" for i in range(30))
+    made = shape(tmp_path, f"sketch s on xy {{ a0 = {SQUARE}\n{doubled(12)} }}\n{steps}")
+    # 4096 squares each: four solids fit under 20 000.
+    assert [g.effect for g in made.gaps].count(
+        "left out of the drawing: there are too many copies"
+    ) == 26
+
+
+def test_copies_that_move_nothing_stop_at_a_limit(tmp_path):
+    chain = "".join(
+        f"h{i} = repeat(h{i - 1} + h{i - 1}, count: 1, by: [1, 0, 0])\n" for i in range(1, 30)
+    )
+    made = shape(tmp_path, BOSS + "h0 = hole(body.top, at: [12, 0], d: 1)\n" + chain)
+    assert not made.complete and "too many copies" in made.gaps[0].effect
