@@ -815,3 +815,26 @@ def test_a_ring_gear_on_a_fixed_joint_that_only_the_meshes_name():
     assert not any("left out" in note for note in motion.notes)
     shown, _ = scene.kinematics(mech)  # the preview goes by the same rule
     assert np.abs(shown.spin["out"]) == pytest.approx(1.0, rel=1e-9)
+
+
+def test_a_flat_linkage_in_layers_is_said_with_the_share_of_tilting():
+    # The second crank's pivot and pin sit 10 mm up its axis, so it pushes out of the plane.
+    mech = linkage()
+    mech.interfaces = {n: pin(n, 0.008) for n in ("main", "pin_a", "rock", "pin_b")}
+    assert not any("flat linkage" in n for n in solve(mech, Sampler(0), Library()).notes)
+    up = np.array([0, 0, 0.01])
+    rock, closing = mech.joints["rock"], mech.joints["pin_b"]
+    rock.frame_parent = Frame(rock.frame_parent.origin + up, rock.frame_parent.rot)
+    closing.frame_child = Frame(closing.frame_child.origin + up, closing.frame_child.rot)
+    closing.frame_parent = Frame(closing.frame_parent.origin + up, closing.frame_parent.rot)
+    rock.frame_child = Frame(rock.frame_child.origin + up, rock.frame_child.rot)
+    motion = solve(mech, Sampler(0), Library())
+    (said,) = [n for n in motion.notes if "flat linkage" in n]
+    assert "up to 10 mm apart" in said
+    # F_eq is twice the larger end force on a 10 mm bush, F/2 + M/L.
+    name = said.split("take at ")[1].split(".")[0]
+    w = motion.reaction[name][0]
+    ends = [w[:, :2] / 2 + s * w[:, [4, 3]] * [1, -1] / 0.01 for s in (1, -1)]
+    tilted = 2 * max(np.linalg.norm(e, axis=1).max() for e in ends)
+    share = 1 - np.linalg.norm(w[:, :2], axis=1).max() / tilted
+    assert f"make up {share:.0%}" in said and share > 0.05

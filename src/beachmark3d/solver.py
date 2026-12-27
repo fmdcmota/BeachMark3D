@@ -108,7 +108,8 @@ def solve(
     motion = _solve(mech, sampler, library, path)
     _past_limits(motion, path, mech)
     _at_dead_points(motion, path, mech)
-    if compare:
+    if compare:  # a trial of another size needs none of what follows
+        _out_of_plane(motion, path.link)
         path.shifted = path.shifted or trace(mech, steps, SHIFT)
         # The schedules are read as before: their peaks are on the steps already.
         path.shifted.cycle["fraction"] = path.cycle["fraction"]
@@ -191,6 +192,40 @@ def _past_limits(motion: Motion, path: Path, mech: Mechanism) -> None:
             f"{motion.time[t] / motion.period:.0%} into the cycle ({driven.name} at "
             f"{_at_position(driven, cycle['q'][t])}), but the design allows {_allowed(joint)}. "
             "The stop is not in the loads: change the drive, the linkage or the limit"
+        )
+
+
+def _out_of_plane(motion: Motion, link: Linkage) -> None:
+    """Say when the joints of a flat linkage are not in one plane, and what that costs.
+
+    Loads then tilt the pins, which changes the answer a great deal.
+    """
+    if not any(j.closure for j in link.joints):
+        return
+    frames = [link._frames(link.start, i) for i in range(len(link.joints))]
+    turning = [i for i, j in enumerate(link.joints) if j.kind == "revolute"]
+    if len(turning) < 4:
+        return
+    axis = frames[turning[0]][0][:, 2]
+    if any(abs(axis @ frames[i][0][:, 2]) < 0.999 for i in turning):
+        return
+    levels = [axis @ frames[i][3] for i in turning]
+    apart = max(levels) - min(levels)
+    share, at = 0.0, None
+    for i in turning:
+        name = link.joints[i].name
+        wrench = motion.reaction[name][0]
+        ends = end_forces(wrench[:, None], _length(link, i))
+        tilted = 2 * max(np.linalg.norm(end, axis=-1).max() for end in ends)
+        across = np.linalg.norm(wrench[:, :2], axis=1).max()
+        if tilted > 0 and 1 - across / tilted > share:
+            share, at = 1 - across / tilted, name
+    if apart > 5e-4 and share > 0.05:
+        motion.notes.append(
+            f"the joints of this flat linkage are up to {apart * 1000:.3g} mm apart along their "
+            f"axes, so the pins carry tilting moments: they make up {share:.0%} of the load that "
+            f"the checks take at {at}. For a flat linkage, put the joint frames in one plane and "
+            "give how far each pin overhangs as `gap` under [joint.NAME]"
         )
 
 
