@@ -1,25 +1,24 @@
-// The model tree: parts, joints, the sizes of the selected part and what was not read.
-import { morph, reveal, svg } from "./dom.js";
-import { esc, fmt, nice, times, unit as printed } from "./text.js";
-import { stateClass } from "./theme.js";
+// The model tree: parts, joints, what is known about the selected one and what was not read.
+import { fillRange } from "./controls.js";
+import { morph, reveal } from "./dom.js";
+import { icon } from "./icons.js";
+import { makeMaterial } from "./material.js";
+import { joinPath } from "./setup.js";
+import { cap, esc, fmt, nice, prose, quantity, times, unit as printed } from "./text.js";
+import { rampCss, risk, stateClass } from "./theme.js";
 
-const ICONS = {
-  revolute: ['<path d="M15.5 10a5.5 5.5 0 1 1-2-4.200M13.500 2.500v3.500h3.500"/>', "Turns"],
-  prismatic: ['<path d="M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3"/>', "Slides"],
-  cylindrical: ['<path d="M3 13h14M6 11l-3 2 3 2M14 11l3 2-3 2M14 6.500a5 3 0 1 1-2-2"/>',
-    "Turns and slides"],
-  pin_slot: ['<rect x="2" y="6.500" width="16" height="7" rx="3.500"/><circle cx="7" cy="10" r="1.800"/>',
-    "Turns and slides"],
-  ball: ['<circle cx="10" cy="8" r="4.500"/><path d="M10 12.500V17M6 17h8"/>', "Ball"],
-  fixed: ['<path d="M5 4v12M5 10h11M5 15l-2 2M5 11l-2 2M5 7L3 9"/>', "Fixed"],
-  gear: ['<circle cx="10" cy="10" r="4.500"/><circle cx="10" cy="10" r="1.500"/>' +
-    '<path d="M10 2.500v3M10 14.500v3M2.500 10h3M14.500 10h3M4.700 4.700l2.100 2.100M13.200 13.200l2.100 2.100M15.300 4.700l-2.100 2.100M6.800 13.200l-2.100 2.100"/>',
-    "Gears"],
-  rides: ['<circle cx="9" cy="12" r="5"/><circle cx="14" cy="5" r="2.500"/>', "Rides on"],
+const KINDS = {
+  revolute: ["turn", "Turns"],
+  prismatic: ["slide", "Slides"],
+  cylindrical: ["turn-slide", "Turns and slides"],
+  pin_slot: ["turn-slide", "Turns and slides"],
+  ball: ["joint", "Turns every way"],
+  fixed: ["fixed", "Fixed"],
+  gear: ["gear", "Gear pair"],
+  rides: ["turn-slide", "Rides on"],
 };
-const EYE = '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2.200"/>';
-const EYE_OFF = '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><path d="M3 17L17 3"/>';
-const FOLD = '<path d="M8 6l4 4-4 4"/>';
+const MANY = 12; // rows before there is a filter
+const PAIRS = 6; // overlaps written out
 
 /**
  * The lowest reserve of each joint and part. A reserve without limit is Infinity.
@@ -50,22 +49,39 @@ export function worstReserves(result) {
   return out;
 }
 
+/** The lowest reserve of each part, counting every joint that it is one side of. */
+export function partReserves(joints, worst) {
+  const out = new Map(worst.body);
+  for (const joint of joints) {
+    const r = worst.joint.get(joint.name);
+    if (r === undefined) continue;
+    for (const part of [joint.parent, joint.child]) {
+      if (part !== "world" && !(out.get(part) <= r)) out.set(part, r);
+    }
+  }
+  return out;
+}
+
 /**
- * The "Reserve" cell of a row. Results that are out of date lose their state colours.
+ * The reserve of a row: the number with its place on the heat scale, then a mark where not
+ * everything could be checked. Results that are out of date lose their state colours.
  * `reserves` and `gaps` are maps by name, as from worstReserves.
  */
 export function reserveCell(name, reserves, gaps, stale = false) {
   const r = reserves.get(name);
   const why = (gaps.get(name) ?? []).join(". ");
   if (r === undefined) {
-    return `<span class="tree-res" title="${esc(why || "Nothing here could be checked")}">
-      <span class="unknown">not assessed</span></span>`;
+    return `<span class="tree-res" data-tip="${esc(why || "Nothing here could be checked")}">
+      <span class="unknown">not assessed</span></span><span></span>`;
   }
+  const text = r === Infinity ? "no limit" : times(r);
+  const dot = stale ? '<i class="tree-dot old"></i>'
+    : `<i class="tree-dot" style="background:${rampCss(risk(r))}"></i>`;
+  const tip = esc(`Partly assessed. ${why}`);
   const partly = gaps.has(name)
-    ? ' <span class="unknown small">partly</span>' : "";
-  const title = partly ? `Some things could not be assessed. ${why}` : "";
-  return `<span class="tree-res num" title="${esc(title)}">
-    <span class="${stale ? "quiet" : stateClass(r)}">${times(r)}</span>${partly}</span>`;
+    ? `<span class="tree-partly" role="img" aria-label="${tip}" data-tip="${tip}">?</span>`
+    : "<span></span>";
+  return `<span class="tree-res num"><span class="${stale ? "quiet" : stateClass(r)}">${text}</span>${dot}</span>${partly}`;
 }
 
 /** A slider step near a two hundredth of the range: 1, 2 or 5 times a power of ten. */
@@ -85,12 +101,25 @@ export function meshReserve(mesh, worst) {
   return new Map(found.length ? [[mesh.name, Math.min(...found)]] : []);
 }
 
+/** The row that stands for a ref: a failure is shown on the part or joint where it happens. */
+export function rowRef(ref, places) {
+  if (ref?.kind !== "mode") return ref ?? null;
+  const place = places?.[ref.name];
+  if (!place) return null;
+  if (place.kind === "body") return { kind: "body", name: place.body };
+  return { kind: place.kind === "mesh" ? "mesh" : "joint", name: place.name };
+}
+
 const isGround = (joint) => joint.parent === "world" && joint.name.endsWith(".ground");
+const partName = (name) => (name === "world" ? "ground" : nice(name));
+const dashed = (words) => `<span class="unknown">${words}</span>`;
 
 export function mount(root, app) {
   const hidden = new Set();
   const designed = new Map(); // "part size" -> its value before any change made here
-  const open = { joints: true, gaps: false };
+  const colours = new Map(); // part -> the colour it has in the model
+  const open = { parts: true, joints: true, notes: false };
+  let filter = "";
   let own = false;
   root.classList.add("tree");
 
@@ -102,95 +131,189 @@ export function mount(root, app) {
     app.state.selected?.kind === kind && app.state.selected.name === name;
 
   function note() {
-    for (const body of design()?.bodies ?? []) {
+    colours.clear();
+    (design()?.bodies ?? []).forEach((body, i) => {
+      colours.set(body.name, `#${makeMaterial(body, i).userData.color.getHexString()}`);
       for (const p of body.params ?? []) {
         const key = `${body.name} ${p.name}`;
         if (!designed.has(key) && !changes(body.name).has(p.name)) designed.set(key, p.value);
       }
-    }
+    });
   }
+
+  /** What has been changed of a part's sizes, with the values as drawn. */
+  const changed = (body) => (body.params ?? []).filter((p) => changes(body.name).has(p.name));
 
   function size(body, p) {
     const typed = changes(body.name).get(p.name);
     const before = designed.get(`${body.name} ${p.name}`) ?? p.value;
-    const value = typed === undefined ? before : parseFloat(typed);
-    const ranged = p.low != null && p.high != null;
+    const number = parseFloat(typed);
+    const value = typed === undefined ? before : Number.isNaN(number) ? typed : number;
     const id = `tree-${body.name}.${p.name}`;
-    const title = p.label || nice(p.name);
+    const no = app.state.refused;
+    const refused = no?.part === body.name && no.param === p.name ? no : null;
+    const title = p.label || cap(nice(p.name));
     const data = `data-param="${esc(p.name)}" data-body="${esc(body.name)}" data-unit="${esc(p.unit)}"`;
-    const slider = ranged
-      ? `<input type="range" data-key="slide" ${data} aria-label="${esc(title)}" min="${p.low}" max="${p.high}"
+    const back = esc(quantity(before, p.unit));
+    const slider = p.low != null && p.high != null
+      ? `<input type="range" class="range" data-key="slide" ${data} aria-label="${esc(title)}" min="${p.low}" max="${p.high}"
           step="${niceStep(p.low, p.high)}" value="${esc(value)}">`
       : "";
-    const reset = typed === undefined ? "" : `<button type="button" class="link small clip" data-key="reset"
-      data-reset="${esc(p.name)}" data-body="${esc(body.name)}"
-      aria-label="Reset ${esc(title)} to ${esc(fmt(before))} ${esc(printed(p.unit))}">Reset to ${esc(fmt(before))}</button>`;
+    const undo = typed === undefined ? "" : `<button type="button" class="btn square tree-undo" data-key="reset"
+      data-reset="${esc(p.name)}" data-body="${esc(body.name)}" data-tip="Back to ${back}"
+      aria-label="Undo the change of ${esc(title)}, back to ${back}">${icon("undo")}</button>`;
     return `<div class="tree-size" data-key="${esc(id)}">
-      <label for="${esc(id)}" data-key="label" title="${esc(p.name)}">${esc(title)}</label>
-      <input class="input num" type="number" step="any" data-key="number" id="${esc(id)}" ${data} value="${esc(value)}">
-      <span class="quiet small" data-key="unit">${esc(printed(p.unit))}</span>${slider}${reset}</div>`;
+      <label for="${esc(id)}" data-key="label" data-scrub title="${esc(title)}">${esc(title)}</label>
+      <span class="quiet small num" data-key="was">${typed === undefined ? "" : esc(fmt(before))}</span>
+      <span class="field" data-key="field"><input class="num" type="${typeof value === "number" ? "number" : "text"}" step="any"
+        data-key="number" id="${esc(id)}" ${data} value="${esc(value)}">${
+  p.unit ? `<span class="unit">${esc(printed(p.unit))}</span>` : ""}</span>
+      <span class="tree-after" data-key="after">${undo}</span>${slider}${
+  refused ? `<p class="problem small" data-key="refused">${esc(refused.message)}</p>` : ""}</div>`;
+  }
+
+  /** Mass and volume, as far as the file or the drawn solid can say. */
+  function measured(body) {
+    const volume = app.measure(body.name)?.volume_mm3;
+    const whole = body.shape_complete !== false;
+    const mass = body.mass_g ?? (volume && whole && body.density ? (volume * body.density) / 1e6 : null);
+    const facts = [
+      mass != null && `Mass ${fmt(mass)} g`,
+      volume && `Volume ${fmt(volume / 1000)} cm³`,
+    ].filter(Boolean);
+    return facts.length
+      ? `<p class="tree-facts quiet small num" data-key="measured">${facts.join(" · ")}</p>` : "";
+  }
+
+  function sizes(body) {
+    const all = changed(body).length > 1
+      ? `<div class="tree-all" data-key="all"><button type="button" class="link small" data-undo-all="${esc(body.name)}">Undo all</button></div>`
+      : "";
+    return `<div class="tree-detail" role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="detail">
+      ${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${measured(body)}</div>`;
+  }
+
+  const partLink = (name) => (name === "world" ? "ground"
+    : `<button type="button" class="link" data-go="${esc(name)}">${esc(nice(name))}</button>`);
+
+  function facts(list, path, link) {
+    return `<div class="tree-detail" data-key="detail"><dl class="small">${
+      list.filter(Boolean).map(([term, what]) => `<dt>${term}</dt><dd>${what}</dd>`).join("")}</dl>
+      <p><button type="button" class="link small" data-setup="${esc(path)}">${link}</button></p></div>`;
+  }
+
+  function driven(joint) {
+    const drive = app.state.loadcase?.drive ?? {};
+    if (drive.joint === joint.name) {
+      const sweep = drive.sweep && `${drive.sweep.join(" to ")}${drive.stroke_time ? ` in ${drive.stroke_time}` : ""}`;
+      const pace = sweep ?? drive.speed;
+      return `Motor${pace ? `, ${esc(prose(pace))}` : ", speed not given"}`;
+    }
+    return joint.follows ? `Follows ${esc(nice(joint.follows))}` : "The rest of the mechanism";
+  }
+
+  function jointFacts(joint) {
+    const [, words] = KINDS[joint.kind] ?? [null, "Cannot be tested yet"];
+    const moves = joint.kind !== "fixed";
+    const span = joint.limit
+      && `${fmt(joint.limit[0])} to ${quantity(joint.limit[1], joint.kind === "prismatic" ? "mm" : "deg")}`;
+    return facts([
+      ["Kind", words],
+      ["Joins", `${partLink(joint.parent)} and ${partLink(joint.child)}`],
+      moves && ["Travel", span ? esc(span) : "No limit given"],
+      moves && ["Driven by", driven(joint)],
+    ], joinPath(["joint", joint.name]), "Show in the setup");
+  }
+
+  function meshFacts(mesh) {
+    const teeth = [mesh.part_a, mesh.part_b]
+      .map((name) => design().bodies.find((b) => b.name === name)?.gear?.teeth);
+    const pair = Object.entries(app.state.loadcase?.gear ?? {})
+      .find(([, t]) => t.joint_a === mesh.joint_a && t.joint_b === mesh.joint_b);
+    return facts([
+      ["Kind", mesh.internal ? "Gear pair, one inside the other" : "Gear pair"],
+      ["Joins", `${partLink(mesh.part_a)} and ${partLink(mesh.part_b)}`],
+      teeth.every(Boolean) && ["Teeth", `${fmt(teeth[0])} and ${fmt(teeth[1])}`],
+    ], pair ? joinPath(["gear", pair[0]]) : "gear", "Show in the setup");
   }
 
   /** One row. `second` is the material of a part or what a joint joins. */
-  function row({ kind, name, mark, shown, title = shown, second, cell, eye = "<span></span>" }) {
-    const selected = current(kind, name);
-    return `<div class="tree-row ${selected ? "selected" : ""}" data-key="${esc(`${kind} ${name}`)}"
+  function row({ kind, name, mark, shown, second, cell, eye = "<span></span>", cls = "" }) {
+    const ref = rowRef(app.state.selected, app.state.result?.places);
+    const marked = ref?.kind === kind && ref.name === name;
+    return `<div class="tree-row ${marked ? "selected" : ""} ${cls}" data-key="row"
       data-kind="${kind}" data-name="${esc(name)}">
-      <button type="button" class="tree-main" aria-current="${selected}">${mark}
-        <span class="clip" title="${esc(title)}">${esc(shown)}</span>
-        <span class="clip quiet" title="${esc(second)}">${esc(second)}</span>${cell}</button>${eye}</div>`;
+      <button type="button" class="tree-main" aria-current="${marked}">${mark}
+        <span class="clip tree-name" title="${esc(shown)}">${esc(shown)}</span>
+        <span class="clip quiet small" title="${esc(second)}">${esc(second)}</span>${cell}</button>${eye}</div>`;
   }
 
-  function partRow(body, worst) {
+  function partRow(body, worst, reserves) {
     const off = hidden.has(body.name);
-    const short = (body.shape_gaps ?? []).map((g) => g.what).join(", ");
-    const colour = body.color ? `style="background:${esc(body.color)}"` : "";
-    const eye = `<button type="button" class="tree-eye ${off ? "off" : ""}" data-eye="${esc(body.name)}"
-      aria-pressed="${off}" aria-label="Hide ${esc(nice(body.name))}"
-      title="${off ? "Show" : "Hide"}">${svg(off ? EYE_OFF : EYE)}</button>`;
+    const label = `${off ? "Show" : "Hide"} ${nice(body.name)}`;
     const head = row({
       kind: "body",
       name: body.name,
-      mark: `<span class="tree-mark"><i class="tree-swatch" ${colour}></i></span>`,
+      mark: `<span class="tree-mark part" style="--part:${colours.get(body.name)}">${icon("part")}</span>`,
       shown: nice(body.name),
-      title: nice(body.name) + (short ? `. Shape incomplete: ${short}` : ""),
       second: nice(body.material ?? "no material"),
-      cell: worst ? reserveCell(body.name, worst.body, worst.gaps, app.state.stale) : "",
-      eye,
+      cell: worst ? reserveCell(body.name, reserves, worst.gaps, app.state.stale) : "",
+      cls: off ? "off" : "",
+      eye: `<button type="button" class="tree-eye" data-eye="${esc(body.name)}" aria-pressed="${off}"
+        aria-label="${esc(label)}" data-tip="${off ? "Show" : "Hide"}">${icon(off ? "eye-off" : "eye")}</button>`,
     });
-    const sizes = current("body", body.name) && body.params?.length
-      ? `<div role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="sizes">
-          ${body.params.map((p) => size(body, p)).join("")}</div>`
-      : "";
-    return `<div data-key="part ${esc(body.name)}">${head}${sizes}</div>`;
+    return `<div data-key="${esc(`body ${body.name}`)}">${head}${current("body", body.name) ? sizes(body) : ""}</div>`;
   }
 
-  function jointRow(kind, item, between, worst, ref = "joint") {
-    const [icon, words] = ICONS[kind] ?? [ICONS.fixed[0], "Cannot be tested yet"];
-    const reserves = worst && (ref === "mesh" ? meshReserve(item, worst) : worst.joint);
-    return row({
+  function jointRow(ref, item, second, worst) {
+    const mesh = ref === "mesh";
+    const kind = mesh ? "gear" : item.kind;
+    const [picture, words] = KINDS[kind] ?? ["joint", "Cannot be tested yet"];
+    const motor = !mesh && app.state.loadcase?.drive?.joint === item.name;
+    const say = motor ? `${words}, driven by the motor` : words;
+    const reserves = worst && (mesh ? meshReserve(item, worst) : worst.joint);
+    const head = row({
       kind: ref,
       name: item.name,
-      mark: `<span class="tree-mark quiet" role="img" aria-label="${words}" title="${words}">${svg(icon)}</span>`,
-      shown: ref === "joint" && isGround(item) ? "Ground" : nice(item.name),
-      second: between,
+      mark: `<span class="tree-mark" role="img" aria-label="${say}" data-tip="${say}">${icon(motor ? "motor" : picture)}</span>`,
+      shown: !mesh && isGround(item) ? "Ground" : nice(item.name),
+      second,
       cell: worst ? reserveCell(item.name, reserves, worst.gaps, app.state.stale) : "",
     });
+    const detail = !current(ref, item.name) ? "" : mesh ? meshFacts(item) : jointFacts(item);
+    return `<div data-key="${esc(`${ref} ${item.name}`)}">${head}${detail}</div>`;
   }
 
-  function unread() {
-    const list = [
-      ...(design().gaps ?? []).map((g) => [g.where, g.reason, g.effect]),
-      ...(design().bodies ?? []).flatMap((b) =>
-        (b.shape_gaps ?? []).map((g) => [b.name, g.what, g.effect])),
-    ];
-    if (!list.length) return "";
-    const count = list.length === 1 ? "1 thing in the files was" : `${list.length} things in the files were`;
-    return `<details class="tree-unread" data-key="unread" ${open.gaps ? "open" : ""}>
-      <summary>${svg(FOLD)}${count} not read</summary>
-      <ul>${list.map(([where, reason, effect]) =>
-        `<li><b>${esc(nice(where))}</b>: ${esc(reason)}${effect ? `<span class="quiet">So ${esc(effect)}</span>` : ""}</li>`).join("")}</ul>
-      </details>`;
+  function notes() {
+    const { bodies = [], gaps = [] } = design();
+    const simple = bodies.flatMap((b) => (b.shape_gaps ?? []).map((g) => [b.name, g.what, g.effect]));
+    const overlaps = app.state.overlaps ?? [];
+    const groups = [
+      [overlaps.length, overlaps.length === 1 ? "1 overlap" : `${overlaps.length} overlaps`,
+        "Run into each other (the test does not look at this)",
+        [...overlaps.slice(0, PAIRS).map(({ a, b }) => `<li>${partLink(a)} and ${partLink(b)}</li>`),
+          ...(overlaps.length > PAIRS ? [`<li class="quiet">and ${overlaps.length - PAIRS} more</li>`] : [])]],
+      [gaps.length, `${gaps.length} not read`, "Not read from the files",
+        gaps.map((g) => item(g.where, g.reason, g.effect))],
+      [simple.length, `${simple.length} drawn simply`, "Drawn in a simpler way",
+        simple.map((g) => item(...g))],
+    ].filter(([count]) => count);
+    if (!groups.length) return "";
+    return `<details class="tree-notes" data-key="notes" ${open.notes ? "open" : ""}>
+      <summary>${icon(gaps.length || overlaps.length ? "warning" : "info")}<span class="clip">${
+  cap(groups.map((g) => g[1]).join(", "))}</span></summary>
+      <div class="small">${groups.map(([, , title, list]) =>
+    `<p class="quiet">${title}</p><ul>${list.join("")}</ul>`).join("")}</div></details>`;
+  }
+
+  const item = (where, what, effect) =>
+    `<li><b>${esc(nice(where))}</b>: ${esc(what)}${effect ? `<span class="quiet">${esc(cap(effect))}</span>` : ""}</li>`;
+
+  function branch(key, title, end, rows) {
+    return `<button type="button" class="tree-branch" data-key="${key}-head" data-branch="${key}"
+      aria-expanded="${open[key]}">${icon("chevron")}<span class="grow">${title}</span>${end}</button>
+      <div class="tree-rows" role="group" aria-label="${title}" data-key="${key}" ${open[key] ? "" : "hidden"}>
+        ${rows}</div>`;
   }
 
   function render() {
@@ -200,35 +323,50 @@ export function mount(root, app) {
     }
     const { bodies = [], joints = [], meshes = [] } = design();
     const worst = app.state.result?.report ? worstReserves(app.state.result) : null;
-    const column = worst
-      ? `<span class="small quiet" title="How many times larger the load could be before it fails">Reserve${
-        app.state.stale ? " (out of date)" : ""}</span>`
-      : "";
+    const reserves = worst && partReserves(joints, worst);
+    const between = (j) => [j.parent, j.child]
+      .filter((part) => part && !(isGround(j) && part === "world")).map(partName).join(", ");
+    const teeth = (m) => [m.part_a, m.part_b].filter(Boolean).map(nice).join(", ");
+    const many = bodies.length + joints.length + meshes.length > MANY;
+    const needle = many ? filter.trim().toLowerCase() : "";
+    const found = (...words) => !needle || nice(words.join(" ")).toLowerCase().includes(needle);
+    const partRows = bodies.filter((b) => found(b.name, b.material ?? ""))
+      .map((b) => partRow(b, worst, reserves));
+    const jointRows = [
+      ...joints.filter((j) => found(j.name, between(j))).map((j) => jointRow("joint", j, between(j), worst)),
+      ...meshes.filter((m) => found(m.name, teeth(m))).map((m) => jointRow("mesh", m, teeth(m), worst)),
+    ];
+    const head = worst
+      ? `<span class="tree-col tiny quiet" data-tip="How many times larger the load could be before it fails">Reserve${
+        app.state.stale ? ", out of date" : ""}</span>` : "";
+    const search = many
+      ? `<div class="tree-find" data-key="find"><span class="field">${icon("search")}
+          <input type="text" data-key="filter" data-filter aria-label="Filter parts and joints" placeholder="Filter"
+          value="${esc(filter)}"></span></div>` : "";
+    const off = bodies.some((b) => hidden.has(b.name));
+    const all = off ? "Show all parts" : "Hide all parts";
+    morph(root, `<div class="pane-head" data-key="head"><h2>Parts</h2>
+        <span class="quiet num grow">${bodies.length}</span>
+        <button type="button" class="btn square" data-all aria-label="${all}" data-tip="${all}">${icon(off ? "eye-off" : "eye")}</button></div>
+      ${search}
+      <div class="scroll" data-key="scroll">
+        ${partRows.length ? branch("parts", "Parts", head, partRows.join("")) : ""}
+        ${jointRows.length ? branch("joints", "Joints", "", jointRows.join("")) : ""}
+        ${needle && !partRows.length && !jointRows.length
+    ? '<p class="tree-empty quiet" data-key="none">Nothing matches</p>' : ""}
+        ${notes()}</div>`);
     // The name column is as wide as the longest name, where there is room.
     const longest = Math.max(5, ...[...bodies, ...meshes, ...joints.filter((j) => !isGround(j))]
-      .map((item) => item.name.length));
-    const between = (j) => [j.parent, j.child]
-      .filter((part) => part && !(isGround(j) && part === "world"))
-      .map((part) => (part === "world" ? "ground" : nice(part)))
-      .join(", ");
-    const jointRows = [
-      ...joints.map((j) => jointRow(j.kind, j, between(j), worst)),
-      ...meshes.map((m) => jointRow("gear", m,
-        [m.part_a, m.part_b].filter(Boolean).map(nice).join(", ") || "gear mesh", worst, "mesh")),
-    ];
-    morph(root, `<div class="pane-head" data-key="head"><h2 class="grow">Parts</h2>${column}</div>
-      <div class="scroll" data-key="scroll" style="--name:${longest}">
-        <div role="group" aria-label="Parts" data-key="parts">${bodies.map((b) => partRow(b, worst)).join("")}</div>
-        ${jointRows.length ? `<button type="button" class="tree-group" data-key="joints-head"
-          aria-expanded="${open.joints}">${svg(FOLD)}Joints</button>
-          <div role="group" aria-label="Joints" data-key="joints" ${open.joints ? "" : "hidden"}>
-            ${jointRows.join("")}</div>` : ""}
-        ${unread()}</div>`);
+      .map((x) => x.name.length));
+    root.style.setProperty("--name", Math.min(longest, 14));
+    root.classList.toggle("long", longest > 14);
+    for (const input of root.querySelectorAll(".range")) fillRange(input);
   }
 
   function mark(ref, cls) {
+    const to = rowRef(ref, app.state.result?.places);
     for (const el of root.querySelectorAll(".tree-row")) {
-      el.classList.toggle(cls, ref?.kind === el.dataset.kind && ref.name === el.dataset.name);
+      el.classList.toggle(cls, to?.kind === el.dataset.kind && to.name === el.dataset.name);
     }
   }
 
@@ -237,44 +375,75 @@ export function mount(root, app) {
     return found ? { kind: found.dataset.kind, name: found.dataset.name } : null;
   };
 
-  /** Scroll the selected row into view, with the sizes under it if they fit. */
+  /** Scroll the selected row into view, with what is under it if that fits. */
   function bringUp() {
     const found = root.querySelector(".tree-row.selected");
     if (!found) return;
-    const whole = found.dataset.kind === "body" ? found.parentElement : found;
+    const whole = found.parentElement;
     reveal(whole.offsetHeight <= found.closest(".scroll").clientHeight ? whole : found);
   }
 
-  function fold(shown) {
-    open.joints = shown;
+  function fold(key, shown) {
+    open[key] = shown;
     render();
+  }
+
+  function show(body, visible) {
+    if (visible) hidden.delete(body);
+    else hidden.add(body);
+  }
+
+  function choose(ref) {
+    own = true;
+    app.select(ref);
+    own = false;
+  }
+
+  /** Put sizes back as drawn, and leave the keyboard on the first of them. */
+  function undo(body, names) {
+    const input = root.querySelector(`[id="${CSS.escape(`tree-${body}.${names[0]}`)}"]`);
+    for (const name of names) app.setParam(body, name, undefined);
+    render();
+    input?.focus(); // the button is gone
   }
 
   root.addEventListener("click", (event) => {
     const el = event.target.closest("button");
     if (!el) return;
-    if (el.dataset.eye) {
-      const body = el.dataset.eye;
-      const visible = hidden.has(body);
-      if (visible) hidden.delete(body);
-      else hidden.add(body);
-      app.emit("visibility", { body, visible });
+    const { eye, reset, undoAll, branch: key, go, setup } = el.dataset;
+    if (eye !== undefined) {
+      const visible = hidden.has(eye);
+      show(eye, visible);
+      app.emit("visibility", { body: eye, visible });
       render();
-    } else if (el.dataset.reset) {
-      const input = el.closest(".tree-size").querySelector('input[type="number"]');
-      app.setParam(el.dataset.body, el.dataset.reset, undefined);
+    } else if (el.hasAttribute("data-all")) {
+      const visible = hidden.size > 0;
+      for (const body of design().bodies) {
+        show(body.name, visible);
+        app.emit("visibility", { body: body.name, visible });
+      }
       render();
-      input.focus(); // the button is gone
-    } else if (el.classList.contains("tree-group")) {
-      fold(!open.joints);
+    } else if (reset !== undefined) {
+      undo(el.dataset.body, [reset]);
+    } else if (undoAll !== undefined) {
+      undo(undoAll, changed(design().bodies.find((b) => b.name === undoAll)).map((p) => p.name));
+    } else if (key) {
+      fold(key, !open[key]);
+    } else if (go !== undefined) {
+      app.select({ kind: "body", name: go });
+    } else if (setup !== undefined) {
+      app.emit("ask", { path: setup });
     } else if (el.classList.contains("tree-main")) {
-      own = true;
-      app.select(refOf(el));
-      own = false;
+      choose(refOf(el));
     }
   });
   root.addEventListener("input", (event) => {
     const el = event.target;
+    if (el.hasAttribute("data-filter")) {
+      filter = el.value;
+      render();
+      return;
+    }
     if (!el.dataset.param || el.value === "") return;
     const { body, param, unit } = el.dataset;
     app.setParam(body, param, `${el.value} ${unit}`.trim());
@@ -289,27 +458,36 @@ export function mount(root, app) {
   root.addEventListener("pointerover", (e) => hover(refOf(e.target)));
   root.addEventListener("pointerleave", () => hover(null));
   root.addEventListener("focusin", (e) => hover(refOf(e.target)));
+  const STOPS = ".tree-main, .tree-branch, summary";
   root.addEventListener("keydown", (event) => {
-    if (!event.target.matches(".tree-main, .tree-group, summary")) return;
-    if (event.target.matches(".tree-group") && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
-      fold(event.key === "ArrowRight");
+    const el = event.target;
+    if (el.hasAttribute("data-filter") && event.key === "Escape") {
+      el.value = filter = "";
+      render();
+    }
+    if (!el.matches(STOPS)) return;
+    if (el.dataset.branch && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+      fold(el.dataset.branch, event.key === "ArrowRight");
       event.preventDefault();
       return;
     }
-    const rows = [...root.querySelectorAll(".tree-main, .tree-group, summary")]
-      .filter((el) => !el.closest("[hidden]"));
-    const at = rows.indexOf(event.target);
+    const rows = [...root.querySelectorAll(STOPS)].filter((r) => !r.closest("[hidden]"));
+    const at = rows.indexOf(el);
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[event.key];
     if (to === undefined) return;
     rows[to]?.focus();
     event.preventDefault();
   });
   root.addEventListener("toggle", (event) => {
-    if (event.target.classList.contains("tree-unread")) open.gaps = event.target.open;
+    if (event.target.classList.contains("tree-notes")) open.notes = event.target.open;
   }, true);
 
   app.on("select", (ref) => {
-    if (ref && ref.kind !== "body") open.joints = true;
+    const to = rowRef(ref, app.state.result?.places);
+    if (to) {
+      open[to.kind === "body" ? "parts" : "joints"] = true;
+      filter = "";
+    }
     render();
     const inside = root.querySelector(".scroll");
     // On a phone the page is what scrolls: a click on a row should not move it.
@@ -318,19 +496,19 @@ export function mount(root, app) {
   app.on("hover", (ref) => mark(ref, "lit"));
   app.on("visibility", ({ body, visible }) => {
     if (visible === !hidden.has(body)) return;
-    if (visible) hidden.delete(body);
-    else hidden.add(body);
+    show(body, visible);
     render();
   });
   app.on("design", ({ fresh } = {}) => {
     if (fresh) {
       hidden.clear(); // the view shows every part of a design just opened
+      filter = "";
       if (!Object.keys(app.state.params ?? {}).length) designed.clear();
     }
     note();
     render();
   });
-  for (const event of ["result", "loadcase"]) app.on(event, render);
+  for (const event of ["result", "loadcase", "solids", "overlaps"]) app.on(event, render);
   note();
   render();
 }

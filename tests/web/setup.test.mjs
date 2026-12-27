@@ -18,7 +18,7 @@ import {
   storedText,
   unitDims,
 } from "../../src/beachmark3d/web/static/setup.js";
-import { meshReserve, niceStep, reserveCell, worstReserves } from "../../src/beachmark3d/web/static/tree.js";
+import { meshReserve, niceStep, partReserves, reserveCell, rowRef, worstReserves } from "../../src/beachmark3d/web/static/tree.js";
 
 test("paths are read and written without changing the original", () => {
   const before = { joint: { pin: { d: "5 mm" } } };
@@ -150,17 +150,41 @@ test("a reserve cell says how near each row is to failing", () => {
     { where: "base", title: "Fatigue", reason: "no <material>" },
   ] } });
   const cell = (name, stale) => reserveCell(name, reserves, gaps, stale);
-  assert.match(cell("ram"), />10\u00d7</);
+  assert.match(cell("ram"), />no limit</);
+  assert.match(reserveCell("lid", new Map([["lid", 40]]), gaps), />>10\u00d7</);
   assert.doesNotMatch(cell("ram"), /fails|near|partly/);
   assert.match(cell("rod"), /class="fails">0\.72\u00d7</);
-  assert.match(cell("rod"), /class="unknown small">partly</);
-  assert.match(cell("rod"), /Buckling: no length given/);
+  assert.match(cell("rod"), /data-tip="Partly assessed\. Buckling: no length given"/);
   assert.match(cell("pin"), /class="near">1\.2\u00d7</);
   assert.match(cell("base"), /class="unknown">not assessed</);
   assert.match(cell("base"), /Fatigue: no &lt;material&gt;/);
   // Out of date: the number stays, without the colour of a state.
   assert.match(cell("rod", true), /class="quiet">0\.72\u00d7</);
   assert.doesNotMatch(cell("rod", true), /fails|near/);
+});
+
+test("a joint's reserve counts for both parts that it joins", () => {
+  const joints = [
+    { name: "pin", parent: "crank", child: "rod" },
+    { name: "base.ground", parent: "world", child: "base" },
+  ];
+  const worst = { joint: new Map([["pin", 0.8], ["base.ground", 3]]), body: new Map([["rod", 0.5]]) };
+  assert.deepEqual([...partReserves(joints, worst)], [["rod", 0.5], ["crank", 0.8], ["base", 3]]);
+});
+
+test("a failure is shown on the row of its part, joint or gear pair", () => {
+  const places = {
+    "rod.yield": { kind: "body", name: "rod", body: "rod" },
+    "pin.wear": { kind: "joint", name: "pin", body: "rod" },
+    "pair.a": { kind: "mesh", name: "pair", body: "small" },
+    "drive.stall": { kind: "drive", name: "main", body: "crank" },
+  };
+  const at = (name) => rowRef({ kind: "mode", name }, places);
+  assert.deepEqual(at("rod.yield"), { kind: "body", name: "rod" });
+  assert.deepEqual(at("pin.wear"), { kind: "joint", name: "pin" });
+  assert.deepEqual(at("pair.a"), { kind: "mesh", name: "pair" });
+  assert.deepEqual(at("drive.stall"), { kind: "joint", name: "main" });
+  assert.equal(at("gone"), null);
 });
 
 test("names with dots keep their place in a path", () => {
