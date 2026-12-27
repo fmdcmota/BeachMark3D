@@ -913,6 +913,10 @@ To have a side assessed, give the force as a `[[load]]` on the part with `pull_o
 
 A load `against_motion` at a point that never moves, or a moment on a part that never turns, has no direction. It stops the run with a message, so that it is never left out of the results.
 
+## A joint that carries no load
+
+A safety net for loads that are lost on the way. A pin, bearing, guide or press fit is listed as not assessed if it carries no force or moment across it at any time, but something should load it: a torque or drive force passes through it, or a `[[load]]` is typed on the part that moves on it. Its passing results are left out and the confidence is not "clear". A joint with neither, such as an idler that nothing touches, is taken to be unloaded and is not mentioned. The bearing of a screw is not looked at, as two nuts that push against each other rightly leave it unloaded. A shaft under a pure couple is listed too: on paper its bearings carry nothing, but a real torque mostly comes from a force at a radius, and that force loads them.
+
 ## Ranking
 
 A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.

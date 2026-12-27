@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..kinematics import nut_lead, screw_nuts, thread_problem, turn_tie
+from ..kinematics import LOCKED, nut_lead, screw_nuts, thread_problem, turn_tie
 from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from ..units import parse_unit
@@ -41,6 +41,8 @@ def _tables() -> dict:
 BEARINGS = ("plain_pin", "rolling_bearing", "slider", "press_fit")
 
 
+# A force or moment below this, N or N m, is rounding.
+NO_LOAD = 1e-6
 # A result with something missing is still shown if it fails in more samples than this.
 FAILS_ANYWAY = 0.05
 
@@ -83,6 +85,7 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
     _screws_held(ctx, missed)
     _chained_nuts(ctx, modes)
     _pulls(ctx, modes, missed)
+    _silent(ctx, modes, missed)
     _unchecked(mech, missed)
 
     for mode in modes:
@@ -162,6 +165,48 @@ def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
         elif e.title not in old.title.split("; "):
             out[key] = replace(old, title=f"{old.title}; {e.title}")
     return list(out.values())
+
+
+def _silent(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
+    """A safety net: do not pass a joint that carries nothing although something should load it.
+
+    Something should if a torque or drive force passes through it, or a load is typed on the
+    part that moves on it. A joint with neither may well be unloaded.
+    """
+    mech = ctx.mech
+    known = {e.where for e in missed if e.loads_missing}
+    # Two nuts that push against each other do leave their screw's bearing unloaded.
+    screws = {tie[0] for name in mech.joints if (tie := turn_tie(mech, name))}
+    for name, item in mech.interfaces.items():
+        joint, reaction = mech.joints.get(name), ctx.motion.reaction.get(name)
+        if item.kind not in BEARINGS or reaction is None or name in known | screws:
+            continue
+        translate, rotate = LOCKED[joint.kind]
+        held = [*translate, *(3 + axis for axis in rotate)]
+        free = [i for i in range(6) if i not in held]
+        if np.abs(reaction[0][:, held]).max(initial=0) > NO_LOAD:
+            continue
+        moving = joint.parent if joint.child == GROUND else joint.child
+        carried = {moving, *mech.fixed_to(moving)}
+        if np.abs(reaction[0][:, free]).max(initial=0) > NO_LOAD:
+            why = "a torque or a drive force passes through it"
+        elif any(load.body in carried and load.size.nominal for load in mech.loads):
+            why = f"there is a load on {moving}"
+        else:
+            continue
+        gap = NotAssessed(
+            name,
+            "a joint that carries no load",
+            f"{name} carries no force at any time, although {why}, so results here that pass "
+            "are left out. A force at a radius, or from a belt, gear or cord, has to be typed "
+            "as a [[load]]",
+            ("a [[load]] with the force that reaches this joint",),
+            loads_missing=True,
+        )
+        missed.append(gap)
+        for mode in modes:
+            if mode.where == name:
+                mode.partial = gap
 
 
 def _chained_nuts(ctx: Context, modes: list[Mode]) -> None:

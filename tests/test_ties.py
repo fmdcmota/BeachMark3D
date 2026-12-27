@@ -399,3 +399,29 @@ def test_a_nut_that_follows_a_nut_is_a_nut(tmp_path, right):
     assert ctx.motion.effort[0].max() == pytest.approx(0.687, abs=0.001)
     said = any("right_jaw follows left_jaw" in n for n in modes["turn.thread_pressure"].limits)
     assert said == ("left_jaw" in right.split("follows: ")[1])
+
+
+def test_a_joint_that_should_be_loaded_and_is_not_is_said(tmp_path):
+    # A winding torque typed as a moment alone puts no force on the drum's bearing.
+    _, modes, ranking = analyse(
+        tmp_path,
+        ["motor", "idler"],
+        [BELT[0], "joint spare = revolute(base.d, idler.a, same_way: true, free: true)"],
+        drive=MOTOR,
+        load=[WIND | {"body": "motor"}],
+        joint={"motor_axle": PIN, "spare": PIN},
+    )
+    assert "motor_axle.bush_pressure" not in modes
+    (gap,) = entries(ranking, "motor_axle", "carries no load")
+    assert gap.loads_missing
+    # An idler that nothing touches is unloaded, and passes without remark.
+    assert not entries(ranking, "spare", "carries no load")
+    assert "spare.bush_pressure" in modes
+
+
+@pytest.mark.parametrize("name", ["slider_crank", "geared_winch", "hinged_lid"])
+def test_the_examples_have_no_missing_loads(name):
+    folder = Path(__file__).parents[1] / "examples" / name
+    design = next(folder.glob("*.asm.txt"))
+    _, ranking = api.analyse(design, folder / "loadcase.toml", samples=0)
+    assert not [n for n in ranking.not_assessed if n.loads_missing]
