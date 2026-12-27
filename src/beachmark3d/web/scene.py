@@ -6,10 +6,12 @@ World axes with z up, mm, degrees, quaternions [x, y, z, w]. Forces N, moments N
 from __future__ import annotations
 
 import math
+import re
+from pathlib import PurePosixPath
 
 import numpy as np
 
-from .. import solver
+from .. import solver, units
 from ..kinematics import Linkage
 from ..model import GROUND, Frame, Mechanism
 from ..results import Motion
@@ -97,19 +99,19 @@ def _body(body, library) -> dict:
         value = body.params.get(name)
         if value is None:
             continue
-        scale = _SCALE.get(value.unit, 1.0)
         params.append(
             {
                 "name": name,
                 "label": label or name,
-                "value": value.nominal / scale,
+                "value": _in_unit(value.nominal, value.unit),
                 "unit": value.unit,
-                "low": None if low is None else low / scale,
-                "high": None if high is None else high / scale,
+                "low": None if low is None else _in_unit(low, value.unit),
+                "high": None if high is None else _in_unit(high, value.unit),
             }
         )
     return {
         "name": body.name,
+        "part": _part_name(body.source),
         "material": body.material,
         "made_by": body.made_by,
         "color": body.color,
@@ -122,12 +124,37 @@ def _body(body, library) -> dict:
         "params": params,
         "gear": _gear(body),
         "shape": body.shape,
+        "shape_complete": _complete(body),
         "shape_gaps": [
             {"what": g.what, "line": g.line, "effect": g.effect} for g in body.shape_gaps
         ],
         # Only a part that the main assembly uses itself can have its parameters changed.
         "editable": bool(params) and "." not in body.name,
     }
+
+
+def _in_unit(number: float, unit: str) -> float:
+    """The SI `number` in `unit`."""
+    if unit == "degC":
+        return number - 273.15
+    try:
+        return number / units.parse_unit(unit)[0] if unit else number
+    except units.UnitError:  # a .json design may name any unit
+        return number
+
+
+def _part_name(source: str) -> str | None:
+    """The part file that a body comes from, without its folder."""
+    name = PurePosixPath(re.sub(r":\d+$", "", source).replace("\\", "/")).name
+    return name if re.search(r"\.part(\.txt)?$", name, re.IGNORECASE) else None
+
+
+def _complete(body) -> bool:
+    """Whether the drawn solid is the real one, so that it can be weighed."""
+    # Sharp edges for rounded or bevelled ones is the only gap that leaves it so.
+    return body.shape is not None and all(
+        g.effect.endswith("drawn with sharp edges") for g in body.shape_gaps
+    )
 
 
 def _gear(body) -> dict | None:
@@ -316,6 +343,9 @@ def places(mech: Mechanism, motion: Motion, modes) -> dict:
 def _place(mech: Mechanism, motion: Motion, mode):
     where = mode.where
     stall = mode.id == "drive.stall"  # a pair of gears may be called drive too
+    # A joint may share a part's name. A bar has no joint checks of that name.
+    if where in mech.members and where not in mech.interfaces:
+        return "body", where, where, _middle(mech, motion, where), where
     if stall or where in mech.joints:
         joint = mech.joints[mech.drive.joint if stall else where]
         body = mode.part if mode.part in mech.bodies else joint.child
