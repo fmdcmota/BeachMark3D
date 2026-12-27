@@ -24,6 +24,7 @@ LOOKED_AT = 8  # places in the ranking
 HELPED = 3  # failures to give changes for
 GOAL = 1.5  # reserve a change should reach
 NEAR = 0.97 * GOAL  # sizes are rounded, so a little less will do
+MOVES = ("teeth_a", "teeth_b", "module", "pressure_angle")  # gear sizes that change the motion
 
 
 def _changed(mech: Mechanism, parameter: str, unit: str, size: float) -> Mechanism | None:
@@ -64,15 +65,16 @@ class _Trials:
         key = (fix.parameter, size)
         if key not in self.seen:
             mech = _changed(self.ctx.mech, fix.parameter, fix.unit, size)
+            path = None if fix.parameter.endswith(MOVES) else self.ctx.motion.path
             try:
-                self.seen[key] = mech and self._modes(mech)
+                self.seen[key] = mech and self._modes(mech, path)
             except SolveError:
                 self.seen[key] = None
         return self.seen[key]
 
-    def _modes(self, mech: Mechanism) -> dict[str, Mode]:
+    def _modes(self, mech: Mechanism, path) -> dict[str, Mode]:
         sampler = Sampler(0)
-        motion = solve(mech, sampler, self.ctx.library, self.steps)
+        motion = solve(mech, sampler, self.ctx.library, self.steps, path)
         found, _ = run_checks(Context(mech, motion, sampler, self.ctx.library))
         return {m.id: m for m in found}
 

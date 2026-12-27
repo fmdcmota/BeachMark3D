@@ -6,7 +6,7 @@ import pytest
 
 from beachmark3d.api import analyse
 from beachmark3d.results import Mode, Standing, Suggestion
-from beachmark3d.trial import _away, try_changes
+from beachmark3d.trial import _away, _Trials, try_changes
 
 SAMPLE = Path(__file__).parent.parent / "examples" / "slider_crank"
 
@@ -61,6 +61,16 @@ def test_a_change_that_harms_the_weakest_place_is_dropped(sample):
     # overheating is already the lowest reserve but one.
     thicker = Suggestion("crank_pin.d", "increase", 5.0, 10.0, "mm", "a thicker pin")
     assert trial(sample, "crank_pin.pin_bending", thicker) == []
+
+
+def test_a_change_of_size_is_tried_on_the_motion_already_found(sample, monkeypatch):
+    ctx, ranking = sample
+    quick = _Trials(ctx, ranking.standings, 72).with_size(longer(14), 14)
+    monkeypatch.setattr(ctx.motion, "path", None)
+    fresh = _Trials(ctx, ranking.standings, 72).with_size(longer(14), 14)
+    assert quick.keys() == fresh.keys()
+    for name, mode in quick.items():
+        assert mode.reserve[0] == pytest.approx(fresh[name].reserve[0], rel=1e-12), name
 
 
 def test_rounding_goes_away_from_the_present_size():

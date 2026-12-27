@@ -87,6 +87,7 @@ class Motion:
     determinate: dict[str, Determinacy]
     applied: dict[str, list[Applied]] = field(default_factory=dict)  # by body
     notes: list[str] = field(default_factory=list)
+    path: object = field(default=None, repr=False)  # solver.Path, to solve again with other loads
 
 
 @dataclass(frozen=True)

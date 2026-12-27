@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 import zlib
+from copy import copy
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
@@ -20,7 +22,7 @@ from .model import GROUND, Mechanism, Origin, Value
 from .results import Applied, Determinacy, MissingInput, Motion
 from .sampling import Sampler
 
-__all__ = ["SolveError", "solve"]
+__all__ = ["Path", "SolveError", "solve", "trace"]
 
 DRAWS = 16  # stiffness draws besides the nominal equal one
 MOST_TURNS = 200  # of the drive, in one cycle of a geared mechanism
@@ -37,24 +39,53 @@ ROLES = {
 }
 
 
-def solve(mech: Mechanism, sampler: Sampler, library, steps: int = 72) -> Motion:
-    """One full cycle, until every part is back where it began, with the loads for every sample."""
+@dataclass
+class Path:
+    """How the parts move, which the loads and most sizes have no part in."""
+
+    link: Linkage
+    cycle: dict
+    svd: tuple
+    rank: np.ndarray
+
+    def of(self, mech: Mechanism) -> Path:
+        """The same motion for a mechanism that differs only in what does not move it."""
+        link = copy(self.link)
+        link.mech, link.notes = mech, list(link.notes)
+        return replace(self, link=link)
+
+
+def trace(mech: Mechanism, steps: int = 72) -> Path:
+    """One full cycle, until every part is back where it began."""
     link = Linkage(mech)
     link.survey(link.assemble())
     turns = _turns(link)
-    steps = _steps(link, steps, turns)
-    cycle = _cycle(link, steps, turns)
-    notes = link.notes
-    vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
+    cycle = _cycle(link, _steps(link, steps, turns), turns)
     # Tilting the teeth does not change which motions or self-stresses are possible.
     svd = np.linalg.svd(_tilted(link, cycle, np.ones(len(link.gears))))
-    rank = (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1)
+    return Path(link, cycle, svd, (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1))
+
+
+def solve(
+    mech: Mechanism, sampler: Sampler, library, steps: int = 72, path: Path | None = None
+) -> Motion:
+    """The motion through one cycle, with the loads for every sample.
+
+    `path` is the motion of the same mechanism with other loads or sizes, if it is known.
+    """
+    path = path or trace(mech, steps)
+    here = path.of(mech)
+    link, cycle, svd, rank = here.link, here.cycle, here.svd, here.rank
+    steps, notes = len(cycle["time"]), link.notes
+    vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
     _check_driven(link, cycle, vectors, svd[2], rank)
     b = np.zeros((sampler.n, steps, 6 * link.n))
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
-    return _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
+    motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
+    motion.path = path
+    return motion
 
 
 def _smooth(v):
