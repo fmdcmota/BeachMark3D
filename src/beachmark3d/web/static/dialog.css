@@ -1,4 +1,6 @@
 /* Save a picture or a film, and the designs opened lately */
+.film-cover { position: fixed; inset: 0; z-index: 10; cursor: not-allowed; }
+
 .save-dialog { width: 360px; max-width: calc(100vw - 24px); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
 .save-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .save-dialog form { display: grid; gap: 12px; padding: 16px; }

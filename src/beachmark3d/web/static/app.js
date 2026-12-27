@@ -134,7 +134,11 @@ const MENUS = {
       ? [{ icon: "part", text: "Changed parts", note: ".zip", run: () => app.exportChanged() }]
       : []),
     { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
-    ...(app.canFilm ? [{ icon: "play", text: "Film…", note: "8 s", run: filmDialog }] : []),
+    // A test that ends during the film would change what it shows.
+    ...(app.canFilm
+      ? [{ icon: "play", text: "Film…", note: app.state.busy ? "not while busy" : "8 s",
+          disabled: Boolean(app.state.busy), run: filmDialog }]
+      : []),
   ],
   view: () => [
     ...(app.state.design
@@ -299,6 +303,22 @@ const filmDialog = () =>
       seconds: 8, width, height, turn: true, labels: chosen.labels === "on",
     }));
 
+/** While a film is made the page is covered, so that nothing can be changed. */
+function holdStill() {
+  const cover = Object.assign(document.createElement("div"), { className: "film-cover", hidden: true });
+  cover.dataset.tip = "Nothing can be changed while the film is made";
+  document.body.append(cover);
+  app.on("filming", (on) => {
+    page.inert = on;
+    cover.hidden = !on;
+  });
+  addEventListener("keydown", (e) => {
+    if (!app.state.filming) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
+
 // ---------------------------------------------------------------- nothing open yet
 
 function start() {
@@ -389,6 +409,7 @@ function dropping() {
     e.preventDefault();
     depth = 0;
     over(false);
+    if (app.state.filming) return;
     const items = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
     const files = items.length ? (await Promise.all(items.map(walk))).flat() : [...e.dataTransfer.files];
     if (files.length) app.openFiles(files);
@@ -487,6 +508,7 @@ setup.mount($(".setup-pane"), app);
 results.mount($(".right"), app);
 timeline.mount($(".bottom"), app);
 splitter();
+holdStill();
 dropping();
 keys();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

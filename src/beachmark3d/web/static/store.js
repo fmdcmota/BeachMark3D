@@ -405,6 +405,10 @@ export function createApp() {
     /** Save the film that `make(progress)` gives as a Blob. */
     async exportFilm(make) {
       const job = begin("Making the film");
+      // Nothing may move on or be changed meanwhile, or the film would show two states.
+      const { playing } = app.clock;
+      app.clock.set({ playing: false });
+      app.emit("filming", (app.state.filming = true));
       let said = 0;
       const progress = (share) => {
         const percent = 5 * Math.floor(20 * share);
@@ -417,6 +421,8 @@ export function createApp() {
       } catch (error) {
         fail(error);
       } finally {
+        app.emit("filming", (app.state.filming = false));
+        app.clock.set({ playing });
         job.end();
       }
     },
