@@ -12,14 +12,24 @@ from .api import InputError, analyse, read_design
 from .model import GROUND
 
 
+def _quoted(path) -> str:
+    """A path as it can be pasted into a command."""
+    return f'"{path}"' if " " in str(path) else str(path)
+
+
 def _init(args) -> int:
     from .loadcase import template
 
     out = Path(args.output or Path(args.design).parent / "loadcase.toml")
     if out.exists() and not args.force:
         raise InputError(f"{out} exists already. Use --force to replace it")
-    out.write_text(template(read_design(args.design)), encoding="utf-8", newline="\n")
-    print(f"Wrote {out}. Fill in the blanks, then run:\n  beachmark run {args.design} {out}")
+    text = template(read_design(args.design))
+    try:
+        out.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as error:
+        raise InputError(f"cannot write {out}: {error.strerror}") from error
+    command = f"beachmark run {_quoted(args.design)} {_quoted(out)}"
+    print(f"Wrote {out}. Fill in the blanks, then run:\n  {command}")
     return 0
 
 
@@ -47,19 +57,47 @@ def _run(args) -> int:
         args.design, args.loadcase, samples=args.samples, steps=args.steps, seed=args.seed
     )
     result = report.to_dict(ctx, ranking)
+    piped = args.json == "-"
+    if piped and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # JSON is UTF-8, even redirected on Windows
+    files = []  # (path, text)
     if args.json:
         text = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
-        if args.json == "-":
+        if piped:
             print(text)
         else:
-            Path(args.json).write_text(text + "\n", encoding="utf-8", newline="\n")
+            files.append((args.json, text + "\n"))
     if args.html:
-        Path(args.html).write_text(report.to_html(result), encoding="utf-8", newline="\n")
-    if args.json != "-":
+        files.append((args.html, report.to_html(result)))
+    written, failed = [], []
+    for path, text in files:
+        try:
+            Path(path).write_text(text, encoding="utf-8", newline="\n")
+            written.append(path)
+        except OSError as error:
+            failed.append(f"cannot write {path}: {error.strerror}")
+    if not piped:
         print(report.to_text(result))
-        for path in filter(None, (args.json, args.html)):
+        for path in written:
             print(f"Wrote {path}")
+    sys.stdout.flush()
+    if failed:
+        print(f"beachmark: {'; '.join(failed)}", file=sys.stderr)
+        return 1
     return 0
+
+
+def _at_least(low: int):
+    def read(text: str) -> int:
+        try:
+            number = int(text)
+        except ValueError:
+            number = None
+        if number is None or number < low:
+            raise argparse.ArgumentTypeError(f"give a whole number, {low} or more (not {text!r})")
+        return number
+
+    return read
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -84,9 +122,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("loadcase", help="the .toml file")
     run.add_argument("--json", metavar="FILE", help="write the result as JSON; - prints it")
     run.add_argument("--html", metavar="FILE", help="write the report as one HTML file")
-    run.add_argument("--samples", type=int, default=1000, help="default 1000")
-    run.add_argument("--steps", type=int, default=72, help="steps through one cycle, default 72")
-    run.add_argument("--seed", type=int, default=1, help="same seed, same answer")
+    run.add_argument("--samples", type=_at_least(100), default=1000, help="default 1000")
+    run.add_argument(
+        "--steps", type=_at_least(24), default=72, help="steps through one cycle, default 72"
+    )
+    run.add_argument("--seed", type=_at_least(0), default=1, help="same seed, same answer")
     run.set_defaults(do=_run)
     return parser
 

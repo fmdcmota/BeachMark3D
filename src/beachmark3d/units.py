@@ -63,6 +63,36 @@ _PREFIXABLE = {"m", "g", "s", "N", "Pa", "J", "W", "Hz"}
 _PLURAL = {"hours": "h", "hour": "h", "days": "day", "years": "year", "inches": "inch"}
 
 
+# Common slips, and what to write instead.
+_SLIPS = {
+    "Nm": "N*m",
+    "Nmm": "N*mm",
+    "kNm": "kN*m",
+    "sec": "s",
+    "secs": "s",
+    "second": "s",
+    "seconds": "s",
+    "mins": "min",
+    "minute": "min",
+    "minutes": "min",
+    "hr": "h",
+    "hrs": "h",
+    "C": "degC",
+    "F": "degF",
+    "degc": "degC",
+    "degf": "degF",
+    "degree": "deg",
+    "degrees": "deg",
+    "KN": "kN",
+    "Mpa": "MPa",
+    "mpa": "MPa",
+    "Gpa": "GPa",
+    "gpa": "GPa",
+    "RPM": "rpm",
+    "hz": "Hz",
+}
+
+
 class UnitError(ValueError):
     """A quantity could not be read, or has the wrong kind of unit."""
 
@@ -74,14 +104,18 @@ def _lookup(name: str) -> tuple[float, Dims]:
     if len(name) > 1 and name[0] in _PREFIX and name[1:] in _PREFIXABLE:
         scale, dims = _BASE[name[1:]]
         return _PREFIX[name[0]] * scale, dims
-    raise UnitError(f"unknown unit {name!r}")
+    hint = f" (write {_SLIPS[name]!r})" if name in _SLIPS else ""
+    raise UnitError(f"unknown unit {name!r}{hint}")
 
 
 def parse_unit(text: str) -> tuple[float, Dims]:
     """Read a unit such as `mm`, `N*m`, `N·m`, `kg/m3`, `mm3/N/m` or `kgf-cm`."""
-    parts = re.findall(r"([*/·-]?)\s*([A-Za-zµ%]+)(?:\^?(\d))?", text.strip())
-    if not parts or re.sub(r"[*/·\-\s^\dA-Za-zµ%]", "", text):
-        raise UnitError(f"cannot read the unit {text!r}")
+    token = r"([*/·-]?)\s*([A-Za-zµ%]+)(?:\^?(\d))?"
+    # The whole text must be units, or a stray number in it would be dropped unnoticed.
+    if not re.fullmatch(rf"(?:\s*{token})+", text.strip()):
+        hint = " (write 'degC' or 'deg', without the degree sign)" if "°" in text else ""
+        raise UnitError(f"cannot read the unit {text!r}{hint}")
+    parts = re.findall(token, text.strip())
     scale, dims = 1.0, NONE
     for op, name, power in parts:
         s, d = _lookup(name)
@@ -135,6 +169,24 @@ class Quantity:
 _NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
 
 
+def _number_slip(number: str, rest: str) -> str | None:
+    """What to write when the number goes on into the unit, as in `1 000 N` or `1,5 N`."""
+    if m := re.fullmatch(r"(\d+)\s*/\s*(\d+)\s*(.*)", rest):
+        if float(m[2]) == 0:
+            return None
+        whole = float(number)
+        total = whole + math.copysign(float(m[1]) / float(m[2]), whole)
+        return f"write {total:.10g} {m[3]}".rstrip()
+    if m := re.fullmatch(r",(\d+)\s*(.*)", rest):
+        dotted = f"{number}.{m[1]} {m[2]}".rstrip()
+        if len(m[1]) == 3:
+            return f"write {f'{number}{m[1]} {m[2]}'.rstrip()} (or {dotted})"
+        return f"write {dotted}"
+    if m := re.fullmatch(r"_?(\d{3}(?:[ _]\d{3})*(?:\.\d+)?)(?!\d)\s*(.*)", rest):
+        return f"write {number}{re.sub('[ _]', '', m[1])} {m[2]}".rstrip()
+    return None
+
+
 def parse(text: str, dims: Dims | None = None, what: str = "value") -> Quantity:
     """Read text such as `40 mm`, `3/4 inch` or `0.5 N*m`.
 
@@ -143,16 +195,28 @@ def parse(text: str, dims: Dims | None = None, what: str = "value") -> Quantity:
     """
     m = re.fullmatch(rf"\s*({_NUMBER})(?:\s*/\s*({_NUMBER}))?\s*(.*?)\s*", str(text))
     if not m:
+        if re.match(r"\s*[+-]?(nan|inf)", str(text), re.IGNORECASE):
+            raise UnitError(f"{what}: {text!r} must be a finite number")
         raise UnitError(f"{what}: cannot read {text!r}")
+    if m[2] and float(m[2]) == 0:
+        raise UnitError(f"{what}: {text!r} divides by zero")
     number = float(m[1]) / float(m[2]) if m[2] else float(m[1])
-    if m[3] in ("degC", "degF"):
-        kelvin = number + 273.15 if m[3] == "degC" else (number - 32) * 5 / 9 + 273.15
-        q = Quantity(kelvin, TEMPERATURE)
-    elif m[3]:
-        scale, d = parse_unit(m[3])
-        q = Quantity(number * scale, d)
-    else:
-        q = Quantity(number, NONE)
+    if m[3][:1].isdigit() or m[3][:1] in (",", "_"):
+        hint = _number_slip(m[1], m[3]) or "write one number, then the unit"
+        raise UnitError(f"{what}: cannot read {text!r}: {hint}")
+    try:
+        if m[3] in ("degC", "degF"):
+            kelvin = number + 273.15 if m[3] == "degC" else (number - 32) * 5 / 9 + 273.15
+            q = Quantity(kelvin, TEMPERATURE)
+        elif m[3]:
+            scale, d = parse_unit(m[3])
+            q = Quantity(number * scale, d)
+        else:
+            q = Quantity(number, NONE)
+    except UnitError as exc:
+        raise UnitError(f"{what}: {text!r}: {exc}") from exc
+    if not math.isfinite(q.si):
+        raise UnitError(f"{what}: {text!r} must be a finite number")
     if dims is not None and q.dims != dims:
         hint = "needs a unit" if not m[3] else f"has the wrong kind of unit ({m[3]})"
         raise UnitError(f"{what}: {text!r} {hint}")

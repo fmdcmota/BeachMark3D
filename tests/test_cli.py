@@ -1,0 +1,49 @@
+import io
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from beachmark3d.cli import main
+
+FOLDER = Path(__file__).parent.parent / "examples" / "slider_crank"
+RUN = ["run", str(FOLDER / "main.asm.txt"), str(FOLDER / "loadcase.toml")]
+QUICK = ["--samples", "100", "--steps", "24"]
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "said"),
+    [("--samples", "99", "100 or more"), ("--steps", "23", "24 or more"), ("--seed", "-1", "0 or")],
+)
+def test_numbers_out_of_range(capsys, option, value, said):
+    with pytest.raises(SystemExit) as stopped:
+        main([*RUN, option, value])
+    assert stopped.value.code == 2 and said in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", ["--json", "--html"])
+def test_report_is_printed_when_a_file_cannot_be_written(tmp_path, capsys, option):
+    assert main([*RUN, *QUICK, option, str(tmp_path / "no" / "out")]) == 1
+    seen = capsys.readouterr()
+    assert "RANKING" in seen.out and "Wrote" not in seen.out
+    assert seen.err.startswith("beachmark: cannot write") and seen.err.count("\n") == 1
+
+
+def test_piped_json_is_utf8(monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    assert main([*RUN, *QUICK, "--json", "-"]) == 0
+    sys.stdout.flush()
+    json.loads(raw.getvalue().decode("utf-8"))
+
+
+def test_init_quotes_spaces_and_reports_a_bad_path(tmp_path, capsys):
+    folder = tmp_path / "a b"
+    shutil.copytree(FOLDER, folder)
+    design = str(folder / "main.asm.txt")
+    assert main(["init", design, "-o", str(folder / "new.toml")]) == 0
+    assert f'run "{design}" "{folder / "new.toml"}"' in capsys.readouterr().out
+    assert main(["init", design, "-o", str(folder / "no" / "new.toml")]) == 2
+    assert "cannot write" in capsys.readouterr().err

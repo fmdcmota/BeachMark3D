@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from fakes import exact
 
+from beachmark3d.api import read_design
 from beachmark3d.loadcase import (
     CONTACT_SIZES,
     GEAR_SIZES,
@@ -189,3 +190,147 @@ def test_every_name_the_checks_read_is_accepted():
         assert options <= allowed, (module, options - allowed)
         roles = set(re.findall(r'\.materials\.get\("(\w+)"', code))
         assert roles <= {r for s in specs for r in s.get("roles", ())}, (module, roles)
+
+
+def refused(tmp_path, text, mech=None) -> str:
+    with pytest.raises(LoadCaseError) as caught:
+        apply(mech or slider_crank(), write(tmp_path, text))
+    return str(caught.value)
+
+
+def edited(old, new) -> str:
+    text = EXAMPLE.read_text()
+    assert old in text
+    return text.replace(old, new, 1)
+
+
+LOAD = '\n[[load]]\nname = "{}"\nbody = "ram"\nforce = "1 N"\ndirection = "against_motion"\n'
+
+
+@pytest.mark.parametrize(
+    ("extra", "said"),
+    [
+        (LOAD.format("press force"), "two loads are called press force"),
+        (LOAD.format("rod"), "a part is already called rod; rename this load"),
+        (LOAD.format("rail"), "a joint is already called rail; rename this load"),
+        ("\n[gear.crank_pin]\n", "such as [gear.crank_pin_teeth]"),
+        ("\n[contact.ram]\n", "a part is already called ram"),
+        ("\n[gear.x]\n[contact.x]\n", "a gear is already called x"),
+        ("\n[gear.x]\n" + LOAD.format("x"), "a gear is already called x; rename this load"),
+    ],
+)
+def test_names_may_not_collide(tmp_path, extra, said):
+    assert said in refused(tmp_path, EXAMPLE.read_text() + extra)
+
+
+def test_joint_and_part_of_one_name_cannot_both_be_sized(tmp_path):
+    mech = slider_crank()
+    mech.joints["rod"] = Joint("rod", "revolute", "base", "crank")
+    text = EXAMPLE.read_text() + '\n[joint.rod]\ntype = "plain_pin"\n'
+    assert "the joint and the part are both called rod" in refused(tmp_path, text, mech)
+
+
+def test_default_load_names_stay_unique(tmp_path):
+    second = LOAD.replace('name = "{}"\n', "")
+    mech = apply(slider_crank(), write(tmp_path, edited('"press force"', '"load 2"') + second))
+    assert [load.name for load in mech.loads] == ["load 2", "load 3"]
+
+
+@pytest.mark.parametrize(
+    ("joint", "kind", "said"),
+    [
+        (
+            "rail",
+            "plain_pin",
+            'needs a joint that turns, but rail only slides; use type = "slider"',
+        ),
+        ("crank_pin", "slider", "needs a joint that slides, but crank_pin only turns"),
+        ("rail", "rolling_bearing", "needs a joint that turns"),
+        ("crank_pin", "press_fit", "a press_fit needs a fixed joint"),
+        ("rail", "screw", "a screw needs a fixed joint"),
+    ],
+)
+def test_interface_type_must_suit_the_joint(tmp_path, joint, kind, said):
+    text = f'no_external_load = true\n[joint.{joint}]\ntype = "{kind}"\n'
+    assert said in refused(tmp_path, text)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ('speed = "60 rpm"', 'speed = "60 rpm"\nstroke_time = "1 s"', "not both"),
+        ('life = "200 h"', 'life = "200 h +/- 10 h"', "life is a target and takes one value"),
+        ("[drive]", 'no_external_load = "yes"\n[drive]', "must be true or false"),
+        ("[drive]", "no_external_load = true\n[drive]", "is true, but loads are given too"),
+        ('support = "double"', 'support = ""', 'support: write "single" or "double"'),
+        ('"30 N"', '"nan N"', "[[load]] 1 (press force).force: 'nan N' must be a finite number"),
+        ('"30 N"', "inf", "must be a finite number"),
+        ('"30 N"', '"30 N"\nschedule = [[0, nan]]', "every number must be finite"),
+        ('"30 N"', '"3/0 N"', "divides by zero"),
+        ('"60 rpm"', '"1 sec"', "[drive].speed: '1 sec': unknown unit 'sec' (write 's')"),
+    ],
+)
+def test_input_is_refused_and_not_ignored(tmp_path, old, new, said):
+    assert said in refused(tmp_path, edited(old, new))
+
+
+@pytest.mark.parametrize(
+    ("joint", "kind", "key"),
+    [
+        ("crank_pin", "rolling_bearing", "wear_rate"),
+        ("crank_pin", "rolling_bearing", "wear_limit"),
+        ("crank_pin", "rolling_bearing", "lubrication"),
+        ("weld", "press_fit", "wear_limit"),
+        ("weld", "screw", "friction"),
+    ],
+)
+def test_sizes_no_check_reads_are_refused(tmp_path, joint, kind, key):
+    mech = slider_crank()
+    mech.joints["weld"] = Joint("weld", "fixed", "base", "crank")
+    text = f'no_external_load = true\n[joint.{joint}]\ntype = "{kind}"\n{key} = "1"\n'
+    assert f"{key}: is not used for a {kind}" in refused(tmp_path, text, mech)
+
+
+def test_load_on_the_base_does_nothing(tmp_path):
+    mech = slider_crank()
+    mech.joints["ground"] = Joint("ground", "fixed", "world", "base")
+    text = edited('body = "ram"\nat = "face"', 'body = "base"')
+    assert "a load on base does nothing: the base cannot move" in refused(tmp_path, text, mech)
+    # Through a screwed joint the same load is what the screws carry.
+    apply(mech, write(tmp_path, text + '\n[joint.ground]\ntype = "screw"\n'))
+
+
+def test_percent_spread_is_relative(tmp_path):
+    text = edited('"30 N"', '"30 N +/- 10%"')
+    text = text.replace('wear_limit = "0.3 mm"', 'friction = "0.3 +/- 10%"', 1)
+    mech = apply(slider_crank(), write(tmp_path, text))
+    size = mech.loads[0].size
+    assert (size.low, size.high) == pytest.approx((27, 33))
+    mu = mech.interfaces["main_bearing"].dims["friction"]
+    assert (mu.low, mu.high) == pytest.approx((0.27, 0.33))
+
+
+def test_load_without_at_is_stated(tmp_path):
+    mech = apply(slider_crank(), write(tmp_path, edited('at = "face"\n', "")))
+    (gap,) = mech.gaps
+    assert f"{gap.where}: {gap.reason}" == (
+        "load 'press force': no `at`, so it is taken to act at the origin of ram"
+    )
+
+
+def test_winch_draft_has_a_gear_table_that_works(tmp_path):
+    folder = ROOT / "examples" / "geared_winch"
+    draft = template(read_design(folder / "main.asm.txt"))
+    assert "# These parts have teeth: wheel, pinion." in draft
+    for line in ("[gear.mesh]", '# joint_a = "motor"', '# joint_b = "bush"', '# face_width = ""'):
+        assert line in draft
+    assert "teeth_a" not in draft
+    filled = tomllib.loads((folder / "loadcase.toml").read_text())["gear"]["drive"]
+    block = draft[draft.index("[gear.mesh]") :]
+    block = block[: block.index("\n\n")]
+    for key, value in filled.items():
+        block = re.sub(rf"(?m)^# {key} = .*$", f'{key} = "{value}"', block)
+    text = (folder / "loadcase.toml").read_text()
+    text = text[: text.index("[gear.drive]")] + block + "\n\n" + text[text.index("[joint.bush]") :]
+    mech = apply(read_design(folder / "main.asm.txt"), write(tmp_path, text))
+    assert mech.gears["mesh"].joint_a == "motor" and mech.gears["mesh"].dims["teeth_b"].nominal > 0

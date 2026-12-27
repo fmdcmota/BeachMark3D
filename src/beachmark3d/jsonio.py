@@ -35,7 +35,7 @@ from enum import Enum
 
 import numpy as np
 
-from .model import SCHEMA_VERSION, Mechanism
+from .model import GROUND, SCHEMA_VERSION, Mechanism
 
 
 def _encode(x):
@@ -50,30 +50,86 @@ def _encode(x):
     return str(x) if isinstance(x, Enum) else x
 
 
+def _shape(x, kind, what: str, where: str):
+    if not isinstance(x, kind) or isinstance(x, bool) and kind is not bool:
+        raise ValueError(f"{where}: must be {what}")
+
+
+_PLAIN = {
+    str: (str, "a piece of text"),
+    bool: (bool, "true or false"),
+    int: (int, "a whole number"),
+    float: ((int, float), "a number"),
+}
+
+
 def _decode(kind, x, where: str):
     origin, args = typing.get_origin(kind), typing.get_args(kind)
     if origin in (types.UnionType, typing.Union):
         return None if x is None else _decode(args[0], x, where)
-    try:
-        if dataclasses.is_dataclass(kind):
-            hints = typing.get_type_hints(kind)
-            unknown = set(x) - set(hints)
-            if unknown:
-                raise ValueError(f"{where}: unknown key {sorted(unknown)[0]!r}")
-            return kind(**{k: _decode(hints[k], v, f"{where}.{k}") for k, v in x.items()})
-        if origin is dict:
-            return {k: _decode(args[1], v, f"{where}.{k}") for k, v in x.items()}
-        if origin is list:
-            return [_decode(args[0], v, where) for v in x]
-        if origin is tuple:
-            return tuple(_decode(a, v, where) for a, v in zip(args, x, strict=True))
-        if kind is np.ndarray:
+    if dataclasses.is_dataclass(kind):
+        _shape(x, dict, "an object {...}", where)
+        hints = typing.get_type_hints(kind)
+        unknown = set(x) - set(hints)
+        if unknown:
+            raise ValueError(f"{where}: unknown key {sorted(unknown)[0]!r}")
+        for f in dataclasses.fields(kind):
+            needed = f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+            if needed and f.name not in x:
+                raise ValueError(f"{where}: {f.name!r} is missing")
+        return kind(**{k: _decode(hints[k], v, f"{where}.{k}") for k, v in x.items()})
+    if origin is dict:
+        _shape(x, dict, "an object {...}", where)
+        return {k: _decode(args[1], v, f"{where}.{k}") for k, v in x.items()}
+    if origin is list:
+        _shape(x, list, "a list [...]", where)
+        return [_decode(args[0], v, where) for v in x]
+    if origin is tuple:
+        _shape(x, list | tuple, "a list [...]", where)
+        if len(x) != len(args):
+            raise ValueError(f"{where}: must be a list of {len(args)}")
+        return tuple(_decode(a, v, where) for a, v in zip(args, x, strict=True))
+    if kind is np.ndarray:
+        try:
             return np.array(x, float)
-        if isinstance(kind, type) and issubclass(kind, Enum):
-            return kind(x)
-    except (TypeError, AttributeError) as exc:
-        raise ValueError(f"{where}: {exc}") from exc
+        except (TypeError, ValueError):
+            raise ValueError(f"{where}: must be a list of numbers") from None
+    if isinstance(kind, type) and issubclass(kind, Enum):
+        if x not in [e.value for e in kind]:
+            raise ValueError(f"{where}: must be one of {', '.join(e.value for e in kind)}")
+        return kind(x)
+    if kind in _PLAIN:
+        _shape(x, *_PLAIN[kind], where)
     return x
+
+
+def _references(mech: Mechanism) -> None:
+    """Every name that points at a body or a joint must be there."""
+
+    def body(name: str, where: str) -> None:
+        if name != GROUND and name not in mech.bodies:
+            raise ValueError(f"{where}: there is no body called {name!r}")
+
+    def joint(name: str, where: str) -> None:
+        if name not in mech.joints:
+            raise ValueError(f"{where}: there is no joint called {name!r}")
+
+    for name, j in mech.joints.items():
+        body(j.parent, f"joints.{name}.parent")
+        body(j.child, f"joints.{name}.child")
+        if j.follows is not None:
+            joint(j.follows, f"joints.{name}.follows")
+    for name in mech.interfaces:
+        joint(name, f"interfaces.{name}")
+    for name, gear in mech.gears.items():
+        joint(gear.joint_a, f"gears.{name}.joint_a")
+        joint(gear.joint_b, f"gears.{name}.joint_b")
+    for name in mech.members:
+        body(name, f"members.{name}")
+    for load in mech.loads:
+        body(load.body, f"loads.{load.name}.body")
+    if mech.drive:
+        joint(mech.drive.joint, "drive.joint")
 
 
 def dump(mech: Mechanism) -> dict:
@@ -83,7 +139,11 @@ def dump(mech: Mechanism) -> dict:
 
 def load(data: dict) -> Mechanism:
     """Read what `dump` wrote. Raises `ValueError` if it cannot."""
+    if not isinstance(data, dict):
+        raise ValueError("a mechanism file holds one object {...} with 'schema', 'name' and so on")
     version = data.get("schema")
     if version != SCHEMA_VERSION:
         raise ValueError(f"this file has schema {version!r}; only {SCHEMA_VERSION} can be read")
-    return _decode(Mechanism, data, "mechanism")
+    mech = _decode(Mechanism, data, "mechanism")
+    _references(mech)
+    return mech

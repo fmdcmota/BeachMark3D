@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -36,4 +37,34 @@ def test_other_version_and_unknown_key():
         load(data | {"schema": 2})
     data["bodies"]["ram"]["colour"] = "red"
     with pytest.raises(ValueError, match="bodies.ram: unknown key 'colour'"):
+        load(data)
+
+
+def changed(path, value) -> dict:
+    data = dump(slider_crank())
+    *keys, last = path.split(".")
+    here = data
+    for key in keys:
+        here = here[key]
+    here[last] = value
+    return data
+
+
+@pytest.mark.parametrize(
+    ("data", "said"),
+    [
+        ([], "holds one object"),
+        (None, "holds one object"),
+        ("x", "holds one object"),
+        ({"schema": 1}, "'name' is missing"),
+        (changed("bodies", []), "mechanism.bodies: must be an object"),
+        (changed("loads", {}), "mechanism.loads: must be a list"),
+        (changed("joints.rail.parent", "zz"), "joints.rail.parent: there is no body called 'zz'"),
+        (changed("joints.rail.kind", 3), "joints.rail.kind: must be a piece of text"),
+        (changed("joints.rail.turn", "x"), "joints.rail.turn: must be a number"),
+        (changed("gravity", "down"), "gravity: must be a list of numbers"),
+    ],
+)
+def test_wrong_shapes_raise_value_error(data, said):
+    with pytest.raises(ValueError, match=re.escape(said)):
         load(data)
