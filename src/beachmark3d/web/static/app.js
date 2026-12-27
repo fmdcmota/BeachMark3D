@@ -287,6 +287,10 @@ function splitter() {
 function keys() {
   addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") app.run();
+    if ((e.ctrlKey || e.metaKey) && e.key === "o") {
+      e.preventDefault();
+      picker.click();
+    }
     if (e.target.closest("input, select, textarea, .menu, [contenteditable]")) return;
     if (e.key === "Escape") app.select(null);
     if (e.key === "f" && !e.ctrlKey && !e.metaKey) app.emit("fit");
