@@ -37,11 +37,15 @@ export function createApp() {
   const solids = new Map(); // body name -> solid
   const drawn = new Map(); // body name -> the shape it was made from, as text
   let opened = 0; // so that an answer to an old question is dropped
+  let shown = 0; // the designs opened so far
   let ran = 0;
   let previewed = 0;
   let edits = 0; // counts changes, so that a result knows whether it is of what is on screen
   let changed = false; // a size was changed and the parts are not read again yet
   let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
+  let reading = null; // the read of the design that is under way
+  let testing = null; // the job of the test that is under way
+  const jobs = new Set(); // what the app is busy with, the newest last
 
   const app = {
     state: {
@@ -76,7 +80,7 @@ export function createApp() {
       const files = {};
       const meshes = {};
       let skipped = 0;
-      busy("Reading your files");
+      const job = begin("Reading your files");
       try {
         for (const [name, file] of entries(list)) {
           if (typeof file === "string") files[name] = file;
@@ -116,25 +120,26 @@ export function createApp() {
           meshes: adds ? { ...app.state.meshes, ...meshes } : meshes,
           params: adds ? app.state.params : {},
           loadcase: typed ? app.state.loadcase : null,
+          job,
         });
       } catch (error) {
         fail(error);
       } finally {
-        busy(null);
+        job.end();
       }
     },
 
     async openSample(id) {
-      busy("Opening the sample");
+      const job = begin("Opening the sample");
       try {
         const { samples } = await call("samples", {});
         const sample = samples.find((s) => s.id === id);
         if (!sample) throw new Error(`There is no sample called ${id}.`);
-        await app.openDesign(sample.files, { main: sample.main, loadcase: sample.loadcase });
+        await app.openDesign(sample.files, { main: sample.main, loadcase: sample.loadcase, job });
       } catch (error) {
         fail(error);
       } finally {
-        busy(null);
+        job.end();
       }
     },
     samples: async () => (await call("samples", {})).samples,
@@ -142,26 +147,31 @@ export function createApp() {
     async openGiven() {
       const { files, main } = await call("start", {});
       if (!main) return;
+      const job = begin(`Opening ${main}`);
       try {
-        busy(`Opening ${main}`);
-        await app.openDesign(files, { main });
+        await app.openDesign(files, { main, job });
       } catch (error) {
         fail(error);
       } finally {
-        busy(null);
+        job.end();
       }
     },
 
-    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {} } = {}) {
+    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {}, job } = {}) {
       const turn = ++opened;
       const answer = await call("open", { files, main, params });
       if (turn !== opened) return;
       ran += 1; // a test still running belongs to the design before
+      shown += 1;
+      changed = false;
+      testing?.end();
+      testing = null;
       solids.clear();
       drawn.clear();
       Object.assign(app.state, {
         files, meshes, main: answer.design.main, params, design: answer.design,
-        loadcase: loadcase ?? answer.draft ?? {}, asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
+        loadcase: loadcase ?? answer.draft ?? {},
+        asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
         schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
         error: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
       });
@@ -169,7 +179,7 @@ export function createApp() {
       app.emit("design", { fresh: true });
       app.emit("loadcase");
       app.emit("result");
-      busy("Drawing the parts");
+      job?.say("Drawing the parts");
       await (drawing = draw(answer.design, false));
       if (turn !== opened) return;
       if (answer.design.motion) play();
@@ -180,7 +190,7 @@ export function createApp() {
       setSize(body, name, text);
       stale();
       changed = true;
-      reopen();
+      readSoon();
     },
 
     // ------------------------------------------------------------ the test
@@ -198,21 +208,16 @@ export function createApp() {
 
     async run() {
       const { state } = app;
-      if (state.busy === "Testing" || !state.design) return;
+      if (testing || !state.design) return;
       const turn = ++ran;
+      const job = (testing = begin("Testing"));
       try {
         // The parts must be drawn with the sizes on screen, because that gives their weights.
-        while (changed) if (!(await open())) return;
-        await drawing;
-      } catch (error) {
-        return fail(error, "test");
-      }
-      if (turn !== ran) return;
-      const asked = edits;
-      busy("Testing");
-      state.error = null;
-      state.problems = [];
-      try {
+        await read();
+        if (turn !== ran) return;
+        const asked = edits;
+        state.error = null;
+        state.problems = [];
         const answer = await call("run", { ...design(), loadcase: state.loadcase, samples: state.view.samples, masses: masses() });
         if (turn !== ran) return;
         state.before = state.result;
@@ -228,7 +233,8 @@ export function createApp() {
       } catch (error) {
         if (turn === ran) fail(error, "test");
       } finally {
-        busy(null);
+        job.end();
+        if (testing === job) testing = null;
       }
     },
 
@@ -284,9 +290,26 @@ export function createApp() {
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) app.clock.set({ playing: true });
   }
 
-  function busy(text) {
-    app.state.busy = text;
-    app.emit("busy", text);
+  /** Something under way. Only its own end() takes it off the screen again. */
+  function begin(text) {
+    const job = {
+      text,
+      say(now) {
+        job.text = now;
+        showBusy();
+      },
+      end() {
+        if (jobs.delete(job)) showBusy();
+      },
+    };
+    jobs.add(job);
+    showBusy();
+    return job;
+  }
+
+  function showBusy() {
+    app.state.busy = [...jobs].at(-1)?.text ?? null;
+    app.emit("busy", app.state.busy);
   }
 
   function fail(error, during = null) {
@@ -328,26 +351,42 @@ export function createApp() {
     return out;
   }
 
-  /** Read the same files again with the sizes changed in the app. False if they cannot be read. */
-  async function open() {
-    const turn = ++opened;
-    changed = false;
-    try {
-      const answer = await call("open", design());
-      if (turn !== opened) return true;
-      app.state.design = answer.design;
-      app.state.schema = answer.schema;
-      app.state.error = null;
-      await (drawing = draw(answer.design, true));
-      app.emit("design", { fresh: false });
-      preview();
-      return true;
-    } catch (error) {
-      if (turn === opened) fail(error);
-      return false;
-    }
+  /** The design read and drawn with the sizes on screen. One read at a time. */
+  function read() {
+    reading ??= (async () => {
+      try {
+        while (changed) {
+          changed = false;
+          try {
+            await reopen();
+          } catch (error) {
+            // A size changed while this read ran may have put it right.
+            const newer = changed;
+            changed = true;
+            if (!newer) throw error;
+          }
+        }
+        await drawing;
+      } finally {
+        reading = null;
+      }
+    })();
+    return reading;
   }
-  const reopen = later(() => changed && open(), 90);
+  const readSoon = later(() => changed && read().catch(fail), 90);
+
+  /** Read the same files again with the sizes changed in the app. */
+  async function reopen() {
+    const of = shown;
+    const answer = await call("open", design()).catch((error) => {
+      if (of === shown) throw error;
+    });
+    if (of !== shown) return; // another design has been opened since
+    Object.assign(app.state, { design: answer.design, schema: answer.schema, error: null });
+    await (drawing = draw(answer.design, true));
+    app.emit("design", { fresh: false });
+    preview();
+  }
 
   const meshOf = (body, meshes = app.state.meshes) =>
     own(meshes, stem(body.part ?? "")) ?? own(meshes, body.name.toLowerCase());
@@ -362,6 +401,7 @@ export function createApp() {
   async function draw(design, changed) {
     await ready();
     for (const body of design.bodies) {
+      if (app.state.design !== design) return; // a newer read draws the parts
       const mesh = meshOf(body);
       const key = mesh ? mesh.key : JSON.stringify(body.shape);
       if (drawn.get(body.name) === key) continue;

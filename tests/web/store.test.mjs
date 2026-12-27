@@ -71,6 +71,29 @@ async function start(name) {
 const d = (app) => app.state.loadcase.joint.pin.d;
 const sent = (action) => calls.filter(([a]) => a === action).map(([, p]) => p);
 
+test("a test waits for the part to be read again, and does not start if that fails", async () => {
+  const app = await start();
+  const slow = later();
+  server.open = async (p) => (await slow.promise, opened(p));
+  app.setParam("arm", "width", "20 mm");
+  await wait(150); // the part is now being read
+  const run = app.run();
+  await wait(20);
+  assert.equal(sent("run").length, 0);
+  slow.done();
+  await run;
+  assert.equal(Math.round(sent("run")[0].masses.arm.volume_mm3), 2000);
+
+  server.open = () => ({ ok: false, error: "no" });
+  app.setParam("arm", "width", "30 mm");
+  await wait(150);
+  await app.run();
+  await app.run();
+  assert.equal(sent("run").length, 1);
+  assert.equal(app.state.error, "no");
+  assert.ok(app.state.stale);
+});
+
 test("the saved report is the test on the screen, or none", async () => {
   const app = await start();
   await app.run();
@@ -83,6 +106,31 @@ test("the saved report is the test on the screen, or none", async () => {
   app.exportHtml();
   assert.equal(saved.length, 1);
   assert.match(app.state.error, /out of date/);
+});
+
+test("only the action that is under way clears its own state", async () => {
+  const app = await start();
+  const first = later();
+  const second = later();
+  server.run = () => first.promise;
+  const one = app.run();
+  await wait(20);
+  await app.openDesign({ "main.asm.txt": "y" }, { main: "main.asm.txt" });
+  assert.equal(app.state.busy, null);
+  server.run = () => second.promise;
+  const two = app.run();
+  await wait(20);
+  first.done(answer());
+  await one;
+  assert.equal(app.state.busy, "Testing");
+  assert.equal(app.state.result, null);
+  // A file that cannot be read says nothing about the test still running.
+  server.open = () => ({ ok: false, error: "bad file" });
+  await app.openFiles({ "other.asm.txt": "z" });
+  assert.equal(app.state.busy, "Testing");
+  second.done(answer());
+  await two;
+  assert.equal(app.state.busy, null);
 });
 
 test("a part may be called what an object already has", async () => {
