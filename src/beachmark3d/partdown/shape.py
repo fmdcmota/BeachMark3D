@@ -23,6 +23,7 @@ from .tokens import load, tokens
 CHORD = 0.02  # mm, largest gap between a curve and the straight pieces drawn for it
 MAX_TURN = 96  # straight pieces in a full turn
 MOST_CIRCLES = 5000
+MOST_COPIES = 2000  # solids that one copy or combination of steps may unroll to
 OVERSHOOT = 0.002  # mm a cut starts outside the face, so that no skin is left
 # Tapping drill for each coarse metric thread.
 PILOT = {
@@ -114,6 +115,7 @@ class Feature:
     cylinders: list
     box: np.ndarray | None = None
     caps: dict = field(default_factory=dict)  # role -> (outward normal, point, sketch x)
+    edges: bool = False  # a fillet or chamfer: stands for the body and adds nothing of its own
 
 
 @dataclass
@@ -729,6 +731,15 @@ def _join(boxes: list) -> np.ndarray:
 
 def _corners(box: np.ndarray) -> np.ndarray:
     return np.array([[x, y, z] for x in box[:, 0] for y in box[:, 1] for z in box[:, 2]])
+
+
+def _size(node: dict) -> int:
+    """How many solids a tree unrolls to."""
+    if node["op"] in ("union", "cut", "intersect"):
+        return sum(_size(n) for n in node["of"])
+    if "of" in node:
+        return len(node.get("frames", [None])) * _size(node["of"])
+    return 1
 
 
 def _union(nodes: list) -> dict:
@@ -1421,7 +1432,7 @@ class _Reader:
                 self.body, self.box = node, box
                 return
             if self.body["op"] == "union" and "id" not in self.body:
-                self.body["of"].append(node)
+                self.body = {"op": "union", "of": [*self.body["of"], node]}
             else:
                 self.body = {"op": "union", "of": [self.body, node]}
             self.box = _join([self.box, box])
@@ -1429,7 +1440,7 @@ class _Reader:
             return  # a cut before there is anything to cut changes nothing
         elif action == "cut":
             if self.body["op"] == "cut" and "id" not in self.body:
-                self.body["of"].append(node)
+                self.body = {"op": "cut", "of": [*self.body["of"], node]}
             else:
                 self.body = {"op": "cut", "of": [self.body, node]}
         else:
@@ -1853,6 +1864,14 @@ class _Reader:
                 raise Unsupported("it copies a step that could not be drawn")
 
         walk(args[0])
+        kept = [n for n in names if not self.features[n].edges]
+        if len(kept) < len(names):
+            what = "copies of rounded or bevelled edges"
+            self.gap(what, line, "drawn with sharp edges", material=False)
+            if not kept:
+                self.features[name] = Feature("add", [self.body], [], self.box, edges=True)
+                return
+            names = kept
         transforms, mirror = [], None
         if word == "repeat" and "at" in options:
             for p in get("at"):
@@ -1877,13 +1896,17 @@ class _Reader:
             mirror = (normal, float(normal @ plane.at))
         else:
             transforms = [(np.eye(3), self.triple(get("by")))]
-        nodes, cylinders = [], []
-        record = Feature("add", [], [])
+        groups = []
         for action in ("add", "cut", "keep"):
             chosen = [self.features[n] for n in names if self.features[n].action == action]
-            if not chosen or not (transforms or mirror):
-                continue
-            seed = _union([node for f in chosen for node in f.nodes])
+            if chosen and (transforms or mirror):
+                groups.append((action, chosen, _union([node for f in chosen for node in f.nodes])))
+        times = 2 if mirror else len(transforms) + (word != "move")
+        if sum(_size(seed) for _, _, seed in groups) * times > MOST_COPIES:
+            raise ValueError("there are too many copies")
+        nodes, cylinders = [], []
+        record = Feature("add", [], [])
+        for action, chosen, seed in groups:
             own = [c for f in chosen for c in f.cylinders]
             if mirror:
                 normal, offset = mirror
@@ -1912,6 +1935,8 @@ class _Reader:
         if a is None or b is None:
             raise Unsupported("it combines a step that could not be drawn")
         first, second = _union(a.nodes), _union(b.nodes)
+        if _size(first) + _size(second) > MOST_COPIES:
+            raise ValueError("there are too many copies")
         op = {"union": "union", "difference": "cut", "intersection": "intersect"}[word]
         node = {"op": op, "of": [first, second], "id": name, "line": line}
         if word == "difference":
@@ -2045,7 +2070,7 @@ class _Reader:
             what = "rounded edges (fillet)" if word == "fillet" else "bevelled edges (chamfer)"
             self.gap(what, line, "drawn with sharp edges", material=False)
             if self.body is not None:
-                self.features[name] = Feature("add", [self.body], [], self.box)
+                self.features[name] = Feature("add", [self.body], [], self.box, edges=True)
         else:
             known = {
                 "shell": ("hollowed walls (shell)", "drawn solid, without the hollow"),

@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 from test_shape import area, checks, inside2, make, round_surfaces, shape, solid
@@ -217,3 +219,57 @@ def test_draft_that_cannot_be_said_is_drawn_straight(tmp_path, outline):
     assert [(g.what, g.effect) for g in made.gaps] == [
         ("tilted faces (draft) on 'p'", "drawn with straight sides")
     ]
+
+
+# ---- copies
+
+
+BOSS = (
+    "sketch s on xy { b = rect(20, 20, center: [12, 0]) }\nbody = extrude(s, 10)\n"
+    "sketch q on xy(10) { c = circle(d: 8, center: [12, 0]) }\nboss = extrude(q, 5)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "copy",
+    ["mirror(f, across: yz)", "repeat(f, count: 2, by: [40, 0, 0])", "spin(f, count: 4)"],
+)
+@pytest.mark.parametrize("edge", ["fillet", "chamfer"])
+def test_a_copied_fillet_adds_nothing(tmp_path, copy, edge):
+    made = shape(tmp_path, BOSS + f"f = {edge}(edges(body.top), 1)\nm = {copy}\nn = {copy}")
+    json.dumps(made.tree)
+    assert made.complete and made.tree["of"][1]["id"] == "boss" and len(made.tree["of"]) == 2
+    assert "copies of rounded or bevelled edges" in [g.what for g in made.gaps]
+
+
+def test_features_beside_a_copied_fillet_are_still_copied(tmp_path):
+    made = shape(
+        tmp_path, BOSS + "f = fillet(edges(body.top), 1)\nm = mirror([boss, f], across: yz)"
+    )
+    json.dumps(made.tree)
+    checks(made, [(-12, 0, 14), (12, 0, 14)], [(-12, 0, 5)])
+
+
+def test_a_mirrored_half_does_not_hold_itself(tmp_path):
+    made = solid(
+        tmp_path,
+        BOSS + "half = split(by: yz(40), half: 2)\nm = mirror(half, across: yz)",
+    )
+    json.dumps(made.tree)
+    checks(made, [(-12, 0, 14), (12, 0, 14)], [(0, 15, 5)])
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        "repeat(h{a}, count: 2, by: [{i}, 0, 0])",
+        "union(h{a}, h{a})",
+        "mirror(h{a}, across: yz({i}))",
+    ],
+)
+def test_chained_copies_stop_at_a_limit(tmp_path, copy):
+    chain = "".join(f"h{i} = {copy.format(a=i - 1, i=i)}\n" for i in range(1, 30))
+    made = shape(tmp_path, BOSS + "h0 = hole(body.top, at: [12, 0], d: 1)\n" + chain)
+    # Doubling 29 times over would be 500 million holes.
+    assert not made.complete and "too many copies" in made.gaps[0].effect
+    assert len(json.dumps(made.tree)) < 2_000_000
