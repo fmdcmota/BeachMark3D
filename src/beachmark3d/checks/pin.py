@@ -565,12 +565,15 @@ def slider_pressure(ctx: Context, item) -> Mode:
     load = np.max([np.abs(w) for w in _edge(top, low)], axis=0).max(axis=(1, 2))
     p = load / (width * length)
     allowed, names = _limit_pressure(ctx, runner)
-    weak, side, title = runner, "child", "slider face is crushed"
+    keys = [f"{runner.name}.{n}" for n in names]
+    side, title = "child", "slider face is crushed"
+    # as for a bush: the two faces carry the same pressure, so the weaker one gives way
     if {"pressure_limit", "yield_strength"} & rail.props.keys():
-        other, others = _limit_pressure(ctx, rail)
+        other, names = _limit_pressure(ctx, rail)
         if other[0] < allowed[0]:
-            allowed, names, weak = other, others, rail
             side, title = "parent", "rail is crushed by the slider"
+        allowed = np.minimum(allowed, other)
+        keys += [f"{rail.name}.{n}" for n in names if f"{rail.name}.{n}" not in keys]
     with np.errstate(divide="ignore"):
         reserve = allowed / p
     r, length0 = reserve[0], length[0]
@@ -585,7 +588,7 @@ def slider_pressure(ctx: Context, item) -> Mode:
         "Edge pressure F/(wL) + 6M/(wL^2) on each face",
         {"edge pressure": (p[0], "MPa"), "allowed pressure": (allowed[0], "MPa")},
         _twist(ctx, item),
-        _keys(item, "width", "length") + [f"{weak.name}.{n}" for n in names],
+        _keys(item, "width", "length") + keys,
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "spreads the load"),
     )
 

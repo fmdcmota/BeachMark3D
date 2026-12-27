@@ -267,7 +267,7 @@ Sizes: w `width` of the sliding faces, L `length` guided. Roles: `runner` (taken
 
 ```
 p = F / (w L) + 6 M / (w L^2)      for each of the two face directions
-reserve = the lower of pressure_limit and Sy of the weaker face, divided by the largest p
+reserve = the lowest of pressure_limit and Sy, of the runner and of the rail, divided by the largest p
 ```
 
 Source: source not read, standard textbook form.
@@ -935,7 +935,7 @@ Nothing below appears as a failure. Most of it is not listed as "not assessed" e
 
 **Pins and sliders**
 - Stress concentrations on pins.
-- Wear and crushing of the slider rail.
+- Wear of the slider rail.
 - Pressure, wear and heat on the thrust faces of a pin.
 - The hole or wall that holds the pin, other than by the link eye checks.
 - Speed limits of bearing materials, beyond the note with the PV check.

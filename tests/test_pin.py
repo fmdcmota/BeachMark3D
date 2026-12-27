@@ -303,3 +303,19 @@ def test_a_slider_in_a_slot_rubs_along_it():
     ctx.mech.joints["j"].kind = "pin_slot"
     mode = pin.slider_heat(ctx, item)
     assert mode.figures["friction power"][0] == pytest.approx(0.3 * 30 * 0.5)
+
+
+def test_slider_pressure_takes_the_weaker_face_in_every_sample():
+    # Both faces nominally 40 MPa, each between 30 and 50: the lower of two draws counts.
+    faces = [plastic(n) for n in ("a", "b")]
+    for m in faces:
+        m.props["yield_strength"] = spread(40e6, 30e6, 50e6)
+    item = Interface(
+        "j", "slider", {"width": exact(0.01), "length": exact(0.02)}, {"runner": "a", "rail": "b"}
+    )
+    motion = steady("j", [30, 0, 0, 0, 0, 0], n=2001)
+    ctx = context(motion, interfaces=(item,), library=Library(*faces), samples=2000)
+    mode = pin.slider_pressure(ctx, item)
+    a, b = (ctx.prop(m, "yield_strength") for m in faces)
+    np.testing.assert_allclose(mode.reserve, np.minimum(a, b) / 150e3)
+    assert {"a.yield_strength", "b.yield_strength"} <= set(mode.inputs)
