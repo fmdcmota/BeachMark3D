@@ -96,11 +96,28 @@ button.tag { pointer-events: auto; }
   .substrip { max-width: calc(100% - 134px); }
 }
 @container stage (max-width: 660px) {
-  .strip { justify-self: start; max-width: calc(100% - 134px); overflow-x: auto; scrollbar-width: none; }
+  .strip { justify-self: start; max-width: calc(100% - 134px); }
   .strip .seg > button { padding: 0 7px; }
   .strip .seg > button .icon { display: none; }
   .strip .tool { min-width: 28px; }
   .strip .sep { margin: 0 1px; }
+}
+/* One row no longer holds the tools: the ways of drawing take the first, the rest the second. */
+@media (min-width: 861px) {
+  @container stage (max-width: 540px) {
+    .strip { flex-wrap: wrap; justify-content: center; width: min-content; max-width: none; }
+    .strip .seg { flex: 1 0 100%; }
+    .strip .seg + .sep { display: none; }
+    .substrip { top: 92px; flex-wrap: wrap; height: auto; }
+    .substrip .sep { display: none; }
+  }
+  /* No room beside the view cube either: it goes under the tools. */
+  @container stage (max-width: 328px) {
+    .strip, .substrip { margin-right: 12px; }
+    .substrip { max-width: calc(100% - 24px); }
+    .viewcube { --cube-top: 96px; }
+    .view:has(> .substrip:not([hidden])) > .viewcube { --cube-top: 188px; }
+  }
 }
 /* The key and a message cannot stand side by side. */
 @container stage (max-width: 860px) {
