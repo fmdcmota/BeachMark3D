@@ -599,7 +599,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         f"an eye of {member.body} cracks from repeated load",
         reserve,
         life,
-        "net section stress F/((w-d)t) x stress concentration, Goodman on a Basquin line "
+        "net section stress F/((w-d)t) × stress concentration, Goodman on a Basquin line "
         "through the strength at 1e6 cycles",
         figures=figures,
         limits=notes,

@@ -75,7 +75,7 @@ def _side(ctx: Context, item) -> tuple[str, str, list[str]]:
     notes = []
     if fixed is None:
         fixed = "child"
-        notes = ["It is not said which part holds the pin. The child part is assumed to."]
+        notes = ["It is not said which part holds the pin. The moving part is assumed to."]
     return fixed, "parent" if fixed == "child" else "child", notes
 
 
@@ -201,7 +201,7 @@ def pin_shear(ctx: Context, item) -> Mode:
         "pin shears",
         reserve,
         overload_cycles(reserve),
-        "Peak shear 4V/(3A) of a round bar against 0.577 x yield (von Mises)",
+        "Peak shear 4V/(3A) of a round bar against 0.577 × yield (von Mises)",
         {"force": (force[0], "N"), "peak shear stress": (tau[0], "MPa")},
         notes + _printed(pin),
         _keys(item, "d", "length") + [f"{pin.name}.yield_strength"],
@@ -340,7 +340,7 @@ def _wear(ctx: Context, item, worn_name: str) -> Mode | None:
         0.1 * d_nom,
         0.05 * d_nom,
         0.15 * d_nom,
-        "a pin joint counts as worn out at a depth of 0.1 x pin diameter (0.05 to 0.15)",
+        "a pin joint counts as worn out at a depth of 0.1 × pin diameter (0.05 to 0.15)",
     )
     # in the worn part's own axes: a load that is still there wears one spot
     force = _seen_from(ctx, item.joint, side, _equivalent(top, low))
@@ -360,7 +360,7 @@ def _wear(ctx: Context, item, worn_name: str) -> Mode | None:
         f"{worn_name} wears past its limit",
         reserve,
         cycles,
-        "Archard depth = k x sum of p x sliding distance, p = 4F/(pi d L) cos(angle)",
+        "Archard depth = k × sum of p × sliding distance, p = 4F/(pi d L) cos(angle)",
         {"depth per cycle": (depth[0], "um"), "wear limit": (limit[0], "mm")},
         assumed + _wear_notes(item),
         [*_keys(item, "d", "length", "wear_limit"), rate],
@@ -398,6 +398,7 @@ def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materi
     figures = {
         "friction power": (power[0].mean(), "W"),
         "temperature rise": (rise[0], "K rise"),
+        "temperature reached": (ambient[0] + rise[0], "degC"),
         "highest service temperature": (hot[0], "degC"),
     }
     notes = [
@@ -416,7 +417,7 @@ def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materi
         "bearing surface overheats",
         reserve,
         cycles,
-        "Temperature rise = friction power x thermal resistance, at the highest point of a "
+        "Temperature rise = friction power × thermal resistance, at the highest point of a "
         "repeating cycle; conduction through the plastic or bush wall and then convection",
         figures,
         notes,
@@ -526,10 +527,10 @@ def pv(ctx: Context, item) -> Mode:
         item.joint,
         _part(ctx, item.joint, bush_side),
         "heat",
-        "bush is past its pressure x speed rating",
+        "bush is past its pressure × speed rating",
         reserve,
         cycles,
-        "F/(dL) x sliding speed, followed as heat over a repeating cycle, against the "
+        "F/(dL) × sliding speed, followed as heat over a repeating cycle, against the "
         "material's PV limit",
         {"PV": (value[0], "MPa m/s")},
         notes,
@@ -621,9 +622,9 @@ def slider_wear(ctx: Context, item) -> Mode:
         "slider wears past its limit",
         reserve,
         cycles,
-        "Archard depth = k x sum of p x sliding distance, p = 2 x larger end force/(wL)",
+        "Archard depth = k × sum of p × sliding distance, p = 2 × larger end force/(wL)",
         {"depth per cycle": (depth[0], "um"), "wear limit": (limit[0], "mm")},
-        ["The child part is taken as the short runner, which wears fastest."]
+        ["The moving part is taken as the short runner, which wears fastest."]
         + _wear_notes(item)
         + _twist(ctx, item)
         + _turning(ctx, item),

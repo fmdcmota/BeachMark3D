@@ -36,17 +36,16 @@ def test_shares_match_the_normal_distribution():
     # sigma = ln(sqrt 10) / 1.645 = 0.700, so P(W < 1) = Phi(-ln 2 / 0.700) = 0.161.
     # Stall: sigma = 0.0297, so P(S < 1) = Phi(-6.1), nil.
     # Wear is below stall in Phi(-ln(2 / 1.2) / 0.7005) = Phi(-0.729) = 0.233 of samples. In
-    # 0.161 of them it has failed, so it is the nearest to failing in 0.233 - 0.161 = 0.072 of
-    # them, out of the 0.839 that survive: 0.086.
+    # 0.161 of them it has failed, so it is the nearest to failing in 0.233 - 0.161 = 0.072.
     # Standard error with 400 samples is about 0.02; allow three.
     assert abs(wear.fail_share - 0.161) < 0.055
     assert stall.fail_share == 0
-    assert abs(wear.lead_share - 0.086) < 0.05
-    assert wear.lead_share + stall.lead_share == 1
+    assert abs(wear.lead_share - 0.072) < 0.04
+    assert abs(wear.lead_share + stall.lead_share - result.survive_share) < 1e-9
     assert stall.reserve[1] < wear.reserve[1]
     assert abs(result.survive_share - 0.839) < 0.055
     # Most samples survive, so the verdict names what is nearest.
-    assert "stall fails (stall)" in result.verdict and "1.2 times" in result.verdict
+    assert "nearest its limit: stall fails" in result.verdict and "1.2 times" in result.verdict
     assert result.confidence == "leaning"  # 84% survive, which is short of nine in ten
 
 
@@ -71,7 +70,7 @@ def test_equal_first_cycle_failures_go_to_the_lower_reserve():
     assert result.standings[0].mode.where == "b"
     assert result.standings[0].lead_share == 1
     assert result.standings[1].fail_share == 1
-    assert "b fails (b)" in result.verdict and "on the first cycle" in result.verdict
+    assert "b fails" in result.verdict and "on the first cycle" in result.verdict
     assert result.verdict.endswith("1 thing could not be assessed, and it could fail earlier.")
 
 
@@ -83,14 +82,14 @@ def test_a_frequent_near_miss_is_not_called_the_first_failure():
     modes = [overload("a", np.full(101, 1.01)), overload("b", b)]
     result = rank(ctx, modes, [])
     first, second = result.standings
-    assert (first.mode.where, first.lead_share, first.fail_share) == ("b", 1.0, 0.6)
+    assert (first.mode.where, first.lead_share, first.fail_share) == ("b", 0.6, 0.6)
     assert (second.lead_share, second.fail_share) == (0.0, 0.0)
-    assert "First to fail is then most likely b fails (b)" in result.verdict
+    assert "Most often first: b fails" in result.verdict
 
 
 def test_an_even_chance_of_failing_is_said_first():
     ctx = ctx_with(samples=100)
-    for failing, words in ((55, "First to fail"), (45, "Nearest its limit")):
+    for failing, words in ((55, "Most often first: a fails"), (45, "Nearest its limit")):
         reserve = np.where(np.arange(101) <= failing, 0.9, 1.1)
         result = rank(ctx, [overload("a", reserve)], [])
         assert result.verdict.startswith("It could go either way: something fails within")
@@ -122,7 +121,7 @@ def test_the_time_given_is_the_median_where_it_comes_first():
     result = rank(ctx_with(samples=100, life=1e5), modes, [])
     assert result.standings[0].life[1] == 10000
     assert result.first_after == (100, 100, 100)
-    assert "a fails (a), typically after about 1.7 minutes (first in 45%" in result.verdict
+    assert "a fails, typically after about 1.7 minutes (first in 45%" in result.verdict
 
 
 @pytest.mark.parametrize(
@@ -151,7 +150,7 @@ def test_time_of_first_failure_and_too_close_to_call():
     result = rank(ctx_with(samples=30, life=1e5), modes, [])
     assert ctx.sampler.n == 31
     assert result.confidence == "too close to call"
-    assert "(a)" in result.verdict and "(b)" in result.verdict
+    assert "a fails" in result.verdict and "or b fails (33%)" in result.verdict
     # 3600 cycles at a 1 s period.
     assert "typically after about 1 hour (first in" in result.verdict
     assert result.first_after == (3600, 3600, 3600)

@@ -378,7 +378,7 @@ class _Reader:
         if out is None or out.low is not None or out.high is not None:
             return out
         f = percent / 100
-        note = f"spread assumed: +/-{percent}%"
+        note = f"spread assumed: ±{percent}%"
         return replace(out, low=out.nominal * (1 - f), high=out.nominal * (1 + f), note=note)
 
     def vector(self, raw, where: str, dims=units.NONE) -> np.ndarray | None:
@@ -467,7 +467,7 @@ class _Reader:
         if "ambient" in t:
             ambient = self.value(t["ambient"], "[duty].ambient", units.TEMPERATURE)
         else:
-            why = "room temperature assumed, 25 degC (15 to 35)"
+            why = "an ordinary room, 15 to 35 °C"
             ambient = Value(298.15, "degC", Origin.DEFAULT, why, 288.15, 308.15)
         return Duty(life, ambient) if life and ambient else None
 

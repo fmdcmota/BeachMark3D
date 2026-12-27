@@ -317,7 +317,7 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
         "tooth face dents",
         reserve,
         overload_cycles(reserve),
-        "Hertz at the pitch point, shear 0.30 pmax against 0.5 x yield (Tresca)",
+        "Hertz at the pitch point, shear 0.30 pmax against 0.5 × yield (Tresca)",
         {"peak contact pressure": (float(pmax[0]), "MPa"), "strength": (float(strength[0]), "MPa")},
         "A wider tooth lowers the contact pressure.",
     )
@@ -468,10 +468,11 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
         reserve=reserve,
         cycles=cycles,
         method="Temperature rise = half the tooth friction power, followed through the cycle, "
-        "/ (h x gear surface)",
+        "/ (h × gear surface)",
         figures={
             "friction power": (float(loss[0]), "W"),
             "temperature rise": (float(rise[0]), "K rise"),
+            "temperature reached": (float(ambient[0] + rise[0]), "degC"),
             "highest service temperature": (float(hot[0]), "degC"),
         },
         limits=g.limits,

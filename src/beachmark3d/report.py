@@ -13,19 +13,19 @@ from html import escape
 
 import numpy as np
 
-from . import __version__
+from . import __version__, names
 from .checks.base import Context
 from .model import Origin, Value
-from .results import Influence, Mode, Ranking, Standing
+from .results import Influence, Mode, NotAssessed, Ranking, Standing
 from .units import UnitError, parse_unit
 
 LEGEND = (
-    "Leads: {leads}. Fails: share of samples in which it fails within the wanted life. Reserve: "
+    "First: {leads}. Fails: share of samples in which it fails within the wanted life. Reserve: "
     "how many times larger the loads could be before it does."
 )
 LEADS = {
-    True: "share of the samples with a failure in which it comes first",
-    False: "share of the samples with no failure in which it is nearest to failing",
+    True: "share of samples in which it fails first",
+    False: "share of samples in which nothing fails and it is nearest to failing",
 }
 DISCLAIMER = "Estimate for comparing designs, not a certification."
 SHOWN = 8  # ranking rows before "Everything else that was checked"
@@ -128,6 +128,7 @@ def _row(rank: int, s: Standing, wanted: float) -> dict:
     return {
         "rank": rank,
         "mode": m.id,
+        "name": names.of_failure(m.where, m.title, m.id),
         "where": m.where,
         "part": m.part,
         "kind": m.kind,
@@ -235,8 +236,9 @@ def _joint_loads(ctx: Context) -> list[dict]:
         row["unique"] = not shared
         row["spread"] = _num(det.spread) if det else None
         if shared and det.matters:
+            whom = ", ".join(map(names.plain, others)) or "the drive"
             row["note"] = (
-                f"This load is not unique. It is shared with {', '.join(others) or 'the drive'}. "
+                f"This load is not unique. It is shared with {whom}. "
                 f"How stiff each joint is moves it by {det.moves}."
             )
         out.append(row)
@@ -248,8 +250,9 @@ def _sharing(ctx: Context) -> list[str]:
     little = [n for n, d in ctx.motion.determinate.items() if not d.fixed and not d.matters]
     if not little:
         return []
+    joints = names.cap(", ".join(map(names.plain, little)))
     return [
-        f"{', '.join(little)}: held in more ways than needed, so statics alone does not give "
+        f"{joints}: held in more ways than needed, so statics alone does not give "
         "their loads. How stiff each joint is moves them by less than 2%."
     ]
 
@@ -292,8 +295,17 @@ def _mode(m: Mode) -> dict:
     }
 
 
+def _names(inputs: list[dict], changes: list[dict], missing: list[NotAssessed]) -> dict[str, str]:
+    """What each input that the report mentions is called, by its key."""
+    keys = [i["key"] for i in inputs] + [c["parameter"] for c in changes]
+    for need in (need for n in missing for need in n.needs):
+        keys += re.findall(r"^[\w-]+(?:\.[\w-]+)+$", need)
+    return {key: names.of_input(key) for key in keys}
+
+
 def to_dict(ctx: Context, ranking: Ranking) -> dict:
     wanted = ctx.mech.duty.life.nominal
+    inputs, changes = _inputs(ctx, ranking), _changes(ranking.standings)
     return {
         "schema": 1,
         "tool": "beachmark3d",
@@ -304,6 +316,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "verdict": ranking.verdict,
         "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
         "confidence": ranking.confidence,
+        "close": ranking.close,
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
         "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
@@ -323,8 +336,9 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
             }
             for n in ranking.not_assessed
         ],
-        "changes": _changes(ranking.standings),
-        "inputs": _inputs(ctx, ranking),
+        "changes": changes,
+        "inputs": inputs,
+        "names": _names(inputs, changes, ranking.not_assessed),
         "loads": {
             "joints": _joint_loads(ctx),
             "drive": _drive(ctx),
@@ -385,13 +399,18 @@ def _quantity(x: float | None, unit: str) -> str:
     return f"{_fmt(x)}{'' if shown == '°' else ' '}{shown}".rstrip()
 
 
-def _bound(r: dict, key: str, flag: str, word: str) -> str:
-    return word if r[flag][key] else _fmt(r[key])
+def _bound(r: dict, key: str) -> str:
+    """One end or the median of a reserve, to the two figures that an estimate earns."""
+    if r["unlimited"][key]:
+        return "no limit"
+    if not r[key]:
+        return _fmt(r[key])
+    return ">100" if r[key] > 100 else _fmt(float(f"{r[key]:.2g}"))
 
 
 def _reserve(r: dict) -> str:
-    lo, mid, hi = (_bound(r, k, "unlimited", "no limit") for k in ("low", "median", "high"))
-    return f"{mid} ({lo} to {hi})"
+    low, mid, high = (_bound(r, k) for k in ("low", "median", "high"))
+    return f"{mid} ({low} to {high})"
 
 
 def _life(r: dict) -> str:
@@ -411,7 +430,7 @@ def _hours(x: float) -> str:
 
 
 def _change(c: dict, name: str = "") -> str:
-    text = f"{c['change']} {name or c['parameter']}"
+    text = f"{c['change']} {name[:1].lower() + name[1:] or c['parameter']}"
     if c["from"] is not None:
         text += f" from {_fmt(c['from'])}"
     if c["to"] is not None:
@@ -519,11 +538,11 @@ def _table(rows: list[tuple[str, ...]]) -> list[str]:
 
 
 def _text_rows(rows: list[dict]) -> list[str]:
-    head = ("#", "part: how it fails", "leads", "fails", "reserve (5 to 95)", "time to failure")
+    head = ("#", "failure", "first", "fails", "reserve (5 to 95)", "time to failure")
     body = [
         (
             str(r["rank"]),
-            f"{r['part']}: {r['title']} ({r['kind']}, {r['mode']})",
+            f"{r['name']} ({r['kind']}, {r['mode']})",
             _pct(r["lead_share"]),
             _pct(r["fail_share"]),
             _reserve(r["reserve"]),
@@ -546,7 +565,7 @@ def to_text(d: dict) -> str:
         out += ["", "Everything else that was checked"]
         out += _text_rows(d["ranking"][SHOWN:])
 
-    out += ["", "COULD NOT BE ASSESSED (none of these has passed)"]
+    out += ["", "COULD NOT BE ASSESSED (these have not passed)"]
     for n in d["not_assessed"]:
         out += _wrap(f"{n['where']}: {n['title']}. {n['reason']}.")
         if n["needs"]:
@@ -676,36 +695,6 @@ summary{list-style:none}
 details::details-content{content-visibility:visible;display:block}}
 """
 
-_CONFIDENCE = {
-    "clear": "The samples largely agree on this answer.",
-    "leaning": "One answer is ahead, but a fair share of samples disagree.",
-    "too close to call": "The samples are split. Treat this as open.",
-    "nominal values only": "One calculation with typical values, so no spread is known.",
-}
-
-# Input names that would not read as words.
-_INPUTS = {
-    "duty.ambient": "room temperature",
-    "duty.life": "wanted life",
-    "drive.effort": "what the motor can give",
-}
-_QUANTITIES = {
-    "C": "dynamic load rating",
-    "C0": "static load rating",
-    "E": "stiffness",
-    "d": "diameter",
-    "f0": "bearing factor f0",
-    "fatigue_1e6": "fatigue strength at a million cycles",
-    "gap": "gap to the support",
-    "h": "cooling coefficient",
-    "k_across": "buckling length factor",
-    "max_temp": "highest service temperature",
-    "pv_limit": "PV limit",
-    "side": "support thickness",
-    "teeth_a": "teeth of gear a",
-    "teeth_b": "teeth of gear b",
-}
-
 
 def _words(text: str) -> str:
     """A sentence from the checks, with names and units as a person writes them."""
@@ -714,34 +703,23 @@ def _words(text: str) -> str:
     return re.sub(r"(?<=\d )um\b", "µm", text)
 
 
-def _cap(text: str) -> str:
-    return text[:1].upper() + text[1:]
-
-
-def _input_name(key: str) -> str:
-    if key in _INPUTS:
-        return _cap(_INPUTS[key])
-    where, _, what = key.rpartition(".")
-    if where in ("", "load"):
-        return _cap(_words(what))
-    return _cap(_words(f"{where}, {_QUANTITIES.get(what, what)}"))
-
-
-def _name(row: dict) -> str:
-    """What fails and where, as the app names it."""
-    title, where = _words(row["title"]), _words(row["where"])
-    if row["mode"] == "drive.stall" or title.startswith(f"{where} "):
-        return _cap(title)
-    return f"{_cap(where)}: {title}"
-
-
 def _tight(text: str) -> str:
     """Keeps a number on the line of its unit."""
     return re.sub(r"(\d) (h|min)\b", "\\1\N{NO-BREAK SPACE}\\2", text)
 
 
+_POWER = re.compile(r"(?<![\w.])(\d+)(\.\d+)?e([+-])0*(\d+)\b")
+_RAISED = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def _raised(m: re.Match) -> str:
+    """7.40e-05 as 7.4×10⁻⁵."""
+    digits = m[1] + (m[2] or "").rstrip("0").rstrip(".")
+    return f"{digits}×10{(m[3].strip('+') + m[4]).translate(_RAISED)}"
+
+
 def _e(text) -> str:
-    return escape(str(text))
+    return escape(_POWER.sub(_raised, str(text)))
 
 
 def _p(text: str, cls: str = "") -> str:
@@ -779,7 +757,7 @@ def _title_block(d: dict) -> str:
     drive = d["loads"]["drive"]
     if drive:
         unit = drive["unit"]
-        text = f"{_cap(_words(drive['joint']))}: peak {_quantity(drive['peak'], unit)}"
+        text = f"{names.cap(_words(drive['joint']))}: peak {_quantity(drive['peak'], unit)}"
         if drive["available"] is not None:
             text += f", {_quantity(drive['available'], unit)} available"
         rows.append(pair("Driven at", _e(text), 3))
@@ -788,7 +766,7 @@ def _title_block(d: dict) -> str:
         for i in sorted(d["inputs"], key=lambda i: i["key"])
         if i["key"].startswith("load.")
     ]
-    rows.append(pair("Loads", _e(_cap("; ".join(loads)) or "None given"), 3))
+    rows.append(pair("Loads", _e(names.cap("; ".join(loads)) or "None given"), 3))
     wanted = pair("Wanted life", _e(_quantity(d["life_wanted"]["value"], d["life_wanted"]["unit"])))
     tool = pair("Made with", _e(f"{d['tool']} {d['version']}"))
     count = f"{d['samples']:,}" if d["samples"] else "none, typical values only"
@@ -797,13 +775,21 @@ def _title_block(d: dict) -> str:
     return f'<table class="title"><tbody>{body}</tbody></table>'
 
 
+def _sureness(d: dict) -> str:
+    """How far the samples agree, where the verdict does not say it."""
+    if d["confidence"] == "nominal values only" and d["ranking"]:
+        return "One calculation with typical values, so no spread is known."
+    if d["confidence"] == "leaning" and not d["close"] and len(d["ranking"]) > 1:
+        return f"Next most often: {d['ranking'][1]['name']}."
+    return ""
+
+
 def _answer(d: dict) -> str:
     first, *rest = re.split(r"(?<=\.)\s+(?=[A-Z0-9])", _words(d["verdict"]), maxsplit=1)
     out = ['<div class="answer">', _p(first, "verdict")]
     out += [_p(rest[0])] if rest else []
-    if d["ranking"]:
-        sure = _CONFIDENCE.get(d["confidence"], "")
-        out.append(_p(f"How sure: {d['confidence']}. {sure}".rstrip()))
+    sure = _sureness(d)
+    out += [_p(sure)] if sure else []
     if d["not_assessed"]:
         names = []
         for n in d["not_assessed"]:
@@ -817,7 +803,7 @@ def _answer(d: dict) -> str:
 
 
 def _where(name: str) -> str:
-    return "Parts" if name == "bodies" else _cap(_words(name))
+    return "Parts" if name == "bodies" else names.cap(_words(name))
 
 
 def _decades(rows: list[dict]) -> int:
@@ -891,13 +877,11 @@ def _ranking_table(d: dict, rows: list[dict], decades: int) -> str:
     body = []
     for r in rows:
         reserve = r["reserve"]
-        low, mid, high = (
-            _bound(reserve, k, "unlimited", "no limit") for k in ("low", "median", "high")
-        )
+        low, mid, high = (_bound(reserve, k) for k in ("low", "median", "high"))
         bad = " bad" if _fails(reserve) else ""
         body.append(
             f'<tr><td class="num">{r["rank"]}</td>'
-            f'<td class="name">{_e(_name(r))}'
+            f'<td class="name">{_e(r["name"])}'
             f'<br><span class="quiet">{_e(_words(r["part"]))}, {_e(r["kind"])}</span></td>'
             f'<td class="num" data-label="{first}">{_e(_pct(r["lead_share"]))}</td>'
             f'<td class="num" data-label="Fails within">{_e(_pct(r["fail_share"]))}</td>'
@@ -910,7 +894,7 @@ def _ranking_table(d: dict, rows: list[dict], decades: int) -> str:
         '<table class="ranking stack"><thead><tr><th scope="col" class="num">#</th>'
         f'<th scope="col">Failure</th><th scope="col" class="num">{first}</th>'
         '<th scope="col" class="num">Fails within</th><th scope="col">Time to failure</th>'
-        '<th scope="col" class="num">Reserve (5 to 95&nbsp;%)</th>'
+        '<th scope="col" class="num">Reserve (5 to 95%)</th>'
         f'<th class="scale">{_axis(decades)}</th></tr></thead>'
         f"<tbody>{''.join(body)}</tbody></table>"
     )
@@ -925,21 +909,21 @@ def _ranking(d: dict) -> list[str]:
     if d["survive_share"] <= 0.5:
         order, first = (
             "how often each fails first",
-            "First in: share of the samples with a failure in which it comes first.",
+            "First in: share of all samples in which it fails first.",
         )
     else:
         order, first = (
             "how often each is nearest to failing",
-            "Nearest in: share of the samples with no failure in which it is nearest to failing.",
+            "Nearest in: share of all samples in which nothing fails and it is nearest to failing.",
         )
     decades = _decades(rows)
     off = any(_off_axis(r["reserve"], decades) for r in rows)
     arrow = " An arrow in the chart points to a median off its axis." if off else ""
     out.append(
         _p(
-            f"Sorted by {order}. {first} Fails within: share of all samples in which it fails "
+            f"Sorted by {order}. {first} Fails within: share in which it fails "
             f"within {wanted}. Reserve: how many times larger the loads could be before it does, "
-            f"as the median and the 5 to 95\N{NO-BREAK SPACE}% range.{arrow}",
+            f"as the median and the 5 to 95% range.{arrow}",
             "quiet lead",
         )
     )
@@ -956,19 +940,19 @@ def _need(need: str) -> str:
     """A field of the load case is shown as it is typed, anything else as words."""
     if re.match(r"\[?[a-z][\w-]*(\.[\w-]+)+\]?($|\s)", need):
         return f'<span class="key">{_e(need)}</span>'
-    return _e(_cap(_words(need)))
+    return _e(names.cap(_words(need)))
 
 
 def _missing_section(d: dict) -> list[str]:
     out = ["<h2>Could not be assessed</h2>"]
     if not d["not_assessed"]:
         return [*out, "<p>Nothing was reported as not assessed.</p>"]
-    out.append(_p("None of these has passed. One may fail first.", "lead"))
+    out.append(_p("These have not passed. Any of them could fail first.", "lead"))
     rows = [
         [
             _e(_where(n["where"])),
-            _e(_cap(_words(n["title"]))),
-            _e(_cap(_words(n["reason"]))),
+            _e(names.cap(_words(n["title"]))),
+            _e(names.cap(_words(n["reason"]))),
             "<br>".join(_need(need) for need in n["needs"]),
         ]
         for n in d["not_assessed"]
@@ -977,16 +961,16 @@ def _missing_section(d: dict) -> list[str]:
     return out
 
 
-def _change_section(d: dict, names: dict) -> list[str]:
+def _change_section(d: dict, failures: dict) -> list[str]:
     out = ["<h2>What to change</h2>"]
     if not d["changes"]:
         return [*out, "<p>No change is suggested.</p>"]
     rows = [
         [
-            _e(_cap(_words(_change(c, c["parameter"].replace(".", " "))))),
-            _e(names.get(c["mode"], "")),
-            _e(_cap(_words(c["why"].rstrip(".")))),
-            _e(_cap(_words(c["result"].removeprefix("Tried: "))) or "Not tried"),
+            _e(names.cap(_change(c, names.of_input(c["parameter"])))),
+            _e(failures.get(c["mode"], "")),
+            _e(names.cap(_words(c["why"].rstrip(".")))),
+            _e(names.cap(_words(c["result"].removeprefix("Tried: "))) or "Not tried"),
         ]
         for c in d["changes"]
     ]
@@ -996,20 +980,20 @@ def _change_section(d: dict, names: dict) -> list[str]:
 
 
 def _input_cells(i: dict) -> list[str]:
-    name = _e(_input_name(i["key"]))
+    name = _e(names.of_input(i["key"]))
     if i["assumed"]:
         name += ' <span class="quiet">(assumed)</span>'
-    source = f"{i['from']}. {_cap(i['note'])}" if i["note"] else _cap(i["from"])
+    source = f"{i['from']}. {names.cap(i['note'])}" if i["note"] else names.cap(i["from"])
     # A web address in a source keeps its underscores.
     source = " ".join(w if "://" in w else _words(w) for w in source.split(" "))
-    return [name, _e(_value(i)), _e(_cap(source))]
+    return [name, _e(_value(i)), _e(names.cap(source))]
 
 
-def _inputs_section(d: dict, names: dict) -> list[str]:
+def _inputs_section(d: dict, failures: dict) -> list[str]:
     def outcome(i: dict, end: str) -> str:
         leader = i[f"leads_if_{end}"]
-        name = names.get(leader, leader) or "Nothing"
-        return _e(f"{name} leads, {_pct(i[f'fails_if_{end}'])} fail")
+        name = failures.get(leader, leader) or "Nothing"
+        return _e(f"{name} first, {_pct(i[f'fails_if_{end}'])} fail")
 
     head = ["Input", "Value", "Comes from"]
     matters = [i for i in d["inputs"] if i["has_effect"]]
@@ -1053,25 +1037,31 @@ def _loads_section(d: dict) -> list[str]:
             _e("" if j.get(key) is None else _fmt(j[key] if j[key] > 1e-6 else 0))
             for _, key in named
         ]
-        rows.append([_e(_cap(_words(j["joint"]))), *cells])
+        rows.append([_e(names.cap(_words(j["joint"]))), *cells])
     if rows:
         out.append(_html_table(["Joint", *(h for h, _ in named)], rows, tuple(range(1, 7))))
     drive = loads["drive"]
     if drive:
         out.append(_p(_words(_drive_line(drive))))
-    out += [_p(_words(f"{_cap(j['joint'])}: {j['note']}")) for j in loads["joints"] if j["note"]]
+    out += [
+        _p(_words(f"{names.cap(j['joint'])}: {j['note']}")) for j in loads["joints"] if j["note"]
+    ]
     return out
 
 
 def _limits_section(d: dict) -> list[str]:
     out = ["<h2>Assumptions and limits</h2>"]
     gaps = [
-        [_e(_where(g["where"])), _e(_cap(_words(g["reason"]))), _e(_cap(_words(g["effect"])))]
+        [
+            _e(_where(g["where"])),
+            _e(names.cap(_words(g["reason"]))),
+            _e(names.cap(_words(g["effect"]))),
+        ]
         for g in d["loads"]["gaps"]
     ]
     if gaps:
         out += ["<h3>Not used from the design</h3>", _html_table(["Where", "What", "Effect"], gaps)]
-    notes = [[_e(_cap(_words(note)))] for note in d["loads"]["notes"]]
+    notes = [[_e(names.cap(_words(note)))] for note in d["loads"]["notes"]]
     if notes:
         out += [
             "<h3>Left out or assumed in the loads</h3>",
@@ -1091,26 +1081,26 @@ def _limits_section(d: dict) -> list[str]:
     return out if len(out) > 1 else []
 
 
-def _method_section(d: dict, names: dict) -> list[str]:
+def _method_section(d: dict, failures: dict) -> list[str]:
     inputs = {i["key"]: i for i in d["inputs"]}
     ranks = {r["mode"]: r["rank"] for r in d["ranking"]}
     out = ["<h2>Method, by failure</h2>"]
     for m in d["modes"]:
         figures = [
-            [_e(_cap(_words(name))), _e(_quantity(v["value"], v["unit"]))]
+            [_e(names.cap(_words(name))), _e(_quantity(v["value"], v["unit"]))]
             for name, v in m["figures"].items()
         ]
         used = [
             (
-                f"{_input_name(k)} {_quantity(inputs[k]['value'], inputs[k]['unit'])}"
+                f"{names.of_input(k)} {_quantity(inputs[k]['value'], inputs[k]['unit'])}"
                 if k in inputs
-                else _input_name(k)
+                else names.of_input(k)
             )
             for k in m["inputs"]
         ]
         out.append(
-            f'<details class="failure"><summary>{ranks[m["mode"]]}. {_e(names[m["mode"]])}'
-            f"</summary>{_p(_cap(_words(m['method'])))}"
+            f'<details class="failure"><summary>{ranks[m["mode"]]}. {_e(failures[m["mode"]])}'
+            f"</summary>{_p(names.cap(_words(m['method'])))}"
         )
         if figures:
             out.append(_html_table(["Figure", "Value"], figures, (1,), "figures"))
@@ -1122,7 +1112,7 @@ def _method_section(d: dict, names: dict) -> list[str]:
 
 
 def to_html(d: dict) -> str:
-    names = {r["mode"]: _name(r) for r in d["ranking"]}
+    failures = {r["mode"]: r["name"] for r in d["ranking"]}
     out = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -1132,11 +1122,11 @@ def to_html(d: dict) -> str:
         _answer(d),
         *_ranking(d),
         *_missing_section(d),
-        *_change_section(d, names),
-        *_inputs_section(d, names),
+        *_change_section(d, failures),
+        *_inputs_section(d, failures),
         *_loads_section(d),
         *_limits_section(d),
-        *_method_section(d, names),
+        *_method_section(d, failures),
         "</body></html>",
     ]
     return "\n".join(out) + "\n"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import names
 from .checks.base import Context
 from .results import Influence, Mode, NotAssessed, Ranking, Standing
 
@@ -50,7 +51,7 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
     standings = [
         Standing(
             mode,
-            lead_share=float(np.mean(leads[among] == i)),
+            lead_share=float(np.mean((leads == i) & among)),
             fail_share=float(np.mean(fails[i])),
             reserve=_range(reserve[i]),
             life=_range(cycles[i] * period),
@@ -60,11 +61,12 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
     standings.sort(key=lambda s: (-s.lead_share, -s.fail_share, s.reserve[1]))
 
     leader = standings[0]
-    share, sure = leader.lead_share, max(survive, 1 - survive)
+    sure = max(survive, 1 - survive)
+    share = leader.lead_share / sure  # among the samples on the likelier side
     wanted = ctx.mech.duty.life.nominal
     label = _label(leader.mode)
     close = len(standings) > 1 and share < LEANING
-    other = f"{_label(standings[1].mode)}" if close else ""
+    other = _label(standings[1].mode) if close else ""
     # How sure the claim in the verdict is, as a place in LEVELS.
     level = 0 if sure >= 0.9 else 1 if sure >= 0.65 else 2
     if survive <= 0.5:
@@ -77,21 +79,21 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         if n > 1:
             failing += f" in {_percent(1 - survive)} of samples"
         if survive > 0.5:
-            verdict = f"It could go either way: {failing}. Nearest its limit is {label}"
+            verdict = f"It could go either way: {failing}. Nearest its limit: {label}"
             verdict += f", or {other}." if close else "."
         else:
             # The time is that of the samples where this failure comes first.
             place = next(i for i, mode in enumerate(modes) if mode is leader.mode)
             first_after = _range(cycles[place][(leads == place) & among] * period)
             if sure < 0.65 and n > 1:
-                verdict = f"It could go either way: {failing}. First to fail is then most likely "
+                verdict = f"It could go either way: {failing}. Most often first: "
             elif close:
                 verdict = "Too close to call which fails first: "
             else:
                 verdict = "Most likely to fail first: "
             verdict += f"{label}, {_duration(first_after, n > 1)}"
             if n > 1:
-                verdict += f" (first in {_percent(share)} of the samples where something fails)"
+                verdict += f" (first in {_percent(leader.lead_share)} of samples)"
             if close:
                 verdict += f", or {other} ({_percent(standings[1].lead_share)})"
             verdict += "."
@@ -103,7 +105,7 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         verdict += f" (survives {with_values})"
         if share:
             verdict += (
-                f"; nearest its limit is {label}, which {_margin(leader.mode, leader.reserve[1])}"
+                f"; nearest its limit: {label}, which {_margin(leader.mode, leader.reserve[1])}"
             )
         if share and close:
             verdict += f", or {other}, which {_margin(standings[1].mode, standings[1].reserve[1])}"
@@ -113,7 +115,7 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
 
     influences = _influences(ctx, modes, use, leads, survives)
     return Ranking(
-        verdict, confidence, survive, standings, influences, list(not_assessed), first_after
+        verdict, confidence, survive, standings, influences, list(not_assessed), first_after, close
     )
 
 
@@ -170,7 +172,8 @@ def _distance(a: np.ndarray, b: np.ndarray, codes: int) -> float:
 
 
 def _label(mode: Mode) -> str:
-    return f"{mode.title} ({mode.where})"
+    name = names.of_failure(mode.where, mode.title, mode.id)
+    return name[:1].lower() + name[1:]
 
 
 def _percent(share: float) -> str:
@@ -202,4 +205,5 @@ def _margin(mode: Mode, reserve: float) -> str:
 def _missing(count: int) -> str:
     if count == 1:
         return "1 thing could not be assessed, and it could fail earlier."
-    return f"{count} things could not be assessed, and one of those could fail earlier."
+    which = "either" if count == 2 else "any of them"
+    return f"{count} things could not be assessed, and {which} could fail earlier."

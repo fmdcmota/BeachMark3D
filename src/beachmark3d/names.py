@@ -1,0 +1,71 @@
+"""What inputs and failures are called. The app, the printed report and the text all ask here,
+so that one thing has one name."""
+
+from __future__ import annotations
+
+import re
+
+from .loadcase import LABELS
+
+_WHOLE = {
+    "duty.ambient": "room temperature",
+    "duty.life": "running time wanted",
+    "drive.effort": "motor torque or force",
+    "drive.motor_torque": "motor torque",
+    "drive.motor_force": "motor force",
+}
+_MATERIAL = {
+    "E": "stiffness",
+    "nu": "Poisson's ratio",
+    "ultimate": "breaking strength",
+    "yield_strength": "yield strength",
+    "fatigue_1e6": "fatigue strength at a million cycles",
+    "fatigue_slope": "slope of the fatigue curve",
+    "layer_ratio": "strength across printed layers",
+    "max_temp": "highest service temperature",
+    "pv_limit": "limit on pressure × speed",
+    "pressure_limit": "pressure limit",
+    "speed_limit": "speed limit",
+    "conductivity": "heat conductivity",
+}
+
+
+def plain(name: str) -> str:
+    """A name from a design as a person would write it."""
+    return name.replace("_", " ")
+
+
+def cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _quantity(name: str) -> str:
+    if name in _MATERIAL:
+        return _MATERIAL[name]
+    if name not in LABELS:
+        return plain(name)
+    label = re.sub(r" \([^)]*\)$", "", LABELS[name])  # what is in brackets explains the field
+    return label[:1].lower() + label[1:]
+
+
+def of_input(key: str) -> str:
+    """An input as the setup calls it: "Rod, width across the pin hole boss"."""
+    if key in _WHOLE:
+        return cap(_WHOLE[key])
+    where, _, what = key.rpartition(".")
+    if where in ("", "load"):
+        return cap(plain(what))
+    if where.startswith(("joint.", "gear.", "part.", "contact.")):
+        where = where.partition(".")[2]
+    return cap(f"{plain(where)}, {_quantity(what)}")
+
+
+def of_failure(where: str, title: str, mode: str = "") -> str:
+    """A failure with its place, each word said once: "Crank pin overheats"."""
+    if mode == "drive.stall":
+        return cap(title)
+    place, what = plain(where).split(), title.removeprefix("bearing surface ").split()
+    same = min(len(place), len(what))
+    while same and [w.lower() for w in place[-same:]] != [w.lower() for w in what[:same]]:
+        same -= 1
+    return cap(" ".join(place + what[same:]))

@@ -103,7 +103,7 @@ def surface_yield(ctx: Context, c: Contact):
         width,
         keys,
         limits,
-        f"{HERTZ}: shear 0.30 pmax against 0.5 x yield (Tresca)",
+        f"{HERTZ}: shear 0.30 pmax against 0.5 × yield (Tresca)",
     )
 
 

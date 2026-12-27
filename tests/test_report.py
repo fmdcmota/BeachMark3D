@@ -110,7 +110,7 @@ def test_every_assumed_input_is_listed():
     html = _read(report.to_html(d))
     names = (
         "Elbow, wear rate (assumed)",
-        "Elbow, friction (assumed)",
+        "Elbow, friction coefficient (assumed)",
         "Room temperature (assumed)",
     )
     assert all(name in html for name in names)
@@ -182,7 +182,7 @@ def test_the_page_shows_names_and_units_as_written():
     page = report.to_html(d)
     body = page[page.index("<body") :]
     ranking = _read(body[body.index("<h2>Ranking") : body.index("<h2>Could not")])
-    assert "elbow.wear" not in ranking and "Elbow: bush wears past its limit" in ranking
+    assert "elbow.wear" not in ranking and "Elbow bush wears past its limit" in ranking
     assert "Check id" in body and "elbow.wear" in body
     text = _read(body)
     assert "mm³/(N·m)" in text and "N·m" in text and "°C" in text

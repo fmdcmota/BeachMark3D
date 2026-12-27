@@ -144,11 +144,11 @@ Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile
 
 @dataclass
 class Standing:
-    """Where one failure mode comes in the ranking. Shares are of the samples."""
+    """Where one failure mode comes in the ranking. Shares are of all the samples."""
 
     mode: Mode
-    # Among the samples where something fails, it fails first. Where most samples last, among
-    # those that do, it has the lowest reserve.
+    # Where most samples fail: it fails first. Where most last: nothing fails, and it has the
+    # lowest reserve.
     lead_share: float
     fail_share: float  # it fails within the wanted life
     reserve: Range
@@ -180,3 +180,4 @@ class Ranking:
     # When the failure the verdict names happens, in the samples where it is the first, s.
     # None where the verdict gives no time.
     first_after: Range | None = None
+    close: bool = False  # no failure leads clearly, so the verdict names the first two
