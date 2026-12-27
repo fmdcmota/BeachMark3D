@@ -26,6 +26,9 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [project.scripts]
 beachmark = "beachmark3d.cli:main"
 
+[project.gui-scripts]
+BeachMark3D = "beachmark3d.desktop:main"
+
 [project.urls]
 Homepage = "https://github.com/fmdcmota/BeachMark3D"
 

@@ -1,4 +1,4 @@
-"""Command line: init, show, run and ui."""
+"""Command line: init, show, run, ui and shortcut."""
 
 from __future__ import annotations
 
@@ -94,12 +94,34 @@ def _run(args) -> int:
 
 
 def _ui(args) -> int:
-    from .web.server import serve
-
     try:
-        serve(port=args.port, open_browser=not args.no_browser, design=args.design)
+        if args.browser or args.no_browser:
+            from .web.server import serve
+
+            serve(port=args.port, open_browser=not args.no_browser, design=args.design)
+        else:
+            from .desktop import open_app
+
+            open_app(args.design, args.port)
     except OSError as error:
         raise InputError(f"cannot start the app on port {args.port}: {error.strerror}") from error
+    return 0
+
+
+def _shortcut(args) -> int:
+    from .desktop import shortcut
+
+    try:
+        if args.remove:
+            changed, done = shortcut.remove(), "Removed"
+        else:
+            changed, done = shortcut.install(desktop=args.desktop), "Made"
+    except OSError as error:
+        raise InputError(f"cannot change the shortcut: {error.strerror or error}") from error
+    for file in changed:
+        print(f"{done} {file}")
+    if not changed:
+        print("There was no shortcut to remove.")
     return 0
 
 
@@ -145,11 +167,18 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=_at_least(0), default=1, help="same seed, same answer")
     run.set_defaults(do=_run)
 
-    ui = commands.add_parser("ui", help="open the app in a web browser")
+    ui = commands.add_parser("ui", aliases=["app"], help="open the app")
     ui.add_argument("design", nargs="?", help="a .asm.txt file to open straight away")
     ui.add_argument("--port", type=_at_least(0), default=0, help="default: any free port")
-    ui.add_argument("--no-browser", action="store_true", help="only print the address")
+    where = ui.add_mutually_exclusive_group()
+    where.add_argument("--browser", action="store_true", help="open it in a web browser tab")
+    where.add_argument("--no-browser", action="store_true", help="only print the address")
     ui.set_defaults(do=_ui)
+
+    shortcut = commands.add_parser("shortcut", help="put BeachMark3D in the Start or app menu")
+    shortcut.add_argument("--desktop", action="store_true", help="on the desktop as well")
+    shortcut.add_argument("--remove", action="store_true", help="take the shortcuts away")
+    shortcut.set_defaults(do=_shortcut)
     return parser
 
 
