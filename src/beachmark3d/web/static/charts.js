@@ -37,12 +37,16 @@ export function timeTicks(lo, hi, gap = 0) {
   });
 }
 
-/** The reserve scale is the same on every card, so bars can be compared by eye. */
+/** The reserve scale is the same on every row, so bars can be compared by eye. */
 export const RESERVE_MIN = 0.1;
 export const RESERVE_MAX = 10;
 export const reserveAt = (x) => logPosition(x, RESERVE_MIN, RESERVE_MAX);
 
-/** `reserve` is {low, median, high, unlimited:{...}}; `level` colours the band and mark. */
+/**
+ * The 5 to 95 range as a line and the median as a tick, against an upright line at 1x.
+ * `reserve` is {low, median, high, unlimited:{...}} and `level` colours the tick. The line at 1x
+ * reaches up past the drawing, so that it joins the one of the row above.
+ */
 export function reserveBar(reserve, level, before) {
   const at = (key) => (reserve.unlimited?.[key] ? 1 : reserveAt(reserve[key] ?? 0));
   const pc = (u) => `${(u * 100).toFixed(2)}%`;
@@ -53,21 +57,21 @@ export function reserveBar(reserve, level, before) {
   const ghost =
     before === undefined || before === null
       ? ""
-      : `<circle class="rb-was" cx="${pc(reserveAt(before))}" cy="9" r="3.5"/>`;
+      : `<circle class="rb-was" cx="${pc(reserveAt(before))}" cy="9" r="3"/>`;
   return (
     `<svg class="rb ${level}" role="img" aria-label="${esc(tip)}. Below 1 fails.">` +
     `<title>${esc(tip)}</title>` +
-    `<rect class="rb-track" x="0" y="6" width="100%" height="6" rx="3"/>` +
-    `<rect class="rb-fail" x="0" y="6" width="${pc(reserveAt(1))}" height="6" rx="3"/>` +
-    `<rect class="rb-band" x="${pc(at("low"))}" y="6" ` +
-    `width="${pc(Math.max(at("high") - at("low"), 0.005))}" height="6" rx="3"/>` +
-    `<line class="rb-one" x1="${pc(reserveAt(1))}" x2="${pc(reserveAt(1))}" y1="1" y2="17"/>` +
+    `<line class="rb-one" x1="${pc(reserveAt(1))}" x2="${pc(reserveAt(1))}" ` +
+    `y1="-22" y2="20"/>` +
+    `<rect class="rb-band" x="${pc(at("low"))}" y="7.5" ` +
+    `width="${pc(Math.max(at("high") - at("low"), 0.005))}" height="3"/>` +
     ghost +
     (off || under
       ? `<svg x="${off ? "100%" : "0"}" y="9" overflow="visible"><path class="rb-mark" d="${
-          off ? "M0 0l-7-5v10z" : "M0 0l7-5v10z"
+          off ? "M0 0l-6-5v10z" : "M0 0l6-5v10z"
         }"/></svg>`
-      : `<circle class="rb-mark" cx="${pc(at("median"))}" cy="9" r="4.5"/>`) +
+      : `<svg x="${pc(at("median"))}" y="9" overflow="visible">` +
+        `<rect class="rb-mark" x="-1.5" y="-6" width="3" height="12"/></svg>`) +
     `</svg>`
   );
 }

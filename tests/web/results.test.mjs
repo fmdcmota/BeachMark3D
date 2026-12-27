@@ -7,10 +7,12 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  logPosition, logValue, reserveAt, sampleCycle, stripRange, timeTicks,
+  logPosition, logValue, reserveAt, reserveBar, sampleCycle, stripRange, timeTicks,
 } from "../../src/beachmark3d/web/static/charts.js";
 import { duration, percent, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
-import { askPath, changedSince, headline, timeText } from "../../src/beachmark3d/web/static/results.js";
+import {
+  askPath, changedSince, fieldPath, firstTime, headline, inputName, modeName, timeText,
+} from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeMarks, selectedLoad, speedNote, stateText,
 } from "../../src/beachmark3d/web/static/timeline.js";
@@ -42,10 +44,10 @@ after(() => rmSync(folder, { recursive: true, force: true }));
 test("headline of a mechanism that is likely to fail", () => {
   const h = headline(reports.slider_crank);
   assert.equal(h.tone, "bad");
-  assert.equal(h.kicker, "Fails first");
-  assert.equal(h.title, "Crank pin: bearing surface overheats");
-  assert.match(h.detail, /^After about [\d.]+ min of running\.$/);
+  assert.equal(h.hot, "Crank pin overheats");
+  assert.match(h.title, /^Crank pin overheats first, typically after about [\d.]+ min$/);
   assert.match(h.share, /^Something fails within 200 h in \d+% of samples\.$/);
+  assert.equal(h.missing, "2 things could not be assessed. One of them could fail earlier.");
   assert.equal(h.disclaimer, "Estimate for comparing designs, not a certification.");
 });
 
@@ -54,7 +56,7 @@ test("headline of mechanisms that are likely to last is never a plain pass", () 
     const h = headline(reports[name]);
     assert.equal(h.title, `Nothing assessed is likely to fail within ${life}`);
     assert.match(h.detail, /^Nearest its limit: Motor stalls, which could take about [\d.]+ times/);
-    // Things were left unchecked, so it must not turn green.
+    // Things were left unchecked, so it must not read as all clear.
     assert.notEqual(h.tone, "ok");
     assert.match(h.missing, /could not be assessed/);
   }
@@ -73,15 +75,69 @@ const made = (ranking, survive, confidence = "leaning") => ({
 });
 
 test("headline says when it is open", () => {
-  const two = [row("a.bush_wear"), row("b.bush_wear")];
-  const close = headline(made(two, 0.1));
-  assert.equal(close.kicker, "Too close to call");
-  assert.equal(close.title, "A: wears, or B: wears");
+  const two = [
+    row("crank_pin.overheating", { title: "bearing surface overheats" }),
+    row("crank_pin.bush_wear", { title: "bush wears past its limit" }),
+  ];
+  // The place that both share is said once.
+  assert.equal(headline(made(two, 0.1)).title, "Crank pin overheats or bush wears first");
   // 50% survive: neither side reaches 65%.
-  assert.equal(headline(made(two, 0.5)).kicker, "It could go either way");
+  assert.match(headline(made(two, 0.5)).title, /^It could go either way\. Likeliest first/);
+  assert.match(headline(made(two, 0.6)).title, /^It could go either way\. Nearest its limit/);
   assert.equal(headline(made([], 0)).title, "Nothing could be assessed");
   assert.equal(headline(made([two[0]], 1, "nominal values only")).share,
     "With typical values, nothing fails within 200 h.");
+});
+
+test("the time of the answer is that of the samples in which it comes first", () => {
+  const top = row("a.bush_wear", { lead_share: 0.9 });
+  const after = { low: 0.01, median: 0.057, high: 1, never: {} };
+  const h = headline({ ...made([top], 0.1), first_after: after });
+  assert.equal(h.title, "A wears first, typically after about 3.4 min");
+  assert.equal(headline(made([top], 0.1)).title, "A wears first");
+  assert.equal(firstTime(after, true), "after about 3.4 min");
+  assert.equal(firstTime({ ...after, median: 0 }, false), "on the first cycle");
+  assert.equal(firstTime(null, false), "");
+});
+
+test("a reserve that is not a factor on the load is not called one", () => {
+  const says = (mode) => headline(made([row(mode, { reserve: { median: 1.6, unlimited: {} } })], 1)).detail;
+  assert.match(says("a.bush_wear"), /could take about 1\.6 times the load\.$/);
+  assert.match(says("a.drives_back"), /has about 1\.6 times the friction it needs to hold\.$/);
+  assert.match(says("a.hub_split"), /has a strength about 1\.6 times the stress from pressing it on\.$/);
+});
+
+test("a failure is named once, without its own words twice", () => {
+  const name = (where, title) => modeName(row(`${where}.x`, { where, title }));
+  assert.equal(name("rod", "rod cracks from fatigue"), "Rod cracks from fatigue");
+  assert.equal(name("crank_pin", "pin bends"), "Crank pin bends");
+  assert.equal(name("crank_pin", "bearing surface overheats"), "Crank pin overheats");
+  assert.equal(name("bush", "bush wears past its limit"), "Bush wears past its limit");
+  assert.equal(modeName(row("drive.stall", { title: "motor stalls" })), "Motor stalls");
+});
+
+test("inputs are named in words and lead to their field in the setup", () => {
+  assert.equal(inputName("PLA on PLA.wear_rate"), "PLA on PLA, wear rate");
+  assert.equal(inputName("duty.ambient"), "Room temperature");
+  const loadcase = { load: [{ name: "lid", moment: "1 N*m" }], gear: { mesh: {} }, drive: { joint: "rail" } };
+  const design = { joints: [{ name: "rail", kind: "prismatic" }], bodies: [{ name: "rod" }] };
+  const at = (key) => fieldPath(key, loadcase, design);
+  assert.equal(at("load.lid"), "load.0.moment");
+  assert.equal(at("drive.effort"), "drive.motor_force");
+  assert.equal(at("rail.length"), "joint.rail.length");
+  assert.equal(at("mesh.module"), "gear.mesh.module");
+  assert.equal(at("rod.eye_width"), "part.rod.eye_width");
+  assert.equal(at("joint.motor"), "joint.motor");
+  // Materials and weights have no field.
+  assert.equal(at("PLA.max_temp"), null);
+  assert.equal(at("rod.mass"), null);
+});
+
+test("the reserve bar says its range in words and marks what is off the axis", () => {
+  const bar = reserveBar({ low: 0.37, median: 0.85, high: 3.4, unlimited: {} }, "bad");
+  assert.match(bar, /aria-label="Reserve 0\.85, 5 to 95 range 0\.37 to 3\.4\. Below 1 fails\."/);
+  assert.match(bar, /class="rb-one" x1="50\.00%"/);
+  assert.match(reserveBar({ low: 2, median: 40, high: 60, unlimited: {} }, "ok"), /<path class="rb-mark"/);
 });
 
 test("damage grows with time for wear and fatigue", () => {
