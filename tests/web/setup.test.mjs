@@ -23,7 +23,9 @@ import {
   storedText,
   unitDims,
 } from "../../src/beachmark3d/web/static/setup.js";
-import { meshReserve, niceStep, partReserves, reserveCell, rowRef, worstReserves } from "../../src/beachmark3d/web/static/tree.js";
+import {
+  jointReserve, meshReserve, niceStep, partReserves, reserveCell, rowRef, sizeName, worstReserves,
+} from "../../src/beachmark3d/web/static/tree.js";
 
 test("paths are read and written without changing the original", () => {
   const before = { joint: { pin: { d: "5 mm" } } };
@@ -135,7 +137,7 @@ test("gear meshes and checked parts ask for what the design does not give", () =
   ]);
 });
 
-test("parts nobody checked are marked, and a stalled motor blames no joint", () => {
+test("parts nobody checked are marked, and a stalled motor blames no part", () => {
   const row = { mode: "drive.stall", part: "crank", reserve: { median: 0.5, unlimited: {} } };
   const out = worstReserves({
     places: { "drive.stall": { kind: "drive", joint: "crank_pin", body: "crank" } },
@@ -284,8 +286,8 @@ test("a value that follows the design shows its number at rest", () => {
 test("a closed group says what is set", () => {
   const design = { joints: [{ name: "main_bearing", kind: "revolute" }] };
   assert.equal(driveSummary({ joint: "main_bearing", speed: "60 rpm", motor_torque: "0.8 N*m" }, design),
-    "main bearing, 60 rpm, 0.8 N·m");
-  assert.equal(loadSummary({ load: [{ name: "press force", force: "30 N" }] }), "press force 30 N");
+    "Main bearing, 60 rpm, 0.8 N·m");
+  assert.equal(loadSummary({ load: [{ name: "press force", force: "30 N" }] }), "Press force 30 N");
   assert.equal(loadSummary({ no_external_load: true }), "nothing pushes on it");
 });
 
@@ -301,4 +303,26 @@ test("problems are listed by the names and words of the fields", () => {
   assert.deepEqual(found.map((p) => p.path), ["load.0.body", "load.0.force", "joint.crank_pin.d", null]);
   assert.deepEqual(found.map((p) => p.label), ["Press force, Acts on", "Press force, Force", "Crank pin, D", ""]);
   assert.deepEqual(found.slice(0, 2).map((p) => p.text), ["Choose the part it acts on", "'abc' is not a number"]);
+});
+
+test("the motor counts on the joint it turns, and on no part", () => {
+  const row = (mode, median) => ({ mode, where: "motor", part: "crank", reserve: { median, unlimited: {} } });
+  const worst = worstReserves({ report: {
+    loads: { drive: { joint: "main_bearing" } },
+    ranking: [row("drive.stall", 1.4), { ...row("main_bearing.wear", 12), where: "main_bearing" }],
+  } });
+  const { reserves, tip } = jointReserve("main_bearing", worst);
+  assert.equal(reserves.get("main_bearing"), 1.4);
+  assert.equal(tip, "Motor stalls");
+  assert.equal(partReserves([{ name: "main_bearing", parent: "world", child: "crank" }], worst).get("crank"), 12);
+  assert.equal(jointReserve("crank_pin", worst).tip, "");
+});
+
+test("a size is named in a sentence by its part and its label", () => {
+  const app = { state: { design: { bodies: [{ name: "rod", params: [
+    { name: "thick", label: "Thickness" }, { name: "bore", label: "M3 bore" }, { name: "eye_od", label: "eye_od" },
+  ] }] } } };
+  assert.equal(sizeName(app, "rod", "thick"), "the rod's thickness");
+  assert.equal(sizeName(app, "rod", "bore"), "the rod's M3 bore");
+  assert.equal(sizeName(app, "rod", "eye_od"), "the rod's eye od");
 });

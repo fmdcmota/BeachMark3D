@@ -3,7 +3,7 @@ import { fillRange } from "./controls.js";
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { makeMaterial } from "./material.js";
-import { joinPath } from "./setup.js";
+import { joinPath } from "./setup-fields.js";
 import { cap, esc, fmt, nice, prose, quantity, times, unit as printed } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 
@@ -19,14 +19,15 @@ const KINDS = {
 };
 const MANY = 12; // rows before there is a filter
 const PAIRS = 6; // overlaps written out
+const MOTOR = { "drive.stall": "Motor stalls", "drive.jam": "Friction locks the mechanism" };
 
 /**
  * The lowest reserve of each joint and part. A reserve without limit is Infinity.
  * Returns {joint: Map, body: Map, pair: Map by "where part" for gear meshes,
- * gaps: Map by name of what could not be checked there}.
+ * motor: Map by driven joint of {r, words}, gaps: Map by name of what could not be checked there}.
  */
 export function worstReserves(result) {
-  const out = { joint: new Map(), body: new Map(), pair: new Map(), gaps: new Map() };
+  const out = { joint: new Map(), body: new Map(), pair: new Map(), motor: new Map(), gaps: new Map() };
   const report = result?.report;
   const lower = (map, key, r) => {
     if (key && !(map.get(key) <= r)) map.set(key, r);
@@ -35,14 +36,20 @@ export function worstReserves(result) {
     const r = row.reserve?.unlimited?.median ? Infinity : row.reserve?.median;
     if (r == null) continue;
     const place = result.places?.[row.mode];
-    if (place?.kind === "drive") continue; // the motor's limit says nothing of the joint it turns
+    // The motor counts on the joint it turns, and on neither of the parts there.
+    if (Object.hasOwn(MOTOR, row.mode)) {
+      const joint = report.loads?.drive?.joint ?? place?.name;
+      if (joint && !(out.motor.get(joint)?.r <= r)) out.motor.set(joint, { r, words: MOTOR[row.mode] });
+      continue;
+    }
     lower(out.joint, place && place.kind !== "body" ? place.name : row.where, r);
     lower(out.body, place?.body ?? row.part, r);
     lower(out.pair, `${row.where} ${row.part}`, r);
   }
   for (const n of report?.not_assessed ?? []) {
     const why = [n.title, n.reason].filter(Boolean).join(": ");
-    for (const name of n.names ?? [n.where]) {
+    const driven = n.where === "drive" ? report.loads?.drive?.joint : null;
+    for (const name of [...(n.names ?? [n.where]), ...(driven ? [driven] : [])]) {
       out.gaps.set(name, [...(out.gaps.get(name) ?? []), why].filter(Boolean));
     }
   }
@@ -67,7 +74,7 @@ export function partReserves(joints, worst) {
  * everything could be checked. Results that are out of date lose their state colours.
  * `reserves` and `gaps` are maps by name, as from worstReserves.
  */
-export function reserveCell(name, reserves, gaps, stale = false) {
+export function reserveCell(name, reserves, gaps, stale = false, words = "") {
   const r = reserves.get(name);
   const why = (gaps.get(name) ?? []).join(". ");
   if (r === undefined) {
@@ -81,7 +88,7 @@ export function reserveCell(name, reserves, gaps, stale = false) {
   const partly = gaps.has(name)
     ? `<span class="tree-partly" role="img" aria-label="${tip}" data-tip="${tip}">?</span>`
     : "<span></span>";
-  return `<span class="tree-res num"><span class="${stale ? "quiet" : stateClass(r)}">${text}</span>${dot}</span>${partly}`;
+  return `<span class="tree-res num"${words ? ` data-tip="${esc(words)}"` : ""}><span class="${stale ? "quiet" : stateClass(r)}">${text}</span>${dot}</span>${partly}`;
 }
 
 /** A slider step near a two hundredth of the range: 1, 2 or 5 times a power of ten. */
@@ -91,6 +98,26 @@ export function niceStep(low, high) {
   const unit = 10 ** Math.floor(Math.log10(raw));
   const lead = [1, 2, 5, 10].find((n) => n * unit >= raw * 0.999);
   return Number((lead * unit).toPrecision(1));
+}
+
+/** The joints' reserves with the motor's counted in. */
+export function jointReserve(name, worst) {
+  const own = worst.joint.get(name);
+  const motor = worst.motor.get(name);
+  if (!motor || own < motor.r) return { reserves: worst.joint, tip: "" };
+  return { reserves: new Map([[name, motor.r]]), tip: motor.words };
+}
+
+/** What a size is called in the list: its label, or else its name as words. */
+const sizeTitle = (name, label) => cap(label && label !== name ? label : nice(name).replace(/\./g, " "));
+
+/** A size as named in a sentence: "the rod's thickness". */
+export function sizeName(app, part, param) {
+  const body = app.state.design?.bodies.find((b) => b.name === part);
+  const title = sizeTitle(param, body?.params?.find((p) => p.name === param)?.label);
+  // Letters that stand for something keep their capitals: "M3 hole", "OD".
+  const words = title.replace(/\b[A-Z](?=[a-z]|\b(?![A-Z0-9]))/g, (c) => c.toLowerCase());
+  return `the ${nice(part)}'s ${words}`;
 }
 
 /** The lower of the two gears of a mesh, keyed by the mesh's name. */
@@ -111,13 +138,15 @@ export function rowRef(ref, places) {
 }
 
 const isGround = (joint) => joint.parent === "world" && joint.name.endsWith(".ground");
-const partName = (name) => (name === "world" ? "ground" : nice(name));
+const partName = (name) => (name === "world" ? "Ground" : nice(name));
 const dashed = (words) => `<span class="unknown">${words}</span>`;
 
 export function mount(root, app) {
   const hidden = new Set();
   const designed = new Map(); // "part size" -> its value before any change made here
   const colours = new Map(); // part -> the colour it has in the model
+  const flash = new Set(); // "part size" changed from elsewhere, by Apply or undo
+  let seen = {}; // the changes of sizes as last drawn
   const open = { parts: true, joints: true, notes: false };
   let filter = "";
   let own = false;
@@ -152,7 +181,7 @@ export function mount(root, app) {
     const id = `tree-${body.name}.${p.name}`;
     const no = app.state.refused;
     const refused = no?.part === body.name && no.param === p.name ? no : null;
-    const title = p.label || cap(nice(p.name));
+    const title = sizeTitle(p.name, p.label);
     const data = `data-param="${esc(p.name)}" data-body="${esc(body.name)}" data-unit="${esc(p.unit)}"`;
     const back = esc(quantity(before, p.unit));
     const slider = p.low != null && p.high != null
@@ -165,9 +194,9 @@ export function mount(root, app) {
     return `<div class="tree-size" data-key="${esc(id)}">
       <label for="${esc(id)}" data-key="label" data-scrub title="${esc(title)}">${esc(title)}</label>
       <span class="quiet small num" data-key="was">${typed === undefined ? "" : esc(fmt(before))}</span>
-      <span class="field" data-key="field"><input class="num" type="${typeof value === "number" ? "number" : "text"}" step="any"
+      <span class="field ${flash.has(`${body.name} ${p.name}`) ? "tree-flash" : ""}" data-key="field"><input class="num" type="${typeof value === "number" ? "number" : "text"}" step="any"
         data-key="number" id="${esc(id)}" ${data} value="${esc(value)}">${
-  p.unit ? `<span class="unit">${esc(printed(p.unit))}</span>` : ""}</span>
+  `<span class="unit">${esc(printed(p.unit ?? ""))}</span>`}</span>
       <span class="tree-after" data-key="after">${undo}</span>${slider}${
   refused ? `<p class="problem small" data-key="refused">${esc(refused.message)}</p>` : ""}</div>`;
   }
@@ -193,8 +222,11 @@ export function mount(root, app) {
       ${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${measured(body)}</div>`;
   }
 
-  const partLink = (name) => (name === "world" ? "ground"
-    : `<button type="button" class="link" data-go="${esc(name)}">${esc(nice(name))}</button>`);
+  // `first` for a name that starts its cell or line.
+  const partLink = (name, first) => {
+    const words = esc(first ? cap(partName(name)) : partName(name));
+    return name === "world" ? words : `<button type="button" class="link" data-go="${esc(name)}">${words}</button>`;
+  };
 
   function facts(list, path, link) {
     return `<div class="tree-detail" data-key="detail"><dl class="small">${
@@ -219,7 +251,7 @@ export function mount(root, app) {
       && `${fmt(joint.limit[0])} to ${quantity(joint.limit[1], joint.kind === "prismatic" ? "mm" : "deg")}`;
     return facts([
       ["Kind", words],
-      ["Joins", `${partLink(joint.parent)} and ${partLink(joint.child)}`],
+      ["Joins", `${partLink(joint.parent, true)} and ${partLink(joint.child)}`],
       moves && ["Travel", span ? esc(span) : "No limit given"],
       moves && ["Driven by", driven(joint)],
     ], joinPath(["joint", joint.name]), "Show in the setup");
@@ -232,7 +264,7 @@ export function mount(root, app) {
       .find(([, t]) => t.joint_a === mesh.joint_a && t.joint_b === mesh.joint_b);
     return facts([
       ["Kind", mesh.internal ? "Gear pair, one inside the other" : "Gear pair"],
-      ["Joins", `${partLink(mesh.part_a)} and ${partLink(mesh.part_b)}`],
+      ["Joins", `${partLink(mesh.part_a, true)} and ${partLink(mesh.part_b)}`],
       teeth.every(Boolean) && ["Teeth", `${fmt(teeth[0])} and ${fmt(teeth[1])}`],
     ], pair ? joinPath(["gear", pair[0]]) : "gear", "Show in the setup");
   }
@@ -255,10 +287,11 @@ export function mount(root, app) {
       kind: "body",
       name: body.name,
       mark: `<span class="tree-mark part" style="--part:${colours.get(body.name)}">${icon("part")}</span>`,
-      shown: nice(body.name),
+      shown: cap(nice(body.name)),
       second: nice(body.material ?? "no material"),
       cell: worst ? reserveCell(body.name, reserves, worst.gaps, app.state.stale) : "",
-      cls: off ? "off" : "",
+      cls: `${off ? "off" : ""} ${!current("body", body.name)
+        && (body.params ?? []).some((p) => flash.has(`${body.name} ${p.name}`)) ? "tree-flash" : ""}`,
       eye: `<button type="button" class="tree-eye" data-eye="${esc(body.name)}" aria-pressed="${off}"
         aria-label="${esc(label)}" data-tip="${off ? "Show" : "Hide"}">${icon(off ? "eye-off" : "eye")}</button>`,
     });
@@ -271,14 +304,15 @@ export function mount(root, app) {
     const [picture, words] = KINDS[kind] ?? ["joint", "Cannot be tested yet"];
     const motor = !mesh && app.state.loadcase?.drive?.joint === item.name;
     const say = motor ? `${words}, driven by the motor` : words;
-    const reserves = worst && (mesh ? meshReserve(item, worst) : worst.joint);
+    const { reserves, tip } = !worst ? {}
+      : mesh ? { reserves: meshReserve(item, worst) } : jointReserve(item.name, worst);
     const head = row({
       kind: ref,
       name: item.name,
       mark: `<span class="tree-mark" role="img" aria-label="${say}" data-tip="${say}">${icon(motor ? "motor" : picture)}</span>`,
-      shown: !mesh && isGround(item) ? "Ground" : nice(item.name),
+      shown: !mesh && isGround(item) ? "Ground" : cap(nice(item.name)),
       second,
-      cell: worst ? reserveCell(item.name, reserves, worst.gaps, app.state.stale) : "",
+      cell: worst ? reserveCell(item.name, reserves, worst.gaps, app.state.stale, tip) : "",
     });
     const detail = !current(ref, item.name) ? "" : mesh ? meshFacts(item) : jointFacts(item);
     return `<div data-key="${esc(`${ref} ${item.name}`)}">${head}${detail}</div>`;
@@ -291,7 +325,7 @@ export function mount(root, app) {
     const groups = [
       [overlaps.length, overlaps.length === 1 ? "1 overlap" : `${overlaps.length} overlaps`,
         "Run into each other (the test does not look at this)",
-        [...overlaps.slice(0, PAIRS).map(({ a, b }) => `<li>${partLink(a)} and ${partLink(b)}</li>`),
+        [...overlaps.slice(0, PAIRS).map(({ a, b }) => `<li>${partLink(a, true)} and ${partLink(b)}</li>`),
           ...(overlaps.length > PAIRS ? [`<li class="quiet">and ${overlaps.length - PAIRS} more</li>`] : [])]],
       [gaps.length, `${gaps.length} not read`, "Not read from the files",
         gaps.map((g) => item(g.where, g.reason, g.effect))],
@@ -307,11 +341,12 @@ export function mount(root, app) {
   }
 
   const item = (where, what, effect) =>
-    `<li><b>${esc(nice(where))}</b>: ${esc(what)}${effect ? `<span class="quiet">${esc(cap(effect))}</span>` : ""}</li>`;
+    `<li><b>${esc(cap(nice(where)))}</b>: ${esc(what)}${effect ? `<span class="quiet">${esc(cap(effect))}</span>` : ""}</li>`;
 
-  function branch(key, title, end, rows) {
-    return `<button type="button" class="tree-branch" data-key="${key}-head" data-branch="${key}"
-      aria-expanded="${open[key]}">${icon("chevron")}<span class="grow">${title}</span>${end}</button>
+  function branch(key, title, count, end, rows) {
+    const changedHere = key === "parts" && !open[key] && flash.size;
+    return `<button type="button" class="tree-branch ${changedHere ? "tree-flash" : ""}" data-key="${key}-head" data-branch="${key}"
+      aria-expanded="${open[key]}">${icon("chevron")}<span>${title}</span><span class="quiet num grow">${count}</span>${end}</button>
       <div class="tree-rows" role="group" aria-label="${title}" data-key="${key}" ${open[key] ? "" : "hidden"}>
         ${rows}</div>`;
   }
@@ -324,9 +359,9 @@ export function mount(root, app) {
     const { bodies = [], joints = [], meshes = [] } = design();
     const worst = app.state.result?.report ? worstReserves(app.state.result) : null;
     const reserves = worst && partReserves(joints, worst);
-    const between = (j) => [j.parent, j.child]
-      .filter((part) => part && !(isGround(j) && part === "world")).map(partName).join(", ");
-    const teeth = (m) => [m.part_a, m.part_b].filter(Boolean).map(nice).join(", ");
+    const between = (j) => cap([j.parent, j.child]
+      .filter((part) => part && !(isGround(j) && part === "world")).map(partName).join(", "));
+    const teeth = (m) => cap([m.part_a, m.part_b].filter(Boolean).map(nice).join(", "));
     const many = bodies.length + joints.length + meshes.length > MANY;
     const needle = many ? filter.trim().toLowerCase() : "";
     const found = (...words) => !needle || nice(words.join(" ")).toLowerCase().includes(needle);
@@ -345,13 +380,12 @@ export function mount(root, app) {
           value="${esc(filter)}"></span></div>` : "";
     const off = bodies.some((b) => hidden.has(b.name));
     const all = off ? "Show all parts" : "Hide all parts";
-    morph(root, `<div class="pane-head" data-key="head"><h2>Parts</h2>
-        <span class="quiet num grow">${bodies.length}</span>
+    morph(root, `<div class="pane-head" data-key="head"><h2 class="grow">Model</h2>
         <button type="button" class="btn square" data-all aria-label="${all}" data-tip="${all}">${icon(off ? "eye-off" : "eye")}</button></div>
       ${search}
       <div class="scroll" data-key="scroll">
-        ${partRows.length ? branch("parts", "Parts", head, partRows.join("")) : ""}
-        ${jointRows.length ? branch("joints", "Joints", "", jointRows.join("")) : ""}
+        ${partRows.length ? branch("parts", "Parts", bodies.length, head, partRows.join("")) : ""}
+        ${jointRows.length ? branch("joints", "Joints", joints.length + meshes.length, "", jointRows.join("")) : ""}
         ${needle && !partRows.length && !jointRows.length
     ? '<p class="tree-empty quiet" data-key="none">Nothing matches</p>' : ""}
         ${notes()}</div>`);
@@ -403,6 +437,7 @@ export function mount(root, app) {
   function undo(body, names) {
     const input = root.querySelector(`[id="${CSS.escape(`tree-${body}.${names[0]}`)}"]`);
     for (const name of names) app.setParam(body, name, undefined);
+    seen = app.state.params;
     render();
     input?.focus(); // the button is gone
   }
@@ -447,6 +482,7 @@ export function mount(root, app) {
     if (!el.dataset.param || el.value === "") return;
     const { body, param, unit } = el.dataset;
     app.setParam(body, param, `${el.value} ${unit}`.trim());
+    seen = app.state.params;
     render();
   });
   let hovered = null;
@@ -502,13 +538,35 @@ export function mount(root, app) {
   app.on("design", ({ fresh } = {}) => {
     if (fresh) {
       hidden.clear(); // the view shows every part of a design just opened
+      seen = app.state.params;
+      flash.clear();
       filter = "";
       if (!Object.keys(app.state.params ?? {}).length) designed.clear();
     }
     note();
     render();
   });
-  for (const event of ["result", "loadcase", "solids", "overlaps"]) app.on(event, render);
+  /** Light up once what Apply or undo changed. */
+  function changedElsewhere() {
+    const now = app.state.params ?? {};
+    for (const body of new Set([...Object.keys(seen ?? {}), ...Object.keys(now)])) {
+      const [was, is] = [held(seen, body) ?? {}, held(now, body) ?? {}];
+      for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
+        if (held(was, name) !== held(is, name)) flash.add(`${body} ${name}`);
+      }
+    }
+    seen = now;
+    if (flash.size) setTimeout(() => {
+      flash.clear();
+      render();
+    }, 1600);
+  }
+
+  app.on("loadcase", (change) => {
+    if (!change) changedElsewhere();
+    render();
+  });
+  for (const event of ["result", "solids", "overlaps"]) app.on(event, render);
   note();
   render();
 }

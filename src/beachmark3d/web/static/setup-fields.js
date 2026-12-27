@@ -402,14 +402,14 @@ export function driveSummary(drive = {}, design = null) {
   const motion = isSweep(drive)
     ? [drive.sweep?.map((v) => said(v, span, design)).join(" to "), said(drive.stroke_time, "s", design)].filter(Boolean).join(" in ")
     : said(drive.speed, speed, design);
-  return [nice(drive.joint), motion, said(drive[effort], slides ? "N" : "N*m", design)].filter(Boolean).join(", ");
+  return [cap(nice(drive.joint)), motion, said(drive[effort], slides ? "N" : "N*m", design)].filter(Boolean).join(", ");
 }
 
 export function loadSummary(loadcase, design = null) {
   if (loadcase?.no_external_load) return "nothing pushes on it";
   return (loadcase?.load ?? []).map((load, i) => {
     const kind = "moment" in load ? "moment" : "force";
-    return [load.name ?? `load ${i + 1}`, said(load[kind], kind === "force" ? "N" : "N*m", design)].filter(Boolean).join(" ");
+    return [cap(load.name ?? `load ${i + 1}`), said(load[kind], kind === "force" ? "N" : "N*m", design)].filter(Boolean).join(" ");
   }).join(", ");
 }
 

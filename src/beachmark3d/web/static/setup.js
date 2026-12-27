@@ -8,10 +8,13 @@ import {
   splitPath, storedText, unitDims,
 } from "./setup-fields.js";
 import { cap, esc, nice, unit as shownUnit } from "./text.js";
+import { sizeName } from "./tree.js";
 
 export * from "./setup-fields.js";
 
 const FROM = { design: "from the design", measured: "measured", guess: "guess, check it" };
+// Sizes that a check takes from the material table when they are left blank.
+const TABLED = ["friction", "wear_rate"];
 const MOVABLE = ["revolute", "cylindrical", "prismatic"];
 const JOINT_ICONS = { revolute: "turn", prismatic: "slide", cylindrical: "turn-slide", fixed: "fixed" };
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
@@ -27,11 +30,13 @@ const axisVector = (name) => AXES[name[1]].map((x) => (name[0] === "-" && x ? -x
 const sameDims = (a, b) => a && b && a.every((e, i) => e === b[i]);
 const within = (path, key) => path === key || path.startsWith(`${key}.`);
 const filled = (v) => v !== undefined && v !== null && v !== "";
+const named = (name) => (name === "world" ? "Ground" : cap(nice(name)));
+const mentioned = (name) => (name === "world" ? "the ground" : nice(name));
 
 export function mount(root, app) {
   const fresh = () => ({ open: {}, edited: new Set(), sweep: null, custom: new Set(), loads: null,
     ends: null, ranges: new Set(), lifeUnit: null, flash: new Set() });
-  const ui = { ...fresh(), design: null, pick: false, hovered: null, before: null };
+  const ui = { ...fresh(), design: null, pick: false, hovered: null };
   let pending = null;
   let missing = new Set(); // paths still to be answered, as of this drawing
   let wrong = new Set(); // paths with a value that cannot be used
@@ -105,21 +110,20 @@ export function mount(root, app) {
     if (bad) wrong.add(path);
     const wanted = !shown.full && (opts.missing ?? missing.has(path));
     const u = shownUnit(shown.unit);
-    const fallback = opts.fallback ?? "";
-    const behind = shown.spread || (!shown.full ? opts.spread : "") || "";
+    // A blank field shows the value the test will use as if it were written there.
+    const used = !shown.full && !wanted && filled(opts.used) ? shownText(opts.used, unit).text : "";
     const range = opts.range
       ? button("range", path, "±", `class="su-range" aria-expanded="${ui.ranges.has(path)}" ${tip("Give a range")}`) : "";
     return {
-      shown, read, lost,
+      shown, read, lost, used, unit: u,
       html: `<span class="field ${ui.flash.has(path) ? "su-flash" : ""}" data-key="well-${esc(path)}">
-        ${opts.prefix ? `<span class="su-axis">${esc(opts.prefix)}</span>` : ""}
+        ${opts.prefix ? `<span class="su-axis">${esc(opts.prefix)}</span>` : ""}${range}
         <input id="su-${esc(path)}" data-path="${esc(path)}" data-unit="${esc(unit)}" ${opts.bare ? "data-bare" : ""}
           ${opts.list ? `list="${esc(opts.list)}"` : ""} ${opts.label ? `aria-label="${esc(opts.label)}"` : ""}
           autocomplete="off" spellcheck="false" inputmode="text" value="${esc(shown.rest)}" data-full="${esc(shown.full)}"
-          placeholder="${esc(wanted ? "Needed" : fallback)}" ${needs(path, wanted)}
-          ${bad || faults.has(path) ? 'aria-invalid="true"' : ""} ${shown.ref ? "data-ref" : ""}>${range}
-        ${behind ? `<span class="su-spread num">${esc(behind)}</span>` : ""}
-        ${u && !opts.prefix ? `<span class="unit">${esc(u)}</span>` : ""}</span>`,
+          placeholder="${esc(wanted ? "Needed" : used || (opts.fallback ?? ""))}" ${needs(path, wanted)}
+          ${used ? 'class="su-used"' : ""} ${bad || faults.has(path) ? 'aria-invalid="true"' : ""} ${shown.ref ? "data-ref" : ""}>
+        ${opts.prefix || opts.bare && !u ? "" : `<span class="unit">${esc(u)}</span>`}</span>`,
     };
   }
 
@@ -128,12 +132,16 @@ export function mount(root, app) {
 
   function quantity(path, title, unit = "", opts = {}) {
     const stored = getPath(lc(), path) ?? opts.value;
-    const { shown, read, lost, html } = well(path, unit, stored, opts);
+    const { shown, read, lost, used, unit: u, html } = well(path, unit, stored, opts);
     const message = read.kind === "bad" ? read.message : "";
     let under = live(message);
+    const spread = shown.spread || (used ? opts.spread : "");
+    const range = spread ? `${spread}${u && u !== "°" ? ` ${u}` : u}` : "";
+    const how = [used && (opts.how ?? "assumed"), range].filter(Boolean).join(", ");
+    if (how) under += small(how);
     if (shown.ref) {
-      const [body, ...size] = shown.ref.split(".");
-      under += small(`from the design: ${nice(body)}, ${nice(size.join("."))}`);
+      const body = bodies().find((b) => shown.ref.startsWith(`${b.name}.`)).name;
+      under += small(`from the design: ${sizeName(app, body, shown.ref.slice(body.length + 1))}`);
     } else if (lost) under += small(`No size called ${read.ref} in the design`, "su-error");
     else under += `${source(path)}${opts.note ?? ""}`;
     const bounds = opts.range && ui.ranges.has(path) ? boundsRow(path, unit, stored) : "";
@@ -146,7 +154,8 @@ export function mount(root, app) {
       const value = typeof stored === "object" ? stored?.[side] : undefined;
       return `<span class="field"><span class="su-axis">${side === "low" ? "min" : "max"}</span>
         <input data-bound="${side}" data-of="${esc(path)}" data-unit="${esc(unit)}" autocomplete="off"
-          aria-label="${side === "low" ? "Least" : "Most"}" value="${esc(shownText(value, unit).text)}"></span>`;
+          aria-label="${side === "low" ? "Least" : "Most"}" value="${esc(shownText(value, unit).text)}">
+        <span class="unit">${esc(shownUnit(unit))}</span></span>`;
     }).join("");
     return `<div class="su-row" data-key="${esc(`bounds-${path}`)}"><span></span>
       <div class="su-val"><div class="su-two">${ends}</div></div></div>`;
@@ -204,7 +213,8 @@ export function mount(root, app) {
     return [...new Set(units)].map((unit) => {
       const rows = bodies().filter((b) => names.includes(b.name)).flatMap((b) =>
         (b.params ?? []).filter((p) => sameDims(unitDims(p.unit), unitDims(unit))).map((p) =>
-          `<option value="=${esc(b.name)}.${esc(p.name)}">${esc(p.label)}: ${esc(p.value)} ${esc(shownUnit(p.unit ?? ""))}</option>`));
+          `<option value="=${esc(b.name)}.${esc(p.name)}">${esc(cap(sizeName(app, b.name, p.name)))}: ${
+            esc(p.value)} ${esc(shownUnit(p.unit ?? ""))}</option>`));
       return `<datalist id="${esc(`${prefix}-${unit}`)}" data-key="${esc(`dl-${unit}`)}">${rows.join("")}</datalist>`;
     }).join("");
   }
@@ -221,7 +231,7 @@ export function mount(root, app) {
   function folding({ key, cls, image, title, summary, body, open, attrs = "" }) {
     ui.open[key] ??= open;
     return `<details class="${cls}" data-key="${esc(key)}" data-card="${esc(key)}" ${ui.open[key] ? "open" : ""} ${attrs}>
-      <summary data-open="${esc(key)}">${icon(image)}<span class="su-title clip" title="${esc(title)}">${esc(title)}</span>
+      <summary data-open="${esc(key)}" class="${ui.flash.has(key) ? "su-flash" : ""}">${icon(image)}<span class="su-title clip" title="${esc(title)}">${esc(title)}</span>
       <span class="su-sum clip quiet">${esc(summary)}</span>${count(key)}</summary>
       <div class="su-body">${body}</div></details>`;
   }
@@ -257,14 +267,14 @@ export function mount(root, app) {
       `class="btn square su-pick-button" aria-pressed="${ui.pick}" ${tip("Pick the joint in the model")}`);
     return group("drive", "motor", "Drive", driveSummary(drive, design()), `
       ${row("drive.joint", "Driven joint", `<span class="su-pick">${choice("drive.joint",
-        movable.map((j) => [j.name, `${nice(j.name)}${j.kind === "prismatic" ? " (slides)" : ""}`]),
+        movable.map((j) => [j.name, `${named(j.name)}${j.kind === "prismatic" ? " (slides)" : ""}`]),
         drive.joint, "Choose a joint", 'data-act="drive-joint"')}${pick}</span>`)}
       <div class="su-wide" data-key="mode">${seg("How it moves", "mode",
-        [["speed", slides ? "Runs one way" : "Turns"], ["sweep", "Sweeps back and forth"]],
+        [["speed", slides ? "Runs one way" : "Turns"], ["sweep", "Back and forth"]],
         sweep ? "sweep" : "speed")}</div>
       ${motion}
       ${quantity(`drive.${effortKey}`, slides ? "Motor force" : "Motor torque", effortUnit, {
-        fallback: "optional", range: true, ...list(effortUnit),
+        fallback: "not given", range: true, ...list(effortUnit),
         note: drive[effortKey] === undefined ? small("Left blank, stalling cannot be assessed") : "" })}
       ${datalists("su-drive", names, [speed, "s", effortUnit])}`, true);
   }
@@ -306,16 +316,17 @@ export function mount(root, app) {
     const kind = "moment" in load ? "moment" : "force";
     const at = Array.isArray(load.at) ? "point" : (load.at ?? "");
     const frames = (body?.frames ?? []).map((f) => [f.name, `At ${nice(f.name)}`]);
-    const title = load.name ?? `load ${i + 1}`;
+    const title = cap(load.name ?? `load ${i + 1}`);
     return `<div class="su-item" data-key="${p}" data-card="${p}">
-      <div class="su-head">${icon(kind === "force" ? "load" : "moment")}
-        <input class="su-name" id="su-${p}.name" data-path="${p}.name" data-text value="${esc(load.name)}"
-          placeholder="load ${i + 1}" aria-label="Name of load ${i + 1}" title="${esc(title)}" autocomplete="off" spellcheck="false">
+      <div class="su-head">
+        <input class="su-name" id="su-${p}.name" data-path="${p}.name" data-text value="${esc(load.name && cap(load.name))}"
+          placeholder="Load ${i + 1}" aria-label="Name of load ${i + 1}" title="${esc(title)}" autocomplete="off" spellcheck="false">
         ${remove("remove-load", i, `Remove ${title}`)}</div>
       ${fault(`${p}.name`)}${fault(p)}
-      ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, nice(b.name)]), load.body,
+      ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, named(b.name)]), load.body,
         "Choose a part", "load-body")}
-      ${select(`${p}.at`, "Where", [...frames, ["point", "A point"]], at, "Part's origin", "load-at")}
+      ${row(`${p}.at`, "Where", choice(`${p}.at`, [...frames, ["point", "A point"]], at, "Part's origin",
+        'data-act="load-at"'), { under: at ? source(`${p}.at`, false) : small("assumed") })}
       ${at === "point" ? triple(`${p}.at`, "Point", load.at, "mm") : ""}
       <div class="su-row" data-key="${p}.kind"><span class="su-label">Kind</span><div class="su-val">
         ${seg("Force or moment", "load-kind", [["force", "Force"], ["moment", "Moment"]], kind, `data-load="${i}"`)}</div></div>
@@ -341,7 +352,7 @@ export function mount(root, app) {
       ${quantity("duty.life", "Time wanted", unit)}
       <div class="su-row" data-key="unit"><span class="su-label">Unit</span><div class="su-val">
         ${seg("Unit of running time", "life-unit", [["h", "Hours"], ["min", "Minutes"]], unit)}</div></div>
-      ${quantity("duty.ambient", "Room temperature", "degC", { fallback: "25", spread: "15 to 35", range: true })}`);
+      ${quantity("duty.ambient", "Room temperature", "degC", { used: "25 degC", spread: "15 to 35", range: true })}`);
   }
 
   // ---- Joints ----
@@ -360,7 +371,7 @@ export function mount(root, app) {
         id="su-${esc(path)}" data-path="${esc(path)}" ${needs(path)} ${faults.has(path) ? 'aria-invalid="true"' : ""}>
         ${option("", blank, current)}${known ? "" : option(current, current, current)}
         ${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
-          ${names.map((n) => option(n, n, current)).join("")}</optgroup>`).join("")}</select>`);
+          ${names.map((n) => option(n, nice(n), current)).join("")}</optgroup>`).join("")}</select>`);
   }
 
   function optionField(path, key, spec, j) {
@@ -368,8 +379,9 @@ export function mount(root, app) {
     const title = spec.label ?? cap(nice(key));
     const preset = filled(spec.default);
     if (!spec.choices) {
-      return row(path, title, `<input class="input" id="su-${esc(path)}" data-path="${esc(path)}" data-text
-        value="${esc(current)}" placeholder="${esc(preset ? spec.default : "")}" ${needs(path)}>`);
+      return row(path, title, `<input class="input ${preset ? "su-used" : ""}" id="su-${esc(path)}" data-path="${esc(path)}"
+        data-text value="${esc(current)}" placeholder="${esc(preset ? spec.default : "not given")}" ${needs(path)}>`,
+      { under: preset && !filled(current) ? small("assumed") : source(path, false) });
     }
     // Only "yes" changes anything, so this is a switch.
     if (key === "must_hold") {
@@ -377,14 +389,25 @@ export function mount(root, app) {
     }
     let choices = spec.choices.map((c) => [c, cap(nice(c))]);
     if (key === "pin_fixed_to" && j) {
-      choices = [["parent", nice(j.parent)], ["child", nice(j.child)]];
+      choices = [["parent", named(j.parent)], ["child", named(j.child)]];
       if (current === j.parent) current = "parent";
       if (current === j.child) current = "child";
     }
     const short = choices.length <= 4 && choices.reduce((n, [, t]) => n + t.length, 0) <= 18;
-    if (!short) return select(path, title, choices, current, preset ? `Default: ${nice(spec.default)}` : "Not set");
+    const under = preset && !filled(current) ? small("assumed") : source(path, false);
+    const value = current ?? spec.default;
+    if (!short) return row(path, title, choice(path, choices, value, "not given"), { under });
     return row(path, title, `<div id="su-${esc(path)}" data-path="${esc(path)}" ${needs(path)}>
-      ${seg(title, "option", choices, current ?? spec.default, `data-path="${esc(path)}"`)}</div>`);
+      ${seg(title, "option", choices, value, `data-path="${esc(path)}"`)}</div>`, { under });
+  }
+
+  /** What an empty field that is not needed says: "optional" only where the test is the same without it. */
+  function blankWords(base, key) {
+    const [table, name] = splitPath(base);
+    const round = table === "part" && key === "d"; // only a round bar has one
+    const single = ["side", "gap"].includes(key) && lc().joint?.[name]?.support !== "double";
+    if (round || single) return "optional";
+    return TABLED.includes(key) ? "by material" : "not given";
   }
 
   // Required and drafted fields up front, the rest under "More".
@@ -401,13 +424,11 @@ export function mount(root, app) {
     for (const [key, dim] of Object.entries(dims ?? {})) {
       const path = `${base}.${key}`;
       const fromPart = key in given;
-      const value = fromPart ? given[key] : dim.default;
-      const fallback = filled(value) ? shownText(value, dim.unit ?? "").text
-        : fromPart ? "from the part" : dim.required ? "" : "optional";
       place(path, quantity(path, dim.label ?? cap(nice(key)), dim.unit ?? "", {
         list: `${list}-${dim.unit ?? ""}`,
-        fallback,
-        note: fromPart && getPath(lc(), path) === undefined ? small("from the design") : "",
+        used: fromPart ? given[key] : dim.default,
+        how: fromPart ? "from the design" : "assumed",
+        fallback: fromPart ? "from the design" : dim.required ? "" : blankWords(base, key),
       }), dim.required && !fromPart);
     }
     const gear = base.startsWith("gear.") && { a: "First gear material", b: "Second gear material" };
@@ -422,7 +443,7 @@ export function mount(root, app) {
     const open = !!ui.open[key];
     const rest = more.length
       ? `<details class="su-more" data-key="${esc(key)}" ${open ? "open" : ""}>
-          <summary data-open="${esc(key)}">${icon("chevron")}More${extra ? `<span class="quiet">${extra} set</span>` : ""}</summary>
+          <summary data-open="${esc(key)}" class="${ui.flash.has(key) ? "su-flash" : ""}">${icon("chevron")}More${extra ? `<span class="quiet">${extra} set</span>` : ""}</summary>
           <div class="su-body">${more.join("")}</div></details>`
       : "";
     return `${main.join("")}${rest}
@@ -450,7 +471,7 @@ export function mount(root, app) {
     const table = lc().joint?.[j.name];
     const spec = schema().interfaces?.[table?.type];
     const kinds = allowed(j);
-    const between = `Between ${nice(j.parent)} and ${nice(j.child)}`;
+    const between = `Between ${mentioned(j.parent)} and ${mentioned(j.child)}`;
     const kind = kinds.length
       ? row(`${base}.type`, "Kind", choice(`${base}.type`,
         kinds.map(([v, s]) => [v, KINDS[v] ?? s.label ?? cap(nice(v))]), table?.type, "Choose",
@@ -480,7 +501,7 @@ export function mount(root, app) {
   const adder = (key, title, names, attrs) => `<div class="su-row" data-key="${esc(key)}">
     <label for="su-${esc(key)}">${esc(title)}</label><div class="su-val">
     <select class="select" id="su-${esc(key)}" ${attrs}>${option("", "Choose", "")}
-      ${names.map((n) => option(n, nice(n), "")).join("")}</select></div></div>`;
+      ${names.map((n) => option(n, named(n), "")).join("")}</select></div></div>`;
 
   function jointGroup() {
     const spare = joints().filter((j) => j.kind === "fixed" && !lc().joint?.[j.name] && allowed(j).length);
@@ -507,7 +528,7 @@ export function mount(root, app) {
   function gearGroup() {
     const spec = schema().gears;
     const turning = joints().filter((j) => MOVABLE.includes(j.kind) && j.kind !== "prismatic")
-      .map((j) => [j.name, `${nice(j.name)} (${nice(j.child)})`]);
+      .map((j) => [j.name, `${named(j.name)} (${mentioned(j.child)})`]);
     const pairs = Object.entries(lc().gear ?? {});
     const items = pairs.map(([name, table]) => {
       const base = joinPath(["gear", name]);
@@ -515,9 +536,9 @@ export function mount(root, app) {
         const gears = gearsOn(design(), table[`joint_${side}`]);
         if (gears.length < 2) return "";
         return select(`${base}.part_${side}`, `Which gear, ${side === "a" ? "first" : "second"}`,
-          gears.map((b) => [b.name, nice(b.name)]), table[`part_${side}`]);
+          gears.map((b) => [b.name, named(b.name)]), table[`part_${side}`]);
       }).join("");
-      const ends = [table.joint_a, table.joint_b].filter(Boolean).map(nice).join(" and ");
+      const ends = cap([table.joint_a, table.joint_b].filter(Boolean).map(nice).join(" and "));
       return item(base, "gear", /^mesh(_\d+)?$/.test(name) ? "Gear pair" : cap(nice(name)), ends, `
         ${select(`${base}.joint_a`, "First gear turns with", turning, table.joint_a)}
         ${select(`${base}.joint_b`, "Second gear turns with", turning, table.joint_b)}
@@ -537,7 +558,7 @@ export function mount(root, app) {
     const items = checked.map(([name, t]) => {
       const base = joinPath(["part", name]);
       const touching = joints().filter((j) => j.parent === name || j.child === name)
-        .map((j) => [j.name, nice(j.name)]);
+        .map((j) => [j.name, named(j.name)]);
       const spec = kinds[t.type] ?? {};
       return item(base, "part", cap(nice(name)), KINDS[t.type] ?? nice(t.type), `
         ${select(`${base}.from`, "Joint at one end", touching, t.from)}
@@ -549,7 +570,7 @@ export function mount(root, app) {
       const word = (KINDS[kind] ?? spec.label ?? kind).toLowerCase();
       return adder(`add-${kind}`, `Check a ${word}`, spare, `data-act="add-part" data-value="${esc(kind)}"`);
     }).join("") : "";
-    const summary = checked.map(([name]) => nice(name)).join(", ") || "none";
+    const summary = cap(checked.map(([name]) => nice(name)).join(", ")) || "none";
     return group("part", "part", "Parts to check", summary,
       `${items}${add ? `<div class="su-adds" data-key="adds">${add}</div>` : ""}`);
   }
@@ -628,21 +649,26 @@ export function mount(root, app) {
 
   // ---- What a change from elsewhere changed ----
 
-  const shownValues = () => new Map([...root.querySelectorAll("input[data-path], select[data-path]")]
-    .map((el) => [el.dataset.path, el.type === "checkbox" ? String(el.checked)
-      : el.dataset.full === undefined ? el.value : `${el.dataset.full} ${el.getAttribute("value")}`]));
+  // A button of a set of choices carries the path too; the set speaks for it.
+  const shownValues = () => new Map([...root.querySelectorAll("[data-path]:not(button)")].map((el) => [el.dataset.path,
+    el.type === "checkbox" ? String(el.checked)
+      : el.dataset.full !== undefined ? `${el.dataset.full} ${el.getAttribute("value")}`
+        : el.value ?? el.querySelector('[aria-pressed="true"]')?.dataset.value ?? ""]));
 
-  function flashChanged() {
-    const before = ui.before;
-    ui.before = null;
-    if (!before) return;
+  /** Light up once what differs from `before`: the field, or the heading that hides it. */
+  function flashChanged(before) {
     render();
-    const changed = [...shownValues()].filter(([path, v]) => before.has(path) && before.get(path) !== v);
-    if (!changed.length) return;
+    const changed = [...shownValues()].filter(([path, v]) => (before.get(path) ?? "") !== v);
     for (const [path] of changed) {
-      ui.flash.add(path);
+      const at = root.querySelector(`[data-path="${CSS.escape(path)}"]`);
+      let closed = null; // the outermost closed fold round the field
+      for (let fold = at.closest("details:not([open])"); fold; fold = fold.parentElement.closest("details:not([open])")) {
+        closed = fold;
+      }
+      ui.flash.add(closed ? closed.dataset.key : path);
       ui.edited.add(path);
     }
+    if (!changed.length) return;
     render();
     setTimeout(() => {
       ui.flash.clear();
@@ -934,23 +960,18 @@ export function mount(root, app) {
   app.on("design", (change) => {
     if (change?.fresh) {
       ui.design = null;
-      ui.before = null;
       ui.fresh = true;
     }
     later();
   });
   app.on("loadcase", (change) => {
-    // A change that names no field came from elsewhere, such as Apply.
-    if (!change && !ui.fresh && ui.design) ui.before = shownValues();
+    // A change that names no field came from elsewhere: Apply, undo or redo.
+    if (!change && !ui.fresh && ui.design) flashChanged(shownValues());
+    else later();
     ui.fresh = false;
-    later();
   });
-  app.on("result", (what) => {
-    if (what?.ran) flashChanged();
-    later();
-  });
+  app.on("result", later);
   app.on("error", () => {
-    flashChanged();
     if (app.state.errorIn !== "test") return later();
     const first = (app.state.problems ?? []).map(linkProblem).find(Boolean);
     if (first) goto(first, false);

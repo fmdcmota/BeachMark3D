@@ -1,16 +1,17 @@
-/* The test setup: a property sheet. Labels in one column, controls in the other. */
-.su { --label: 118px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+/* The test setup: a property sheet. Group headings stand 16 px in, all that is under them 24 px
+   further: labels in one column, controls in the other. */
+.su { --label: 102px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .su-sheet { padding-bottom: 24px; }
 .su-sheet > * { flex: none; }
 .su-empty { padding: 0 16px; }
 .su summary { cursor: pointer; }
 
 /* Headings: what is set stands in the column of the controls while the group is closed. */
-.su summary > .su-title { flex: none; width: calc(var(--label) - 24px); }
+.su summary > .su-title { flex: none; width: var(--label); }
 .su .su-sum { flex: 1; min-width: 0; font-size: 12px; font-weight: 400; }
 .su details[open] > summary > .su-sum { visibility: hidden; }
 .su summary > :is(.near, .fails) { flex: none; font-size: 12px; font-weight: 500; }
-.su .group > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 16px 12px; }
+.su .group > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 16px 12px 40px; }
 
 /* One line per value */
 .su-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); column-gap: 8px; align-items: start; }
@@ -25,16 +26,19 @@
 .su-why { display: none; }
 .su-row:focus-within .su-why { display: block; }
 
-.su .field > input { overflow: hidden; text-overflow: ellipsis; }
+/* Numbers end in one column, their units start in the next. */
+.su .field > input { overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.su .field > .unit { min-width: 44px; }
+.su input.su-used::placeholder { color: var(--text); opacity: 1; }
 .su .field > input::-webkit-calendar-picker-indicator { display: none !important; }
-.su .field > input[data-ref]:focus ~ .unit, .su .field:focus-within > .su-spread { display: none; }
-.su-spread { flex: none; padding: 0 4px; color: var(--text-2); font-size: 12px; pointer-events: none; }
+.su .field > input[data-ref]:focus ~ .unit { display: none; }
 .su-axis { flex: none; padding-left: 6px; color: var(--text-2); font-size: 11px; }
-.su-range { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-2); opacity: 0; }
+.su-range { flex: none; width: 22px; height: 22px; margin-left: 3px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-2); opacity: 0; }
 .su .field:is(:hover, :focus-within) > .su-range, .su-range:is([aria-expanded="true"], :focus-visible) { opacity: 1; }
 .su-range:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--text); }
 .su .input[aria-required="true"]::placeholder, .su .field > input[aria-required="true"]::placeholder { color: var(--warn); opacity: 1; font-weight: 600; }
-.su .select { overflow: hidden; white-space: nowrap; }
+/* A long name stops short of the arrow. */
+.su .select { overflow: clip; overflow-clip-margin: content-box; text-overflow: ellipsis; white-space: nowrap; }
 .su .select.near { color: var(--warn); font-weight: 600; }
 .su .select[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--bad); }
 .su-two, .su-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
@@ -45,12 +49,14 @@
 .su .seg > button { min-width: 0; padding: 0 4px; }
 .su-wide { display: grid; }
 .su-axes { display: grid; gap: 4px; border-radius: 6px; }
-.su-axes > .seg > button:first-child:nth-last-child(2) { flex: 2; }
+/* The six axes in two rows, each under its opposite. */
+.su-axes > .seg:first-child { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: minmax(0, 1fr); }
+.su .su-axes > .seg > button { flex: auto; padding: 0 2px; font-size: 12px; }
 .su-axes.wanted { box-shadow: 0 0 0 1px var(--warn); }
 .su-row .check { gap: 8px; font-size: 12px; }
 .su-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; cursor: pointer; }
 .su-add { display: flex; }
-.su-adding { margin-left: -8px; color: var(--text-2); } /* its mark stands on the left edge */
+.su-adding { margin-left: -12px; color: var(--text-2); } /* its mark stands on the left edge */
 .su-adding:hover { color: var(--text); }
 .su-adds { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 
@@ -58,8 +64,7 @@
 .su-item { display: flex; flex-direction: column; gap: 4px; }
 .su-item + .su-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 .su-head { display: flex; align-items: center; gap: 2px; min-height: 28px; }
-.su-head > .icon { margin-right: 2px; color: var(--text-2); }
-.su-name { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font-weight: 600; text-overflow: ellipsis; }
+.su-name { flex: 1; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font-weight: 600; text-overflow: ellipsis; }
 .su-name:hover { box-shadow: inset 0 0 0 1px var(--edge-2); }
 .su-name:focus { outline: 0; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .su-name::placeholder { color: var(--text); }
@@ -67,13 +72,13 @@
 .su-item:is(:hover, :focus-within) .su-remove { opacity: 1; }
 @media (hover: none) { .su-remove { opacity: 1; } }
 
-/* A joint, a gear pair or a part: a fold inside its group */
-.su-fold > summary { display: flex; align-items: center; gap: 8px; height: 30px; margin: 0 -8px; padding: 0 8px; border-radius: 5px; }
+/* A joint, a gear pair or a part: a fold inside its group. Its line runs the width of the panel. */
+.su-fold > summary { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0 -16px 0 -40px; padding: 0 16px 0 40px; }
 .su-fold > summary > .icon { color: var(--text-2); }
 .su-fold > summary > .su-title { flex: 0 1 auto; width: auto; min-width: calc(var(--label) - 24px); font-weight: 500; }
 .su-fold > summary > .su-sum { flex-basis: 0; }
 .su-fold > summary::after, .su-more > summary > .icon { transition: transform 0.15s; }
-.su-fold > summary::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 0 0 auto; border: solid var(--text-2); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
+.su-fold > summary::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 3px 0 auto; border: solid var(--text-2); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
 .su-fold:not([open]) > summary::after { margin-top: 0; transform: rotate(-45deg); }
 .su-fold > summary:hover, .su-fold.lit > summary { background: var(--hover); }
 .su-fold.selected > summary { background: var(--selected); }
@@ -84,7 +89,7 @@
 .su-more:not([open]) > summary > .icon { transform: rotate(-90deg); }
 .su-more > .su-body { display: flex; flex-direction: column; gap: 4px; }
 
-/* What a suggested change wrote lights up once. */
+/* What Apply or undo changed lights up once. */
 .su-flash { animation: su-flash 1.5s ease-out; }
 @keyframes su-flash { 0%, 30% { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
 
