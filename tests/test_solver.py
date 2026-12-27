@@ -20,6 +20,7 @@ from beachmark3d.model import (
 )
 from beachmark3d.sampling import Sampler
 from beachmark3d.solver import SolveError, solve
+from beachmark3d.web import scene
 
 X, Y, Z = np.eye(3)
 ALONG_X = np.column_stack([Y, Z, X])  # joint axes with z along world x
@@ -766,3 +767,51 @@ def test_a_loop_drawn_open_is_said_with_what_was_moved_to_close_it():
 def _turned(degrees):
     a = math.radians(degrees)
     return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], Z])
+
+
+@pytest.mark.parametrize("ratio", [-0.5, 1 / 3])
+def test_teeth_that_disagree_with_the_design_are_reported(ratio):
+    # 20 and 60 outside teeth turn b -20/60 = -1/3 times as fast as a.
+    mech = gear_pair(20, 60, 0.040)
+    mech.joints["b"].follows, mech.joints["b"].ratio = "a", -1 / 3
+    assert solve(mech, Sampler(0), Library()).spin["b"] == pytest.approx(-1.0, rel=1e-9)
+    mech.joints["b"].ratio = ratio
+    with pytest.raises(SolveError, match="20 and 60 teeth turn b -0.333 times as fast as a"):
+        solve(mech, Sampler(0), Library())
+
+
+def test_a_ring_gear_on_a_fixed_joint_that_only_the_meshes_name():
+    # Sun 20, planet 20, ring 60 teeth: the carrier turns 20 / (20 + 60) = 1/4 as fast as
+    # the sun, so 1 N m on it needs 0.25 N m at the sun.
+    bodies = [body("sun"), body("carrier"), body("planet", at(0.02)), body("ring")]
+    joints = [
+        Joint("in", "revolute", "world", "sun"),
+        Joint("out", "revolute", "world", "carrier"),
+        Joint("pin", "revolute", "carrier", "planet", at(0.02)),
+        Joint("mount", "fixed", "world", "ring"),
+    ]
+
+    def mesh(name, a, b, za, zb, **more):
+        sizes = {
+            "teeth_a": exact(za),
+            "teeth_b": exact(zb),
+            "module": exact(0.001, "m"),
+            "pressure_angle": exact(math.radians(20)),
+        }
+        return GearMesh(name, a, b, sizes, **more)
+
+    gears = [mesh("inner", "in", "pin", 20, 20), mesh("outer", "pin", "mount", 20, 60, internal=True)]
+    mech = mechanism(
+        bodies,
+        joints,
+        Drive("in", speed=4.0),
+        gears={g.name: g for g in gears},
+        loads=[Load("work", "carrier", exact(1.0, "N*m"), kind="moment")],
+    )
+    motion = solve(mech, Sampler(0), Library())
+    assert np.abs(motion.effort) == pytest.approx(0.25, rel=1e-4)  # eased, as every load
+    # against the motion is
+    assert np.abs(motion.spin["out"]) == pytest.approx(1.0, rel=1e-9)
+    assert not any("left out" in note for note in motion.notes)
+    shown, _ = scene.kinematics(mech)  # the preview goes by the same rule
+    assert np.abs(shown.spin["out"]) == pytest.approx(1.0, rel=1e-9)

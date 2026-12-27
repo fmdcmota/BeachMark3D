@@ -242,10 +242,13 @@ class Linkage:
     def __init__(self, mech: Mechanism):
         self.mech = mech
         self.notes: list[str] = []
+        # A fixed joint that something is said about stays: its own checks, or a gear mesh
+        # that goes by its name, as for a ring gear held still.
+        named = {*mech.interfaces, *(n for g in mech.gears.values() for n in (g.joint_a, g.joint_b))}
         merged = [
             j
             for j in mech.joints.values()
-            if j.kind == "fixed" and j.name not in mech.interfaces and not j.closure
+            if j.kind == "fixed" and j.name not in named and not j.closure
         ]
         root = {b: b for b in [GROUND, *mech.bodies]}
 
