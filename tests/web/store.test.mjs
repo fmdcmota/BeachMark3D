@@ -306,3 +306,40 @@ test("a suggested change says which parts it would push into each other", async 
   assert.deepEqual(app.state.params, {});
   assert.equal(app.solids.get("arm").volume < 501, true);
 });
+
+test("an added setup takes the place of the open one, and one that cannot be read changes nothing", async () => {
+  const app = await start();
+  await app.openFiles({ "loadcase.toml": "[drive]\n" });
+  app.setLoadcase("joint.pin.length", "12 mm");
+  server.open = (p) => ({ ...opened(p), problems: ["heavy.toml was not used: not valid TOML"] });
+  await app.openFiles({ "heavy.toml": "[drive]\n" });
+  assert.equal(app.state.loadcase.joint.pin.length, "12 mm");
+  assert.ok("loadcase.toml" in app.state.files);
+  assert.match(app.state.error, /heavy\.toml/);
+  server.open = (p) => opened(p);
+  await app.openFiles({ "loadcase (1).toml": "[drive]\n" });
+  assert.deepEqual(Object.keys(app.state.files).filter((n) => n.endsWith(".toml")), ["loadcase (1).toml"]);
+});
+
+test("a suggestion of the setup does not forget a size that is still to be read", async () => {
+  const app = await start();
+  await app.run();
+  app.setParam("arm", "width", "9 mm");
+  await app.applyChange({ edits: [{ path: ["joint", "pin", "length"], value: "11 mm" }] });
+  assert.equal(app.state.design.bodies[0].params[0].value, 9);
+  assert.equal(Math.round(sent("run").at(-1).masses.arm.volume_mm3), 900);
+});
+
+test("one listener that fails does not stop the others", async () => {
+  const app = createApp();
+  const heard = [];
+  const { error } = console;
+  console.error = () => {};
+  app.on("x", () => {
+    throw new Error("no");
+  });
+  app.on("x", () => heard.push(1));
+  app.emit("x");
+  console.error = error;
+  assert.deepEqual(heard, [1]);
+});

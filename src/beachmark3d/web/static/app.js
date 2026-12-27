@@ -416,7 +416,15 @@ function splitter() {
 function keys() {
   addEventListener("keydown", (e) => {
     if (document.querySelector("dialog[open]")) return; // it has the keyboard
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") app.run();
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      // A field stores its value when it is left, so leave it before the test reads it.
+      const field = document.activeElement;
+      if (field?.matches("input, textarea, select")) {
+        field.blur();
+        setTimeout(() => field.focus()); // after its panel is drawn again, with the new value
+      }
+      app.run();
+    }
     // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
     const typing = e.target.matches?.("input, textarea") && e.target.value !== e.target.defaultValue;
     const key = (e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase();
@@ -431,7 +439,7 @@ function keys() {
     }
     if (e.target.closest("input, select, textarea, .menu, [contenteditable]")) return;
     if (e.key === "Escape") app.select(null);
-    if (e.key === "f" && !e.ctrlKey && !e.metaKey) app.emit("fit");
+    if (e.key === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) app.emit("fit");
   });
 }
 
