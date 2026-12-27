@@ -14,7 +14,7 @@ import numpy as np
 
 from ..model import Frame, Gap, Origin, Value
 from ..units import ANGLE, DENSITY, LENGTH, MASS, NONE, Quantity
-from .expressions import Parser, evaluate, make_frame, si, vector
+from .expressions import Leftover, Parser, evaluate, make_frame, si, vector
 from .tokens import load, tokens
 
 FACES = ("top", "bottom", "start", "end")
@@ -35,6 +35,7 @@ class Part:
     sets: dict[str, int] = field(default_factory=dict)  # frame set name -> count
     failed: dict[str, str] = field(default_factory=dict)  # frame name -> why
     caps: dict[str, tuple] = field(default_factory=dict)  # feature -> (axes, lower, upper, down)
+    taken: dict[str, tuple] = field(default_factory=dict)  # frame key -> (feature, frame name)
     missing: str = ""  # why the whole part could not be read
     material: str | None = None
     made_by: str | None = None
@@ -87,16 +88,22 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
             continue
         word = toks[0][1]
         name = toks[1][1] if len(toks) > 1 else ""
+        # A solid that is assigned again loses its faces until the new step is read.
+        assigns = len(toks) > 2 and toks[1][1] == "="
+        old = part.caps.pop(word, None) if assigns else None
         try:
             if word == "param":
                 unused.discard(name)
                 _param(part, toks, overrides.get(name), source)
             elif word == "let" and toks[3][1] != "formula":
                 p = Parser(toks, 3)
-                part.env[name] = evaluate(p.expr(), part.env)
+                node = p.expr()
+                p.done()
+                part.env[name] = evaluate(node, part.env)
             elif word == "use":
                 p = Parser(toks, 3)
                 _, _, args, options = p.expr()
+                p.done()
                 if depth >= 8:
                     raise ValueError("parts are used inside each other too deeply")
                 values = {k: (evaluate(n, part.env), source) for k, n in options.items()}
@@ -107,20 +114,38 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
             elif word == "material":
                 part.material = toks[1][1]
                 if len(toks) > 2:
-                    _, _, _, options = Parser(
-                        [("name", "m", None), *toks[2:]]
-                    ).postfix()  # reads "(density: ...)" as a call
+                    p = Parser([("name", "m", None), *toks[2:]])
+                    _, _, _, options = p.postfix()  # reads "(density: ...)" as a call
+                    p.done()
                     if "density" in options:
                         density = evaluate(options["density"], part.env)
                         part.params["density"] = Value(
                             _density(density), "kg/m3", Origin.DESIGN, source
                         )
             elif word == "mass":
-                mass = evaluate(Parser(toks, 1).expr(), part.env)
-                si_mass = mass.si if mass.dims == MASS else si(mass, NONE) * 1e-3
-                part.mass = Value(float(si_mass), "g", Origin.DESIGN, source)
+                p = Parser(toks, 1)
+                node = p.expr()
+                p.done()
+                mass = evaluate(node, part.env)
+                si_mass = float(mass.si if mass.dims == MASS else si(mass, NONE) * 1e-3)
+                if si_mass > 0:
+                    part.mass = Value(si_mass, "g", Origin.DESIGN, source)
+                else:
+                    part.mass = None
+                    part.gaps.append(
+                        Gap(
+                            f"{path.stem} mass",
+                            f"the mass is {si_mass * 1000:g} g, but must be above zero; write "
+                            "the real mass, for example 'mass 20 g', or remove the line",
+                            "the mass is treated as not given",
+                            source,
+                        )
+                    )
             elif word == "com":
-                part.com = vector(evaluate(Parser(toks, 1).expr(), part.env))
+                p = Parser(toks, 1)
+                node = p.expr()
+                p.done()
+                part.com = vector(evaluate(node, part.env))
             elif word == "bought":
                 part.made_by = part.made_by or "bought"
             elif word == "made":
@@ -129,16 +154,32 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
                 _frame(part, name, Parser(toks, 3))
             elif word == "sketch":
                 _sketch(part, sketches, gears, toks, source)
-            elif len(toks) > 2 and toks[1][1] == "=" and toks[2][1] == "extrude":
+            elif assigns and toks[2][1] == "extrude":
                 _extrude(part, sketches, word, Parser(toks, 2))
         except Exception as error:  # one bad statement must not stop the import
             if word == "frame":
                 part.failed[name] = str(error)
             elif word in ("param", "let", "use", "material", "mass", "com"):
-                part.gaps.append(
-                    Gap(f"{path.stem} {name}", str(error), f"'{word}' was not used", source)
-                )
+                reason, effect = str(error), f"'{word}' was not used"
+                if isinstance(error, Leftover):
+                    reason = f"cannot read '{' '.join(text.split())}': {error}"
+                # Nothing may keep an earlier or half-read value.
+                if word in ("param", "let", "use"):
+                    part.env.pop(name, None)
+                    part.params.pop(name, None)
+                    effect += f"; '{name}' and what depends on it is unknown"
+                elif word == "material":
+                    part.params.pop("density", None)
+                    effect = "the rest of the 'material' line was not used"
+                elif word == "mass":
+                    part.mass, name = None, "mass"
+                    effect += "; the mass is unknown"
+                else:
+                    part.com, name = None, "com"
+                part.gaps.append(Gap(f"{path.stem} {name}", reason, effect, source))
             # Other statements only shape the solid; a frame that needs them says so.
+        if old is not None and word not in part.caps:
+            _forget(part, word, " ".join(text.split()), path.stem, source)
     for name in sorted(unused):
         part.gaps.append(
             Gap(f"{path.stem} {name}", "no such parameter", "override ignored", path.name)
@@ -146,6 +187,21 @@ def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
     if len(gears) == 1:
         _gear(part, *gears[0])
     return part
+
+
+def _forget(part: Part, feature: str, step: str, stem: str, source: str) -> None:
+    """Drop the frames on a solid that a later step changes in a way that is not read."""
+    gone = {key: name for key, (on, name) in part.taken.items() if on == feature}
+    for key, name in gone.items():
+        del part.taken[key]
+        part.frames.pop(key, None)
+        part.sets.pop(name, None)
+    for name in dict.fromkeys(gone.values()):
+        part.failed[name] = (
+            f"the frame '{name}' is on '{feature}', which '{step}' changes in a way that is "
+            "not read; give the frame in numbers, for example place(origin: [x, y, z])"
+        )
+        part.gaps.append(Gap(f"{stem} {name}", part.failed[name], "the frame is unknown", source))
 
 
 def _density(q: Quantity) -> float:
@@ -159,7 +215,10 @@ def _param(part: Part, toks: list, override, source: str) -> None:
     if toks[2][1] == ":":
         kind, start = toks[3][1], 5
     if override is None:
-        value = evaluate(Parser(toks, start).expr(), part.env)
+        p = Parser(toks, start)
+        node = p.expr()
+        p.param_tail()
+        value = evaluate(node, part.env)
     else:
         value, source = override
     if isinstance(value, Quantity):
@@ -173,6 +232,7 @@ def _param(part: Part, toks: list, override, source: str) -> None:
 
 
 def _frame(part: Part, name: str, parser: Parser) -> None:
+    part.taken = {k: v for k, v in part.taken.items() if v[1] != name}
     node = parser.expr()
     parser.done()
     if node[0] != "call" or node[1][0] != "name":
@@ -192,6 +252,7 @@ def _frame(part: Part, name: str, parser: Parser) -> None:
                 p = vector(p, LENGTH, len(p))
             key = name if points is None else f"{name}[{k}]"
             part.frames[key] = face_frame(part, feature[1], args[0][2], p, x)
+            part.taken[key] = (feature[1], name)
         if points:
             part.sets[name] = len(points)
     elif function == "place":

@@ -128,3 +128,97 @@ def test_bad_files(tmp_path):
     bad.write_text('partdown 3\nassembly "x" {\n  use a = part("../gone.part")\n}\n')
     mech = read(bad)
     assert "a" in mech.bodies and "outside" in mech.gaps[0].reason
+
+
+def design(tmp_path, assembly, part):
+    """One part file and an assembly that uses it as `a`, held on the world."""
+    head = 'partdown 3\n{} "x" {{\n'
+    (tmp_path / "p.part").write_text(head.format("part") + part + "\n}\n")
+    lines = 'use a = part("p.part")\n' + assembly
+    (tmp_path / "x.asm").write_text(head.format("assembly") + lines + "\n}\n")
+    return read(tmp_path / "x.asm")
+
+
+def gaps(mech, where):
+    return " / ".join(f"{g.reason} ({g.effect})" for g in mech.gaps if g.where == where)
+
+
+@pytest.mark.parametrize(
+    "statement", ["let r = 2 ft", "let r = 7 % 4", "param r = 2 ft", 'param r = 2 ft "Reach"']
+)
+@pytest.mark.parametrize("in_part", [True, False])
+def test_trailing_text_leaves_the_value_unknown(tmp_path, statement, in_part):
+    frame = "frame f = place(origin: [r, 0, 0])"
+    joint = "joint j = fixed(world, a.f)"
+    if in_part:
+        mech = design(tmp_path, joint, f"{statement}\n{frame}")
+        where = "a: p r"
+        assert "f" not in mech.bodies["a"].frames
+    else:
+        mech = design(tmp_path, f"{statement}\n{frame.replace('frame f', 'frame g')}\n{joint}", "")
+        where = "r"
+        assert "'r' is not defined" in gaps(mech, "g")
+    assert statement.split(" = ")[1].split()[0] in gaps(mech, where)
+    assert "cannot read" in gaps(mech, where) and "unknown" in gaps(mech, where)
+
+
+def test_range_and_label_after_a_parameter_are_not_trailing_text(tmp_path):
+    mech = design(tmp_path, "", 'param r: length = 2 in 0..5 "Reach"')
+    assert mech.bodies["a"].params["r"].nominal == pytest.approx(0.002)
+    assert mech.gaps == []
+
+
+@pytest.mark.parametrize("line", ["mass 2 lb", "mass 0 g", "mass -3 g"])
+def test_mass_that_cannot_be_used_is_not_given(tmp_path, line):
+    mech = design(tmp_path, "", f"mass 5 g\n{line}")
+    assert mech.bodies["a"].mass is None
+    assert "mass" in gaps(mech, "a: p mass")
+
+
+@pytest.mark.parametrize(
+    "joint, option",
+    [
+        ("revolute(world, a.f, angle: 20 deg)", "angle"),
+        ("fixed(world, a.f, offset: 3 mm)", "offset"),
+        ("revolute(world, a.f, pitch: 2 mm)", "pitch"),
+        ("revolute(world, a.f, ratio: 2)", "ratio"),
+        ("revolute(world, a.f, limit: 3, at: 90)", "limit"),
+    ],
+)
+def test_joint_option_that_is_not_used(tmp_path, joint, option):
+    mech = design(tmp_path, f"joint j = {joint}", "frame f = place()")
+    assert f"'{option}'" in gaps(mech, "j")
+    # An option that can be read still is, after one that cannot.
+    assert mech.joints["j"].turn == pytest.approx(math.pi / 2 if "at: 90" in joint else 0)
+
+
+@pytest.mark.parametrize(
+    "options, slide_mm, conflict",
+    [
+        # A quarter turn of a 2 mm pitch travels 0.5 mm.
+        ("at: 90, pitch: 2", 0.5, False),
+        ("at: 90, pitch: 2, at_z: 0.5", 0.5, False),
+        ("at: 90, pitch: 2, at_z: 7", 7.0, True),
+    ],
+)
+def test_at_z_and_pitch(tmp_path, options, slide_mm, conflict):
+    mech = design(tmp_path, f"joint j = cylindrical(world, a.f, {options})", "frame f = place()")
+    joint = mech.joints["j"]
+    assert joint.slide == pytest.approx(slide_mm / 1000)
+    assert joint.lead == pytest.approx(0.002 / (2 * math.pi))
+    assert ("at_z is" in gaps(mech, "j")) == conflict
+
+
+@pytest.mark.parametrize("step", ["b = move(b, by: [0, 0, 5])", "b = extrude(s, height: 2 ft)"])
+def test_changed_solid_forgets_its_faces(tmp_path, step):
+    part = (
+        "sketch s on xy { circle(d: 4) }\nb = extrude(s, height: 10)\n"
+        f"frame before = place(b.top)\n{step}\nframe after = place(b.top)"
+    )
+    mech = design(
+        tmp_path, "joint j = fixed(world, a.before)\njoint k = fixed(world, a.after)", part
+    )
+    assert mech.bodies["a"].frames == {}
+    assert "changes in a way that is not read" in gaps(mech, "a: p before")
+    assert "changes in a way that is not read" in gaps(mech, "j")
+    assert "solid geometry" in gaps(mech, "k")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import numpy as np
 
 from ..model import GROUND, Body, Frame, Gap, Joint, Mechanism
 from ..units import ANGLE, LENGTH, NONE, Quantity
-from .expressions import Parser, evaluate, make_frame, si
+from .expressions import Leftover, Parser, evaluate, make_frame, si
 from .part import FACES, Part, face_frame, part_file, read_part
 from .tokens import PartdownError, load, tokens
 
@@ -52,15 +53,19 @@ class Reader:
                 self.gap(word, "this statement is not supported", "it was skipped", source)
                 continue
             try:
-                name, node = self.parse(toks)
+                name, node, parser = self.parse(toks)
             except (ValueError, IndexError) as error:
                 raise PartdownError(str(error), path.name, line) from error
             try:
                 if word == "param":
                     value, _ = overrides.get(name, (None, None))
-                    scope.env[name] = evaluate(node, scope.env) if value is None else value
+                    if value is None:
+                        parser.param_tail()
+                        value = evaluate(node, scope.env)
+                    scope.env[name] = value
                 elif word == "let":
                     if not (node[0] == "call" and node[1] == ("name", "formula")):
+                        parser.done()
                         scope.env[name] = evaluate(node, scope.env)
                 elif word == "use":
                     self.use(path.parent, scope, name, node, source, depth)
@@ -71,11 +76,18 @@ class Reader:
             except PartdownError:
                 raise
             except Exception as error:  # one unreadable thing must not stop the import
-                self.gap(scope.prefix + name, str(error), f"'{word}' was not used", source)
+                reason, effect = str(error), f"'{word}' was not used"
+                if isinstance(error, Leftover):
+                    reason = f"cannot read '{' '.join(text.split())}': {error}"
+                if word in ("param", "let"):
+                    scope.env.pop(name, None)
+                    effect += f"; '{name}' and what depends on it is unknown"
+                self.gap(scope.prefix + name, reason, effect, source)
 
     @staticmethod
-    def parse(toks: list) -> tuple[str, tuple]:
-        """`word name [: type] = expression`, ignoring a parameter's range and label."""
+    def parse(toks: list) -> tuple[str, tuple, Parser]:
+        """`word name [: type] = expression`. The end of a `param` or `let` is checked
+        by the caller, so that one bad value does not stop the whole import."""
         p = Parser(toks, 1)
         name = p.take()[1]
         if p.peek() == ":":
@@ -83,12 +95,12 @@ class Reader:
             p.take()
         p.take("=")
         node = p.expr()
-        if toks[0][1] != "param":
+        if toks[0][1] not in ("param", "let"):
             p.done()
         if toks[0][1] in ("use", "joint", "close", "fit"):
             if node[0] != "call" or node[1][0] != "name":
                 raise ValueError(f"expected {toks[0][1]} {name} = something(...)")
-        return name, node
+        return name, node, p
 
     @staticmethod
     def world_frames(node: tuple, env: dict) -> list[Frame]:
@@ -288,46 +300,88 @@ class Reader:
         def value(key, dims):
             return si(evaluate(options[key], scope.env), dims)
 
+        @contextmanager
+        def reading(key):
+            # One unreadable option must not stop the others being read.
+            try:
+                yield
+            except Exception as error:
+                reason = f"the option '{key}' could not be read: {error}"
+                self.gap(joint.name, reason, "a joint option was not used", joint.source)
+
         angular = joint.kind != "prismatic"
         main = ANGLE if angular else LENGTH
-        if "free" in options:
-            joint.free = bool(evaluate(options["free"], scope.env))
-        if "limit" in options:
-            joint.limit = _range(options["limit"], scope.env, main)
+        used = {"offset_a", "offset_b", "same_way", "free", "limit", "follows", "at"}
         if "follows" in options:
-            node, path = options["follows"], []
-            while node[0] == "attr":
-                path.insert(0, node[2])
-                node = node[1]
-            if node[0] == "index":
-                i, node = int(si(evaluate(node[2], scope.env), NONE)), node[1]
-            target = scope.prefix + ".".join([node[1], *path])
-            if target not in self.mech.joints:
-                target = f"{target}[{i}]"
-            leader = self.mech.joints.get(target)
-            if leader is None:
-                raise ValueError(f"the followed joint '{target}' does not exist")
-            joint.follows = target
-            if "ratio" in options:
-                joint.ratio = value("ratio", NONE)
-            elif "per_turn" in options:
-                per_rad = value("per_turn", LENGTH) / (2 * math.pi)
-                joint.ratio = 1 / per_rad if angular else per_rad
-            driven = joint.ratio * (leader.slide if leader.kind == "prismatic" else leader.turn)
-            if angular:
-                joint.turn = driven
-            else:
-                joint.slide = driven
+            used.add("ratio" if "ratio" in options else "per_turn")
+        if joint.kind == "cylindrical":
+            used |= {"at_z", "pitch"}
+        for key in options:
+            if key not in used:
+                self.gap(
+                    joint.name,
+                    f"the option '{key}' is not one that is read for this {joint.kind} joint",
+                    "it was not used, so the position, motion or loads of this joint may "
+                    "differ from the design",
+                    joint.source,
+                )
+        if "free" in options:
+            with reading("free"):
+                joint.free = bool(evaluate(options["free"], scope.env))
+        if "limit" in options:
+            with reading("limit"):
+                joint.limit = _range(options["limit"], scope.env, main)
+        if "follows" in options:
+            with reading("follows"):
+                node, path = options["follows"], []
+                while node[0] == "attr":
+                    path.insert(0, node[2])
+                    node = node[1]
+                if node[0] == "index":
+                    i, node = int(si(evaluate(node[2], scope.env), NONE)), node[1]
+                target = scope.prefix + ".".join([node[1], *path])
+                if target not in self.mech.joints:
+                    target = f"{target}[{i}]"
+                leader = self.mech.joints.get(target)
+                if leader is None:
+                    raise ValueError(f"the followed joint '{target}' does not exist")
+                joint.follows = target
+                if "ratio" in options:
+                    joint.ratio = value("ratio", NONE)
+                elif "per_turn" in options:
+                    per_rad = value("per_turn", LENGTH) / (2 * math.pi)
+                    joint.ratio = 1 / per_rad if angular else per_rad
+                driven = joint.ratio * (leader.slide if leader.kind == "prismatic" else leader.turn)
+                if angular:
+                    joint.turn = driven
+                else:
+                    joint.slide = driven
         if "at" in options:
-            if angular:
-                joint.turn = value("at", ANGLE)
-            else:
-                joint.slide = value("at", LENGTH)
+            with reading("at"):
+                if angular:
+                    joint.turn = value("at", ANGLE)
+                else:
+                    joint.slide = value("at", LENGTH)
+        if joint.kind != "cylindrical":
+            return
+        stated = None
         if "at_z" in options:
-            joint.slide = value("at_z", LENGTH)
+            with reading("at_z"):
+                joint.slide = stated = value("at_z", LENGTH)
         if "pitch" in options:
-            joint.lead = value("pitch", LENGTH) / (2 * math.pi)
-            joint.slide = joint.turn * joint.lead
+            with reading("pitch"):
+                joint.lead = value("pitch", LENGTH) / (2 * math.pi)
+                travel = joint.turn * joint.lead
+                if stated is None:
+                    joint.slide = travel
+                elif not math.isclose(stated, travel, abs_tol=1e-9):
+                    self.gap(
+                        joint.name,
+                        f"at_z is {stated * 1000:g} mm, but pitch at this angle gives "
+                        f"{travel * 1000:g} mm of travel; make them agree or remove one",
+                        "at_z was used for the position and pitch for the motion",
+                        joint.source,
+                    )
 
     def place_bodies(self) -> None:
         """Walk the tree of non-closure joints, holding each root part still."""

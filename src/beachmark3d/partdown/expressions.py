@@ -16,6 +16,10 @@ from ..units import ANGLE, LENGTH, NONE, Quantity, parse_unit
 _DEFAULT = {LENGTH: 1e-3, ANGLE: math.pi / 180}
 
 
+class Leftover(ValueError):
+    """Text left after an expression, so that what was read is not what was meant."""
+
+
 class Parser:
     """Recursive descent over `tokens`. Nodes are tuples headed by their kind."""
 
@@ -38,7 +42,19 @@ class Parser:
 
     def done(self) -> None:
         if self.pos < len(self.toks):
-            raise ValueError(f"unexpected '{self.toks[self.pos][1]}'")
+            raise Leftover(
+                f"unexpected '{self.toks[self.pos][1]}'; write one complete expression "
+                "(units read: mm, cm, m, inch, deg, rad, g, kg, MPa, GPa)"
+            )
+
+    def param_tail(self) -> None:
+        """After a parameter's value come only `in low..high` and a quoted label."""
+        if self.peek() == "in":
+            self.take()
+            self.ranged()
+        if self.pos < len(self.toks) and self.toks[self.pos][0] == "str":
+            self.pos += 1
+        self.done()
 
     def expr(self) -> tuple:
         node = self.term()
