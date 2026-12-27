@@ -608,15 +608,15 @@ def _flat(region: dict, rot=None, at=None) -> dict:
     return copies[0] if len(copies) == 1 else {"op": "union", "of": copies}
 
 
-def _outline_loops(region: dict) -> list[np.ndarray]:
-    """Every circle and polygon edge of an outline, as loops of points."""
+def _shapes(region: dict) -> list:
+    """Each circle and polygon of an outline as (loop, circle or None, sign, grow)."""
     out = []
     for leaf, rot, at, sign, grow in _outlines(region):
         if leaf["op"] == "polygon":
-            out.append(np.array(leaf["points"]) @ rot.T + at)
+            out.append((np.array(leaf["points"]) @ rot.T + at, None, sign, grow))
         elif leaf["r"] + sign * grow > 0:
-            centre = at + rot @ np.array(leaf["at"])
-            out.append(_arc(centre, leaf["r"] + sign * grow, 0, 2 * math.pi)[:-1])
+            centre, r = at + rot @ np.array(leaf["at"]), leaf["r"] + sign * grow
+            out.append((_arc(centre, r, 0, 2 * math.pi)[:-1], (centre, r), sign, grow))
     return out
 
 
@@ -643,58 +643,74 @@ def _meet(p: np.ndarray, q: np.ndarray) -> bool:
     return bool(near.any())
 
 
-def _regions_meet(a: dict, b: dict) -> bool:
-    return any(_meet(p, q) for p in _outline_loops(a) for q in _outline_loops(b))
+def _boxes(loops: list) -> tuple[np.ndarray, np.ndarray]:
+    """The low and high corners of each loop, to pass over far ones quickly."""
+    low = np.array([loop.min(0) for loop in loops]).reshape(-1, 2)
+    return low, np.array([loop.max(0) for loop in loops]).reshape(-1, 2)
 
 
-def _clearance(p: np.ndarray, region: dict, solid: bool) -> float:
-    """How far a point is from the material of an outline, or with `solid` off from its edges."""
-    best = math.inf
-    for leaf, rot, at, sign, grow in _outlines(region):
-        if solid and sign < 0:
-            continue
-        if leaf["op"] == "circle":
-            distance = math.dist(p, at + rot @ np.array(leaf["at"])) - leaf["r"] - sign * grow
-        else:
-            loop = np.array(leaf["points"]) @ rot.T + at
-            d = np.roll(loop, -1, axis=0) - loop
-            t = np.clip(((p - loop) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
-            distance = float(np.linalg.norm(p - loop - t[:, None] * d, axis=1).min())
-            distance = (-distance if _inside_outline(p, loop, 0.0) else distance) - sign * grow
-        best = min(best, max(distance, 0.0) if solid else abs(distance))
-    return best
+def _any_meet(groups: list) -> bool:
+    """Whether a loop of one group crosses or touches a loop of another."""
+    loops = [loop for group in groups for loop in group]
+    owner = np.repeat(np.arange(len(groups)), [len(group) for group in groups])
+    low, high = _boxes(loops)
+    for i, loop in enumerate(loops):
+        near = (owner > owner[i]) & np.all(
+            (low <= high[i] + 1e-6) & (high >= low[i] - 1e-6), axis=1
+        )
+        if any(_meet(loop, loops[j]) for j in np.flatnonzero(near)):
+            return True
+    return False
+
+
+def _clearance(p: np.ndarray, shape: tuple, solid: bool) -> float:
+    """How far a point is from the material of a shape, or else from its edge."""
+    loop, circle, sign, grow = shape
+    if circle:
+        distance = math.dist(p, circle[0]) - circle[1]
+    else:
+        d = np.roll(loop, -1, axis=0) - loop
+        t = np.clip(((p - loop) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
+        distance = float(np.linalg.norm(p - loop - t[:, None] * d, axis=1).min())
+        # Inside where a ray to the right crosses the edges an odd number of times.
+        cross = (loop[:, 1] > p[1]) != (loop[:, 1] + d[:, 1] > p[1])
+        x = loop[cross, 0] + d[cross, 0] * (p[1] - loop[cross, 1]) / d[cross, 1]
+        distance = (-distance if np.sum(p[0] < x) % 2 else distance) - sign * grow
+    return max(distance, 0.0) if solid else abs(distance)
 
 
 def _round_corners(region: dict, radius: float, others=()) -> tuple[dict, bool]:
     """A flat outline with the corners rounded that the radius fits, and whether any stayed sharp.
 
-    `others` are (outline, solid) that this one is combined with: a corner within reach of one
-    is left alone, so that no notch or gap opens where they join.
+    `others` are (shape, solid) that this outline is combined with: a corner within reach of
+    one is left alone, so that no notch or gap opens where they join.
     """
     op = region["op"]
     if op == "circle":
         return region, False
     if op == "polygon":
+        low, high = _boxes([shape[0] for shape, _ in others])
 
         def clear(p, reach):
-            return all(_clearance(p, o, solid) >= reach - 1e-6 for o, solid in others)
+            near = np.all((low <= p + reach) & (high >= p - reach), axis=1)
+            return all(_clearance(p, *others[j]) >= reach - 1e-6 for j in np.flatnonzero(near))
 
         points, sharp = _rounded(np.array(region["points"]), [radius], clear)
         return _polygon(points), sharp
     if op == "offset":
         return region, any(leaf["op"] == "polygon" for leaf, *_ in _outlines(region))
-    of = region["of"]
-    out, sharp = [], False
-    for i, child in enumerate(of):
-        # A tool of a cut has to stay clear of the base's edges, not of its inside.
-        beside = [
-            (o, op == "union" or op == "cut" and not (i and j == 0))
-            for j, o in enumerate(of)
-            if j != i
-        ]
+    shapes = [_shapes(child) for child in region["of"]]
+    out, sharp = [], _any_meet([[s[0] for s in group] for group in shapes])
+    for i, child in enumerate(region["of"]):
+        beside = []
+        for j, group in enumerate(shapes):
+            # A tool of a cut has to stay clear of the base's edges, not of its inside.
+            solid = op == "union" or op == "cut" and not (i and j == 0)
+            if j != i:
+                beside += [(s, solid) for s in group if not (solid and s[2] < 0)]
         made, left = _round_corners(child, radius, [*others, *beside])
         out.append(made)
-        sharp |= left or any(_regions_meet(child, o) for o in of[i + 1 :])
+        sharp |= left
     return {**region, "of": out}, sharp
 
 
@@ -815,11 +831,11 @@ def _pieces(region: dict) -> list | None:
     for tool in tools:
         if len(tool) > 1:
             return None
-        point = _outline_loops(tool[0])[0][0]
+        point = _shapes(tool[0])[0][0][0]
         for piece in pieces:
             if _covers(piece[0], point) and not any(_covers(hole, point) for hole in piece[1:]):
                 # A tool that takes a whole hole with it would change the hole's outline.
-                if any(_covers(tool[0], _outline_loops(h)[0][0]) for h in piece[1:]):
+                if any(_covers(tool[0], _shapes(h)[0][0][0]) for h in piece[1:]):
                     return None
                 piece.append(tool[0])
                 break
@@ -873,7 +889,7 @@ def _drafted(region: dict, frame: Frame3, stations: list) -> dict | None:
     flat = _flat(region)
     pieces = _pieces(flat)
     leaves = [leaf for piece in pieces or [] for leaf in piece]
-    if not leaves or any(_regions_meet(a, b) for i, a in enumerate(leaves) for b in leaves[:i]):
+    if not leaves or _any_meet([[s[0] for s in _shapes(leaf)] for leaf in leaves]):
         return None
     nodes = []
     for piece in pieces:
@@ -887,7 +903,7 @@ def _drafted(region: dict, frame: Frame3, stations: list) -> dict | None:
                 if loop is None or _crosses_itself(loop):
                     return None
                 loops.append(loop)
-        if any(_meet(a, b) for loops in sections for i, a in enumerate(loops) for b in loops[:i]):
+        if any(_any_meet([[loop] for loop in loops]) for loops in sections):
             return None
         nodes.append(
             {
