@@ -1,0 +1,21 @@
+// Scotch yoke pump: the crank pin slides a yoke to and fro, and a piston works at each end.
+partdown 3
+assembly "Scotch yoke pump" {
+  use frame = part("frame.part")
+  use crank = part("crank.part")
+  use block = part("block.part")
+  use yoke = part("yoke.part")
+  use cylinder_right = part("cylinder.part")
+  use cylinder_left = part("cylinder.part")
+  use piston_right = part("piston.part")
+  use piston_left = part("piston.part")
+
+  joint crank_shaft = revolute(frame.axis, crank.shaft, same_way: true, at: 0 deg, free: true)
+  joint crank_pin = revolute(crank.pin, block.bore, same_way: true, at: 0 deg, free: true)
+  joint guide = prismatic(frame.guide, yoke.slide, same_way: true, at: 0 mm, free: true)
+  close slot = prismatic(yoke.slot_way, block.slide, same_way: true)
+  joint seat_right = fixed(frame.right, cylinder_right.seat, same_way: true)
+  joint seat_left = fixed(frame.left, cylinder_left.seat, same_way: true)
+  joint push_right = fixed(yoke.right, piston_right.seat, same_way: true)
+  joint push_left = fixed(yoke.left, piston_left.seat, same_way: true)
+}

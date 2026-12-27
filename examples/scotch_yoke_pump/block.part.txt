@@ -1,0 +1,14 @@
+// Block: it turns on the crank pin and slides up and down the yoke.
+partdown 3
+part "Block" {
+  material "PLA"
+  made by print
+  color "#e8702a"
+  mass 6 g
+  com [0, 0, 0]
+  param bore = 8.2 mm "Crank pin bore"
+  sketch body_s on xz(-5 mm) { outline = rect(14 mm, 14 mm, corner: 2.5 mm) - circle(d: bore) }
+  body = extrude(body_s, 10 mm)
+  frame bore = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame slide = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

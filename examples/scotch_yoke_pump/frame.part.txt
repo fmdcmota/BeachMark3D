@@ -1,0 +1,23 @@
+// Frame: the back plate with the crank bearing, screwed down by its four corners.
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  color "#5d6875"
+  mass 80 g
+  com [0, 16 mm, 0]
+  param bore = 8.3 mm "Crank bearing bore"
+  sketch plate_s on xz(-19 mm) {
+    body = rect(212 mm, 68 mm, corner: 12 mm)
+    holes = repeat(circle(d: 4.3 mm), at: [[-98 mm, 26 mm], [-98 mm, -26 mm], [98 mm, 26 mm], [98 mm, -26 mm]])
+    windows = rect(34 mm, 40 mm, center: [-31 mm, 0], corner: 8 mm) + rect(34 mm, 40 mm, center: [31 mm, 0], corner: 8 mm) + rect(30 mm, 18 mm, center: [-73 mm, 0], corner: 6 mm) + rect(30 mm, 18 mm, center: [73 mm, 0], corner: 6 mm)
+    outline = body - circle(d: bore) - holes - windows
+  }
+  plate = extrude(plate_s, 5 mm)
+  sketch boss_s on xz(-23 mm) { outline = circle(d: 18 mm) - circle(d: bore) }
+  boss = extrude(boss_s, 4 mm)
+  frame axis = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame guide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame right = place(origin: [0, 0, 0])
+  frame left = place(origin: [0, 0, 0], z: [0, 0, 1], x: [-1, 0, 0])
+}

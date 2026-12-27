@@ -1,0 +1,64 @@
+# A twin air pump: each piston is pushed back while it moves outwards.
+
+[drive]
+joint = "crank_shaft"
+speed = "60 rpm"
+motor_torque = "1.5 N*m"  # a 12 V metal gear motor
+
+[duty]
+life = "100 h"
+
+[[load]]
+name = "air on the right piston"
+body = "yoke"
+at = "right"
+force = "25 N"
+direction = [-1, 0, 0]
+schedule = [[0, 0], [0.25, 0], [0.5556, 1], [0.749, 1], [0.75, 0], [1, 0]]
+
+[[load]]
+name = "air on the left piston"
+body = "yoke"
+at = "left"
+force = "25 N"
+direction = [1, 0, 0]
+schedule = [[0, 0.818], [0.0556, 1], [0.249, 1], [0.25, 0], [0.75, 0], [1, 0.818]]
+
+[joint.crank_shaft]
+type = "plain_pin"
+d = "=crank.shaft_d"
+length = "9 mm"
+gap = "3 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.crank_pin]
+type = "plain_pin"
+d = "=crank.pin"
+length = "10 mm"
+gap = "1 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+# The two glands, 98 mm from end to end, guide the yoke between them.
+[joint.guide]
+type = "slider"
+width = "10 mm"
+length = "98 mm"
+runner = "PLA"
+rail = "PLA"
+wear_limit = "0.4 mm"
+
+[joint.slot]
+type = "slider"
+width = "10 mm"
+length = "14 mm"
+runner = "PLA"
+rail = "PLA"
+wear_limit = "0.4 mm"

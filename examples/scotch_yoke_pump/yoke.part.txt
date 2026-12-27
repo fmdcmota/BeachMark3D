@@ -1,0 +1,24 @@
+// Yoke: a slotted frame with a rod and a piston seat at each end.
+partdown 3
+part "Yoke" {
+  material "PLA"
+  made by print
+  color "#c3ccd6"
+  mass 38 g
+  com [0, 0, 0]
+  param slot = 14.3 mm "Slot for the block"
+  sketch cage_s on xz(-4 mm) { outline = rect(30 mm, 66 mm, corner: 9 mm) - rect(slot, 50.4 mm, corner: 1.5 mm) }
+  cage = extrude(cage_s, 8 mm)
+  sketch rod_right_s on yz(14 mm) { outline = circle(d: 10 mm) }
+  rod_right = extrude(rod_right_s, 54 mm)
+  sketch rod_left_s on yz(-68 mm) { outline = circle(d: 10 mm) }
+  rod_left = extrude(rod_left_s, 54 mm)
+  sketch stub_right_s on yz(68 mm) { outline = circle(d: 6 mm) }
+  stub_right = extrude(stub_right_s, 12 mm)
+  sketch stub_left_s on yz(-80 mm) { outline = circle(d: 6 mm) }
+  stub_left = extrude(stub_left_s, 12 mm)
+  frame slide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame slot_way = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame right = place(origin: [74 mm, 0, 0])
+  frame left = place(origin: [-74 mm, 0, 0])
+}

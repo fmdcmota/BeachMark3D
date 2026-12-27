@@ -1,0 +1,21 @@
+// Crank: a disc with a counterweight, the pin for the block and the drive shaft.
+partdown 3
+part "Crank" {
+  material "mild steel"
+  bought
+  color "#93a4b5"
+  mass 45 g
+  com [0, 10 mm, -2 mm]
+  param pin = 8 mm "Crank pin diameter"
+  param shaft_d = 8 mm "Shaft diameter"
+  sketch web_s on xz(-10 mm) { outline = circle(d: 26 mm) + slot(from: [0, 0], to: [0, 18 mm], width: 16 mm) + polygon([[-10 mm, 0], [-23 mm, -12 mm], [-13 mm, -23 mm], [13 mm, -23 mm], [23 mm, -12 mm], [10 mm, 0]], corner: 6 mm) - circle(d: 6 mm, center: [-10 mm, -14 mm]) - circle(d: 6 mm, center: [10 mm, -14 mm]) }
+  web = extrude(web_s, 4 mm)
+  sketch journal_s on xz(-6 mm) { outline = circle(d: pin, center: [0, 18 mm]) }
+  journal = extrude(journal_s, 13.4 mm)
+  sketch cap_s on xz(5.2 mm) { outline = circle(d: 13 mm, center: [0, 18 mm]) - circle(d: 3 mm, center: [0, 18 mm]) }
+  cap = extrude(cap_s, 2.2 mm)
+  sketch shaft_s on xz(-30 mm) { outline = circle(d: shaft_d) }
+  shaft = extrude(shaft_s, 20 mm)
+  frame shaft = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame pin = place(origin: [0, 0, 18 mm], z: [0, -1, 0], x: [1, 0, 0])
+}
