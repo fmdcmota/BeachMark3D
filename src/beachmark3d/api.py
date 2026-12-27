@@ -231,7 +231,13 @@ def analyse_mechanism(
     return ctx, ranking
 
 
-_OTHER_WAYS = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1)}
+_OTHER_WAYS = {
+    "+x": (1, 0, 0),
+    "-x": (-1, 0, 0),
+    "+y": (0, 1, 0),
+    "-y": (0, -1, 0),
+    "+z": (0, 0, 1),
+}
 
 
 def _other_down(ctx: Context, steps: int) -> str:

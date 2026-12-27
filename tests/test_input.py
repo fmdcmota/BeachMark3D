@@ -92,7 +92,9 @@ def test_which_way_is_down_is_said_when_it_decides(tmp_path):
     assert found["loads"]["notes"][0] == "weight acts along [0, 0, -1] of the design, as given"
 
 
-@pytest.mark.parametrize("given", ["com = ['1 mm', '0 mm', '0 mm']", "inertia = ['1 kg*m2', '1 kg*m2', '1 kg*m2']"])
+@pytest.mark.parametrize(
+    "given", ["com = ['1 mm', '0 mm', '0 mm']", "inertia = ['1 kg*m2', '1 kg*m2', '1 kg*m2']"]
+)
 def test_an_inertia_or_centre_without_a_mass_is_refused(tmp_path, given):
     design = machine(tmp_path, "")
     with pytest.raises(InputError, match=r"\[part.arm\]\.\w+ needs a mass too"):
@@ -153,9 +155,7 @@ def test_the_report_says_what_was_tested(tmp_path):
 
 def test_the_first_failure_has_one_time(tmp_path):
     crank = Path(__file__).parents[1] / "examples" / "slider_crank"
-    ctx, ranking = analyse(
-        crank / "main.asm.txt", crank / "loadcase.toml", samples=100, steps=24
-    )
+    ctx, ranking = analyse(crank / "main.asm.txt", crank / "loadcase.toml", samples=100, steps=24)
     found = report.to_dict(ctx, ranking)
     life = found["ranking"][0]["life"]
     assert life["median"] == found["first_after"]["median"] < life["overall"]
