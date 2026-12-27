@@ -222,7 +222,7 @@ Two more tables belong to a setup saved in the app. `[size.<part>]` changes para
 thick = "10 mm"
 ```
 
-The sizes are put into the design before anything is read from it, so `=rod.thick` above is then 10 mm. They take the same units as in the app, and a part or size that is not there is an error. `[measured.<part>]` holds `volume_mm3`, `com` (mm) and `inertia_mm5` of a drawn shape. The app writes it so that `beachmark run` weighs the parts as the app did, since the command line draws none; it is used only for a part that has no mass otherwise. Take it out if you change a size by hand.
+The sizes are put into the design before anything is read from it, so `=rod.thick` above is then 10 mm. They take the same units as in the app, and a part or size that is not there is an error. `[measured.<part>]` holds `volume_mm3`, `com` (mm) and `inertia_mm5` of a drawn shape. The app writes it so that `beachmark run` weighs the parts as the app did, since the command line draws none; it gives the mass of a part that has none otherwise, and the centre of mass and inertia that go with a mass given without them. Take it out if you change a size by hand.
 
 ## Assumptions made while planning
 

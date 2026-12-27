@@ -120,3 +120,16 @@ def test_a_type_left_open_in_a_draft_does_not_stop_the_run(tmp_path):
     assert open_ == {"hub", "arm"}
     with pytest.raises(InputError, match="unknown key 'typ'"):
         run(tmp_path, design, SWEEP + '[joint.hub]\ntyp = "plain_pin"\n')
+
+
+def test_a_typed_mass_keeps_the_measured_centre(tmp_path):
+    design = machine(tmp_path, ' material "mild steel"')
+    loadcase = 'no_external_load = true\n[gravity]\ndirection = [0, -1, 0]\n[duty]\nlife = "1 h"\n'
+    loadcase += '[drive]\njoint = "hub"\nspeed = "600 rpm"\n[part.arm]\nmass = "2 kg"\n'
+    loadcase += "[measured.arm]\nvolume_mm3 = 100000\ncom = [20, 0, 0]\n"
+    loadcase += "inertia_mm5 = [[5e7, 0, 0], [0, 5e7, 0], [0, 0, 8e7]]\n"
+    found = run(tmp_path, design, loadcase)
+    hub = next(j for j in found["loads"]["joints"] if j["joint"] == "hub")
+    # 2 kg x (20 pi rad/s)^2 x 20 mm, give or take its 19.6 N of weight.
+    assert hub["radial"] == pytest.approx(158, abs=21)
+    assert any("as if the mass given" in note for note in found["loads"]["notes"])

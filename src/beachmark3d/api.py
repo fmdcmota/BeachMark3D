@@ -207,13 +207,13 @@ def analyse_mechanism(
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
     library = Library.load()
-    _fill_measured(mech, masses or {}, library)
+    weighed = _fill_measured(mech, masses or {}, library)
     warnings = partup.fill_mass(mech, folder, library) if folder else []
     _without_mass(mech, loadcase)
     sampler = Sampler(samples, seed)
     try:
         motion = solve(mech, sampler, library, steps)
-        motion.notes.extend([*(notes or []), *warnings])
+        motion.notes.extend([*(notes or []), *weighed, *warnings])
         ctx = Context(mech, motion, sampler, library)
         modes, missed = run_checks(ctx)
         _say_open(mech, missed)
@@ -308,16 +308,13 @@ def _without_mass(mech: Mechanism, loadcase: dict | Path) -> None:
         raise InputError(str(error), error.errors)
 
 
-def _fill_measured(mech: Mechanism, masses: dict, library) -> None:
+def _fill_measured(mech: Mechanism, masses: dict, library) -> list[str]:
+    """Take what the drawn shape says where nothing else does, and say where a mass that
+    was given is spread as the shape is."""
+    typed = []
     for name, found in masses.items():
         body = mech.bodies.get(name)
-        if body is None or body.mass is not None:
-            continue
-        density = body.params.get("density")
-        if density is None:
-            material = library.get(body.material) if body.material else None
-            density = material.props.get("density") if material else None
-        if density is None:
+        if body is None or all(x is not None for x in (body.mass, body.com, body.inertia)):
             continue
         try:
             volume = float(found["volume_mm3"]) * 1e-9
@@ -330,13 +327,34 @@ def _fill_measured(mech: Mechanism, masses: dict, library) -> None:
             ) from None
         if not (np.isfinite([volume, *com, *inertia.ravel()]).all() and volume > 0):
             continue
-        low = None if density.low is None else volume * density.low
-        high = None if density.high is None else volume * density.high
-        source = "measured from the drawn shape"
-        body.mass = Value(
-            volume * density.nominal, "g", Origin.GEOMETRY, source, low, high, "volume x density"
-        )
+        if body.mass is None:
+            density = body.params.get("density")
+            if density is None:
+                material = library.get(body.material) if body.material else None
+                density = material.props.get("density") if material else None
+            if density is None:
+                continue
+            low = None if density.low is None else volume * density.low
+            high = None if density.high is None else volume * density.high
+            source = "measured from the drawn shape"
+            body.mass = Value(
+                volume * density.nominal,
+                "g",
+                Origin.GEOMETRY,
+                source,
+                low,
+                high,
+                "volume x density",
+            )
+        else:
+            typed.append(name)
         if body.com is None:
             body.com = com
         if body.inertia is None:
-            body.inertia = inertia * density.nominal
+            body.inertia = inertia * (body.mass.nominal / volume)
+    if not typed:
+        return []
+    return [
+        f"{', '.join(typed)}: the centre of mass and inertia are those of the drawn shape, "
+        "as if the mass given is spread evenly through it"
+    ]
