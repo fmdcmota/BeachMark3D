@@ -28,6 +28,7 @@ MOST_COPIES = 2000  # solids that one copy or combination of steps may unroll to
 MOST_OUTLINES = 20000  # outlines that a whole solid may unroll to
 MOST_POINTS = 500_000  # polygon corners that an outline or a solid may unroll to
 OVERSHOOT = 0.002  # mm a cut starts outside the face, so that no skin is left
+RING_WALL = 2.5  # modules of a ring gear beyond its teeth, where no outer size is given
 # Tapping drill for each coarse metric thread.
 PILOT = {
     "M2": 1.6,
@@ -432,12 +433,23 @@ def _circle(radius: float, at=(0, 0)) -> dict:
     return {"op": "circle", "r": _clean([radius])[0], "at": _clean(at)}
 
 
-def _gear(teeth: int, module: float, pressure: float, backlash: float, turn: float) -> dict:
-    """An external involute spur gear with a tooth on the +x axis before `turn`."""
+def _gear(
+    teeth: int, module: float, pressure: float, backlash: float, turn: float, inside: bool = False
+) -> dict:
+    """An involute spur gear with a tooth on the +x axis before `turn`.
+
+    With `inside`, the opening of a ring gear: the outline to take out of a disc. Its teeth
+    reach one module inside the pitch circle, and the gaps between them a quarter module of
+    clearance beyond what the tips of a mating gear reach.
+    """
     if teeth < 4 or teeth > 400 or module <= 0 or not 0.05 < pressure < 1.2:
         raise ValueError("a gear needs 4 to 400 teeth and a module above zero")
     pitch = module * teeth / 2
-    base, tip, root = pitch * math.cos(pressure), pitch + module, pitch - 1.25 * module
+    base = pitch * math.cos(pressure)
+    if inside:  # what is cut away is shaped as a gear, whose teeth are the gaps of the ring
+        tip, root, backlash = pitch + 1.25 * module, pitch - module, -backlash
+    else:
+        tip, root = pitch + module, pitch - 1.25 * module
 
     def half(t):  # half the angle a tooth covers at roll parameter t
         return (
@@ -1070,6 +1082,7 @@ class _Reader:
         self.shape = Shape()
         self.sketches: dict[str, Sketch] = {}
         self.profiles: dict[str, dict] = {}
+        self.openings: dict[int, tuple[float, dict]] = {}  # of ring gears
         self.features: dict[str, Feature] = {}
         self.frames: dict[str, object] = {}  # name -> Frame3 or list of them
         self.formulas: dict[str, tuple] = {}
@@ -1315,17 +1328,21 @@ class _Reader:
             end = _mm(has("end_width")) if "end_width" in options else width
             return _slot(self.pair(has("from")), self.pair(has("to")), width, end)
         if name == "gear":
-            if has("inside"):
-                raise Unsupported("an internal ring gear")
-            return _gear(
-                _count(arg(0) if args else has("teeth"), 400),
-                _mm(has("module")),
+            teeth = _count(arg(0) if args else has("teeth"), 400)
+            module = _mm(has("module"))
+            made = _gear(
+                teeth,
+                module,
                 si(has("pressure_angle"), ANGLE)
                 if "pressure_angle" in options
                 else math.radians(20),
                 _mm(has("backlash")) if "backlash" in options else 0.0,
                 math.radians(turn),
+                bool(has("inside")),
             )
+            if has("inside"):  # remembered, in case nothing says how wide the ring is
+                self.openings[id(made)] = (module * teeth / 2 + (1.25 + RING_WALL) * module, made)
+            return made
         if name in ("path", "stroke"):
             return self.path_region(name, args, options, scope)
         if name == "spline":
@@ -1539,6 +1556,15 @@ class _Reader:
         return Frame3(rot, normal * (point @ normal))
 
     # ---- the body
+
+    def ringed(self, region: dict) -> dict:
+        """The opening of a ring gear used as it is stands for the ring round it."""
+        outer, made = self.openings.get(id(region), (0.0, None))
+        if made is not region:
+            return region
+        what = "the outer size of an internal ring gear"
+        self.gap(what, self.line, f"drawn {RING_WALL} modules thick beyond its teeth")
+        return _combined("cut", [_circle(outer), region])
 
     def gap(self, what: str, line: int, effect: str, material: bool = True) -> None:
         self.shape.gaps.append(ShapeGap(what, line, effect))
@@ -2334,7 +2360,7 @@ class _Reader:
                 if made is not None:
                     names[toks[pos][1]] = self.profiles[toks[pos][1]] = made
                 pos = parser.pos
-            loose = [r for n, r in names.items() if n not in used]
+            loose = [self.ringed(r) for n, r in names.items() if n not in used]
             if loose:
                 sketch.region = loose[0] if len(loose) == 1 else _combined("union", loose)
                 _box2(sketch.region)

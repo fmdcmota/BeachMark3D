@@ -563,3 +563,31 @@ def test_bracket():
     surfaces = round_surfaces(made)
     assert (2.0, True, [(30, 0, 0), (30, 0, 5)]) in surfaces
     assert (3.0, False, [(5, 12, 30), (15, 12, 30)]) in surfaces
+
+
+def test_internal_ring_gear(tmp_path):
+    # Taken out of a disc: teeth reach in to one module inside the pitch circle, gaps out to 1.25.
+    made = shape(
+        tmp_path,
+        "sketch s on xy { r = circle(d: 134) - gear(54, module: 2, inside: true) }\n"
+        "b = extrude(s, 8)",
+    )
+    assert made.complete and not made.gaps
+    radii = [math.hypot(x, y) for x, y in _points(made.tree)]
+    assert min(radii) == pytest.approx(52, abs=1e-3)
+    assert max(radii) == pytest.approx(56.5, abs=1e-3)
+    # Used as it stands, it is a ring, and it says that its outer size is not known.
+    made = shape(tmp_path, "sketch s on xy { r = gear(54, module: 2, inside: true) }\nb = extrude(s, 8)")
+    assert not made.complete
+    assert made.gaps[0].what == "the outer size of an internal ring gear"
+    assert inside(made.tree, (60, 0, 4)) and not inside(made.tree, (30, 0, 4))
+
+
+def _points(node):
+    if isinstance(node, dict):
+        yield from node.get("points", [])
+        for value in node.values():
+            yield from _points(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _points(value)
