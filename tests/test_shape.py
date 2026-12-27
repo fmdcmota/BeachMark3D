@@ -577,7 +577,9 @@ def test_internal_ring_gear(tmp_path):
     assert min(radii) == pytest.approx(52, abs=1e-3)
     assert max(radii) == pytest.approx(56.5, abs=1e-3)
     # Used as it stands, it is a ring, and it says that its outer size is not known.
-    made = shape(tmp_path, "sketch s on xy { r = gear(54, module: 2, inside: true) }\nb = extrude(s, 8)")
+    made = shape(
+        tmp_path, "sketch s on xy { r = gear(54, module: 2, inside: true) }\nb = extrude(s, 8)"
+    )
     assert not made.complete
     assert made.gaps[0].what == "the outer size of an internal ring gear"
     assert inside(made.tree, (60, 0, 4)) and not inside(made.tree, (30, 0, 4))
