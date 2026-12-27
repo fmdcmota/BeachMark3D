@@ -1,0 +1,141 @@
+import json
+import re
+
+import numpy as np
+from fakes import context, spread, steady
+
+from beachmark3d import report
+from beachmark3d.model import Gap, Interface, Origin, Value
+from beachmark3d.results import (
+    Determinacy,
+    Influence,
+    Mode,
+    NotAssessed,
+    Ranking,
+    Standing,
+    Suggestion,
+)
+
+HOSTILE = "<script>alert(1)</script>"
+
+
+def _standing(where, part, kind, title, reserve, life_h, first, fail, fixes=()):
+    mode = Mode(
+        f"{where}.{kind}",
+        where,
+        part,
+        kind,
+        title,
+        np.array([reserve[1]]),
+        np.array([1.0]),
+        "p = F / (d L), Shigley",
+        figures={"pressure": (2.5e6, "MPa"), "temperature": (333.15, "degC")},
+        limits=["Holds for a well aligned pin."],
+        fixes=list(fixes),
+    )
+    life = tuple(h * 3600 for h in life_h)
+    return Standing(mode, first, first, fail, reserve, life)
+
+
+def _case():
+    iface = Interface("elbow", "plain_pin", {"d": Value(0.006, "mm", Origin.DESIGN)})
+    motion = steady("elbow", [30, 40, 5, 0.3, 0.4, 0], spin=2 * np.pi)
+    motion.determinate["elbow"] = Determinacy(radial=False)
+    ctx = context(motion, life=100 * 3600, interfaces=(iface,))
+    ctx.mech.name = "folding arm"
+    ctx.mech.gaps.append(Gap("lid", "no mass", "its weight is left out"))
+    wear = spread(2e-14, 5e-15, 8e-14, "mm3/N/m")
+    ambient = Value(295.15, "degC", Origin.DEFAULT, "a warm room")
+    ctx.mech.duty.ambient = ambient
+    ctx.sampler.draw("elbow.wear_rate", wear)
+    ctx.sampler.draw("elbow.friction", spread(0.3, 0.2, 0.5))
+    fix = Suggestion("elbow.length", "increase", 6.0, 12.0, "mm", "halves the pressure")
+    standings = [
+        _standing(
+            "elbow", "bush", "wear", "bush wears past its limit", (0.4, 0.7, 1.3),
+            (40, 70, np.inf), 0.62, 0.8, [fix],
+        ),
+        _standing(
+            "arm", HOSTILE, "overload", "link yields", (3.0, 5.0, np.inf),
+            (np.inf, np.inf, np.inf), 0.0, 0.0,
+        ),
+    ]  # fmt: skip
+    ranking = Ranking(
+        "The bush at elbow wears out first.",
+        "leaning",
+        0.2,
+        standings,
+        [Influence("elbow.wear_rate", wear, 0.4, "arm.overload", "elbow.wear")],
+        [NotAssessed("hinge", "pin shear", "the pin size is not given", ("hinge.d",))],
+    )
+    return report.to_dict(ctx, ranking)
+
+
+def test_json_is_strict_with_unbounded_values_flagged():
+    d = _case()
+    again = json.loads(json.dumps(d, allow_nan=False))
+    assert again["schema"] == 1
+    life = again["ranking"][1]["life"]
+    assert life["median"] is None and life["never"]["median"] and life["beyond_wanted"]
+    assert again["ranking"][1]["reserve"]["unlimited"]["high"]
+    # 333.15 K is 60 degC, 2.5e6 Pa is 2.5 MPa, 70 h is 70 h.
+    figures = again["modes"][0]["figures"]
+    assert figures["temperature"] == {"value": 60.0, "unit": "degC"}
+    assert figures["pressure"] == {"value": 2.5, "unit": "MPa"}
+    assert again["ranking"][0]["life"]["median"] == 70
+    # hypot(30, 40) = 50 N, hypot(0.3, 0.4) = 0.5 N*m, 60 rpm, pi*6 mm/s at the surface.
+    joint = again["loads"]["joints"][0]
+    assert (joint["radial"], joint["tilting"], joint["turning"]) == (50, 0.5, 60)
+    assert abs(joint["surface_speed"] - 6 * np.pi) < 1e-4
+    assert "not unique" in joint["note"]
+    assert set(again["changes"][0]) == {
+        "parameter", "change", "from", "to", "unit", "why", "mode",
+    }  # fmt: skip
+
+
+def test_every_assumed_input_is_listed():
+    d = _case()
+    keys = {i["key"] for i in d["inputs"] if i["assumed"]}
+    # ranked, sampled but not ranked, and assumed but never sampled
+    assert keys == {"elbow.wear_rate", "elbow.friction", "duty.ambient"}
+    html = report.to_html(d)
+    assert all(k in html for k in keys)
+    ambient = next(i for i in d["inputs"] if i["key"] == "duty.ambient")
+    assert (ambient["value"], ambient["unit"]) == (22.0, "degC")
+
+
+def test_order_and_same_figures_everywhere():
+    d = _case()
+    text, html = report.to_text(d), report.to_html(d)
+    for out in (text.lower(), html.lower()):
+        order = [
+            "bush at elbow wears out first",
+            "not a certification",
+            "bush wears past its limit",
+            "could not be assessed",
+            "what to change",
+            "what this rests on",
+            "loads found",
+            "method",
+        ]
+        at = [out.index(s) for s in order]
+        assert at == sorted(at)
+    for figure in ("62%", "80%", "0.7 (0.4 to 1.3)", "70 h (40 to never)", "from 6 to 12 mm"):
+        assert figure in text and figure in html
+    assert d["ranking"][0]["first_share"] == 0.62
+    assert max(len(line) for line in text.splitlines()) <= 100
+    assert "\x1b" not in text
+
+
+def test_html_escapes_names_and_loads_nothing():
+    html = report.to_html(_case())
+    assert "<script" not in html and "&lt;script&gt;" in html
+    assert not re.search(r"src=|href=|url\(|@import|<link", html)
+
+
+def test_nothing_ranked_is_not_a_pass():
+    ctx = context(steady("elbow", [0, 0, 0, 0, 0, 0]))
+    ranking = Ranking("Nothing could be assessed.", "too close to call", 0.0, [], [], [])
+    d = report.to_dict(ctx, ranking)
+    assert "Nothing could be ranked." in report.to_text(d)
+    assert "Nothing could be ranked." in report.to_html(d)
