@@ -1,3 +1,4 @@
+import html
 import json
 import re
 
@@ -74,6 +75,11 @@ def _case(first_after=None):
     return report.to_dict(ctx, ranking)
 
 
+def _read(page: str) -> str:
+    """What a reader sees of the page, without its tags."""
+    return html.unescape(re.sub(r"<[^>]+>", "", page))
+
+
 def test_json_is_strict_with_unbounded_values_flagged():
     d = _case()
     again = json.loads(json.dumps(d, allow_nan=False))
@@ -101,8 +107,13 @@ def test_every_assumed_input_is_listed():
     keys = {i["key"] for i in d["inputs"] if i["assumed"]}
     # ranked, sampled but not ranked, and assumed but never sampled
     assert keys == {"elbow.wear_rate", "elbow.friction", "duty.ambient"}
-    html = report.to_html(d)
-    assert all(k in html for k in keys)
+    html = _read(report.to_html(d))
+    names = (
+        "Elbow, wear rate (assumed)",
+        "Elbow, friction (assumed)",
+        "Room temperature (assumed)",
+    )
+    assert all(name in html for name in names)
     ambient = next(i for i in d["inputs"] if i["key"] == "duty.ambient")
     assert (ambient["value"], ambient["unit"]) == (22.0, "degC")
 
@@ -124,22 +135,25 @@ def test_the_time_of_the_first_failure_is_given_in_hours():
 
 def test_order_and_same_figures_everywhere():
     d = _case()
-    text, html = report.to_text(d), report.to_html(d)
-    for out in (text.lower(), html.lower()):
-        order = [
-            "bush at elbow wears out first",
-            "not a certification",
-            "bush wears past its limit",
-            "could not be assessed",
-            "what to change",
-            "what this rests on",
-            "loads found",
-            "method",
-        ]
-        at = [out.index(s) for s in order]
+    text, page = report.to_text(d), report.to_html(d)
+    order = [
+        "bush at elbow wears out first",
+        "not a certification",
+        "bush wears past its limit",
+        "could not be assessed",
+        "what to change",
+        "what this rests on",
+        "loads found",
+        "method",
+    ]
+    # On the page the answer names what is missing too, so look for the section's heading.
+    headed = [f">{s}" if s == "could not be assessed" else s for s in order]
+    for out, wanted in ((text.lower(), order), (page.lower(), headed)):
+        at = [out.index(s) for s in wanted]
         assert at == sorted(at)
+    html = _read(page)
     for figure in ("62%", "80%", "0.7 (0.4 to 1.3)", "70 h (40 h to never)", "from 6 to 12 mm"):
-        assert figure in text and figure in html
+        assert figure in text and figure in html.replace("\N{NO-BREAK SPACE}", " ")
     assert d["ranking"][0]["lead_share"] == 0.62
     assert max(len(line) for line in text.splitlines()) <= 100
     assert "\x1b" not in text
@@ -161,6 +175,32 @@ def test_html_escapes_names_and_loads_nothing():
     html = report.to_html(_case())
     assert "<script" not in html and "&lt;script&gt;" in html
     assert not re.search(r"src=|href=|url\(|@import|<link", html)
+
+
+def test_the_page_shows_names_and_units_as_written():
+    d = _case()
+    page = report.to_html(d)
+    body = page[page.index("<body") :]
+    ranking = _read(body[body.index("<h2>Ranking") : body.index("<h2>Could not")])
+    assert "elbow.wear" not in ranking and "Elbow: bush wears past its limit" in ranking
+    assert "Check id" in body and "elbow.wear" in body
+    text = _read(body)
+    assert "mm³/(N·m)" in text and "N·m" in text and "°C" in text
+    assert "mm3/N/m" not in text and "N*m" not in text and "degC" not in text
+    for out in (report.to_text(d), report.to_html(d)):
+        assert "N*m" not in out and "degC" not in out
+    # The run's settings are on the page and not in the JSON.
+    assert f"Samples</th><td>{d.samples:,}</td>" in page
+    assert "samples" not in d and "seed" not in d
+
+
+def test_a_median_off_the_axis_is_an_arrow():
+    far = {"low": 200.0, "median": 500.0, "high": 900.0, "unlimited": {}}
+    far["unlimited"] = dict.fromkeys(("low", "median", "high"), False)
+    assert report._off_axis(far, 2) == 1
+    assert report._off_axis(far | {"median": 0.001}, 2) == -1
+    assert report._off_axis(far | {"median": 5.0}, 2) == 0
+    assert "<path" in report._range_mark(far, 2)
 
 
 def test_nothing_ranked_is_not_a_pass():

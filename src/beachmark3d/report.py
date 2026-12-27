@@ -7,6 +7,7 @@ in it are in display units, and anything not finite is null with a flag beside i
 from __future__ import annotations
 
 import math
+import re
 import textwrap
 from html import escape
 
@@ -291,47 +292,62 @@ def _mode(m: Mode) -> dict:
     }
 
 
-def to_dict(ctx: Context, ranking: Ranking) -> dict:
+class Report(dict):
+    """The report, and the settings of the run for the title block of the page.
+
+    The settings are attributes, so they are not part of the JSON.
+    """
+
+    samples: int | None = None
+    seed: int | None = None
+
+
+def to_dict(ctx: Context, ranking: Ranking) -> Report:
     wanted = ctx.mech.duty.life.nominal
-    return {
-        "schema": 1,
-        "tool": "beachmark3d",
-        "version": __version__,
-        "design": ctx.mech.name,
-        "verdict": ranking.verdict,
-        "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
-        "confidence": ranking.confidence,
-        "disclaimer": DISCLAIMER,
-        "survive_share": _num(ranking.survive_share),
-        "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
-        "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
-        "units": {
-            "share": "fraction of samples, 0 to 1",
-            "reserve": "times the load at which it fails within the wanted life",
-        },
-        "ranking": [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)],
-        "not_assessed": [
-            {
-                "where": n.where,
-                "title": _plain(n.title),
-                "reason": n.reason,
-                "needs": list(n.needs),
-                "names": list(n.names or (n.where,)),
-            }
-            for n in ranking.not_assessed
-        ],
-        "changes": _changes(ranking.standings),
-        "inputs": _inputs(ctx, ranking),
-        "loads": {
-            "joints": _joint_loads(ctx),
-            "drive": _drive(ctx),
-            "notes": _sharing(ctx) + list(ctx.motion.notes),
-            "gaps": [
-                {"where": g.where, "reason": g.reason, "effect": g.effect} for g in ctx.mech.gaps
+    out = Report(
+        {
+            "schema": 1,
+            "tool": "beachmark3d",
+            "version": __version__,
+            "design": ctx.mech.name,
+            "verdict": ranking.verdict,
+            "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
+            "confidence": ranking.confidence,
+            "disclaimer": DISCLAIMER,
+            "survive_share": _num(ranking.survive_share),
+            "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
+            "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
+            "units": {
+                "share": "fraction of samples, 0 to 1",
+                "reserve": "times the load at which it fails within the wanted life",
+            },
+            "ranking": [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)],
+            "not_assessed": [
+                {
+                    "where": n.where,
+                    "title": _plain(n.title),
+                    "reason": n.reason,
+                    "needs": list(n.needs),
+                    "names": list(n.names or (n.where,)),
+                }
+                for n in ranking.not_assessed
             ],
-        },
-        "modes": [_mode(s.mode) for s in ranking.standings],
-    }
+            "changes": _changes(ranking.standings),
+            "inputs": _inputs(ctx, ranking),
+            "loads": {
+                "joints": _joint_loads(ctx),
+                "drive": _drive(ctx),
+                "notes": _sharing(ctx) + list(ctx.motion.notes),
+                "gaps": [
+                    {"where": g.where, "reason": g.reason, "effect": g.effect}
+                    for g in ctx.mech.gaps
+                ],
+            },
+            "modes": [_mode(s.mode) for s in ranking.standings],
+        }
+    )
+    out.samples, out.seed = ctx.sampler.n - 1, ctx.sampler.seed
+    return out
 
 
 # Shared wording, so the text and HTML print the same figures.
@@ -353,6 +369,33 @@ def _pct(x: float | None) -> str:
     if x is None:
         return "-"
     return "<1%" if 0 < x < 0.005 else f"{x:.0%}"
+
+
+# Units as they are printed. The dictionary keeps the form they are typed in.
+_UNITS = {
+    "N*m": "N·m",
+    "N*mm": "N·mm",
+    "um": "µm",
+    "degC": "°C",
+    "deg": "°",
+    "mm3/N/m": "mm³/(N·m)",
+    "mm2": "mm²",
+    "mm3": "mm³",
+    "kg/m3": "kg/m³",
+    "g/cm3": "g/cm³",
+    "W/m/K": "W/(m·K)",
+    "W/m2K": "W/(m²·K)",
+    "MPa m/s": "MPa·m/s",
+}
+
+
+def _unit(unit: str) -> str:
+    return _UNITS.get(unit, unit.replace("*", "·"))
+
+
+def _quantity(x: float | None, unit: str) -> str:
+    shown = _unit(unit)
+    return f"{_fmt(x)}{'' if shown == '°' else ' '}{shown}".rstrip()
 
 
 def _bound(r: dict, key: str, flag: str, word: str) -> str:
@@ -380,13 +423,13 @@ def _hours(x: float) -> str:
     return f"{_fmt(x)} h" if x >= 1 or x == 0 else f"{_fmt(60 * x)} min"
 
 
-def _change(c: dict) -> str:
-    text = f"{c['change']} {c['parameter']}"
+def _change(c: dict, name: str = "") -> str:
+    text = f"{c['change']} {name or c['parameter']}"
     if c["from"] is not None:
         text += f" from {_fmt(c['from'])}"
     if c["to"] is not None:
         text += f" to {_fmt(c['to'])}"
-    return f"{text} {c['unit']}".rstrip()
+    return f"{text} {_unit(c['unit'])}".rstrip()
 
 
 def _advice(c: dict) -> str:
@@ -396,7 +439,7 @@ def _advice(c: dict) -> str:
 
 
 def _value(i: dict) -> str:
-    text = f"{_fmt(i['value'])} {i['unit']}".rstrip()
+    text = _quantity(i["value"], i["unit"])
     if i["low"] is not None or i["high"] is not None:
         low = i["value"] if i["low"] is None else i["low"]
         high = i["value"] if i["high"] is None else i["high"]
@@ -428,7 +471,7 @@ def _joint_line(j: dict) -> str:
         ("rubbing", "surface_speed", "mm/s"),
     )
     # Anything smaller than this is rounding in the solver.
-    parts = [f"{word} {_fmt(j[key])} {unit}" for word, key, unit in named if j.get(key, 0) > 1e-6]
+    parts = [f"{word} {_quantity(j[key], u)}" for word, key, u in named if j.get(key, 0) > 1e-6]
     parts = parts or ["no load"]
     line = f"{j['joint']}: {', '.join(parts)}."
     return f"{line} {j['note']}".rstrip()
@@ -436,12 +479,12 @@ def _joint_line(j: dict) -> str:
 
 def _drive_line(d: dict) -> str:
     line = (
-        f"Drive at {d['joint']}: peak {_fmt(d['peak'])} {d['unit']}, "
+        f"Drive at {d['joint']}: peak {_quantity(d['peak'], d['unit'])}, "
         f"{_pct(d['at_cycle_fraction'])} into the cycle "
-        f"({_fmt(d['at_position'])} {d['at_position_unit']})."
+        f"({_quantity(d['at_position'], d['at_position_unit'])})."
     )
     if d["available"] is not None:
-        line += f" Available: {_fmt(d['available'])} {d['unit']}."
+        line += f" Available: {_quantity(d['available'], d['unit'])}."
     if d["jams"]:
         line += " Friction locks the mechanism during the cycle."
     elif d["jam_share"]:
@@ -459,7 +502,7 @@ def _load_lines(loads: dict) -> list[str]:
 
 
 def _figure_line(figures: dict) -> str:
-    return "; ".join(f"{k} {_fmt(v['value'])} {v['unit']}".rstrip() for k, v in figures.items())
+    return "; ".join(f"{k} {_quantity(v['value'], v['unit'])}" for k, v in figures.items())
 
 
 # Plain text.
@@ -560,203 +603,556 @@ def to_text(d: dict) -> str:
 
 # HTML.
 
+# The colours of the app (web/static/style.css). Paper is always black on white.
 _CSS = """
-:root{color-scheme:light dark;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;
---axis:#c2c2c2;--blue:#257de0;--red:#dc3c3d}
-@media(prefers-color-scheme:dark){:root{--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
---grid:#303030;--axis:#474747;--blue:#338ced;--red:#dc3c3d}}
-body{margin:0 auto;max-width:60rem;padding:1rem;background:var(--surface);color:var(--ink);
-font:15px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
-h1{font-size:1.35rem;margin:.2rem 0}h2{font-size:1.05rem;margin:1.8rem 0 .5rem}
-.quiet{color:var(--ink2);font-size:.9rem}.verdict{font-size:1.15rem;font-weight:600}
-table{border-collapse:collapse;width:100%}
-th,td{text-align:left;vertical-align:top;padding:.35rem .5rem .35rem 0;
-border-bottom:1px solid var(--grid)}
-th{color:var(--ink2);font-weight:500;font-size:.85rem}
-li,details{margin:.3rem 0}summary{cursor:pointer}
-svg{display:block;font-size:12px;overflow:visible}svg text{fill:var(--ink)}
-svg .tick{fill:var(--ink2)}
-@media(max-width:640px){table,tbody,tr,td{display:block}thead{display:none}
-tr{border-bottom:1px solid var(--axis);padding:.4rem 0}td{border:0;padding:.05rem 0}
-td::before{content:attr(data-label) ": ";color:var(--ink2)}}
-@media print{body{max-width:none;font-size:11pt}tr,svg{break-inside:avoid}
+:root{color-scheme:light dark;--panel:#f5f5f6;--line:#c4c4c8;--text:#1b1b1d;--text-2:#515157;
+--bad:#a81e14;--warn:#744800}
+@media screen and (prefers-color-scheme:dark){:root{--panel:#252527;--line:#444448;
+--text:#e6e6e6;--text-2:#b8b8bc;--bad:#ff8f80;--warn:#e8b04a}}
+body{margin:0 auto;max-width:60rem;padding:16px;background:var(--panel);color:var(--text);
+font:14px/20px "Segoe UI",system-ui,sans-serif;overflow-wrap:break-word;
+font-variant-numeric:tabular-nums}
+h1,h2,h3{font-size:16px;line-height:22px;font-weight:600;margin:0}
+h2{border-top:1px solid var(--line);padding-top:12px;margin:24px 0 8px}
+h3{font-size:13px;line-height:18px;margin:16px 0 4px}
+p{margin:0 0 8px;max-width:48rem}
+.quiet{color:var(--text-2)}.bad{color:var(--bad);font-weight:600}
+.key{font-family:Consolas,ui-monospace,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+table{border-collapse:separate;border-spacing:0;width:100%;margin:0 0 8px;
+font-size:13px;line-height:18px}
+th,td{text-align:left;vertical-align:top;padding:4px 12px 4px 0;border-bottom:1px solid var(--line)}
+th:last-child,td:last-child{padding-right:0}
+thead th{color:var(--text-2);font-size:12px;line-height:16px;font-weight:400;vertical-align:bottom}
+.num{text-align:right}
+.title{border-top:2px solid var(--text);border-bottom:2px solid var(--text);margin-bottom:16px}
+.title th,.title td{border-right:1px solid var(--line);padding:4px 8px}
+.title tr>:last-child{border-right:0;padding-right:8px}
+.title tr:last-child>*{border-bottom:0}
+.title th{width:7rem;color:var(--text-2);font-weight:400}
+.verdict{font-size:16px;line-height:22px;font-weight:600}
+.ranking td:first-child,.ranking th:first-child{width:1.5rem}
+.ranking .name{width:15rem}
+.ranking .time{width:9rem}
+.ranking .reserve{width:6rem}
+.ranking .reserve span{display:block;color:var(--text-2);font-weight:400}
+.ranking .scale{width:12rem;min-width:10rem;padding:0;position:relative}
+.ranking thead .scale{height:34px}
+.scale svg{position:absolute;left:12px;top:0;width:calc(100% - 24px);height:100%;overflow:visible}
+svg path{fill:var(--text)}svg path.bad{fill:var(--bad)}
+svg line{stroke:var(--line);stroke-width:1}svg line.one{stroke:var(--text-2)}
+svg line.span{stroke:var(--text);stroke-width:1.5}svg line.mid{stroke:var(--text);stroke-width:3}
+svg line.span.bad,svg line.mid.bad{stroke:var(--bad)}
+svg text{fill:var(--text-2);font-size:12px}
+.rests th:first-child{width:9rem}.rests th:nth-child(2){width:8rem}
+.rests th:nth-child(n+4){width:9rem}
+.give th:last-child{width:9rem}
+.figures{width:auto;min-width:22rem}.plain thead{display:none}
+summary{cursor:pointer;padding:4px 0}
+.failure{border-bottom:1px solid var(--line)}
+.failure>p,.failure>table{margin-left:16px}
+@media screen and (max-width:700px){
+body{overflow-wrap:anywhere}
+table,tbody,tr,td,th{display:block}thead{display:none}
+.figures{min-width:0;width:auto}
+.title tr{display:grid;grid-template-columns:7rem minmax(0,1fr)}
+.title th,.title td{width:auto;border-right:0}
+.title tr:last-child>*{border-bottom:1px solid var(--line)}
+tr{border-bottom:1px solid var(--line);padding:4px 0}
+td{border:0;padding:1px 0}td.num{text-align:left}
+.stack td[data-label]{display:grid;grid-template-columns:7rem minmax(0,1fr);column-gap:8px}
+.stack td[data-label]::before{content:attr(data-label);color:var(--text-2)}
+.stack td:has(>div:empty){display:none}
+.ranking td:first-child{display:none}
+.ranking .name,.ranking .time,.ranking .reserve{width:auto}
+.ranking .reserve span{display:inline}
+.ranking thead{display:block}.ranking thead tr{border:0;padding:0}
+.ranking thead th{display:none}
+.ranking thead th.scale{display:block;width:auto;border:0}
+.ranking td.scale{width:auto;height:16px}}
+@page{size:A4;margin:14mm 14mm 16mm;@bottom-right{content:counter(page) " / " counter(pages);
+font:8pt system-ui,sans-serif}}
+@media print{:root{color-scheme:light;--panel:#fff;--line:#999;--text:#000;--text-2:#333;
+--bad:#a81e14;--warn:#000}
+body{max-width:none;padding:0;font-size:10pt;line-height:14pt;
+-webkit-print-color-adjust:exact;print-color-adjust:exact}
+table{font-size:8.5pt;line-height:11.5pt}thead th{font-size:8pt}
+th,td{padding-right:8px}
+h1,h2,.verdict{font-size:12pt;line-height:16pt}h3{font-size:10pt}h2{margin-top:16px}
+thead{display:table-header-group}
+tr,.answer,.failure{break-inside:avoid}h2,h3,summary,.lead{break-after:avoid}
+.ranking .name{width:11rem}.ranking .time{width:7.5rem}.ranking .reserve{width:5.5rem}
+.ranking .scale{width:12rem;min-width:11rem}svg text{font-size:8pt}
+.failure{font-size:9pt;line-height:12.5pt}
+.rests th:first-child{width:7rem}.rests th:nth-child(2){width:7rem}
+.rests th:nth-child(n+4){width:8rem}
+summary{list-style:none}
 details::details-content{content-visibility:visible;display:block}}
 """
 
+_CONFIDENCE = {
+    "clear": "The samples largely agree on this answer.",
+    "leaning": "One answer is ahead, but a fair share of samples disagree.",
+    "too close to call": "The samples are split. Treat this as open.",
+    "nominal values only": "One calculation with typical values, so no spread is known.",
+}
 
-def _ul(items: list[str]) -> str:
-    return "<ul>" + "".join(f"<li>{escape(t)}</li>" for t in items) + "</ul>"
+# Input names that would not read as words.
+_INPUTS = {
+    "duty.ambient": "room temperature",
+    "duty.life": "wanted life",
+    "drive.effort": "what the motor can give",
+}
+_QUANTITIES = {
+    "C": "dynamic load rating",
+    "C0": "static load rating",
+    "E": "stiffness",
+    "d": "diameter",
+    "f0": "bearing factor f0",
+    "fatigue_1e6": "fatigue strength at a million cycles",
+    "gap": "gap to the support",
+    "h": "cooling coefficient",
+    "k_across": "buckling length factor",
+    "max_temp": "highest service temperature",
+    "pv_limit": "PV limit",
+    "side": "support thickness",
+    "teeth_a": "teeth of gear a",
+    "teeth_b": "teeth of gear b",
+}
 
 
-def _html_table(head: list[str], rows: list[list[str]]) -> str:
-    th = "".join(f'<th scope="col">{escape(h)}</th>' for h in head)
+def _words(text: str) -> str:
+    """A sentence from the checks, with names and units as a person writes them."""
+    text = re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", text)
+    text = re.sub(r"\bdegC\b", "°C", text.replace("N*m", "N·m"))
+    return re.sub(r"(?<=\d )um\b", "µm", text)
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _input_name(key: str) -> str:
+    if key in _INPUTS:
+        return _cap(_INPUTS[key])
+    where, _, what = key.rpartition(".")
+    if where in ("", "load"):
+        return _cap(_words(what))
+    return _cap(_words(f"{where}, {_QUANTITIES.get(what, what)}"))
+
+
+def _name(row: dict) -> str:
+    """What fails and where, as the app names it."""
+    title, where = _words(row["title"]), _words(row["where"])
+    if row["mode"] == "drive.stall" or title.startswith(f"{where} "):
+        return _cap(title)
+    return f"{_cap(where)}: {title}"
+
+
+def _tight(text: str) -> str:
+    """Keeps a number on the line of its unit."""
+    return re.sub(r"(\d) (h|min)\b", "\\1\N{NO-BREAK SPACE}\\2", text)
+
+
+def _e(text) -> str:
+    return escape(str(text))
+
+
+def _p(text: str, cls: str = "") -> str:
+    return f'<p class="{cls}">{_e(text)}</p>' if cls else f"<p>{_e(text)}</p>"
+
+
+def _html_table(
+    head: list[str], rows: list[list[str]], num: tuple[int, ...] = (), kind: str = ""
+) -> str:
+    """Cells are HTML that is already escaped. Columns in `num` hold numbers."""
+
+    def cls(i: int) -> str:
+        return ' class="num"' if i in num else ""
+
+    th = "".join(f'<th scope="col"{cls(i)}>{_e(h)}</th>' for i, h in enumerate(head))
     body = "".join(
         "<tr>"
         + "".join(
-            f'<td data-label="{escape(h)}">{escape(c)}</td>' for h, c in zip(head, row, strict=True)
+            f'<td data-label="{_e(head[i])}"{cls(i)}><div>{cell}</div></td>'
+            for i, cell in enumerate(row)
         )
         + "</tr>"
         for row in rows
     )
-    return f"<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
+    name = f"stack {kind}".rstrip()
+    return f'<table class="{name}"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>'
 
 
-def _html_rows(rows: list[dict]) -> str:
-    head = ["#", "Part", "How it fails", "Leads", "Fails", "Reserve (5 to 95)", "Time to failure"]
-    return _html_table(
-        head,
-        [
-            [
-                str(r["rank"]),
-                r["part"],
-                f"{r['title']} ({r['kind']}, {r['mode']})",
-                _pct(r["lead_share"]),
-                _pct(r["fail_share"]),
-                _reserve(r["reserve"]),
-                _life(r["life"]),
-            ]
-            for r in rows
-        ],
-    )
+def _title_block(d: dict) -> str:
+    def pair(label: str, value: str, span: int = 1) -> str:
+        wide = f' colspan="{span}"' if span > 1 else ""
+        return f'<th scope="row">{label}</th><td{wide}>{value}</td>'
 
-
-def _chart(rows: list[dict]) -> str:
-    """Reserve of each failure on a log axis. Positions are percentages, so text keeps
-    its size on a narrow screen."""
-    found = [
-        r["reserve"][k] for r in rows for k in ("low", "median", "high") if r["reserve"][k]
-    ] or [1.0]
-    first = max(-2, min(-1, math.floor(math.log10(min(found)))))
-    last = min(2, max(1, math.ceil(math.log10(max(found)))))
-
-    def x(r: dict, key: str) -> float:
-        if r["unlimited"][key]:
-            return 98.0
-        v = math.log10(r[key]) if r[key] else first
-        return round(2 + 96 * (min(max(v, first), last) - first) / (last - first), 2)
-
-    step, top = 40, 34
-    height = top + step * len(rows) + 20
-    one = 2 + 96 * -first / (last - first)
-    out = [
-        f'<svg width="100%" height="{height}" role="img" aria-label="Reserve of each failure '
-        'on a log scale. Left of the line at 1 it fails within the wanted life.">',
-        f'<text x="{one - 1:.2f}%" y="12" text-anchor="end">fails in life &#8592;</text>',
-        f'<text x="{one + 1:.2f}%" y="12">&#8594; lasts</text>',
+    rows = [pair("Design", f"<h1>{_e(d['design'])}</h1>", 3)]
+    drive = d["loads"]["drive"]
+    if drive:
+        unit = drive["unit"]
+        text = f"{_cap(_words(drive['joint']))}: peak {_quantity(drive['peak'], unit)}"
+        if drive["available"] is not None:
+            text += f", {_quantity(drive['available'], unit)} available"
+        rows.append(pair("Driven at", _e(text), 3))
+    loads = [
+        f"{_words(i['key'].removeprefix('load.'))} {_quantity(i['value'], i['unit'])}"
+        for i in sorted(d["inputs"], key=lambda i: i["key"])
+        if i["key"].startswith("load.")
     ]
-    for e in range(first, last + 1):
-        at = 2 + 96 * (e - first) / (last - first)
-        colour, width = ("var(--ink2)", 1.5) if e == 0 else ("var(--grid)", 1)
-        out.append(
-            f'<line x1="{at:.2f}%" x2="{at:.2f}%" y1="18" y2="{height - 18}" '
-            f'stroke="{colour}" stroke-width="{width}"/>'
-            f'<text class="tick" x="{at:.2f}%" y="{height - 4}" text-anchor="middle">'
-            f"{10.0**e:g}</text>"
-        )
-    for i, row in enumerate(rows):
-        r, y = row["reserve"], top + step * i
-        mid = _bound(r, "median", "unlimited", "no limit")
-        fails = not r["unlimited"]["median"] and r["median"] is not None and r["median"] < 1
-        colour = "var(--red)" if fails else "var(--blue)"
-        label = f"{row['rank']}. {row['part']}: {row['title']}"
-        label = label if len(label) <= 40 else label[:39] + "…"
-        out.append(
-            f"<g><title>{escape(row['mode'])}: reserve {escape(_reserve(r))}</title>"
-            f'<text x="0" y="{y}">{escape(label)}</text>'
-            f'<text x="100%" y="{y}" text-anchor="end">{escape(mid)}</text>'
-            f'<line x1="{x(r, "low")}%" x2="{x(r, "high")}%" y1="{y + 12}" y2="{y + 12}" '
-            f'stroke="{colour}" stroke-width="2" stroke-linecap="round"/>'
-            f'<circle cx="{x(r, "median")}%" cy="{y + 12}" r="5" fill="{colour}" '
-            'stroke="var(--surface)" stroke-width="2"/></g>'
-        )
-    out.append("</svg>")
+    rows.append(pair("Loads", _e(_cap("; ".join(loads)) or "None given"), 3))
+    wanted = pair("Wanted life", _e(_quantity(d["life_wanted"]["value"], d["life_wanted"]["unit"])))
+    tool = pair("Made with", _e(f"{d['tool']} {d['version']}"))
+    samples, seed = getattr(d, "samples", None), getattr(d, "seed", None)
+    if samples is None:
+        rows += [wanted + tool]
+    else:
+        rows += [wanted + pair("Samples", f"{samples:,}"), tool + pair("Seed", _e(seed))]
+    body = "".join(f"<tr>{row}</tr>" for row in rows)
+    return f'<table class="title"><tbody>{body}</tbody></table>'
+
+
+def _answer(d: dict) -> str:
+    first, *rest = re.split(r"(?<=\.)\s+(?=[A-Z0-9])", _words(d["verdict"]), maxsplit=1)
+    out = ['<div class="answer">', _p(first, "verdict")]
+    out += [_p(rest[0])] if rest else []
+    if d["ranking"]:
+        sure = _CONFIDENCE.get(d["confidence"], "")
+        out.append(_p(f"How sure: {d['confidence']}. {sure}".rstrip()))
+    if d["not_assessed"]:
+        names = []
+        for n in d["not_assessed"]:
+            where, title = _words(n["where"]), _words(n["title"]).replace("; ", " and ")
+            # "the eyes of rod tear" says where already.
+            said = where == "bodies" or where in title
+            names.append(title if said else f"{where}: {title}")
+        out.append(_p(f"Not assessed: {'; '.join(names)}."))
+    out.append(_p("An estimate for comparing designs, not a certification.") + "</div>")
     return "".join(out)
 
 
-def to_html(d: dict) -> str:
-    life = f"{_fmt(d['life_wanted']['value'])} {d['life_wanted']['unit']}"
+def _where(name: str) -> str:
+    return "Parts" if name == "bodies" else _cap(_words(name))
+
+
+def _decades(rows: list[dict]) -> int:
+    """Decades on each side of 1 on the reserve axis, which keeps 1 in the middle."""
+    found = [r["reserve"][k] for r in rows for k in ("low", "median", "high") if r["reserve"][k]]
+    far = max((abs(math.log10(v)) for v in found), default=1.0)
+    return 1 if far <= 1 else 2
+
+
+def _at(value: float, decades: int) -> float:
+    """Where a reserve stands on the axis, in percent of its width."""
+    log = math.log10(value) if value else -decades
+    return round(50 + 50 * min(max(log / decades, -1), 1), 2)
+
+
+def _ticks(decades: int, top: str) -> str:
+    return "".join(
+        f'<line class="{"one" if e == 0 else "tick"}" x1="{_at(10.0**e, decades)}%" '
+        f'x2="{_at(10.0**e, decades)}%" y1="{top}" y2="100%"/>'
+        for e in range(-decades, decades + 1)
+    )
+
+
+def _axis(decades: int) -> str:
+    labels = "".join(
+        f'<text x="{_at(10.0**e, decades)}%" y="28" text-anchor="middle">{10.0**e:g}</text>'
+        for e in range(-decades, decades + 1)
+    )
+    return (
+        '<svg role="img" aria-label="Reserve on a log axis. Left of 1 it fails, right of 1 it '
+        'is above the load."><text x="50%" dx="-6" y="12" text-anchor="end">fails</text>'
+        '<text x="50%" dx="6" y="12">above the load</text>'
+        f"{labels}{_ticks(decades, '32')}</svg>"
+    )
+
+
+def _fails(r: dict) -> bool:
+    return not r["unlimited"]["median"] and r["median"] is not None and r["median"] < 1
+
+
+def _off_axis(r: dict, decades: int) -> int:
+    """1 or -1 where the median is right or left of the axis, else 0."""
+    if r["unlimited"]["median"]:
+        return 1
+    log = math.log10(r["median"]) if r["median"] else -math.inf
+    return 1 if log > decades else -1 if log < -decades else 0
+
+
+def _range_mark(r: dict, decades: int) -> str:
+    """A thin line from the 5th to the 95th percentile, with a tick at the median."""
+    low, mid, high = (
+        100.0 if r["unlimited"][k] else _at(r[k], decades) for k in ("low", "median", "high")
+    )
+    bad = " bad" if _fails(r) else ""
+    off = _off_axis(r, decades)
+    if off:
+        # An arrow at the end of the axis, pointing to where the median is.
+        x, shape = ("100%", "M0 0l-7-5v10z") if off > 0 else ("0", "M0 0l7-5v10z")
+        path = f'<path class="{bad.strip()}" d="{shape}"/>'
+        median = f'<svg x="{x}" y="13" overflow="visible">{path}</svg>'
+    else:
+        median = f'<line class="mid{bad}" x1="{mid}%" x2="{mid}%" y1="7" y2="19"/>'
+    return (
+        f'<svg aria-hidden="true">{_ticks(decades, "0")}'
+        f'<line class="span{bad}" x1="{low}%" x2="{high}%" y1="13" y2="13"/>{median}</svg>'
+    )
+
+
+def _ranking_table(d: dict, rows: list[dict], decades: int) -> str:
+    first = "First in" if d["survive_share"] <= 0.5 else "Nearest in"
+    body = []
+    for r in rows:
+        reserve = r["reserve"]
+        low, mid, high = (
+            _bound(reserve, k, "unlimited", "no limit") for k in ("low", "median", "high")
+        )
+        bad = " bad" if _fails(reserve) else ""
+        body.append(
+            f'<tr><td class="num">{r["rank"]}</td>'
+            f'<td class="name">{_e(_name(r))}'
+            f'<br><span class="quiet">{_e(_words(r["part"]))}, {_e(r["kind"])}</span></td>'
+            f'<td class="num" data-label="{first}">{_e(_pct(r["lead_share"]))}</td>'
+            f'<td class="num" data-label="Fails within">{_e(_pct(r["fail_share"]))}</td>'
+            f'<td class="time" data-label="Time to failure">{_e(_tight(_life(r["life"])))}</td>'
+            f'<td class="num reserve{bad}" data-label="Reserve"><div>{_e(mid)}'
+            f"<span> ({_e(low)} to {_e(high)})</span></div></td>"
+            f'<td class="scale">{_range_mark(reserve, decades)}</td></tr>'
+        )
+    return (
+        '<table class="ranking stack"><thead><tr><th scope="col" class="num">#</th>'
+        f'<th scope="col">Failure</th><th scope="col" class="num">{first}</th>'
+        '<th scope="col" class="num">Fails within</th><th scope="col">Time to failure</th>'
+        '<th scope="col" class="num">Reserve (5 to 95&nbsp;%)</th>'
+        f'<th class="scale">{_axis(decades)}</th></tr></thead>'
+        f"<tbody>{''.join(body)}</tbody></table>"
+    )
+
+
+def _ranking(d: dict) -> list[str]:
     rows = d["ranking"]
+    out = ["<h2>Ranking</h2>"]
+    if not rows:
+        return [*out, "<p>Nothing could be ranked.</p>"]
+    wanted = _quantity(d["life_wanted"]["value"], d["life_wanted"]["unit"])
+    if d["survive_share"] <= 0.5:
+        order, first = (
+            "how often each fails first",
+            "First in: share of the samples with a failure in which it comes first.",
+        )
+    else:
+        order, first = (
+            "how often each is nearest to failing",
+            "Nearest in: share of the samples with no failure in which it is nearest to failing.",
+        )
+    decades = _decades(rows)
+    off = any(_off_axis(r["reserve"], decades) for r in rows)
+    arrow = " An arrow in the chart points to a median off its axis." if off else ""
+    out.append(
+        _p(
+            f"Sorted by {order}. {first} Fails within: share of all samples in which it fails "
+            f"within {wanted}. Reserve: how many times larger the loads could be before it does, "
+            f"as the median and the 5 to 95\N{NO-BREAK SPACE}% range.{arrow}",
+            "quiet lead",
+        )
+    )
+    out.append(_ranking_table(d, rows[:SHOWN], decades))
+    if len(rows) > SHOWN:
+        out.append(
+            f"<details><summary>{len(rows) - SHOWN} more that were checked</summary>"
+            f"{_ranking_table(d, rows[SHOWN:], decades)}</details>"
+        )
+    return out
+
+
+def _need(need: str) -> str:
+    """A field of the load case is shown as it is typed, anything else as words."""
+    if re.match(r"\[?[a-z][\w-]*(\.[\w-]+)+\]?($|\s)", need):
+        return f'<span class="key">{_e(need)}</span>'
+    return _e(_cap(_words(need)))
+
+
+def _missing_section(d: dict) -> list[str]:
+    out = ["<h2>Could not be assessed</h2>"]
+    if not d["not_assessed"]:
+        return [*out, "<p>Nothing was reported as not assessed.</p>"]
+    out.append(_p("None of these has passed. One may fail first.", "lead"))
+    rows = [
+        [
+            _e(_where(n["where"])),
+            _e(_cap(_words(n["title"]))),
+            _e(_cap(_words(n["reason"]))),
+            "<br>".join(_need(need) for need in n["needs"]),
+        ]
+        for n in d["not_assessed"]
+    ]
+    out.append(_html_table(["Where", "What", "Why", "What to give"], rows, kind="give"))
+    return out
+
+
+def _change_section(d: dict, names: dict) -> list[str]:
+    out = ["<h2>What to change</h2>"]
+    if not d["changes"]:
+        return [*out, "<p>No change is suggested.</p>"]
+    rows = [
+        [
+            _e(_cap(_words(_change(c, c["parameter"].replace(".", " "))))),
+            _e(names.get(c["mode"], "")),
+            _e(_cap(_words(c["why"].rstrip(".")))),
+            _e(_cap(_words(c["result"].removeprefix("Tried: "))) or "Not tried"),
+        ]
+        for c in d["changes"]
+    ]
+    out.append(_p("Each change was tried on the whole mechanism, one at a time.", "lead"))
+    out.append(_html_table(["Change", "For", "Why", "Result of the trial"], rows))
+    return out
+
+
+def _input_cells(i: dict) -> list[str]:
+    name = _e(_input_name(i["key"]))
+    if i["assumed"]:
+        name += ' <span class="quiet">(assumed)</span>'
+    source = f"{i['from']}. {_cap(i['note'])}" if i["note"] else _cap(i["from"])
+    # A web address in a source keeps its underscores.
+    source = " ".join(w if "://" in w else _words(w) for w in source.split(" "))
+    return [name, _e(_value(i)), _e(_cap(source))]
+
+
+def _inputs_section(d: dict, names: dict) -> list[str]:
+    def outcome(i: dict, end: str) -> str:
+        leader = i[f"leads_if_{end}"]
+        name = names.get(leader, leader) or "Nothing"
+        return _e(f"{name} leads, {_pct(i[f'fails_if_{end}'])} fail")
+
+    head = ["Input", "Value", "Comes from"]
+    matters = [i for i in d["inputs"] if i["has_effect"]]
+    quiet = [i for i in d["inputs"] if not i["has_effect"]]
+    out = ["<h2>What this rests on</h2>"]
+    if matters:
+        out.append(
+            _p(
+                "These inputs change the ranking, the strongest first. Measure the assumed ones "
+                "first.",
+                "lead",
+            )
+        )
+        rows = [[*_input_cells(i), outcome(i, "low"), outcome(i, "high")] for i in matters]
+        out.append(_html_table([*head, "If it is low", "If it is high"], rows, kind="rests"))
+    else:
+        out.append("<p>No single input moves the ranking measurably.</p>")
+    if quiet:
+        out.append(
+            f"<details><summary>{len(quiet)} inputs without a measurable effect</summary>"
+            f"{_html_table(head, [_input_cells(i) for i in quiet], kind='rests')}</details>"
+        )
+    return out
+
+
+def _loads_section(d: dict) -> list[str]:
+    loads = d["loads"]
+    named = (
+        ("Radial, N", "radial"),
+        ("Axial, N", "axial"),
+        ("Tilting, N·m", "tilting"),
+        ("Turning, rpm", "turning"),
+        ("Sliding, mm/s", "sliding"),
+        ("Rubbing, mm/s", "surface_speed"),
+    )
+    out = ["<h2>Loads found</h2>", _p("Peaks over one cycle, with typical values.", "lead")]
+    rows = []
+    for j in loads["joints"]:
+        # Anything smaller than this is rounding in the solver.
+        cells = [
+            _e("" if j.get(key) is None else _fmt(j[key] if j[key] > 1e-6 else 0))
+            for _, key in named
+        ]
+        rows.append([_e(_cap(_words(j["joint"]))), *cells])
+    if rows:
+        out.append(_html_table(["Joint", *(h for h, _ in named)], rows, tuple(range(1, 7))))
+    drive = loads["drive"]
+    if drive:
+        out.append(_p(_words(_drive_line(drive))))
+    out += [_p(_words(f"{_cap(j['joint'])}: {j['note']}")) for j in loads["joints"] if j["note"]]
+    return out
+
+
+def _limits_section(d: dict) -> list[str]:
+    out = ["<h2>Assumptions and limits</h2>"]
+    gaps = [
+        [_e(_where(g["where"])), _e(_cap(_words(g["reason"]))), _e(_cap(_words(g["effect"])))]
+        for g in d["loads"]["gaps"]
+    ]
+    if gaps:
+        out += ["<h3>Not used from the design</h3>", _html_table(["Where", "What", "Effect"], gaps)]
+    notes = [[_e(_cap(_words(note)))] for note in d["loads"]["notes"]]
+    if notes:
+        out += [
+            "<h3>Left out or assumed in the loads</h3>",
+            _html_table(["What"], notes, kind="plain"),
+        ]
+    applies: dict[str, list[str]] = {}
+    ranks = {r["mode"]: str(r["rank"]) for r in d["ranking"]}
+    for m in d["modes"]:
+        for limit in m["limits"]:
+            applies.setdefault(limit, []).append(ranks[m["mode"]])
+    if applies:
+        rows = [[_e(_words(limit)), _e(", ".join(at))] for limit, at in applies.items()]
+        out += [
+            "<h3>Where a formula may not hold</h3>",
+            _html_table(["Limit", "Ranking numbers"], rows),
+        ]
+    return out if len(out) > 1 else []
+
+
+def _method_section(d: dict, names: dict) -> list[str]:
+    inputs = {i["key"]: i for i in d["inputs"]}
+    ranks = {r["mode"]: r["rank"] for r in d["ranking"]}
+    out = ["<h2>Method, by failure</h2>"]
+    for m in d["modes"]:
+        figures = [
+            [_e(_cap(_words(name))), _e(_quantity(v["value"], v["unit"]))]
+            for name, v in m["figures"].items()
+        ]
+        used = [
+            (
+                f"{_input_name(k)} {_quantity(inputs[k]['value'], inputs[k]['unit'])}"
+                if k in inputs
+                else _input_name(k)
+            )
+            for k in m["inputs"]
+        ]
+        out.append(
+            f'<details class="failure"><summary>{ranks[m["mode"]]}. {_e(names[m["mode"]])}'
+            f"</summary>{_p(_cap(_words(m['method'])))}"
+        )
+        if figures:
+            out.append(_html_table(["Figure", "Value"], figures, (1,), "figures"))
+        if used:
+            out.append(_p(f"Inputs: {'; '.join(used)}."))
+        out.append(f'<p class="quiet">Check id <span class="key">{_e(m["mode"])}</span></p>')
+        out.append("</details>")
+    return out if d["modes"] else []
+
+
+def to_html(d: dict) -> str:
+    names = {r["mode"]: _name(r) for r in d["ranking"]}
     out = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        f"<title>{escape(d['design'])}: what breaks first</title>",
+        f"<title>{_e(d['design'])}: what breaks first</title>",
         f"<style>{_CSS}</style></head><body>",
-        f"<h1>{escape(d['design'])}</h1>",
-        f'<p class="verdict">{escape(d["verdict"])}</p>',
-        f"<p>Confidence: <strong>{escape(d['confidence'])}</strong></p>",
-        f'<p class="quiet">{escape(d["disclaimer"])}</p>',
-        "<h2>Ranking</h2>",
-        f'<p class="quiet">Wanted life {escape(life)}. {escape(d["legend"])}</p>',
+        _title_block(d),
+        _answer(d),
+        *_ranking(d),
+        *_missing_section(d),
+        *_change_section(d, names),
+        *_inputs_section(d, names),
+        *_loads_section(d),
+        *_limits_section(d),
+        *_method_section(d, names),
+        "</body></html>",
     ]
-    if rows:
-        out.append(_html_rows(rows[:SHOWN]))
-        if len(rows) > SHOWN:
-            out.append(
-                "<details><summary>Everything else that was checked</summary>"
-                f"{_html_rows(rows[SHOWN:])}</details>"
-            )
-        out += ["<h2>Reserve, median and 5 to 95 range</h2>", _chart(rows[:SHOWN])]
-    else:
-        out.append("<p>Nothing could be ranked.</p>")
-
-    out.append("<h2>Could not be assessed</h2>")
-    if d["not_assessed"]:
-        out.append('<p class="quiet">None of these has passed. One may fail first.</p>')
-        out.append(
-            _html_table(
-                ["Where", "What", "Why", "What to give"],
-                [
-                    [n["where"], n["title"], n["reason"], ", ".join(n["needs"])]
-                    for n in d["not_assessed"]
-                ],
-            )
-        )
-    else:
-        out.append("<p>Nothing was reported as not assessed.</p>")
-
-    out.append("<h2>What to change</h2>")
-    if d["changes"]:
-        out.append(_ul([_advice(c) for c in d["changes"]]))
-    else:
-        out.append("<p>No change is suggested.</p>")
-
-    out.append("<h2>What this rests on</h2>")
-    head = ["Input", "Value", "Comes from", "Effect on the ranking"]
-
-    def inputs(items: list[dict]) -> str:
-        return _html_table(
-            head,
-            [
-                [
-                    i["key"],
-                    _value(i),
-                    f"{i['from']}. {i['note']}".rstrip(),
-                    _switch(i) or ("moves it" if i["has_effect"] else "none measurable"),
-                ]
-                for i in items
-            ],
-        )
-
-    matters = [i for i in d["inputs"] if i["has_effect"]]
-    quiet = [i for i in d["inputs"] if not i["has_effect"]]
-    out.append(
-        inputs(matters) if matters else "<p>No single input moves the ranking measurably.</p>"
-    )
-    if quiet:
-        out.append(
-            f"<details><summary>{len(quiet)} inputs without measurable effect</summary>"
-            f"{inputs(quiet)}</details>"
-        )
-
-    out += ["<h2>Loads found</h2>", '<p class="quiet">Peaks over one cycle, nominal.</p>']
-    out.append(_ul(_load_lines(d["loads"])))
-
-    out.append("<h2>Figures, method and limits</h2>")
-    for m in d["modes"]:
-        out.append(
-            f"<details><summary>{escape(m['mode'])}: {escape(m['title'])}</summary>"
-            f"<p>{escape(_figure_line(m['figures']))}</p>"
-            f"<p>Method: {escape(m['method'])}</p>{_ul(m['limits'])}</details>"
-        )
-    out.append(f'<p class="quiet">{escape(d["tool"])} {escape(d["version"])}</p></body></html>')
     return "\n".join(out) + "\n"

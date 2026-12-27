@@ -72,8 +72,8 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 ## Reading the result
 
 - **Reserve** is how many times larger the loads could be before that failure happens within the life you asked for. Below 1, it fails.
-- **Leads** is how often that failure came first when the uncertain inputs were varied together. It is counted among the samples in which something failed. If most samples survive, it is counted among those instead, and shows which failure is nearest.
-- **Fails** is how often it happened within the life you asked for.
+- **Leads** (First in, or Nearest in, on the HTML page) is how often that failure came first when the uncertain inputs were varied together. It is counted among the samples in which something failed. If most samples survive, it is counted among those instead, and shows which failure is nearest.
+- **Fails** (Fails within) is how often it happened within the life you asked for.
 - **Tried** means that the change was put in and the whole mechanism worked out again. If it brings another failure close, the report says which. Changes that do not help are left out.
 - **Could not be assessed** means nobody has checked it. It is never counted as a pass.
 - **What this rests on** starts with the inputs that would change the ranking. The HTML and JSON list every assumed number. Measure those first.
