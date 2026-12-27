@@ -1,0 +1,21 @@
+// Planet gear: three of them, each on a steel pin of the carrier, with windows to save weight.
+partdown 3
+part "Planet gear" {
+  material "PLA"
+  made by print
+  mass 9 g
+  com [0, 0, 0]
+  color "#e9e3d5"
+  param teeth: count = 15 "Teeth"
+  param face = 9 mm "Face width"
+  param bore_d = 6.2 mm "Pin bore"
+
+  // A tooth points outwards and a gap inwards, so every planet meshes with sun and ring.
+  sketch plan on xz(-face / 2) {
+    teeth_ring = gear(teeth, module: 1.6 mm, pressure_angle: 20 deg, backlash: 0.25 mm)
+    holes = circle(d: bore_d) + spin(circle(d: 3.6 mm, center: [6.4 mm, 0]), count: 5)
+    outline = teeth_ring - holes
+  }
+  body = extrude(plan, face)
+  frame bore = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

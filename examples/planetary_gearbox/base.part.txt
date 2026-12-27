@@ -1,0 +1,27 @@
+// Base: the back plate with the gear motor, three standoffs for the ring and two feet to screw it down.
+partdown 3
+part "Base" {
+  material "PLA"
+  made by print
+  color "#5d6875"
+  param bore = 8.4 mm "Shaft bore"
+
+  sketch plan on xz(-14.5 mm) {
+    hub = circle(d: 46 mm)
+    arm = slot(from: [0, 0], to: [65 mm, 0], width: 16 mm, end_width: 15 mm)
+    arms = turn(spin(arm, count: 3), 60 deg)
+    screws = turn(spin(circle(d: 2.6 mm, center: [65 mm, 0]), count: 3), 60 deg)
+    lightening = turn(spin(slot(from: [30 mm, 0], to: [50 mm, 0], width: 6 mm), count: 3), 60 deg)
+    outline = hub + arms - screws - lightening - circle(d: bore)
+  }
+  plate = extrude(plan, 6 mm)
+  sketch posts_s on xz(-8.5 mm) {
+    outline = turn(spin(circle(d: 9 mm, center: [65 mm, 0]) - circle(d: 2.6 mm, center: [65 mm, 0]), count: 3), 60 deg)
+  }
+  posts = extrude(posts_s, 4 mm)
+  sketch can on xz(-40.5 mm) { outline = circle(d: 32 mm) - circle(d: bore) }
+  motor = extrude(can, 26 mm)
+
+  frame axis = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame ring_seat = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

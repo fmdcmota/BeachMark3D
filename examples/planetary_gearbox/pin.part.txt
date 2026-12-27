@@ -1,0 +1,17 @@
+// Planet pin, pressed into the carrier from the front; its head holds it and a washer keeps the planet clear.
+partdown 3
+part "Planet pin" {
+  material "hardened steel"
+  bought
+  color "#aab8c6"
+  param d = 6 mm "Pin diameter"
+
+  // y runs from the head (front, negative) to the tail behind the planet.
+  sketch head_s on xz(11.3 mm) { outline = circle(d: 11 mm) - circle(d: 2.5 mm) }
+  head = extrude(head_s, 2 mm)
+  sketch shank_s on xz(-5 mm) { outline = circle(d: d) }
+  shank = extrude(shank_s, 16.3 mm)
+  sketch washer_s on xz(4.7 mm) { outline = circle(d: 10 mm) - circle(d: d) }
+  washer = extrude(washer_s, 1.1 mm)
+  frame seat = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

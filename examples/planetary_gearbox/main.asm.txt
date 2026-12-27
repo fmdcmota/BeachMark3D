@@ -1,0 +1,19 @@
+// Planetary reducer, 3 to 1: the motor turns the sun, the ring is screwed to the base and the carrier is the output.
+partdown 3
+assembly "Planetary gearbox" {
+  use base = part("base.part")
+  use ring = part("ring.part")
+  use sun = part("sun.part")
+  use carrier = part("carrier.part")
+  use planet = part("planet.part", copies: 3)
+  use pin = part("pin.part", copies: 3)
+
+  // 30 sun, 15 planet and 60 ring teeth: (30 + 60) / 3 is whole, so three planets
+  // can be spaced evenly. The front is left open to show the gears.
+  joint sun_shaft = revolute(base.axis, sun.shaft, same_way: true, at: 0 deg, free: true)
+  joint carrier_hub = revolute(base.axis, carrier.hub, same_way: true, at: 0 deg, free: true)
+  // The ring is screwed to the base: it follows the sun by nothing at all.
+  joint ring_mount = revolute(base.ring_seat, ring.seat, same_way: true, at: 0 deg, follows: sun_shaft, ratio: 0)
+  joint pin_press = fixed(carrier.pins, pin.seat, same_way: true)
+  joint planet_pin = revolute(carrier.pins, planet.bore, same_way: true, at: 0 deg, free: true)
+}

@@ -1,0 +1,26 @@
+// Sun gear with its motor shaft behind and a short pilot in front that centres the carrier.
+partdown 3
+part "Sun gear" {
+  material "PLA"
+  made by print
+  mass 13 g
+  com [0, 0, 0]
+  color "#e8702a"
+  param teeth: count = 30 "Teeth"
+  param face = 9 mm "Face width"
+  param shaft_d = 8 mm "Motor shaft"
+  param pilot_d = 6 mm "Front pilot"
+
+  sketch plan on xz(-face / 2) {
+    outline = gear(teeth, module: 1.6 mm, pressure_angle: 20 deg, backlash: 0.25 mm) - circle(d: 3.2 mm)
+  }
+  body = extrude(plan, face)
+  sketch collar on xz(face / 2) { outline = circle(d: 16 mm) - circle(d: 3.2 mm) }
+  collar = extrude(collar, 1.2 mm)
+  sketch rear on xz(-face / 2 - 30 mm) { outline = circle(d: shaft_d) }
+  shaft_rear = extrude(rear, 30 mm)
+  sketch front on xz(face / 2 + 1.2 mm) { outline = circle(d: pilot_d) - circle(d: 3.2 mm) }
+  pilot = extrude(front, 7 mm)
+
+  frame shaft = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}
