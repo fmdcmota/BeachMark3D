@@ -1,0 +1,36 @@
+// Outer scissor arm: two plates tied by cross rods, with bores for the end pins and the middle pin.
+partdown 3
+part "Outer arm" {
+  material "PLA"
+  made by print
+  color "#e9e3d5"
+  mass 30 g
+  com [65 mm, 0, 0]
+  param length = 130 mm "Between end pivots"
+  param bore = 5.2 mm "Pin bores"
+  sketch plan_back on xz(-36 mm) {
+    bar = slot(from: [0, 0], to: [length, 0], width: 12 mm)
+    eyes = circle(d: 16 mm) + circle(d: 16 mm, center: [length / 2, 0]) + circle(d: 16 mm, center: [length, 0])
+    light = slot(from: [14 mm, 0], to: [length / 4 - 9 mm, 0], width: 5 mm) + slot(from: [length / 4 + 9 mm, 0], to: [length / 2 - 14 mm, 0], width: 5 mm)
+    light2 = slot(from: [length / 2 + 14 mm, 0], to: [3 * length / 4 - 9 mm, 0], width: 5 mm) + slot(from: [3 * length / 4 + 9 mm, 0], to: [length - 14 mm, 0], width: 5 mm)
+    holes = circle(d: bore) + circle(d: bore, center: [length / 2, 0]) + circle(d: bore, center: [length, 0])
+    outline = bar + eyes - light - light2 - holes
+  }
+  plate_back = extrude(plan_back, 6 mm)
+  sketch plan_front on xz(30 mm) {
+    bar = slot(from: [0, 0], to: [length, 0], width: 12 mm)
+    eyes = circle(d: 16 mm) + circle(d: 16 mm, center: [length / 2, 0]) + circle(d: 16 mm, center: [length, 0])
+    light = slot(from: [14 mm, 0], to: [length / 4 - 9 mm, 0], width: 5 mm) + slot(from: [length / 4 + 9 mm, 0], to: [length / 2 - 14 mm, 0], width: 5 mm)
+    light2 = slot(from: [length / 2 + 14 mm, 0], to: [3 * length / 4 - 9 mm, 0], width: 5 mm) + slot(from: [3 * length / 4 + 9 mm, 0], to: [length - 14 mm, 0], width: 5 mm)
+    holes = circle(d: bore) + circle(d: bore, center: [length / 2, 0]) + circle(d: bore, center: [length, 0])
+    outline = bar + eyes - light - light2 - holes
+  }
+  plate_front = extrude(plan_front, 6 mm)
+  sketch tie_low_s on xz(-30.1 mm) { outline = circle(d: 7 mm, center: [length / 4, 0]) }
+  tie_low = extrude(tie_low_s, 60.2 mm)
+  sketch tie_high_s on xz(-30.1 mm) { outline = circle(d: 7 mm, center: [3 * length / 4, 0]) }
+  tie_high = extrude(tie_high_s, 60.2 mm)
+  frame low = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame mid = place(origin: [length / 2, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame high = place(origin: [length, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

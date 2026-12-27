@@ -1,0 +1,24 @@
+// One leg of a walking robot: a crank swings six links and draws a long flat step with the foot.
+partdown 3
+assembly "Walking leg" {
+  use frame = part("frame.part")
+  use crank = part("crank.part")
+  use upper = part("upper.part")
+  use foot = part("foot.part")
+  use upper_link = part("upper_link.part")
+  use lower_link = part("lower_link.part")
+  use rocker = part("rocker.part")
+  use shin = part("shin.part")
+
+  // The lengths come from a numeric search for a long flat step.
+  joint crank_shaft = revolute(frame.axle, crank.shaft, same_way: true, at: -25.200 deg, free: true)
+  joint hip = revolute(frame.pivot, upper.pivot, same_way: true, at: 71.849 deg, free: true)
+  joint hip_rocker = revolute(frame.rocker, rocker.a, same_way: true, at: -80.032 deg, free: true)
+  joint elbow = revolute(upper.elbow, shin.a, same_way: true, at: -151.002 deg, free: true)
+  joint heel = revolute(shin.b, foot.heel, same_way: true, at: -100.383 deg, free: true)
+  joint upper_crank_pin = revolute(crank.upper, upper_link.a, same_way: true, at: 159.027 deg, free: true)
+  joint lower_crank_pin = revolute(crank.lower, lower_link.a, same_way: true, at: -112.746 deg, free: true)
+  close knee = ball(upper_link.b, upper.knee, same_way: true)
+  close ankle = ball(lower_link.b, foot.ankle, same_way: true)
+  close shin_pin = ball(rocker.b, foot.shin, same_way: true)
+}

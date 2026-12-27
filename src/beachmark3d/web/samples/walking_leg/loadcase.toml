@@ -1,0 +1,176 @@
+# One leg of a walking robot of about 5 kg: it carries a third of the weight through its step, while the
+# ground holds the foot back.
+
+[drive]
+joint = "crank_shaft"
+speed = "100 rpm"
+motor_torque = "1.8 N*m"  # a 12 V metal gear motor
+
+[duty]
+life = "100 h"
+
+[[load]]
+name = "weight on the foot"
+body = "foot"
+at = "toe"
+force = "16 N"
+direction = [0, 0, 1]
+schedule = [[0, 1], [0.26, 1], [0.3, 0], [0.7, 0], [0.74, 1], [1, 1]]
+
+[[load]]
+name = "drag on the foot"
+body = "foot"
+at = "toe"
+force = "5 N"
+direction = "against_motion"
+schedule = [[0, 1], [0.26, 1], [0.3, 0], [0.7, 0], [0.74, 1], [1, 1]]
+
+[joint.crank_shaft]
+type = "plain_pin"
+d = "8 mm"
+length = "12 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.hip]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.hip_rocker]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "8.5 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.elbow]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.heel]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.upper_crank_pin]
+type = "plain_pin"
+d = "=crank.pin_d"
+length = "5.5 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.lower_crank_pin]
+type = "plain_pin"
+d = "=crank.pin_d"
+length = "5.5 mm"
+gap = "8.5 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.knee]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.ankle]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "8.5 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.shin_pin]
+type = "plain_pin"
+d = "5 mm"
+length = "5.5 mm"
+gap = "1.5 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[part.upper_link]
+type = "link"
+from = "upper_crank_pin"
+to = "knee"
+width = "9 mm"
+thickness = "5.5 mm"
+eye_width = "13 mm"
+edge = "3.9 mm"
+layers = "y"
+
+[part.lower_link]
+type = "link"
+from = "lower_crank_pin"
+to = "ankle"
+width = "9 mm"
+thickness = "5.5 mm"
+eye_width = "13 mm"
+edge = "3.9 mm"
+layers = "y"
+
+[part.rocker]
+type = "link"
+from = "hip_rocker"
+to = "shin_pin"
+width = "9 mm"
+thickness = "5.5 mm"
+eye_width = "13 mm"
+edge = "3.9 mm"
+layers = "y"
+
+[part.shin]
+type = "link"
+from = "elbow"
+to = "heel"
+width = "9 mm"
+thickness = "5.5 mm"
+eye_width = "13 mm"
+edge = "3.9 mm"
+layers = "y"

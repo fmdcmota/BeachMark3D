@@ -1,0 +1,34 @@
+// Upper triangle of the leg: it rocks on the frame pin and carries the two upper pins.
+partdown 3
+part "Upper triangle" {
+  material "PLA"
+  made by print
+  mass 8.8 g
+  com [14.5 mm, 0 mm, 15.8 mm]
+  color "#e9e3d5"
+  param base = 47.2 mm "First side"
+  param cx = -3.57 mm "Third corner, along"
+  param cz = 47.47 mm "Third corner, across"
+  sketch plan on xz(-2.75 mm) {
+    sides = slot(from: [0, 0], to: [base, 0], width: 9 mm) + slot(from: [base, 0], to: [cx, cz], width: 9 mm) + slot(from: [cx, cz], to: [0, 0], width: 9 mm)
+    eyes = circle(d: 13 mm, center: [0, 0]) + circle(d: 13 mm, center: [base, 0]) + circle(d: 13 mm, center: [cx, cz])
+    holes = circle(d: 5.2 mm, center: [0, 0])
+    outline = sides + eyes - holes
+  }
+  body = extrude(plan, 5.5 mm)
+  sketch knee_pin_s on xz(0 mm) { outline = circle(d: 5 mm, center: [base, 0]) }
+  knee_pin = extrude(knee_pin_s, 11.1 mm)
+  sketch knee_pin_head_s on xz(9.9 mm) { outline = circle(d: 9 mm, center: [base, 0]) }
+  knee_pin_head = extrude(knee_pin_head_s, 1.2 mm)
+  sketch knee_pin_washer_s on xz(2.9 mm) { outline = circle(d: 9 mm, center: [base, 0]) }
+  knee_pin_washer = extrude(knee_pin_washer_s, 1.2 mm)
+  sketch elbow_pin_s on xz(0 mm) { outline = circle(d: 5 mm, center: [cx, cz]) }
+  elbow_pin = extrude(elbow_pin_s, 11.1 mm)
+  sketch elbow_pin_head_s on xz(9.9 mm) { outline = circle(d: 9 mm, center: [cx, cz]) }
+  elbow_pin_head = extrude(elbow_pin_head_s, 1.2 mm)
+  sketch elbow_pin_washer_s on xz(2.9 mm) { outline = circle(d: 9 mm, center: [cx, cz]) }
+  elbow_pin_washer = extrude(elbow_pin_washer_s, 1.2 mm)
+  frame pivot = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame knee = place(origin: [base, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame elbow = place(origin: [cx, 0, cz], z: [0, -1, 0], x: [1, 0, 0])
+}

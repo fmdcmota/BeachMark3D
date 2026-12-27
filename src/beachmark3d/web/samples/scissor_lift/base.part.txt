@@ -1,0 +1,37 @@
+// Base: the plate, the two fixed pivots on the left and the two bearings of the lead screw.
+partdown 3
+part "Base" {
+  material "PLA"
+  made by print
+  color "#5d6875"
+  param bore = 8.3 mm "Screw bearing bore"
+  sketch plan on xy(-18 mm) {
+    plate = rect(196 mm, 76 mm, center: [68 mm, 0], corner: 9 mm)
+    screws = repeat(circle(d: 4.3 mm), at: [[-21 mm, 29 mm], [-21 mm, -29 mm], [157 mm, 29 mm], [157 mm, -29 mm]])
+    windows = rect(48 mm, 46 mm, center: [42 mm, 0], corner: 8 mm) + rect(48 mm, 46 mm, center: [104 mm, 0], corner: 8 mm)
+    outline = plate - screws - windows
+  }
+  plate = extrude(plan, 6 mm)
+  sketch lug_back_s on xz(-22 mm) { outline = slot(from: [0, -8 mm], to: [0, 0], width: 16 mm) }
+  lug_back = extrude(lug_back_s, 6 mm)
+  sketch pin_back_s on xz(-30.6 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_back = extrude(pin_back_s, 8.6 mm)
+  sketch head_back_s on xz(-30.6 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_back = extrude(head_back_s, 1.4 mm)
+  sketch spacer_back_s on xz(-22.8 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  spacer_back = extrude(spacer_back_s, 0.8 mm)
+  sketch lug_front_s on xz(16 mm) { outline = slot(from: [0, -8 mm], to: [0, 0], width: 16 mm) }
+  lug_front = extrude(lug_front_s, 6 mm)
+  sketch pin_front_s on xz(22 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_front = extrude(pin_front_s, 8.6 mm)
+  sketch head_front_s on xz(29.2 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_front = extrude(head_front_s, 1.4 mm)
+  sketch spacer_front_s on xz(22 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  spacer_front = extrude(spacer_front_s, 0.8 mm)
+  sketch left_bearing_s on yz(-18 mm) { outline = rect(20 mm, 18 mm, center: [0, -5 mm]) + circle(d: 18 mm) - circle(d: bore) }
+  left_bearing = extrude(left_bearing_s, 8 mm)
+  sketch right_bearing_s on yz(146 mm) { outline = rect(20 mm, 18 mm, center: [0, -5 mm]) + circle(d: 18 mm) - circle(d: bore) }
+  right_bearing = extrude(right_bearing_s, 8 mm)
+  frame pivot = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame axis = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

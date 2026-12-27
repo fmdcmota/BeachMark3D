@@ -40,6 +40,18 @@ from .edits import edits, place
 
 SAMPLES = Path(__file__).parent / "samples"
 _TITLES = {
+    "walking_leg": (
+        "Walking leg",
+        "A crank swings six links, and the foot draws a long flat step.",
+    ),
+    "planetary_gearbox": (
+        "Planetary gearbox",
+        "A small gear motor turns three printed planets, 3 to 1, against a load.",
+    ),
+    "scissor_lift": (
+        "Scissor lift",
+        "A lead screw folds two stages of arms and lifts 3 kg of parts.",
+    ),
     "slider_crank": (
         "Slider crank press",
         "A crank and rod push a ram against a load. A good first look.",

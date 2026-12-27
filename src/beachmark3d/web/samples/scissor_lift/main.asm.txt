@@ -1,0 +1,28 @@
+// Two-stage scissor lift: a lead screw pulls the lower crosshead in and the platform rises.
+partdown 3
+assembly "Scissor lift" {
+  use base = part("base.part")
+  use screw = part("screw.part")
+  use nut = part("nut.part")
+  use platform = part("platform.part")
+  use crossbar = part("crossbar.part")
+  use a1 = part("arm_a.part")
+  use b1 = part("arm_b.part")
+  use a2 = part("arm_a.part")
+  use b2 = part("arm_b.part")
+
+  joint lead_screw = revolute(base.axis, screw.shaft, same_way: true, at: 0 deg, free: true)
+  joint nut_guide = prismatic(base.axis, nut.guide, same_way: true, at: 118.76 mm, follows: lead_screw, per_turn: 8 mm)
+
+  // Each arm is one printed frame across the whole width, so each joint is a pair of pins.
+  // a1 and b1 are the lower stage; a2 and b2 the upper, with a2 turned end for end.
+  joint pivot = revolute(base.pivot, a1.low, same_way: true, at: 24.0 deg, free: true)
+  joint drive_pin = revolute(nut.pins, b1.low, same_way: true, at: 156.0 deg, free: true)
+  close middle_low = ball(a1.mid, b1.mid, same_way: true)
+  joint knee_left = revolute(b1.high, a2.high, same_way: true, at: -312.0 deg, free: true)
+  joint knee_right = revolute(a1.high, b2.low, same_way: true, at: 132.0 deg, free: true)
+  close middle_high = ball(a2.mid, b2.mid, same_way: true)
+  joint deck_pivot = revolute(b2.high, platform.pivot, same_way: true, at: -156.0 deg, free: true)
+  joint bar_end = revolute(a2.low, crossbar.pins, same_way: true, at: 156.0 deg, free: true)
+  close deck_slide = prismatic(platform.rail, crossbar.guide, same_way: true)
+}

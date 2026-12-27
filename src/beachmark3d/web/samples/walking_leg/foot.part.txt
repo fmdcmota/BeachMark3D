@@ -1,0 +1,36 @@
+// Foot triangle of the leg, with its round toe and the two pins it shares with the links.
+partdown 3
+part "Foot" {
+  material "PLA"
+  made by print
+  mass 9 g
+  com [24.5 mm, 0 mm, 25.9 mm]
+  color "#e8702a"
+  param base = 43.2 mm "First side"
+  param cx = 30.24 mm "Third corner, along"
+  param cz = 77.73 mm "Third corner, across"
+  sketch plan on xz(-2.75 mm) {
+    sides = slot(from: [0, 0], to: [base, 0], width: 9 mm) + slot(from: [base, 0], to: [cx, cz], width: 9 mm) + slot(from: [cx, cz], to: [0, 0], width: 9 mm)
+    eyes = circle(d: 13 mm, center: [0, 0]) + circle(d: 13 mm, center: [base, 0]) + circle(d: 13 mm, center: [cx, cz])
+    outline = sides + eyes
+  }
+  body = extrude(plan, 5.5 mm)
+  sketch ankle_pin_s on xz(0 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  ankle_pin = extrude(ankle_pin_s, 18.1 mm)
+  sketch ankle_pin_head_s on xz(16.9 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  ankle_pin_head = extrude(ankle_pin_head_s, 1.2 mm)
+  sketch ankle_pin_washer_s on xz(2.9 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  ankle_pin_washer = extrude(ankle_pin_washer_s, 1.2 mm)
+  sketch heel_pin_s on xz(0 mm) { outline = circle(d: 5 mm, center: [base, 0]) }
+  heel_pin = extrude(heel_pin_s, 11.1 mm)
+  sketch heel_pin_head_s on xz(9.9 mm) { outline = circle(d: 9 mm, center: [base, 0]) }
+  heel_pin_head = extrude(heel_pin_head_s, 1.2 mm)
+  sketch heel_pin_washer_s on xz(2.9 mm) { outline = circle(d: 9 mm, center: [base, 0]) }
+  heel_pin_washer = extrude(heel_pin_washer_s, 1.2 mm)
+  sketch pad_s on xz(-2.75 mm) { outline = circle(d: 15 mm, center: [cx, cz]) }
+  pad = extrude(pad_s, 5.5 mm)
+  frame ankle = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame shin = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame heel = place(origin: [base, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame toe = place(origin: [cx, 0, cz], z: [0, -1, 0], x: [1, 0, 0])
+}

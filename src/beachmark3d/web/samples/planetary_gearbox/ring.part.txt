@@ -1,0 +1,23 @@
+// Ring gear: 60 internal teeth, held to the base by three screws through its ears.
+partdown 3
+part "Ring gear" {
+  material "PLA"
+  made by print
+  mass 46 g
+  com [0, 0, 0]
+  color "#93a4b5"
+  param teeth: count = 60 "Teeth"
+  param face = 9 mm "Face width"
+  param outer = 120 mm "Outside diameter"
+
+  // The inner teeth are what a slightly fat 60 tooth gear leaves behind when cut out.
+  sketch plan on xz(-face / 2) {
+    ears = spin(slot(from: [56 mm, 0], to: [65 mm, 0], width: 13 mm), count: 3, step: 120 deg)
+    disc = circle(d: outer) + turn(ears, 60 deg)
+    holes = spin(circle(d: 3.4 mm, center: [65 mm, 0]), count: 3)
+    space = gear(teeth, module: 1.6 mm, pressure_angle: 20 deg, backlash: -0.35 mm) + circle(d: 93.4 mm)
+    outline = disc - turn(holes, 60 deg) - space
+  }
+  body = extrude(plan, face)
+  frame seat = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

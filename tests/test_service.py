@@ -16,7 +16,14 @@ from beachmark3d.web import service
 from beachmark3d.web.edits import edits
 
 ROOT = Path(__file__).parent.parent
-SAMPLES = ("slider_crank", "hinged_lid", "geared_winch")
+SAMPLES = (
+    "walking_leg",
+    "planetary_gearbox",
+    "scissor_lift",
+    "slider_crank",
+    "hinged_lid",
+    "geared_winch",
+)
 
 
 def strict(result: dict) -> dict:
@@ -30,9 +37,13 @@ def ask(action: str, payload: dict) -> dict:
     return result
 
 
+def shipped(name: str) -> dict:
+    return next(s for s in ask("samples", {})["samples"] if s["id"] == name)
+
+
 @pytest.fixture(scope="module")
 def sample() -> dict:
-    return ask("samples", {})["samples"][0]
+    return shipped("slider_crank")
 
 
 def payload(sample: dict, **more) -> dict:
@@ -81,6 +92,14 @@ def test_packaged_samples_match_the_examples(name):
     assert texts(service.SAMPLES / name) == texts(ROOT / "examples" / name)
 
 
+@pytest.mark.parametrize("name", SAMPLES)
+def test_every_sample_can_be_tested(name):
+    chosen = shipped(name)
+    got = ask("run", payload(chosen, loadcase=chosen["loadcase"], samples=100))
+    assert got["motion"]["bodies"] and got["report"]["verdict"]
+    assert (service.SAMPLES.parent / "static" / "samples" / f"{name}.webp").is_file()
+
+
 def test_open(sample, opened):
     assert set(opened) == {
         "ok", "design", "draft", "draft_notes", "asks", "schema", "problems"
@@ -104,7 +123,7 @@ def test_open(sample, opened):
 
 
 def test_tooth_sizes_of_gears():
-    winch = ask("samples", {})["samples"][2]
+    winch = shipped("geared_winch")
     bodies = {b["name"]: b for b in ask("open", payload(winch))["design"]["bodies"]}
     # A 15 tooth pinion driving a 45 tooth wheel, both module 2.
     assert bodies["pinion"]["gear"]["teeth"] == 15 and bodies["wheel"]["gear"]["teeth"] == 45
@@ -324,7 +343,7 @@ def test_speed(sample):
 
 
 def test_a_change_says_where_it_belongs():
-    winch = ask("samples", {})["samples"][2]
+    winch = shipped("geared_winch")
     heavy = json.loads(json.dumps(winch["loadcase"]))
     heavy["load"][0]["force"], heavy["load"][1]["moment"] = "120 N", "1.8 N*m"
     result = ask("run", payload(winch, loadcase=heavy, samples=100))

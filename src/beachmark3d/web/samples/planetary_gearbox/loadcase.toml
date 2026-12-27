@@ -1,0 +1,115 @@
+# A 3 to 1 reducer on a small gear motor, driving a winding load of 1 N*m at the carrier.
+
+[drive]
+joint = "sun_shaft"
+speed = "120 rpm"
+motor_torque = "0.6 N*m"
+
+[duty]
+life = "100 h"
+
+[[load]]
+name = "output torque"
+body = "carrier"
+moment = "1.0 N*m"
+direction = "against_motion"
+
+[gear.sun_1]
+joint_a = "sun_shaft"
+joint_b = "planet_pin[0]"
+face_width = "=sun.face"
+a = "PLA"
+b = "PLA"
+
+[gear.ring_1]
+joint_a = "planet_pin[0]"  # the pinion comes first, the ring second
+joint_b = "ring_mount"
+part_b = "ring"
+internal = true
+face_width = "=sun.face"
+a = "PLA"
+b = "PLA"
+
+[gear.sun_2]
+joint_a = "sun_shaft"
+joint_b = "planet_pin[1]"
+face_width = "=sun.face"
+a = "PLA"
+b = "PLA"
+
+[gear.ring_2]
+joint_a = "planet_pin[1]"
+joint_b = "ring_mount"
+part_b = "ring"
+internal = true
+face_width = "=sun.face"
+a = "PLA"
+b = "PLA"
+
+[gear.sun_3]
+joint_a = "sun_shaft"
+joint_b = "planet_pin[2]"
+face_width = "=sun.face"
+a = "PLA"
+b = "PLA"
+
+[gear.ring_3]
+joint_a = "planet_pin[2]"
+joint_b = "ring_mount"
+part_b = "ring"
+internal = true
+face_width = "=sun.face"
+a = "PLA"
+b = "PLA"
+
+[joint."planet_pin[0]"]
+type = "plain_pin"
+d = "=pin[0].d"
+length = "=planet[0].face"
+gap = "1.1 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint."planet_pin[1]"]
+type = "plain_pin"
+d = "=pin[1].d"
+length = "=planet[1].face"
+gap = "1.1 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint."planet_pin[2]"]
+type = "plain_pin"
+d = "=pin[2].d"
+length = "=planet[2].face"
+gap = "1.1 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.sun_shaft]
+type = "plain_pin"
+d = "=sun.shaft_d"
+length = "6 mm"
+pin_fixed_to = "child"
+pin = "mild steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+# Three M3 screws through the ears hold the ring on the base posts.
+[joint.ring_mount]
+type = "screw"
+d = "3 mm"
+length = "10 mm"
+preload = "80 N"
+count = 3
+screw = "mild steel"
+nut = "PLA"

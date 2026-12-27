@@ -1,0 +1,29 @@
+// Carrier: a slim three-armed plate in front of the gears with the output boss, open so the gears show.
+partdown 3
+part "Carrier" {
+  material "PLA"
+  made by print
+  mass 18 g
+  com [0, -10 mm, 0]
+  color "#e8702a"
+  param radius = 36 mm "Planet pins from the axis"
+  param pin_d = 6 mm "Pin seats"
+  param pilot_d = 6.3 mm "Pilot bore"
+
+  sketch plan on xz(5.9 mm) {
+    arm = slot(from: [0, 0], to: [radius, 0], width: 14 mm, end_width: 15 mm)
+    arms = spin(arm, count: 3)
+    hub = circle(d: 30 mm)
+    seats = spin(circle(d: pin_d, center: [radius, 0]), count: 3)
+    lightening = spin(slot(from: [17 mm, 0], to: [26 mm, 0], width: 5 mm), count: 3)
+    outline = arms + hub - seats - lightening - circle(d: pilot_d)
+  }
+  plate = extrude(plan, 5 mm)
+  sketch boss_s on xz(10.9 mm) {
+    outline = circle(d: 20 mm) - circle(d: pilot_d) - spin(circle(d: 2.6 mm, center: [6.8 mm, 0]), count: 4)
+  }
+  boss = extrude(boss_s, 7 mm)
+
+  frame hub = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame pins = spin(place(origin: [radius, 0, 0], z: [0, -1, 0], x: [1, 0, 0]), count: 3, about: y)
+}

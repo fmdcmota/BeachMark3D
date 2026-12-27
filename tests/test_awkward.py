@@ -54,7 +54,8 @@ def bodies(files: dict) -> dict:
 
 @pytest.fixture(scope="module")
 def sample() -> dict:
-    return service.handle("samples", {})["samples"][0]
+    found = service.handle("samples", {})["samples"]
+    return next(s for s in found if s["id"] == "slider_crank")
 
 
 @pytest.mark.parametrize(

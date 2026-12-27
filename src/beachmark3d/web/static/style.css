@@ -238,7 +238,7 @@ input[type="number"]::-webkit-inner-spin-button { display: none; }
 .start .steps > summary { font-weight: 500; color: var(--text); text-decoration: underline; text-decoration-color: var(--edge-2); text-underline-offset: 3px; }
 .start ol { padding: 8px 0 0 18px; display: grid; gap: 4px; }
 .start .problem { color: var(--bad); font-weight: 500; }
-.samples { justify-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 24px 20px; }
+.samples { justify-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 24px 20px; }
 .sample { display: grid; gap: 10px; align-content: start; padding: 0; border: 0; background: none; text-align: left; }
 .sample img { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: contain; border-radius: 8px; background: linear-gradient(var(--view), color-mix(in srgb, var(--view) 82%, var(--bg))); transition: scale 0.2s; }
 .sample:hover img { outline: 2px solid var(--ink); outline-offset: 2px; }

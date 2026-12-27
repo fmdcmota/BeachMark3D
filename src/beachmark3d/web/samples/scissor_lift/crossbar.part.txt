@@ -1,0 +1,22 @@
+// Cross bar: it slides in the platform slots and takes the tops of the two inner arms.
+partdown 3
+part "Cross bar" {
+  material "PLA"
+  made by print
+  color "#e8702a"
+  mass 5 g
+  com [0, 0, 0]
+  param bar = 6 mm "Bar diameter"
+  sketch bar_s on xz(-22.8 mm) { outline = circle(d: bar) }
+  bar = extrude(bar_s, 45.6 mm)
+  sketch pin_back_s on xz(-30.6 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_back = extrude(pin_back_s, 7.8 mm)
+  sketch head_back_s on xz(-30.6 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_back = extrude(head_back_s, 1.4 mm)
+  sketch pin_front_s on xz(22.8 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_front = extrude(pin_front_s, 7.8 mm)
+  sketch head_front_s on xz(29.2 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_front = extrude(head_front_s, 1.4 mm)
+  frame guide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pins = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}
