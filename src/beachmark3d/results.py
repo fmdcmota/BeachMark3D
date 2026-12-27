@@ -206,7 +206,7 @@ class Mode:
     id: str  # "<where>.<mode>", unique
     where: str  # joint, body, gear mesh or contact
     part: str  # the part that gives way
-    kind: str  # overload, fatigue, wear, heat or function
+    kind: str  # overload, fatigue, wear, heat, function, or works: then the machine does not work
     title: str  # "bush wears past its limit"
     reserve: np.ndarray  # (n,)
     cycles: np.ndarray  # (n,)
@@ -217,6 +217,10 @@ class Mode:
     fixes: list[Suggestion] = field(default_factory=list)
     # What was missing from the calculation. A pass is then not reported, only this.
     partial: NotAssessed | None = None
+    # For the kind "works" only.
+    say: str = ""  # its clause in the verdict, "friction locks it at 72 deg"
+    at: tuple[float, str, str] | None = None  # where in the motion: value, unit, joint
+    guessed: bool = False  # it rests on a default nobody confirmed, so alone it cannot say no
 
 
 @dataclass(frozen=True)
@@ -229,6 +233,8 @@ class NotAssessed:
     needs: tuple[str, ...] = ()
     names: tuple[str, ...] = ()  # the parts or joints it is about, where `where` is a group
     loads_missing: bool = False  # a load is left out, so other results may be wrong too
+    works: bool = False  # without it nobody can say whether the machine works
+    minor: bool = False  # or only that this was not looked at, while the rest can be said
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile
