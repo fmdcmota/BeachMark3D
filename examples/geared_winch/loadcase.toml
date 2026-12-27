@@ -13,6 +13,7 @@ life = "50 h"
 [[load]]
 name = "cord pull"
 body = "drum"
+at = "bore"
 force = "30 N"
 direction = [0, 0, -1]
 

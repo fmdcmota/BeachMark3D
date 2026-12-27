@@ -4,7 +4,7 @@ Claims are tagged: **[C]** checked on 27 December 2026, with a link; **[B]** tak
 
 ## Recommendation
 
-Build it, as a new project. Make it a small Python library and command line tool, Apache-2.0, with numpy as its only dependency. Read joints straight from the Partdown source with our own reader. Take loads, speeds and sizes from one short file that the user writes. Prescribe the motion, solve for the force at every joint, and let friction depend on those forces. Check each interface with closed-form formulas. Turn every result into one number, the **load reserve**: how many times larger the loads could be before that failure happens within the wanted life. Vary the uncertain inputs together and count which failure comes first.
+Build it, as a new project. Make it a small Python library and command line tool, Apache-2.0, with numpy as its only dependency. Read joints straight from the Partdown source with our own reader. Take loads, speeds and sizes from one short file that the user writes. Prescribe the motion, solve for the force at every joint, and let friction depend on those forces. Check each interface with closed-form formulas. Turn every result into one number, the **load reserve**: how many times larger the loads could be before that failure happens within the wanted life. Vary the uncertain inputs together and count which failure comes first. Try each suggested change on the whole mechanism before giving it.
 
 What makes it different is the interaction: friction at one joint raises the load at the next, and the ranking covers every joint, not one part.
 
@@ -72,9 +72,9 @@ Without the motor torque the tool still runs, and lists stalling under "could no
 **Main reason:** the motion is known, so the forces come from linear algebra at each step, exactly and in milliseconds.
 
 - **Closed loops** are solved as exact constraints. MuJoCo treats them as soft [[C]](https://github.com/google-deepmind/mujoco/blob/4.2.0/doc/computation/index.rst).
-- **Friction** starts from the frictionless reactions and repeats until it settles. MuJoCo's joint friction ignores the load [[C]](https://github.com/google-deepmind/mujoco/blob/4.2.0/doc/computation/index.rst). When the repetition runs away, the mechanism has locked itself, which is reported as a jam.
+- **Friction** depends on the reactions, and the reactions on friction. The solver takes the balance that is reached as friction grows from zero to its full value. If the forces grow without limit before that, the mechanism has locked itself, which is reported as a jam. Simply repeating the sum until it settles is not enough: it runs away in some mechanisms that do not lock, such as a lift held up beside its rail. MuJoCo's joint friction ignores the load [[C]](https://github.com/google-deepmind/mujoco/blob/4.2.0/doc/computation/index.rst).
 - **Overconstrained joints**, such as a door on two hinges: take the split that rigid parts on equally stiff joints would give, vary the stiffnesses between samples, name the joints, and say how far it moves their loads. Loads that statics does fix stay exact.
-- **Geared mechanisms** are followed for as many turns of the motor as it takes every part to come back to where it began. One turn of a motor behind 3 to 1 gears shows only a third of what the crank does.
+- **Geared mechanisms** are followed for as many turns of the motor as it takes every part to come back to where it began. One turn of a motor behind 3 to 1 gears shows only a third of what the crank does. The steps are chosen so that a fast shaft is not seen at the same angle every time.
 
 **Strongest alternative:** Project Chrono. It reports joint reactions [[C]](https://api.projectchrono.org/classchrono_1_1_ch_link_base.html), but its Python package comes through conda, and `pip install pychrono` fetches an unrelated scheduling package [[C]](https://pypi.org/project/pychrono/).
 **What would change this:** needing impact, backlash or a motor that slows under load. Then the motion is an unknown and Chrono earns its place.
@@ -91,10 +91,12 @@ Without the motor torque the tool still runs, and lists stalling under "could no
 **Choice:** two numbers for each failure.
 
 - **Reserve:** the factor on the loads at which this failure just happens within the wanted life. For overload it is the safety factor. For wear it is limit ÷ depth, because depth grows in step with load. For stalling it is available ÷ needed torque. Below 1 means it fails.
-- **Lead share:** the fraction of samples in which it happens before anything else or, where nothing fails, in which it is nearest to failing. Among failures, the earliest wins. If two fail on the first cycle, the one with the lower reserve wins, because the load builds up until the weakest gives. The shares add up to 1, so there is one order. The share of samples in which each one fails is given beside it.
+- **Lead share:** how often it happens before anything else, among the samples in which something fails. If something fails in fewer than half of the samples, it is instead how often it is nearest to failing, among those that survive. Mixing the two would let a failure that is often near, but seldom happens, pass for the one that happens first. Among failures, the earliest wins. If two fail on the first cycle, the one with the lower reserve wins, because the load builds up until the weakest gives. The shares add up to 1, so there is one order. The share of samples in which each one fails is given beside it.
 
-All inputs are drawn together, so parts that share a material or a friction value move together. Each input's effect is how far the ranking shifts between its low third and its high third. The report lists those first, and says "too close to call" when it is.
-**Strongest alternative:** sorting by nominal safety factor. It gives one order and hides how weak it is. In the [worked example](WORKED_EXAMPLE.md) it would name crank-pin wear without saying that something else comes first half of the time.
+All inputs are drawn together, so parts that share a material or a friction value move together. Each input's effect is how far the ranking shifts between its low third and its high third. The report lists those first, and says "too close to call" when it is. When it is close to even whether anything fails at all, the verdict says that before it names a failure.
+
+**Suggested changes** come from the formula of the failure, which does not know what else the size does. So each one is put into the mechanism, the loads are found again and every check is run again. The report gives the new reserve and any failure that the change brings close. A change that does not help, or that makes the weakest place weaker, is dropped.
+**Strongest alternative:** sorting by nominal safety factor. It gives one order and hides how weak it is. In the [worked example](WORKED_EXAMPLE.md) it would name wear at the crank pin, after 144 hours, when the same pin is likely to overheat within minutes.
 **What would change this:** strong interaction between failures, such as wear that raises clearance and then impact. That needs a simulation through time.
 
 ### 8. FEA
@@ -132,7 +134,9 @@ flowchart LR
     TABLE --> CHECKS
     SOLVE --> CHECKS["checks<br/>pins, gears, links, screws"]
     CHECKS --> RANK["ranking<br/>first failure, influences"]
-    RANK --> OUT["report<br/>text, JSON, HTML"]
+    RANK --> TRIAL["trial<br/>suggested changes"]
+    TRIAL -.->|"solve again"| SOLVE
+    TRIAL --> OUT["report<br/>text, JSON, HTML"]
 ```
 
 | Module | Job |
@@ -145,6 +149,7 @@ flowchart LR
 | `checks` | One function for each failure mode. A missing input gives "can't assess" |
 | `sampling` | Draws the uncertain inputs and remembers them |
 | `ranking` | Reserve, lead share, influences and the verdict |
+| `trial` | Puts each suggested change into the mechanism and works it out again |
 | `report` | One dictionary, three outputs |
 
 ### The model, shortened

@@ -20,6 +20,8 @@ A motor turns a crank. The crank pushes a ram against a 30 N press force through
 | wanted life | | 200 h = 720,000 cycles | load case |
 | wear allowed in each joint | | 0.3 mm | load case |
 | friction, PLA on steel, dry | μ | 0.40 (0.11 to 0.55) | material table, a judgement within published values |
+| heat conductivity of PLA | kc | 0.13 W/(m·K) (0.11 to 0.2) | material table |
+| cooling by still air | h | 10 W/(m²K) (5 to 25) | assumed by the program |
 | wear rate, PLA on steel, dry | k | 7e-5 mm³/(N·m) = 7e-14 m²/N (1e-5 to 1e-3 mm³/(N·m)) | material table, a judgement near a published median |
 
 Left out here: weight and inertia. The ram has a mass of 24 g. Its largest acceleration is about r ω² (1 + r/L) = 0.74 m/s², which needs 0.018 N. That is nothing beside 30 N. The program includes both.
@@ -219,7 +221,7 @@ cycles to 0.3 mm = 3e-4 / 5.78e-10 = 519,000 = 144 h
 reserve = 144 / 200 = 0.72
 ```
 
-The crank-pin bush wears out before the 200 hours are up.
+The crank-pin bush would wear out before the 200 hours are up.
 
 **Main bearing.** The bush is in the frame. The force swings through only 14.5° in each half turn, so again one spot takes nearly all of it:
 
@@ -254,26 +256,44 @@ All the friction power turns to heat. In the crank pin:
 power = ρ1 ω x mean Q(1 + dφ/dθ) = 0.0009285 x 6.2832 x 33.02 = 0.1927 W
 ```
 
-Heat leaves through a housing taken as a cylinder of 3 pin diameters. The steel pin also warms the sides that hold it (4 mm each), so 16 mm of length counts:
+It has two ways out. One is through the bush. Take the housing as a cylinder of 3 pin diameters. The heat first has to pass through the plastic, from the pin's surface to the outside, and then into the air from the curved face and the two end rings:
 
 ```
-area = 3π d b + 4π d² = 3π x 5 x 16 + 4π x 25 = 754.0 + 314.2 = 1068 mm²
-rise = power / (h x area) = 0.1927 / (10 x 0.001068) = 18.0 °C      still air, h = 10 W/(m²K)
+through the plastic   ln 3 / (2π kc b) = 1.0986 / (2π x 0.13 x 0.008)          = 168.1 K/W
+outside area          3π d b + 2π d² = 377.0 + 157.1                            = 534.1 mm²
+into the air          1 / (h x area) = 1 / (10 x 534.1e-6)                      = 187.2 K/W
+bush side                                                                       = 355.3 K/W
 ```
 
-PLA is allowed 50 °C and the room is at 25 °C, so 25 °C is available. The reserve is 25 / 18.0 = 1.39.
+The other is along the steel pin and through the crank's two cheeks that hold it. These are PLA as well, 4 mm each, so 8 mm together, and give another 355.3 K/W. The two paths are side by side, so together they make half of that:
 
-The main bearing makes 0.0014856 x 6.2832 x 32.98 = 0.308 W, over 3π x 8 x 32 + 4π x 64 = 3217 mm². It rises 9.6 °C, with a reserve of 2.6.
+```
+rise = 0.1927 x 355.3 / 2 = 34.2 °C
+```
+
+PLA is allowed 50 °C and the room is at 25 °C, so 25 °C is available. The reserve is 25 / 34.2 = **0.73**. The crank pin overheats.
+
+It does not do so at once. Say it covers 95% of the rise in 10 minutes. Then the rise after a time t is 34.2 x (1 - exp(-t / 200 s)), and it passes 25 °C at
+
+```
+t = -200 x ln(1 - 0.730) = 262 s, about 4 minutes
+```
+
+The main bearing makes 0.0014856 x 6.2832 x 32.98 = 0.308 W. Each of its two paths, 16 mm long, has 84.1 K/W of plastic and 62.2 K/W into the air, so it rises 0.308 x 146.2 / 2 = 22.5 °C. The reserve is 1.11.
+
+This is a rough model. The size of the housing, the cooling by air and the 10 minutes are all judgement.
 
 ## 9. The ranking
 
+Two reserves are below 1, and almost the same. Heat comes first because it takes minutes, and wear takes days.
+
 | Failure | Reserve by hand | Program |
 |---|---|---|
-| **crank-pin bush wears out** | **0.72, after 144 h** | 0.721, after 144 h |
+| **crank pin overheats** | **0.73, after 262 s** | 0.730, after 262 s |
+| crank-pin bush wears out | 0.72, after 144 h | 0.721, after 144 h |
+| main bearing overheats | 1.11 | 1.110 |
 | motor stalls | 1.31 | 1.307 |
-| crank pin overheats | 1.39 | 1.386 |
 | main-bearing bush wears out | 1.44 | 1.446 |
-| main bearing overheats | 2.6 | 2.612 |
 | wrist-pin bush wears out | 4.6 | 4.580 |
 | guide wears out | 5.1 | 5.085 |
 | crank-pin bush crushed | 11.3 | 11.31 |
@@ -286,7 +306,7 @@ Peak torque: 0.6121 N·m by hand, 0.6123 N·m from the program. Mean torque: 0.3
 
 ## 10. How sure is the first place?
 
-The four lowest reserves are 0.72, 1.31, 1.39 and 1.44. The wear rate could be 7 times lower or 14 times higher than the value used, so the order is not certain.
+Not very. The friction could be nearly 4 times lower than the value used, the cooling twice as weak or 2.5 times as strong, and the wear rate 7 times lower or 14 times higher.
 
 Estimate how often the crank pin wears out within 200 h. On the low side, the wear rate's 5th percentile is 7 times below the middle. A normal distribution has its 5th percentile 1.645 standard deviations below the middle:
 
@@ -299,8 +319,20 @@ It fails if the wear is more than 0.72 times the nominal:   ln 0.72 = -0.33
 z = -0.33 / 1.21 = -0.27          chance = 1 - Φ(-0.27) = 0.61
 ```
 
-The program, which also varies the load, friction and sizes, says 58%. Wear at the crank pin leads in about half of its samples. So the answer is "most likely the crank pin, by wear", not "certainly". Measuring the wear rate of this PLA on this pin would settle more than any better stress calculation.
+The program, which also varies the load, friction and sizes, says 58% for wear, and 58% for overheating too. Something fails in 82% of its samples. In those, overheating at the crank pin comes first in 62% and wear at the crank pin in 27%. If the friction or the heat is lower than taken here, wear is what is left. So the answer is "most likely the crank pin, by heat", and not "certainly".
+
+Two cheap measurements would settle more than any better stress calculation: the friction of this pin in this bush, and its temperature after ten minutes of running.
 
 ## 11. What to change
 
-The wear depth goes as 1/(d b) times d, so the diameter cancels out and only the bush length helps. To reach a reserve of 1.5, make the crank-pin bush 8 x 1.5 / 0.72 = 16.7 mm long. That also gives it more surface to cool. A less wearing pair, such as a bronze or acetal bush, would do far more.
+**Wear.** The depth goes as 1/(d b) times d, so the diameter cancels out and only the bush length helps. To reach a reserve of 1.5, make the crank-pin bush 8 x 1.5 / 0.72 = 16.7 mm long.
+
+**Heat.** A longer bush, with cheeks that grow with it, has more plastic to pass through and more surface to cool. At 19 mm:
+
+```
+through the plastic   168.1 x 8/19                 =  70.8 K/W
+into the air          1 / (10 x (895.4 + 157.1)e-6) =  95.0 K/W
+rise                  0.1927 x 165.8 / 2           =  16.0 °C       reserve 25 / 16.0 = 1.56
+```
+
+So 19 mm deals with both, and the program suggests the same. A pair that rubs and wears less, such as a bronze bush, or grease, would do far more.

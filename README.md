@@ -22,21 +22,23 @@ beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.
 The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes about five seconds, and the answer starts like this (shortened):
 
 ```
-Most likely to fail first: bush wears past its limit (crank_pin) ... 2 things could not be
-assessed, and one of those could fail earlier.
+Most likely to fail first: bearing surface overheats (crank_pin), after about 7.1 minutes of
+running (first in 62% of the samples where something fails). Something fails within the wanted
+200 hours in 82% of samples. 2 things could not be assessed, and one of those could fail earlier.
 Confidence: leaning
 
 RANKING (wanted life 200 h)
 #   part: how it fails                leads  fails  reserve (5 to 95)
-1   rod: bush wears past its limit    51%    58%    0.731 (0.0529 to 6.04)
-2   rod: bearing surface overheats    24%    22%    1.74 (0.57 to 7.09)
-3   motor: motor stalls               19%    3%     1.36 (1.05 to 1.82)
+1   rod: bearing surface overheats    62%    58%    0.883 (0.367 to 3.05)
+2   rod: bush wears past its limit    27%    58%    0.731 (0.0529 to 6.03)
+3   base: bearing surface overheats   7%     32%    1.31 (0.556 to 4.69)
 
 WHAT TO CHANGE
-  increase crank_pin.length from 8 to 17 mm: lowers the pressure
+  increase crank_pin.length from 8 to 19 mm: more area to cool. Tried: the reserve goes from
+    0.73 to 1.6.
 ```
 
-The wide ranges are honest. The wear rate of printed PLA on steel is not known to better than about ten times, and the report says that measuring it would settle the most.
+The wide ranges are honest. The friction of printed PLA on steel is not known to better than about four times, nor its wear rate to better than about ten. The report says that measuring those two would settle the most.
 
 ## Use your own design
 
@@ -50,8 +52,9 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 ## Reading the result
 
 - **Reserve** is how many times larger the loads could be before that failure happens within the life you asked for. Below 1, it fails.
-- **Leads** is how often that failure came first when the uncertain inputs were varied together. Where nothing failed, it counts the one that came nearest.
+- **Leads** is how often that failure came first when the uncertain inputs were varied together. It is counted among the samples in which something failed. If most samples survive, it is counted among those instead, and shows which failure is nearest.
 - **Fails** is how often it happened within the life you asked for.
+- **Tried** means that the change was put in and the whole mechanism worked out again. If it brings another failure close, the report says which. Changes that do not help are left out.
 - **Could not be assessed** means nobody has checked it. It is never counted as a pass.
 - **What this rests on** starts with the inputs that would change the ranking. The HTML and JSON list every assumed number. Measure those first.
 
@@ -62,8 +65,8 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 | Plain pin or bush | crushing, pin shear, bending and fatigue, wear, overheating |
 | Slider | crushing, wear, overheating, jamming |
 | Ball or roller bearing | rating life, static load |
-| Spur gears | tooth bending, fatigue, surface pressure, wear |
-| Link, shaft | yielding, fatigue, buckling, pin eyes |
+| Spur gears | tooth bending, fatigue, surface pressure, wear, overheating of plastic teeth |
+| Link, shaft | yielding, fatigue, buckling, tearing and fatigue of pin eyes |
 | Screw, lead screw, press fit | yielding, stripped threads, wear, slipping, split hub |
 | Cam contact, with a force you give | surface yielding |
 | Drive | stalling, with friction in the joints and gear teeth; friction lock |

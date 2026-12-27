@@ -15,10 +15,20 @@ Each has an answer that does not come from this program. They run with `pytest`.
 | Energy over one cycle | Work in equals work out | 0.5% | `test_solver.py` |
 | Door on two hinges | Horizontal forces from moments; vertical split must be reported as not unique | 0.1% | `test_solver.py` |
 | Slider pushed at a steep angle | Locks when µ·tan φ > 1 | changes side at the limit | `test_solver.py` |
+| Lift beside its rail, µ from 0.1 to 0.4 | Lifting force 10 (1 + 10µ)/(1 + 6µ) N, by moments. It goes up at any µ and locks on the way down from µ = 1/6 | 0.1% | `test_solver.py` |
+| Nut pushed along its screw | 293.9 N by the friction angle; locks when that is above the lead angle | 0.2% | `test_solver.py` |
+| T8 lead screw, 8 mm lead and 2 mm pitch | Raising torque from the 7 mm pitch diameter | 0.1% | `test_solver.py` |
 | Spur pair | Tooth force T/(r·cos α), pushing the gears apart both ways round | 0.1% | `test_solver.py` |
+| Spur pair with its shafts 0.5 mm too far apart | Same ratio and same normal force, because the base circles do not change | 0.1% | `test_solver.py` |
+| Pinion inside a ring gear | Torque ratio, and the push along the line of centres | 0.1% | `test_solver.py` |
+| Gear on a hub, or pressed on its shaft | Tilting moment at the bearing, and torque through the fit | exact | `test_solver.py` |
+| Shaft on three bearings | 10 N at each end and none in the middle when all are alike | exact | `test_solver.py` |
 | Each failure check | Hand calculation, or a published example where an open one exists | 1% unless the test says otherwise | `test_pin.py` and the others |
+| Heat over time | Time to reach a temperature on an exponential curve | 0.1% | `test_base.py` |
+| Suggested changes | Reserve after the change, by proportion | rounding | `test_trial.py` |
 | Ranking of a certain and an uncertain failure | Shares worked out from the lognormal distribution | sampling error | `test_ranking.py` |
 | Crank behind 3 to 1 gears | A third of the ungeared torque, over three turns of the motor | 0.5% | `test_solver.py` |
+| Crank turning 6 and 72 times for each turn of the motor | 6 and 72 times the ungeared torque | 0.5% | `test_solver.py` |
 | Geared winch | Tooth force, bearing loads, shaft bending and tooth friction by hand | 0.5% to 2% | `test_example_winch.py` |
 | Hinged lid | Hinge loads by moments, drive torque with friction | 0.3% to 2% | `test_example_lid.py` |
 | The whole sample | [The hand calculation](WORKED_EXAMPLE.md) | 0.5%, and 2% for rod fatigue | `test_worked_example.py` |
@@ -34,6 +44,8 @@ Each has an answer that does not come from this program. They run with `pytest`.
 The [full calculation](WORKED_EXAMPLE.md) gives 6.4, because the force is a little lower at the two ends of the stroke, where the wrist pin rocks fastest.
 
 **Build.** Print the crank, rod, ram and frame of `examples/slider_crank` in PLA, all in one batch. Use two 5 mm steel dowel pins. Load the ram with a cord over a pulley to a weight on each side, or a rubber band, so that it always resists. Drive the crank with a drill or a geared motor at 60 rpm. Cost: a few pounds of filament and pins.
+
+**Heat first.** The report expects this crank pin to overheat within minutes, which would spoil the wear test. So check that first, because it is a test too. Tape a thermocouple to the end of the steel crank pin, which is about as hot as the bore, and run for 15 minutes. The rise is 34 °C by hand, and 9 to 59 °C in nine out of ten samples. A rise outside that means the heat model is wrong. If the pin goes above 45 °C, halve the speed for the wear test, because its answer is a ratio and does not depend on speed.
 
 **Measure.** Before starting, and then every 10 hours, take the rod off and measure both bores along the rod and across it. Drill shanks in 0.05 mm steps work as plug gauges, or photograph the bores beside a scale. Weigh the rod to 0.01 g if you can. Stop when the crank-pin bore has grown by 0.3 mm. Run three rods.
 

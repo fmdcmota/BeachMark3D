@@ -15,8 +15,8 @@ RESERVES = {
     "main_bearing.bush_wear": 3e-4 / 2.89e-10 / 720_000,
     "wrist_pin.bush_wear": 3e-4 / 9.10e-11 / 720_000,
     "rail.slider_wear": 3e-4 / 8.19e-11 / 720_000,
-    "crank_pin.overheating": 25 / (0.1927 / (10 * 1068.1e-6)),
-    "main_bearing.overheating": 25 / (0.3079 / (10 * 3217.0e-6)),
+    "crank_pin.overheating": 25 / (0.1927 * (168.1 + 187.2) / 2),
+    "main_bearing.overheating": 25 / (0.3079 * (84.06 + 62.17) / 2),
     "crank_pin.bush_pressure": 10 / 0.8842,
     "crank_pin.pin_bending": 1500 / 6.05,
     "crank_pin.pin_shear": 866.0 / 1.201,
@@ -50,7 +50,15 @@ def test_reserves(sample):
 
 
 def test_first_place(sample):
-    first = sample[1].standings[0]
-    assert first.mode.id == "crank_pin.bush_wear"
-    assert first.fail_share == pytest.approx(0.61, abs=0.06)
-    assert 0.4 < first.lead_share < 0.6
+    first, second = sample[1].standings[:2]
+    assert first.mode.id == "crank_pin.overheating"
+    assert 0.5 < first.lead_share < 0.75
+    assert first.mode.cycles[0] == pytest.approx(262, rel=0.01)  # at 1 s a cycle
+    assert second.mode.id == "crank_pin.bush_wear"
+    assert second.fail_share == pytest.approx(0.61, abs=0.06)
+
+
+def test_what_to_change(sample):
+    (heat,) = sample[1].standings[0].mode.fixes
+    assert (heat.parameter, heat.to) == ("crank_pin.length", 19)
+    assert "goes from 0.73 to 1.6" in heat.result
