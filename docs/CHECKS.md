@@ -763,7 +763,7 @@ Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://me
 
 ### Width of a measured link
 
-Where it is measured from a drawing, `width` is that of the narrowest section between the two pin holes, read off the finished solid and taken over the whole length, not only the middle. It is marked as a guess, and so is the thickness, where a cut goes only part of the way through. The width is also a guess where the section sits to one side of the line between the holes, because the bar then bends as well, which no check here adds.
+Where it is measured from a drawing, `width` is that of the narrowest section between the two pin holes, read off the finished solid and taken over the whole length, not only the middle. Where the depth is not the same all over (a cut part of the way through, or round ends deeper than the bar), `width` is all of the section that has any material and `thickness` the least depth of it anywhere between the holes, both marked as guesses, so that neither the area nor the stiffness either way is overstated. A link made of several solids joined is measured the same way if they are all extruded in one direction; otherwise it is listed as not assessed. The width is also a guess where the section sits to one side of the line between the holes, because the bar then bends as well, which no check here adds.
 
 ### Eye tears
 

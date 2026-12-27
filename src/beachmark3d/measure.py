@@ -894,9 +894,35 @@ class _Builder:
             if len(joints) == 2 and all(j.kind == "revolute" for j in joints):
                 self.link(name, body, joints)
 
+    def not_measured(self, name: str, joints: list[Joint], because: str) -> None:
+        question = (
+            f"{name} joins {joints[0].name} and {joints[1].name} but {because}, so it is not "
+            "assessed: its bending, buckling and eyes are not checked. If it is a link, give "
+            "its width, thickness, eye_width and edge."
+        )
+        self.draft.ask(f"part.{name}.type", question)
+
+    def unmeasured(self, name: str, body: Body, joints: list[Joint]) -> None:
+        """A part whose shape is not one that can be read as a bar, if it is long enough
+        between its pins to be one."""
+        first, second = (_axis(self.mech, j) for j in joints)
+        z = first.rot[:, 2]
+        along = second.origin - first.origin
+        along -= (along @ z) * z
+        span = float(np.linalg.norm(along))
+        if span < _MM or abs(z @ second.rot[:, 2]) < _PARALLEL:
+            return
+        across = np.cross(z, along / span)
+        low, high = extent(body.shape, *_to_body(body, first.origin, across))
+        if span / _MM >= high - low:
+            self.not_measured(name, joints, "its shape is not one that can be measured")
+
     def link(self, name: str, body: Body, joints: list[Joint]) -> None:
-        found = _extrusion(body)
+        if not body.shape:
+            return
+        found = _solid(body.shape, Frame(), fuse=True)
         if not found:
+            self.unmeasured(name, body, joints)
             return
         region, thickness, frame, cut = found
         centres, radii = [], []
@@ -916,11 +942,7 @@ class _Builder:
         if width and span < 2 * width[0]:
             return  # too stubby to be treated as a bar
         if cut:
-            question = (
-                f"{name} joins two pins, but has a cut that is not a round hole, so it is not "
-                "measured and nothing in it is checked. If it is a link, what are its sizes?"
-            )
-            self.draft.ask(f"part.{name}.type", question)
+            self.not_measured(name, joints, "it has a cut that is not a round hole")
             return
         table = ("part", name)
         put = self.draft.put
@@ -930,17 +952,14 @@ class _Builder:
         put((*table, "to"), joints[1].name, "design", f"the other joint of {name}")
         solid = _Bar(body, region, frame, thickness / _MM)
         net = width and _net_width(solid, region, centres, radii, width, joints[0].name)
-        why = "height of the extrusion"
-        if net and _PART_WAY in net[2]:
-            why += "; a cut goes part of the way through it, so the bar is thinner there"
-            put((*table, "thickness"), _mm(thickness), "guess", why)
-        else:
-            put((*table, "thickness"), _mm(thickness), "measured", why)
         if net and net[0] > 0:
             put((*table, "width"), _mm(net[0] * _MM), net[1], net[2])
+            put((*table, "thickness"), _mm(net[3] * _MM), net[4], net[5])
         else:
             question = f"How wide is {name}? It has a hole or a gap between its eyes."
             self.draft.ask(f"part.{name}.width", question)
+            question = f"How thick is {name} where it is thinnest between its eyes?"
+            self.draft.ask(f"part.{name}.thickness", question)
         eyes = _eyes(solid, region, centres, radii)
         keys = ("eye_width", "edge")
         asks = ("wide is the narrower eye", "much material is beyond the hole in an eye")
@@ -1002,19 +1021,42 @@ def _is_round(node: dict) -> bool:
     return region.get("op") == "circle"
 
 
-def _solid(node: dict, frame: Frame):
+def _solid(node: dict, frame: Frame, fuse: bool = False):
     op = node.get("op")
     if op == "extrude" and node.get("scale", 1) == 1 and not node.get("twist"):
         return node["region"], node["height"] * _MM, frame @ _frame(node["frame"]), False
     if op == "place":
-        return _solid(node["of"], frame @ _frame(node["frame"]))
+        return _solid(node["of"], frame @ _frame(node["frame"]), fuse)
     if op == "union" and len(node["of"]) == 1:
-        return _solid(node["of"][0], frame)
+        return _solid(node["of"][0], frame, fuse)
+    if op == "union" and fuse:
+        return _joined([_solid(n, frame, fuse) for n in node["of"]])
     if op == "cut":
-        base = _solid(node["of"][0], frame)
+        base = _solid(node["of"][0], frame, fuse)
         other = not all(map(_is_round, node["of"][1:]))
         return base and (*base[:3], base[3] or other)
     return None
+
+
+def _joined(parts: list):
+    """Several extrusions in one direction as one, over all their heights: the outline is
+    all of theirs together. None if they cannot be put so."""
+    if not all(parts):
+        return None
+    base = parts[0][2]
+    regions, lows, highs = [], [], []
+    for region, height, frame, _ in parts:
+        rel = base.inverse() @ frame
+        if rel.rot[2, 2] < 1 - 1e-6:
+            return None
+        turn = math.degrees(math.atan2(rel.rot[1, 0], rel.rot[0, 0]))
+        at = [float(v) for v in rel.origin[:2] / _MM]
+        regions.append({"op": "place", "of": region, "turn": turn, "at": at})
+        lows.append(float(rel.origin[2]))
+        highs.append(float(rel.origin[2]) + height)
+    frame = base @ Frame(np.array([0.0, 0.0, min(lows)]))
+    cut = any(p[3] for p in parts)
+    return {"op": "union", "of": regions}, max(highs) - min(lows), frame, cut
 
 
 def _extrusion(body: Body):
@@ -1127,6 +1169,8 @@ class _Bar:
 
     def __init__(self, body: Body, region: dict, frame: Frame, thickness: float):
         self.shape, self.frame = body.shape, frame
+        self.thickness = thickness
+        self.runs: list = []  # of the lines last looked along, by line then depth
         boxes = feature_boxes(body.shape)
         local = [(box - frame.origin / _MM) @ frame.rot for box in boxes]
         low = np.array([b.min(0) for b in local]).reshape(-1, 3)
@@ -1162,6 +1206,7 @@ class _Bar:
         runs = stretches(test, low, high, 0.5, len(starts) * depths)
         if runs is None:
             return None
+        self.runs = runs
 
         def within(low, high):
             found = [
@@ -1177,10 +1222,35 @@ class _Bar:
         return within(spans[:, 0], spans[:, 1])
 
 
+def _depths(bar: _Bar, runs: list, wide: float) -> tuple[float, float]:
+    """(width that has any material, least depth of it) of one section, from the solid runs
+    across it at each depth."""
+    clipped = [[(max(a, -wide), min(b, wide)) for a, b in run] for run in runs]
+    ends = np.unique([x for run in clipped for a, b in run if b > a for x in (a, b)])
+    width, least = 0.0, bar.thickness
+    for a, b in zip(ends[:-1], ends[1:], strict=True):
+        middle = (a + b) / 2
+        depth = bar.thickness * sum(
+            share
+            for share, run in zip(bar.shares, clipped, strict=True)
+            if any(low <= middle <= high for low, high in run)
+        )
+        if depth > 0.02:
+            width += b - a
+            # Slivers, where edges at two depths do not quite meet, are not a depth.
+            if b - a > 0.05:
+                least = min(least, float(depth))
+    return float(width), least
+
+
 def _net_width(bar: _Bar, region, centres: list, radii: list, outline: tuple, start: str):
-    """(width, source, why) of the narrowest section between the two eyes, with everything
-    cut from the bar since the outline. `outline` is what `_bar_width` found in the middle,
-    and `start` names the joint at the first centre."""
+    """(width, source, why, thickness, source, why) of the narrowest section between the two
+    eyes, with everything cut from the bar since the outline. `outline` is what `_bar_width`
+    found in the middle, and `start` names the joint at the first centre.
+
+    Where the depth is not the same all over, the width is all that has material and the
+    thickness the least depth of it anywhere between the eyes: a bar of those sizes is inside
+    the real one, so neither its area nor its stiffness either way is overstated."""
     narrow, wide = outline
     along = centres[1] - centres[0]
     span = float(np.linalg.norm(along))
@@ -1191,7 +1261,15 @@ def _net_width(bar: _Bar, region, centres: list, radii: list, outline: tuple, st
     def sides(shares):
         """Solid width each side of the line between the holes (side, station, depth)."""
         spans = np.tile([-wide, wide], (len(shares), 1))
-        return bar.lengths(centres[0] + shares[:, None] * along, across, spans, split=True)
+        found = bar.lengths(centres[0] + shares[:, None] * along, across, spans, split=True)
+        if found is not None:
+            sections.extend(
+                bar.runs[i : i + len(bar.levels)] for i in range(0, len(bar.runs), len(bar.levels))
+            )
+        return found
+
+    sections: list = []
+    depth = (bar.thickness, "measured", "height of the extrusion")
 
     step = min(1 / span, 0.05)
     marks = np.round((bar.marks - centres[0]) @ along / span * 4) / 4 / span  # to 0.25 mm
@@ -1212,7 +1290,10 @@ def _net_width(bar: _Bar, region, centres: list, radii: list, outline: tuple, st
         if lines:
             solid = (sum(max(0.0, min(b, wide) - max(a, -wide)) for a, b in r) for r in lines)
             narrow = min(narrow, *solid)
-        return narrow, "guess", "narrowest width between the eyes" + _UNCHECKED
+        why = "height of the extrusion" + _UNCHECKED
+        return narrow, "guess", "narrowest width between the eyes" + _UNCHECKED, *(
+            bar.thickness, "guess", why,
+        )  # fmt: skip
     widths = found.sum(axis=0)
     means = widths @ bar.shares
     i = int(np.argmin(means))
@@ -1222,19 +1303,30 @@ def _net_width(bar: _Bar, region, centres: list, radii: list, outline: tuple, st
         mean = narrow
     else:
         why += f", {shares[i] * span:.3g} mm along from {start}, less what is cut from the bar"
-        if np.ptp(widths[i]) >= 0.02:
-            why, source = why + _PART_WAY, "guess"
         mean = round(mean, 2)
     # Twice the lesser side: what a bar of the same width on both sides would have.
     even = 2 * (found @ bar.shares).min(axis=0)
     j = int(np.argmin(even))
+    aside = ""
     if even[j] < 0.9 * mean:
         source = "guess"
-        why += (
+        aside = (
             f"; {shares[j] * span:.3g} mm along from {start} the section sits to one side of "
             "the line between the holes, so it also bends, which the checks leave out"
         )
-    return mean, source, why
+    if np.ptp(widths, axis=1).max() >= 0.02:  # not the same at every depth
+        found = [_depths(bar, runs, wide) for runs in sections]
+        mean = round(min(width for width, _ in found), 2)
+        k = min(range(len(found)), key=lambda k: found[k][1])
+        source = "guess"
+        why = "narrowest width between the eyes that has any material, whatever its depth"
+        depth = (
+            round(found[k][1], 2),
+            "guess",
+            f"least depth left, {shares[k] * span:.3g} mm along from {start}; the eyes are "
+            "taken as this thick too, which can only make them look weaker",
+        )
+    return mean, source, why + aside, *depth
 
 
 def _eyes(bar: _Bar, region: dict, centres: list, radii: list):

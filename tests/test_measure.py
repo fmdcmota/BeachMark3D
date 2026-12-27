@@ -569,8 +569,8 @@ def bar(extra: str) -> str:
         # 20 - 14 = 6, at the middle and off it.
         ("light = hole(p.top, at: [50, 0], d: 14)", "6 mm", "measured"),
         ("light = hole(p.top, at: [43.3, 0], d: 14)", "6 mm", "measured"),
-        # Half way through: the section keeps (20 + 6) / 2 = 13 mm of width.
-        ("light = hole(p.top, at: [50, 0], d: 14, depth: 4)", "13 mm", "guess"),
+        # Half way through: all 20 mm has material, and 8 - 4 = 4 mm of depth at the least.
+        ("light = hole(p.top, at: [50, 0], d: 14, depth: 4)", "20 mm", "guess"),
     ],
 )
 def test_net_width_of_a_bar(tmp_path, extra, width, source):
@@ -583,19 +583,62 @@ def test_net_width_of_a_bar(tmp_path, extra, width, source):
 
 
 @pytest.mark.parametrize(
-    ("extra", "width", "source"),
+    ("extra", "thickness"),
     [
-        # A 1.2 mm cross hole takes 1.2 of the 8 mm of depth: 20 x 6.8 / 8 = 17 mm.
-        ("oil = hole(p.front, at: [50, 4], d: 1.2)", "17 mm", "guess"),
-        ("oil = hole(p.front, at: [43.3, 4], d: 1.2)", "17 mm", "guess"),
-        ("oil = hole(p.front, at: [50, 4], d: 3)", "12.5 mm", "guess"),
+        # A cross hole takes its own diameter from the 8 mm of depth.
+        ("oil = hole(p.front, at: [50, 4], d: 1.2)", "6.8 mm"),
+        ("oil = hole(p.front, at: [43.3, 4], d: 1.2)", "6.8 mm"),
+        ("oil = hole(p.front, at: [50, 4], d: 3)", "5 mm"),
+        # A pocket 5 mm deep in one face leaves 3 mm, and buckles out of the plane there.
+        ("light = hole(p.top, at: [50, 0], d: 14, depth: 5)", "3 mm"),
     ],
 )
-def test_net_width_at_a_cross_hole(tmp_path, extra, width, source):
+def test_thickness_after_a_cut_part_of_the_way_through(tmp_path, extra, thickness):
     parts = {"base": rod(), "arm": bar(extra), "out": rod()}
     draft = suggest(design(tmp_path, parts, LINK))
-    assert draft.loadcase["part"]["arm"]["width"] == width
-    assert note(draft, "part.arm.width") == source
+    part = draft.loadcase["part"]["arm"]
+    assert (part["width"], part["thickness"]) == ("20 mm", thickness)
+    assert note(draft, "part.arm.thickness") == "guess"
+
+
+def joined(thick: int, bosses: int) -> str:
+    """A bar 100 between holes made of a strip `thick` mm deep and two round ends
+    `bosses` mm deep, joined."""
+    return (
+        f"sketch s on xy {{ b = rect(100, 12, center: [50, 0]) }}\np = extrude(s, {thick})\n"
+        "sketch e on xy { c = circle(d: 20) + circle(d: 20, center: [100, 0])"
+        " - circle(d: 6.2) - circle(d: 6.2, center: [100, 0]) }\n"
+        f"q = extrude(e, {bosses})\nframe far = place(origin: [100, 0, 0], z: [0, 0, 1])"
+    )
+
+
+@pytest.mark.parametrize("bosses", [8, 10])
+def test_a_link_of_joined_solids_is_measured(tmp_path, bosses):
+    # The strip fills the holes of the round ends, so they are drilled after.
+    arm = joined(8, bosses) + "\nh = hole(q.top, at: [[0, 0], [100, 0]], d: 6.2)"
+    draft = suggest(design(tmp_path, {"base": rod(), "arm": arm, "out": rod()}, LINK))
+    part = draft.loadcase["part"]["arm"]
+    assert (part["type"], part["width"], part["thickness"]) == ("link", "12 mm", "8 mm")
+    # 10 - 3.1 past each hole, and 20 across each end, over the height of the ends.
+    assert (part["eye_width"], part["edge"]) == ("20 mm", "6.9 mm")
+
+
+def test_joined_solids_that_cannot_be_measured_are_listed(tmp_path):
+    # A round rod between two ends: its solids lie in two directions.
+    arm = (
+        "sketch e on xy { c = circle(d: 20) + circle(d: 20, center: [100, 0])"
+        " - circle(d: 6.2) - circle(d: 6.2, center: [100, 0]) }\nq = extrude(e, 8)\n"
+        "sketch s on yz(5) { b = circle(d: 8, center: [0, 4]) }\np = extrude(s, 90)\n"
+        "frame far = place(origin: [100, 0, 0], z: [0, 0, 1])"
+    )
+    mech = design(tmp_path, {"base": rod(), "arm": arm, "out": rod()}, LINK)
+    draft = suggest(mech)
+    assert "part" not in draft.loadcase
+    ask = next(a for a in draft.asks if a["path"] == "part.arm.type")
+    assert "eye_width and edge" in ask["question"]
+    text = loadcase.template(mech, draft)
+    assert f"# Not assessed. {ask['question']}\n# [part.arm]\n" in text
+    assert "part" not in tomllib.loads(text)
 
 
 def notches(x):

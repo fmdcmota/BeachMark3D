@@ -1303,6 +1303,12 @@ def template(mech: Mechanism, draft=None) -> str:
         lines.append('# layers = "z"  # printing direction of the part: x, y or z')
     if draft:
         lines = _filled(lines, draft)
+    for ask in draft.asks if draft else []:
+        table, _, key = ask["path"].rpartition(".")
+        if table.startswith("part.") and key == "type":
+            lines += ["", f"# Not assessed. {ask['question']}", f"# [{table}]"]
+            lines.append('# type = "link"')
+            lines += ['# from = ""', '# to = ""', *_blanks(MEMBERS["link"])]
     lines += ["", "# A part that could bend, buckle or break can be checked as a straight bar."]
     for kind, spec in MEMBERS.items():
         lines += [
