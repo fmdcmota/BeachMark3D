@@ -1,0 +1,52 @@
+# A printed lid on two hinge pins, swung open and shut by a motor at the left hinge.
+
+[drive]
+joint = "hinge_left"
+sweep = ["0 deg", "100 deg"]  # out and back, shut to open
+stroke_time = "2 s"
+motor_torque = "0.8 N*m"
+
+[duty]
+life = "200 h"
+
+# A cord tied to the handle drags against the motion.
+[[load]]
+name = "cord pull"
+body = "lid"
+at = "handle"
+force = "4 N"
+direction = "against_motion"
+
+# The cord leads off to the right, so it also pulls along the hinge line.
+[[load]]
+name = "cord side pull"
+body = "lid"
+at = "handle"
+force = "3 N"
+direction = {part = [1, 0, 0]}
+
+[part.lid]
+# Thin flat plate, m (a^2, b^2, a^2 + b^2) / 12.
+inertia = ["1.56e-4 kg*m2", "4.33e-4 kg*m2", "5.89e-4 kg*m2"]
+
+[joint.hinge_left]
+type = "plain_pin"
+d = "=box.pin_d"
+length = "=lid.knuckle"
+support = "double"
+side = "5 mm"
+pin_fixed_to = "box"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.hinge_right]
+type = "plain_pin"
+d = "=box.pin_d"
+length = "=lid.knuckle"
+support = "double"
+side = "5 mm"
+pin_fixed_to = "box"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"

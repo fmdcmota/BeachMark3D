@@ -1,0 +1,21 @@
+partdown 3
+part "Lid" {
+  material "PLA"
+  made by print
+  param width = 200 mm "Width, along the hinge line"
+  param depth = 120 mm "Hinge line to front edge"
+  param thick = 4 mm "Thickness"
+  param hinge_x = 70 mm "Hinge, from the middle"
+  param knuckle = 12 mm "Length of each hinge bore"
+  param handle_x = 60 mm "Handle, from the middle"
+  // Weighed, with the handle on. The centre is half way out.
+  mass 130 g
+  com [0, 60 mm, 0]
+
+  sketch plan on xy(-2 mm) { outline = rect(width, depth, center: [0, depth / 2]) }
+  panel = extrude(plan, thick)
+
+  frame hinge_left = place(origin: [-hinge_x, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame hinge_right = place(origin: [hinge_x, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame handle = place(origin: [handle_x, depth, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,14 @@
+partdown 3
+part "Box" {
+  material "PLA"
+  made by print
+  param pin_d = 3 mm "Hinge pin"
+  param hinge_x = 70 mm "Hinge, from the middle"
+
+  // The box sits behind and below the hinge line, which runs along x.
+  sketch floor on xy(-40 mm) { outline = rect(200 mm, 116 mm, center: [0, 64 mm]) }
+  floor = extrude(floor, 3 mm)
+
+  frame hinge_left = place(origin: [-hinge_x, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame hinge_right = place(origin: [hinge_x, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

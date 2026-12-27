@@ -1,0 +1,9 @@
+partdown 3
+assembly "Hinged lid" {
+  use box = part("box.part")
+  use lid = part("lid.part")
+
+  // Two pins on one line. Turning about +x lifts the front edge.
+  joint hinge_left = revolute(box.hinge_left, lid.hinge_left, same_way: true, at: 0 deg, free: true)
+  close hinge_right = revolute(box.hinge_right, lid.hinge_right, same_way: true)
+}
