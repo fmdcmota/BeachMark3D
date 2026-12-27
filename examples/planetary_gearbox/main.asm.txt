@@ -12,8 +12,8 @@ assembly "Planetary gearbox" {
   // can be spaced evenly. The front is left open to show the gears.
   joint sun_shaft = revolute(base.axis, sun.shaft, same_way: true, at: 0 deg, free: true)
   joint carrier_hub = revolute(base.axis, carrier.hub, same_way: true, at: 0 deg, free: true)
-  // The ring is screwed to the base: it follows the sun by nothing at all.
-  joint ring_mount = revolute(base.ring_seat, ring.seat, same_way: true, at: 0 deg, follows: sun_shaft, ratio: 0)
+  // The ring is screwed to the base.
+  joint ring_mount = fixed(base.ring_seat, ring.seat, same_way: true)
   joint pin_press = fixed(carrier.pins, pin.seat, same_way: true)
   joint planet_pin = revolute(carrier.pins, planet.bore, same_way: true, at: 0 deg, free: true)
 }

@@ -103,3 +103,13 @@ pin_fixed_to = "child"
 pin = "mild steel"
 bush = "PLA"
 wear_limit = "0.3 mm"
+
+# Three M3 screws through the ears hold the ring on the base posts.
+[joint.ring_mount]
+type = "screw"
+d = "3 mm"
+length = "10 mm"
+preload = "80 N"
+count = 3
+screw = "mild steel"
+nut = "PLA"
