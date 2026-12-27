@@ -102,8 +102,9 @@ export class Labels {
     return item;
   }
 
-  /** `ceiling` is the height, in px, above which labels that stand clear are put. */
-  update(camera, width, height, ceiling) {
+  /** `ceiling` is the height, in px, above which labels that stand clear are put. `room` says
+   *  how much of each side of the view is taken by what lies over it. */
+  update(camera, width, height, ceiling, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
     const point = new T.Vector3();
     const placed = [];
     // Those that may give way come last.
@@ -125,32 +126,35 @@ export class Labels {
       const [w, h] = [item.width, item.height];
       const free = (left, top) => placed.every((o) =>
         left >= o.left + o.w + 4 || left + w + 4 <= o.left || top >= o.top + o.h + 2 || top + h + 2 <= o.top);
-      let [left, top] = [x + item.lift[0], y + item.lift[1] - h / 2];
+      let [x0, y0] = [x + item.lift[0], y + item.lift[1] - h / 2];
       if (item.aside) {
         const sides = [[8, -h - 4], [-w - 8, -h - 4], [8, 4], [-w - 8, 4], [-w / 2, -h - 16], [-w / 2, 16]];
         const found = sides
           .map(([dx, dy]) => [x + dx, y + dy])
-          .find(([l, t]) => l >= 4 && l + w <= width - 4 && t >= 4 && t + h <= height - 4 && free(l, t));
+          .find(([l, t]) => l >= left + 4 && l + w <= width - right - 4 && t >= top + 4 && t + h <= height - bottom - 4
+            && free(l, t));
         item.el.style.display = found ? "" : "none";
         if (!found) continue;
-        [left, top] = found;
+        [x0, y0] = found;
       } else {
-        if (item.clear) [left, top] = [x - w / 2, Math.max(4, Math.min(ceiling - h - 14, y - 60))];
-        left = Math.min(Math.max(left, 6), width - w - 6);
+        if (item.clear) [x0, y0] = [x - w / 2, Math.max(top + 4, Math.min(ceiling - h - 14, y - 60))];
+        x0 = Math.min(Math.max(x0, 6), width - w - 6);
       }
+      let [at, down] = [x0, y0];
       if (item.line) {
         // Push down past labels that are already there.
         for (const other of placed) {
-          if (left < other.left + other.w + 6 && left + w + 6 > other.left && Math.abs(top - other.top) < h) {
-            top = other.top + other.h + 2;
+          if (at < other.left + other.w + 6 && at + w + 6 > other.left && Math.abs(down - other.top) < h) {
+            down = other.top + other.h + 2;
           }
         }
-        const [dx, dy] = [left + (item.clear ? w / 2 : 12) - x, top + (item.clear ? h : h / 2) - y];
+        const [dx, dy] = [at + (item.clear ? w / 2 : 12) - x, down + (item.clear ? h : h / 2) - y];
         item.line.style.width = `${Math.hypot(dx, dy)}px`;
         item.line.style.transform = `translate(${x}px, ${y}px) rotate(${Math.atan2(dy, dx)}rad)`;
       }
-      placed.push({ left, top, w, h });
-      item.el.style.transform = `translate(${left}px, ${top}px)`;
+      placed.push({ left: at, top: down, w, h });
+      item.el.style.transform = `translate(${at}px, ${down}px)`;
+      item.at = [at, down];
     }
   }
 }

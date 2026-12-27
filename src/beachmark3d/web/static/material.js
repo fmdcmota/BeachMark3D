@@ -421,13 +421,21 @@ export class ContactShadow {
     this.camera.layers.set(2);
     this.height = new T.ShaderMaterial({
       side: T.DoubleSide,
+      clipping: true,
       uniforms: { floor: { value: 0 }, reach: { value: 1 } },
       vertexShader: `varying float vUp; uniform float floor; uniform float reach;
+        #include <clipping_planes_pars_vertex>
         void main() { vec4 w = modelMatrix * vec4(position, 1.0);
           vUp = clamp((w.z - floor) / reach, 0.0, 1.0);
-          gl_Position = projectionMatrix * viewMatrix * w; }`,
+          vec4 mvPosition = viewMatrix * w;
+          gl_Position = projectionMatrix * mvPosition;
+          #include <clipping_planes_vertex>
+        }`,
       fragmentShader: `varying float vUp;
-        void main() { float a = 1.0 - vUp; gl_FragColor = vec4(0.0, 0.0, 0.0, a * a); }`,
+        #include <clipping_planes_pars_fragment>
+        void main() {
+          #include <clipping_planes_fragment>
+          float a = 1.0 - vUp; gl_FragColor = vec4(0.0, 0.0, 0.0, a * a); }`,
     });
     this.blur = new T.ShaderMaterial({
       depthTest: false,
@@ -464,6 +472,12 @@ export class ContactShadow {
       }),
     );
     this.mesh.renderOrder = -2;
+  }
+
+  /** Leave out of the shadow what a section takes away, or nothing when `planes` is null. */
+  cut(planes) {
+    if (Boolean(planes) !== Boolean(this.height.clippingPlanes)) this.height.needsUpdate = true;
+    this.height.clippingPlanes = planes;
   }
 
   /** Draw the patch anew for the parts of `scene` (those on layer 2), over `box` at height `floor`. */

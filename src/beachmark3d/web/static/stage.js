@@ -7,7 +7,8 @@ import { rampCss, risk, stateClass } from "./theme.js";
 import { cap, esc, fmt, nice, quantity, times } from "./text.js";
 import { modeName } from "./results.js";
 import { plannedLoads } from "./planned.js";
-import { damageAt } from "./timeline.js";
+import { damageAt, stateText } from "./timeline.js";
+import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, legend } from "./legend.js";
 import { Viewer } from "./viewer.js";
@@ -36,6 +37,8 @@ export function mountStage({ strip, view: root, status }, app, start) {
   }
   const tools = toolbar(strip, root, app, viewer);
   const key = legend(root);
+  viewer.legend = key;
+  const room = roomFor(viewer, root, strip);
   const life = lifeShow(app, viewer, messages.illustration);
   const canvas = viewer.canvas;
   canvas.hidden = true;
@@ -56,7 +59,8 @@ export function mountStage({ strip, view: root, status }, app, start) {
         loads?.effort && viewer.motion?.drive && turns && "torque",
       ].filter(Boolean),
     });
-    viewer.invalidate(); // labels keep clear of the key
+    room(); // the model and its labels keep clear of the key
+    viewer.invalidate();
   };
 
   const paint = () => {
@@ -67,16 +71,16 @@ export function mountStage({ strip, view: root, status }, app, start) {
     const places = result ? spots(design, result, viewer.size, whole ? app.clock.life : null) : [];
     viewer.setRisk(places);
     viewer.setGlow(Object.fromEntries(places.filter((p) => p.joint).map((p) => [p.joint, { value: p.value, css: rampCss(p.value) }])));
+    figureTags(root, result, whole ? app.clock.life : null);
     explain();
     bar.update();
   };
 
-  /** Outline what is chosen. A pair is two parts: the second is outlined as if pointed at. */
+  /** Outline what is chosen, both gears of a pair, and what is pointed at. */
   const outline = () => {
     const { design, result, selected, hovered } = app.state;
-    const [first = null, second = null] = outlined(design, result, selected);
-    viewer.select(first);
-    viewer.hover(outlined(design, result, hovered)[0] ?? second);
+    viewer.select(outlined(design, result, selected));
+    viewer.hover(outlined(design, result, hovered)[0] ?? null);
   };
 
   app.on("design", ({ fresh }) => {
@@ -154,7 +158,7 @@ export function mountStage({ strip, view: root, status }, app, start) {
     bar.update();
   });
   app.on("fit", () => viewer.fit());
-  app.on("picture", () => picture(viewer, app));
+  app.on("picture", (options) => picture(viewer, app, options));
   app.on("shown", paint);
 
   let picking = null;
@@ -337,20 +341,61 @@ function tags(app) {
       el.type = "button";
       const state = stateClass(first.reserve.median ?? null);
       el.className = ["tag", state, first.rank === 1 && "first"].filter(Boolean).join(" ");
-      const reserve = first.reserve.median == null ? "" : `<span class="reserve num">${times(first.reserve.median)}</span>`;
-      el.innerHTML = `<span class="rank num">${first.rank}</span><span class="what">${icon(failureIcon(first.mode))}` +
-        `<span>${esc(modeName(first))}</span>${reserve}</span>`;
-      el.setAttribute("aria-label", `${first.rank}. ${modeName(first)}`);
+      fill(el, first, reserveOf(first));
       labelled.set(el, {
+        rows,
+        first,
         modes: rows.map((r) => r.mode),
         kind: place.kind,
         name: place.kind === "body" ? place.body : place.name,
       });
-      el.addEventListener("click", () => app.select({ kind: "mode", name: first.mode }));
-      el.addEventListener("pointerenter", () => app.hover({ kind: "mode", name: first.mode }));
+      el.addEventListener("click", () => app.select({ kind: "mode", name: labelled.get(el).shown }));
+      el.addEventListener("pointerenter", () => app.hover({ kind: "mode", name: labelled.get(el).shown }));
       el.addEventListener("pointerleave", () => app.hover(null));
       return { on: place.on ?? place.body, at: place.at, el, clear: first.rank === 1 };
     });
+}
+
+const reserveOf = (row) =>
+  row.reserve.median == null ? "" : `<span class="reserve num">${times(row.reserve.median)}</span>`;
+
+/** Write a label: the rank of a failure, its name, and the figure that goes with the colours. */
+function fill(el, row, figure) {
+  el.innerHTML = `<span class="rank num">${row.rank}</span><span class="what">${icon(failureIcon(row.mode))}` +
+    `<span>${esc(modeName(row))}</span>${figure}</span>`;
+  el.setAttribute("aria-label", `${row.rank}. ${modeName(row)}`);
+  const own = labelled.get(el);
+  if (own) own.shown = row.mode;
+}
+
+/** In the whole-life view a label names the failure at its place that has used most of its
+ *  limit after `hours`, with that share in the colour that the part is painted. Otherwise
+ *  (`hours` null) it names the first in the ranking, with its reserve. */
+function figureTags(root, result, hours) {
+  for (const el of root.querySelectorAll(".tag")) {
+    const own = labelled.get(el);
+    if (!own) continue;
+    let row = own.first;
+    let share = null;
+    if (hours != null && result) {
+      const wanted = result.report.life_wanted.value;
+      const places = own.rows.map((r) => r.mode);
+      for (const r of result.report.ranking.filter((r) => places.includes(r.mode))) {
+        const used = damageAt(r, hours, wanted);
+        if (share == null || used > share) [row, share] = [r, used];
+      }
+    }
+    const tone = share == null ? "" : rampCss(PAINTED * Math.min(1.05, share));
+    const figure = share == null ? reserveOf(row)
+      : `<span class="reserve num used" style="--tone: ${tone}">${stateText(share)}</span>`;
+    const state = share == null ? stateClass(row.reserve.median ?? null) : share >= 1 ? "fails" : "";
+    const next = `${row.mode} ${figure} ${state}`;
+    if (next === (own.written ?? `${own.first.mode} ${reserveOf(own.first)} ${stateClass(own.first.reserve.median ?? null)}`)) continue;
+    own.written = next;
+    fill(el, row, figure);
+    el.classList.toggle("fails", state === "fails");
+    el.classList.toggle("near", state === "near");
+  }
 }
 
 /** Open the labels of what is selected or under the pointer: a failure, or its part or joint. */
@@ -368,50 +413,7 @@ function markTags(root, viewer, ref, name) {
 
 // ------------------------------------------------------------------ room for the labels
 
-const overlap = (a, b) =>
-  Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) *
-  Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
-
-/** Offsets from the point to the corner of a label, best first. */
-function offsets({ w, h, callout, above }) {
-  const out = [];
-  if (callout) {
-    if (above != null) out.push([-w / 2, above], [-w * 0.15, above], [-w * 0.85, above]);
-    for (const up of [44, 72, 108, 150]) out.push([-w / 2, -up - h], [-24, -up - h], [24 - w, -up - h]);
-    for (const down of [40, 80]) out.push([-w / 2, down], [-24, down], [24 - w, down]);
-    out.push([48, -h / 2], [-48 - w, -h / 2]);
-    return out;
-  }
-  for (const r of [16, 28, 44, 64, 90]) {
-    for (const [x, y] of [[1, -1], [-1, -1], [1, 1], [-1, 1], [0, -1.3], [1.3, 0], [-1.3, 0], [0, 1.3]]) {
-      out.push([x * r + (x > 0 ? 0 : x < 0 ? -w : -w / 2), y * r + (y > 0 ? 0 : y < 0 ? -h : -h / 2)]);
-    }
-  }
-  return out;
-}
-
-/** A place for each label, {x, y, w, h, callout, above, last}, that covers no other label, no
- *  labelled point and nothing in `blocked`. The offset kept in `last` is tried first, so that a
- *  label does not jump while the mechanism moves. */
-export function placeLabels(labels, { width, height, blocked }) {
-  const taken = [...blocked, ...labels.map(({ x, y }) => ({ left: x - 5, top: y - 5, w: 10, h: 10 }))];
-  return labels.map((label) => {
-    const { x, y, w, h, last } = label;
-    let best = null;
-    for (const offset of last ? [last, ...offsets(label)] : offsets(label)) {
-      const box = {
-        left: Math.min(Math.max(x + offset[0], 8), width - w - 8),
-        top: Math.min(Math.max(y + offset[1], 8), height - h - 8),
-        w, h, offset,
-      };
-      const cost = taken.reduce((sum, other) => sum + overlap(box, other), 0);
-      if (!best || cost < best.cost) best = { ...box, cost };
-      if (cost === 0) break;
-    }
-    taken.push({ ...best, left: best.left - 4, top: best.top - 4, w: w + 8, h: h + 8 });
-    return best;
-  });
-}
+export { placeLabels };
 
 const CUBE = 110; // px kept free at the top right for the view cube
 
@@ -467,6 +469,40 @@ function arrangeLabels(viewer, root, strip) {
     draw();
     arrange();
   };
+}
+
+// ------------------------------------------------------------------ room for the model
+
+/** Tell the viewer what lies over the view: the bars along the top (or, on a phone, the
+ *  second one along the foot), the view cube and the key. Returns a function that looks again. */
+function roomFor(viewer, root, strip) {
+  const look = () => {
+    const view = root.getBoundingClientRect();
+    if (!view.width || !view.height) return;
+    let [top, bottom] = [12, 12];
+    const corners = [];
+    for (const el of [strip, root.querySelector(".substrip")]) {
+      const box = el?.getBoundingClientRect();
+      if (!box?.height) continue;
+      if (box.top - view.top < view.height / 2) top = Math.max(top, box.bottom - view.top + 12);
+      else bottom = Math.max(bottom, view.bottom - box.top + 8);
+    }
+    const cube = root.querySelector(".viewcube");
+    const seen = cube?.getBoundingClientRect();
+    if (seen?.width) {
+      corners.push({ x: "right", y: "top", width: view.right - seen.left + 8, height: seen.bottom - view.top + 8 });
+    }
+    const key = root.querySelector(".legend")?.getBoundingClientRect();
+    if (key?.width) {
+      corners.push({ x: "left", y: "bottom", width: key.right - view.left + 8, height: view.bottom - key.top + 8 });
+    }
+    viewer.setRoom({ top: Math.round(top), right: 12, bottom: Math.round(bottom), left: 12, corners });
+  };
+  const watch = new ResizeObserver(look);
+  queueMicrotask(() => {
+    for (const el of [root, strip, ...root.querySelectorAll(".substrip, .legend, .viewcube")]) watch.observe(el);
+  });
+  return look;
 }
 
 // ------------------------------------------------------------------ what the damage looks like
@@ -534,13 +570,15 @@ const DRAW = [
   ["xray", "Transparent", "glass", "Parts made clear, so that joints and forces show", "3"],
 ];
 const SHOW = [
-  ["forces", "Forces", "G"],
-  ["joints", "Joints and their axes", "J"],
-  ["paths", "Path of each joint", "P"],
+  ["forces", "load", "Forces", "Forces", "G"],
+  ["joints", "joints", "Joints", "Joints and their axes", "J"],
+  ["paths", "paths", "Paths", "Path of each joint", "P"],
 ];
 
-const tool = (data, name, tip, keys) =>
-  `<button type="button" class="tool" ${data} aria-label="${tip}" data-tip="${tip}" data-keys="${keys}">${icon(name)}</button>`;
+/** A button of the toolbar. Its word is shown when the view is wide enough for all of them. */
+const tool = (data, name, word, tip, keys) =>
+  `<button type="button" class="tool" ${data} aria-label="${tip}" data-tip="${tip}" data-keys="${keys}">` +
+  `${icon(name)}<span class="word">${word}</span></button>`;
 
 /** The bar of tools, and under it a second one for what Exploded and Section can be set to, so
  *  that the first never changes its width. */
@@ -550,12 +588,12 @@ function toolbar(strip, root, app, viewer) {
       ([id, text, name, tip, keys]) => `<button type="button" data-mode="${id}" data-tip="${tip}" data-keys="${keys}">` +
         `${icon(name)}<span>${text}</span></button>`).join("")}</div>
     <span class="sep"></span>
-    ${SHOW.map(([id, tip, keys]) => tool(`data-toggle="${id}"`, id, tip, keys)).join("")}
+    ${SHOW.map(([id, ...rest]) => tool(`data-toggle="${id}"`, ...rest)).join("")}
     <span class="sep"></span>
-    ${tool("data-apart", "explode", "Exploded view", "E")}
-    ${tool("data-section", "section", "Section", "S")}
+    ${tool("data-apart", "explode", "Exploded", "Exploded view", "E")}
+    ${tool("data-section", "section", "Section", "Section", "S")}
     <span class="sep"></span>
-    <button type="button" class="tool" data-fit aria-label="Fit" data-tip="Fit the model in the view" data-keys="F">${icon("fit")}</button>`;
+    ${tool("data-fit", "fit", "Fit", "Fit the model in the view", "F")}`;
 
   const sub = document.createElement("div");
   sub.className = "substrip";
@@ -637,9 +675,9 @@ function toolbar(strip, root, app, viewer) {
   return { update, wait };
 }
 
-function picture(viewer, app) {
+function picture(viewer, app, options) {
   const link = document.createElement("a");
-  link.href = viewer.picture();
+  link.href = viewer.picture(options);
   link.download = `${app.state.design.name}.png`;
   link.click();
 }

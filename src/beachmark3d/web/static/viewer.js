@@ -6,6 +6,7 @@ import {
   ContactShadow, edgeColor, edgeMaterial, makeBackdrop, makeGrid, makeMaterial, makeStudio, raw, roughen,
   setSpots, toEdges, toGeometry,
 } from "./material.js";
+import { paintNotes, playInto } from "./picture.js";
 import { quantity } from "./text.js";
 import { STAGE, getTheme } from "./theme.js";
 import { ViewCube } from "./viewcube.js";
@@ -20,12 +21,14 @@ const VIEWS = {
   bottom: [0, -0.001, -1],
 };
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const FILL = 0.86; // how much of the view the whole design takes
+const FILL = 0.92; // how much of the free part of the view the whole design takes
 const ARROW = 0.24; // the longest force arrow, in sizes of the design
 const KEY = new T.Vector3(0.05, -0.55, 0.83).normalize(); // where the key light comes from
 const TURN_MS = 380;
 const APART_MS = 520;
+const SPIN = 0.22; // rad/s of the turntable
 const PICTURE_PX = 2400; // width of a saved picture, at least
+const DRAWN_PX = 20e6; // most pixels drawn for a picture, before it is scaled down
 
 export class Viewer {
   constructor(root) {
@@ -48,7 +51,14 @@ export class Viewer {
     this.controls.enableDamping = !still.matches;
     this.controls.dampingFactor = 0.085;
     this.controls.addEventListener("change", () => this.invalidate());
-    this.controls.addEventListener("start", () => (this.tween = this.framed = null));
+    this.controls.addEventListener("start", () => {
+      this.tween = this.framed = null;
+      this.held = true;
+    });
+    this.controls.addEventListener("end", () => {
+      this.held = false;
+      if (this.spinning) this.invalidate();
+    });
     this.#light();
     this.#makeOutline();
 
@@ -91,6 +101,10 @@ export class Viewer {
     this.apart = 0; // how far the parts are pulled apart now, from 0 to 1
     this.layout = null; // where each part goes when they are, see explodeShifts
     this.phase = 0;
+    this.selected = [];
+    // What lies over the view, in px: strips along its sides, and blocks in its corners.
+    this.room = { top: 0, right: 0, bottom: 0, left: 0, corners: [] };
+    this.frame = null; // the size of a picture being made, instead of that of the view
     this.handlers = {};
     this.#listen();
     this.setTheme();
@@ -100,6 +114,19 @@ export class Viewer {
 
   on(name, fn) {
     this.handlers[name] = fn;
+  }
+
+  /** The size in px of what is being drawn on. */
+  get view() {
+    return this.frame ?? { width: this.root.clientWidth, height: this.root.clientHeight || 600 };
+  }
+
+  /** Say what lies over the view. A fitted design is moved out from under it. */
+  setRoom(room) {
+    const next = { top: 0, right: 0, bottom: 0, left: 0, corners: [], ...room };
+    if (JSON.stringify(next) === JSON.stringify(this.room)) return;
+    this.room = next;
+    if (this.framed && this.box) this.look(this.framed);
   }
 
   /** A studio all round, one key light that casts the shadows, and a weak light from the
@@ -240,9 +267,9 @@ export class Viewer {
   }
 
   #dress(entry, solid) {
+    this.#uncap(entry);
     free(entry.group, entry.material);
     entry.group.clear();
-    entry.cap = null;
     entry.outer = null;
     entry.solid = solid;
     entry.mesh = new T.Mesh(toGeometry(solid), entry.material);
@@ -272,7 +299,8 @@ export class Viewer {
     this.bodies.clear();
     this.joints.clear();
     this.#dropArrows();
-    this.loads = this.turn = this.paths = this.selected = this.hovered = null;
+    this.loads = this.turn = this.paths = this.hovered = null;
+    this.selected = [];
     this.broken = null;
   }
 
@@ -452,6 +480,7 @@ export class Viewer {
       pen.needsUpdate = true;
     }
     if (o.section) this.#cutAt(o.section);
+    this.contact.cut(o.section ? [this.clip] : null); // what is taken away throws no shadow
     for (const entry of this.bodies.values()) this.#capped(entry, Boolean(o.section) && !xray);
     this.#highlight();
     this.#glow();
@@ -472,7 +501,9 @@ export class Viewer {
     if (!this.slide) this.apart = to;
     if (!this.design) return;
     this.#standOn();
-    if (this.framed) this.look(this.framed, !small, to);
+    // The parts stay in view, seen from where they are seen now.
+    const way = this.framed ?? this.camera.position.clone().sub(this.controls.target).toArray();
+    this.look(way, !small, to);
   }
 
   /** Work out where each part goes, from the pose the design is in now. */
@@ -560,17 +591,24 @@ export class Viewer {
     if (!entry.cap) {
       const order = 1 + 0.01 * [...this.bodies.values()].indexOf(entry);
       const group = new T.Group();
-      for (const [side, change] of [[T.BackSide, T.IncrementWrapStencilOp], [T.FrontSide, T.DecrementWrapStencilOp]]) {
-        const count = new T.Mesh(
-          entry.mesh.geometry,
-          new T.MeshBasicMaterial({
-            side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [this.clip],
-            stencilWrite: true, stencilFunc: T.AlwaysStencilFunc,
-            stencilFail: change, stencilZFail: change, stencilZPass: change,
-          }),
-        );
-        count.renderOrder = order;
-        group.add(count);
+      // A broken part is counted as its two halves, each where it has come to.
+      for (const mesh of this.#meshes(entry)) {
+        for (const [side, change] of [[T.BackSide, T.IncrementWrapStencilOp], [T.FrontSide, T.DecrementWrapStencilOp]]) {
+          const count = new T.Mesh(
+            mesh.geometry,
+            new T.MeshBasicMaterial({
+              side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [this.clip],
+              stencilWrite: true, stencilFunc: T.AlwaysStencilFunc,
+              stencilFail: change, stencilZFail: change, stencilZPass: change,
+            }),
+          );
+          if (mesh !== entry.mesh) {
+            count.position.copy(mesh.position);
+            count.quaternion.copy(mesh.quaternion);
+          }
+          count.renderOrder = order;
+          group.add(count);
+        }
       }
       const material = makeMaterial(entry.body, [...this.bodies.keys()].indexOf(entry.body.name));
       Object.assign(material, {
@@ -596,6 +634,20 @@ export class Viewer {
       entry.cap = { group, face, material };
     }
     entry.cap.group.visible = true;
+  }
+
+  /** The meshes that stand for a part now: itself, or the halves it broke into. */
+  #meshes(entry) {
+    return this.broken?.entry === entry ? this.broken.pieces : [entry.mesh];
+  }
+
+  #uncap(entry) {
+    if (!entry.cap) return;
+    const { group, face } = entry.cap;
+    group.removeFromParent();
+    face.geometry.dispose(); // the others are the part's own
+    for (const child of group.children) child.material.dispose();
+    entry.cap = null;
   }
 
   /** Lay each cut face in the plane, in the axes of its part, which may be moving. */
@@ -759,6 +811,11 @@ export class Viewer {
 
   /** Put every part where it is at `phase`, from 0 to 1 through the cycle. */
   setPhase(phase) {
+    if (this.filming) return; // a film sets its own steps
+    this.#pose(phase);
+  }
+
+  #pose(phase) {
     this.phase = phase;
     if (this.apart && !this.layout && this.design) this.#layOut();
     for (const [name, entry] of this.bodies) {
@@ -805,12 +862,12 @@ export class Viewer {
       a.tip.copy(at);
       if (a.into) a.start.sub(force);
       else a.tip.add(force);
-      const picked = this.selected && [a.name, a.body].includes(this.selected.name);
-      const quiet = Boolean(this.selected) && !picked;
+      const picked = this.selected.some((ref) => ref.name === a.name || ref.name === a.body);
+      const quiet = this.selected.length > 0 && !picked;
       const ink = quiet ? "faint" : a.into || picked ? "full" : "held";
       a.arrow.material(this.inks[ink], this.inks[ink === "full" ? "rim" : `${ink}Rim`]);
       a.arrow.set(a.start, a.tip, px, eye.copy(this.camera.position).sub(at).normalize());
-      a.label.shown = share > 0.05 && (a.kind === "load" || Boolean(picked));
+      a.label.shown = share > 0.05 && (a.kind === "load" || picked);
       const text = quantity(Number(size.toPrecision(3)), "N");
       if (a.label.shown && a.el.textContent !== text) a.el.textContent = text;
     }
@@ -836,12 +893,12 @@ export class Viewer {
   /** How many mm one pixel covers at a point of the model. */
   #pixel(at) {
     const depth = at.distanceTo(this.camera.position);
-    return (2 * depth * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))) / (this.root.clientHeight || 600);
+    return (2 * depth * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))) / this.view.height;
   }
 
   /** Arrows are drawn a little finer in a small view, so that they do not bury the model. */
   #inkScale() {
-    return T.MathUtils.clamp(Math.min(this.root.clientWidth, this.root.clientHeight) / 640, 0.65, 1);
+    return T.MathUtils.clamp(Math.min(this.view.width, this.view.height) / 640, 0.65, 1);
   }
 
   /** Below 1 when the camera has come closer, so that arrows keep their size on screen. */
@@ -854,14 +911,14 @@ export class Viewer {
   #onScreen(point) {
     const v = P.copy(point).project(this.camera);
     if (v.z >= 1) return null;
-    return [((v.x + 1) / 2) * this.root.clientWidth, ((1 - v.y) / 2) * this.root.clientHeight];
+    return [((v.x + 1) / 2) * this.view.width, ((1 - v.y) / 2) * this.view.height];
   }
 
   /** Paint the joint symbols over the model. */
   #paintMarks() {
     const { ctx } = this.pen;
     const ratio = this.renderer.getPixelRatio();
-    const [width, height] = [this.root.clientWidth, this.root.clientHeight];
+    const { width, height } = this.view;
     if (this.ink.width !== Math.round(width * ratio) || this.ink.height !== Math.round(height * ratio)) {
       this.ink.width = Math.round(width * ratio);
       this.ink.height = Math.round(height * ratio);
@@ -879,7 +936,7 @@ export class Viewer {
     for (const [name, { mark, symbol }] of this.joints) {
       // A joint in the half that a section takes away is not shown.
       if (this.options.section && this.clip.distanceToPoint(mark.position) < -this.size * 0.01) continue;
-      const [picked, near] = [is(this.selected, name), is(this.hovered, name)];
+      const [picked, near] = [this.selected.some((ref) => is(ref, name)), is(this.hovered, name)];
       const width = picked ? 2.2 : near ? 1.6 : 0.9;
       pen.ink = picked ? colours.accent : stage.ink;
       ctx.globalAlpha = picked || near ? 1 : 0.62;
@@ -917,8 +974,9 @@ export class Viewer {
 
   // ---------------------------------------------------------------- selection
 
-  select(ref) {
-    this.selected = ref;
+  /** Mark a part or joint, several of them such as the two gears of a pair, or nothing. */
+  select(refs) {
+    this.selected = [refs].flat().filter(Boolean);
     this.#highlight();
     this.#placeForces();
     this.invalidate();
@@ -940,7 +998,7 @@ export class Viewer {
     const risk = this.options.mode === "risk";
     for (const [name, { material, pen }] of this.bodies) {
       if (!pen) continue;
-      const lit = is(this.selected, name) || is(this.hovered, name);
+      const lit = this.selected.some((ref) => is(ref, name)) || is(this.hovered, name);
       if (lit) pen.color.set(this.colours.accent);
       else if (xray) pen.color.copy(material.userData.color).lerp(new T.Color(this.stage.ink), 0.3);
       else if (risk) pen.color.set(this.stage.neutral).multiplyScalar(0.28);
@@ -1025,31 +1083,39 @@ export class Viewer {
     this.#placeForces();
   }
 
-  /** What to aim at, and from how far, so that the whole design fills the view along `direction`. */
-  #fitting(direction, apart) {
+  /** What to aim at, and from how far, so that the design fills what is free of the view. A
+   *  block in a corner is kept clear only when the design would reach under it. */
+  #fitting(direction, apart, room = this.room) {
     const right = new T.Vector3().crossVectors(this.camera.up, direction).normalize();
     const up = new T.Vector3().crossVectors(direction, right);
     const tall = Math.tan(T.MathUtils.degToRad(this.camera.fov / 2));
     const wide = tall * this.camera.aspect;
-    const target = this.centre.clone();
     const points = this.#framing(apart);
-    let distance = this.size * 3;
-    const v = new T.Vector3();
-    // Perspective shifts the outline as the camera moves, so close in on the answer.
-    for (let pass = 0; pass < 7; pass++) {
-      let [left, rightmost, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
-      for (const p of points) {
-        v.copy(p).sub(target);
-        const depth = Math.max(distance - v.dot(direction), this.size * 0.05);
-        const [x, y] = [v.dot(right) / (depth * wide), v.dot(up) / (depth * tall)];
-        [left, rightmost] = [Math.min(left, x), Math.max(rightmost, x)];
-        [low, high] = [Math.min(low, y), Math.max(high, y)];
-      }
-      target.addScaledVector(right, ((left + rightmost) / 2) * distance * wide);
-      target.addScaledVector(up, ((low + high) / 2) * distance * tall);
-      distance *= Math.max(rightmost - left, high - low) / (2 * FILL);
+    const frame = { points, direction, right, up, wide, tall, size: this.size, centre: this.centre };
+    const { width, height } = this.view;
+    let insets = { top: room.top, right: room.right, bottom: room.bottom, left: room.left };
+    let found = frameIn(frame, insets, width, height);
+    for (const block of room.corners) {
+      if (!covers(found.outline, block, width, height)) continue;
+      // Make way along one side or the other, no further than it takes, whichever leaves it larger.
+      const ways = [[block.y, block.height], [block.x, block.width]].map(([side, most]) => {
+        const inset = (px) => {
+          const next = { ...insets, [side]: px };
+          return { next, fit: frameIn(frame, next, width, height) };
+        };
+        let low = insets[side];
+        let best = inset(Math.max(low, most));
+        for (let step = 0; step < 5 && !covers(best.fit.outline, block, width, height); step++) {
+          const half = inset((low + best.next[side]) / 2);
+          if (covers(half.fit.outline, block, width, height)) low = half.next[side];
+          else best = half;
+        }
+        return best;
+      });
+      const [first] = ways.sort((a, b) => a.fit.distance - b.fit.distance);
+      [insets, found] = [first.next, first.fit];
     }
-    return { target, distance };
+    return found;
   }
 
   /** Bring a part or joint into sight. A view that shows it already is left alone. */
@@ -1134,7 +1200,46 @@ export class Viewer {
     this.invalidate();
   }
 
+  /** Turn slowly round the design until told to stop. */
+  turntable(on) {
+    this.spinning = Boolean(on);
+    this.spun = null;
+    if (on && this.design) {
+      const seat = this.#seat(this.controls.target, this.camera.position);
+      const { target, distance } = this.#roundFit(seat.up);
+      this.framed = null;
+      this.far = distance;
+      this.#fly(target, this.camera.position.clone().sub(this.controls.target).normalize(), distance, true);
+    }
+    this.invalidate();
+  }
+
+  /** A place to look from that holds the design from every side, at `up` rad above the floor. */
+  #roundFit(up) {
+    const fits = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * 2 * Math.PI;
+      const way = new T.Vector3(Math.cos(up) * Math.cos(a), Math.cos(up) * Math.sin(a), Math.sin(up));
+      fits.push(this.#fitting(way, this.options.explode, { ...this.room, corners: [] }));
+    }
+    // One point for all sides, so that the design does not sway as it turns.
+    const target = new T.Vector3(this.centre.x, this.centre.y, fits.reduce((sum, f) => sum + f.target.z, 0) / fits.length);
+    const off = Math.max(...fits.map((f) => Math.hypot(f.target.x - target.x, f.target.y - target.y)));
+    const distance = Math.max(...fits.map((f) => f.distance)) + off;
+    return { target, distance };
+  }
+
   #step(now) {
+    if (this.spinning && !this.held && !this.tween) {
+      const dt = Math.min(0.05, (now - (this.spun ?? now)) / 1000);
+      this.spun = now;
+      const seat = this.#seat(this.controls.target, this.camera.position);
+      seat.round += SPIN * dt;
+      this.#sit(seat);
+      this.again = true;
+    } else {
+      this.spun = null;
+    }
     if (this.slide) {
       const { began, from, to } = this.slide;
       const t = T.MathUtils.clamp((now - began) / APART_MS, 0, 1);
@@ -1202,8 +1307,7 @@ export class Viewer {
     if (entry.lines) entry.lines.visible = false;
     entry.group.add(...pieces);
     this.broken = { entry, pieces };
-    this.stale = true;
-    this.invalidate();
+    this.#recut(entry);
   }
 
   mend() {
@@ -1216,6 +1320,16 @@ export class Viewer {
     entry.mesh.visible = true;
     if (entry.lines) entry.lines.visible = true;
     this.broken = null;
+    this.#recut(entry);
+  }
+
+  /** After a part broke or healed, its cut face is another. */
+  #recut(entry) {
+    this.#uncap(entry);
+    if (this.options.section) {
+      this.#capped(entry, this.options.mode !== "xray");
+      this.#layCaps();
+    }
     this.stale = true;
     this.invalidate();
   }
@@ -1224,7 +1338,7 @@ export class Viewer {
 
   #resize() {
     const { clientWidth: w, clientHeight: h } = this.root;
-    if (!w || !h) return;
+    if (!w || !h || this.frame) return;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
@@ -1235,10 +1349,11 @@ export class Viewer {
 
   /** Draw once, soon. Nothing is drawn while nothing changes. */
   invalidate() {
-    if (this.waiting) return;
+    if (this.waiting || this.filming) return;
     this.waiting = true;
     requestAnimationFrame((now) => {
       this.waiting = false;
+      if (this.filming) return;
       this.#step(now);
       this.controls.update();
       this.draw();
@@ -1251,8 +1366,8 @@ export class Viewer {
 
   draw() {
     this.#render();
-    const { clientWidth, clientHeight } = this.root;
-    this.labels.update(this.camera, clientWidth, clientHeight, this.#top(clientHeight));
+    const { width, height } = this.view;
+    this.labels.update(this.camera, width, height, this.#top(height), this.room);
     this.cube.update(this.camera.matrixWorldInverse.elements);
   }
 
@@ -1280,8 +1395,8 @@ export class Viewer {
     renderer.clearDepth();
     renderer.render(this.over, camera);
     renderer.autoClear = true;
-    const same = this.selected?.name === this.hovered?.name;
-    if (!same) this.#renderOutline(this.hovered, 1);
+    const same = this.selected.some((ref) => ref.name === this.hovered?.name);
+    if (!same) this.#renderOutline([this.hovered], 1);
     this.#renderOutline(this.selected, 2);
     this.#paintMarks();
   }
@@ -1294,10 +1409,12 @@ export class Viewer {
     centre.value.set((v.x + 1) / 2, (v.y + 1) / 2 + 0.04);
   }
 
-  #renderOutline(ref, width) {
-    const entry = ref?.kind === "body" && this.bodies.get(ref.name);
-    if (!entry?.mesh || !entry.group.visible) return;
-    const meshes = this.broken?.entry === entry ? this.broken.pieces : [entry.mesh];
+  #renderOutline(refs, width) {
+    const meshes = refs.flatMap((ref) => {
+      const entry = ref?.kind === "body" && this.bodies.get(ref.name);
+      return entry?.mesh && entry.group.visible ? this.#meshes(entry) : [];
+    });
+    if (!meshes.length) return;
     const { renderer, camera, scene, outline } = this;
     const size = renderer.getDrawingBufferSize(new T.Vector2());
     outline.mask.setSize(size.x, size.y);
@@ -1333,29 +1450,146 @@ export class Viewer {
     return ((1 - y) / 2) * height;
   }
 
-  /** A picture of the view, 2400 px wide or more, as a PNG data address. `transparent` leaves
-   *  out the backdrop and the floor, and keeps the shadows. */
-  picture({ transparent = false } = {}) {
-    const { renderer } = this;
+  // ---------------------------------------------------------------- pictures and films
+
+  /** A picture as a PNG data address. Without a size, the view as it is, 2400 px wide or more.
+   *  With `width` and `height`, the design is placed anew in that shape, up to 3840 px a side.
+   *  `transparent` leaves out the backdrop and the floor and keeps the shadows, `labels` writes
+   *  the callouts, the numbers and the key into the picture. */
+  picture({ width, height, transparent = false, labels = false } = {}) {
+    const shot = this.#studioFor({ width, height, transparent, labels });
+    try {
+      shot.draw();
+      return shot.canvas.toDataURL("image/png");
+    } finally {
+      shot.close();
+    }
+  }
+
+  /** Set the drawing up for a picture of another size. `draw` paints it on `canvas`, and
+   *  `close` gives the view back. */
+  #studioFor({ width, height, transparent = false, labels = false }) {
+    const { renderer, camera, root } = this;
     const usual = renderer.getPixelRatio();
-    renderer.setPixelRatio(Math.max(usual, PICTURE_PX / this.root.clientWidth));
+    const fitted = Boolean(width && height);
+    if (!fitted) {
+      width = Math.round(Math.max(PICTURE_PX, root.clientWidth * usual));
+      height = Math.round((width * root.clientHeight) / root.clientWidth);
+    }
+    [width, height] = [width, height].map((x) => Math.round(T.MathUtils.clamp(x, 64, 3840)));
+    // The picture is laid out like a view of a usual size, and drawn finer by `zoom`.
+    const zoom = fitted ? Math.max(0.5, Math.min(width, height) / 760) : width / root.clientWidth;
+    const most = renderer.capabilities.maxTextureSize;
+    const over = Math.max(1, Math.min(2, Math.sqrt(DRAWN_PX / (width * height)), most / Math.max(width, height)));
+    const before = { target: this.controls.target.clone(), position: camera.position.clone(), far: this.far, room: this.room };
+
+    this.frame = { width: width / zoom, height: height / zoom };
+    renderer.setPixelRatio(zoom * over);
+    renderer.setSize(this.frame.width, this.frame.height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const corners = labels && this.legend ? this.legend.room() : [];
+    this.room = { top: 8, right: 8, bottom: 8, left: 8, corners };
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [width, height];
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
     if (transparent) {
       this.backdrop.visible = this.grid.visible = false;
       renderer.setClearColor("black", 0);
     }
-    this.#render();
-    const whole = document.createElement("canvas");
-    [whole.width, whole.height] = [this.canvas.width, this.canvas.height];
-    const ctx = whole.getContext("2d");
-    ctx.drawImage(this.canvas, 0, 0);
-    ctx.drawImage(this.ink, 0, 0, whole.width, whole.height);
-    const data = whole.toDataURL("image/png");
-    this.backdrop.visible = true;
-    this.grid.visible = this.options.grid;
-    renderer.setClearColor(this.stage.bottom, 1);
-    renderer.setPixelRatio(usual);
-    this.draw();
-    return data;
+
+    const studio = {
+      canvas,
+      width,
+      height,
+      /** Look at the design from the direction it is seen from now, to fill the picture. */
+      fit: (way = before.position.clone().sub(before.target).normalize()) => {
+        const { target, distance } = this.#fitting(way, this.options.explode);
+        this.far = distance;
+        this.#sit(this.#seat(target, target.clone().addScaledVector(way, distance)));
+      },
+      draw: () => {
+        this.#render();
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(this.canvas, 0, 0, width, height);
+        ctx.drawImage(this.ink, 0, 0, width, height);
+        if (!labels) return;
+        ctx.save();
+        ctx.scale(zoom, zoom);
+        paintNotes(ctx, this);
+        ctx.restore();
+      },
+      close: () => {
+        this.frame = null;
+        this.room = before.room;
+        this.far = before.far;
+        this.backdrop.visible = true;
+        this.grid.visible = this.options.grid;
+        renderer.setClearColor(this.stage.bottom, 1);
+        renderer.setPixelRatio(usual);
+        renderer.setSize(root.clientWidth, root.clientHeight);
+        camera.aspect = root.clientWidth / root.clientHeight;
+        camera.updateProjectionMatrix();
+        this.controls.target.copy(before.target);
+        camera.position.copy(before.position);
+        camera.lookAt(before.target);
+        camera.updateMatrixWorld();
+        this.stale = true;
+        this.draw();
+      },
+    };
+    if (fitted) studio.fit();
+    return studio;
+  }
+
+  /** A film of the mechanism at work, as a video Blob (MP4 where the browser can write it, else
+   *  WebM). The frames are drawn one by one at even steps and only then recorded, so that a
+   *  slow computer makes the same film. Whole cycles, and a whole turn when the turntable is on
+   *  and the film is 8 s or longer, so that it runs round without a jump.
+   *  `progress` is told how far it has come, from 0 to 1. */
+  async record({ seconds = 8, width = 1280, height = 720, fps = 30, speed = 1, labels = false,
+    turn = this.spinning, progress } = {}) {
+    if (this.filming || !this.design) throw new Error("A film is already being made");
+    [width, height] = [width, height].map((x) => 2 * Math.round(x / 2)); // video needs even sizes
+    const count = Math.max(2, Math.round(seconds * fps));
+    const period = this.motion?.period;
+    const cycles = period ? Math.max(1, Math.round((seconds * speed) / period)) : 0;
+    const start = this.phase;
+    this.filming = true;
+    this.tween = this.slide = null;
+    const shot = this.#studioFor({ width, height, labels });
+    // The frames are shown in the view as they are made, in their own shape.
+    const screen = shot.canvas;
+    screen.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--view);z-index:2";
+    this.root.append(screen);
+    const frames = [];
+    try {
+      const way = this.camera.position.clone().sub(this.controls.target).normalize();
+      let seat = null;
+      if (turn) {
+        const up = Math.asin(T.MathUtils.clamp(way.z, -1, 1));
+        const { target, distance } = this.#roundFit(up);
+        this.far = distance;
+        seat = { target, up, far: distance, round: Math.atan2(way.y, way.x) };
+      } else {
+        shot.fit(way);
+      }
+      const round = turn ? (seconds >= 8 ? 2 * Math.PI : SPIN * seconds) : 0;
+      for (let i = 0; i < count; i++) {
+        if (seat) this.#sit({ ...seat, round: seat.round + (round * i) / count });
+        this.#pose((start + (cycles * i) / count) % 1);
+        shot.draw();
+        frames.push(await new Promise((done) => screen.toBlob(done, "image/jpeg", 0.95)));
+        progress?.((0.5 * (i + 1)) / count);
+      }
+      return await playInto(frames, { width, height, fps, progress });
+    } finally {
+      screen.remove();
+      this.filming = false;
+      this.#pose(start);
+      shot.close();
+    }
   }
 }
 
@@ -1388,6 +1622,64 @@ const eased = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
 function round(x) {
   const ten = 10 ** Math.floor(Math.log10(x));
   return [1, 2, 5, 10].find((n) => n * ten >= x * 0.999) * ten;
+}
+
+/** The place to look from along `direction` at which the points lie inside what `insets` leave
+ *  free of a view `width` by `height` px, and the outline they then make, in px. */
+function frameIn({ points, direction, right, up, wide, tall, size, centre }, insets, width, height) {
+  // The free part, in the units of the screen: -1 to 1 across and up.
+  const [x0, x1] = [(2 * insets.left) / width - 1, 1 - (2 * insets.right) / width];
+  const [y0, y1] = [(2 * insets.bottom) / height - 1, 1 - (2 * insets.top) / height];
+  const [cx, cy, hx, hy] = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(0.1, (x1 - x0) / 2), Math.max(0.1, (y1 - y0) / 2)];
+  const target = centre.clone();
+  let distance = size * 3;
+  const v = new T.Vector3();
+  const seen = () => points.map((p) => {
+    v.copy(p).sub(target);
+    const depth = Math.max(distance - v.dot(direction), size * 0.05);
+    return [v.dot(right) / (depth * wide), v.dot(up) / (depth * tall)];
+  });
+  // Perspective shifts the outline as the camera moves, so close in on the answer.
+  for (let pass = 0; pass < 9; pass++) {
+    let [left, rightmost, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, y] of seen()) {
+      [left, rightmost] = [Math.min(left, x), Math.max(rightmost, x)];
+      [low, high] = [Math.min(low, y), Math.max(high, y)];
+    }
+    target.addScaledVector(right, ((left + rightmost) / 2 - cx) * distance * wide);
+    target.addScaledVector(up, ((low + high) / 2 - cy) * distance * tall);
+    distance *= Math.max((rightmost - left) / (2 * hx), (high - low) / (2 * hy)) / FILL;
+  }
+  const outline = hull(seen().map(([x, y]) => [((x + 1) / 2) * width, ((1 - y) / 2) * height]));
+  return { target, distance, outline };
+}
+
+/** The convex outline of points on the screen, going round. */
+export function hull(points) {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const out = [];
+    for (const p of list) {
+      while (out.length > 1 && turn(out.at(-2), out.at(-1), p) <= 0) out.pop();
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return sorted.length < 3 ? sorted : [...half(sorted), ...half(sorted.reverse())];
+}
+
+/** Whether a convex outline reaches into a block in a corner of the view. */
+export function covers(outline, { x, y, width: w, height: h }, width, height) {
+  const [left, top] = [x === "left" ? 0 : width - w, y === "top" ? 0 : height - h];
+  const block = [[left, top], [left + w, top], [left + w, top + h], [left, top + h]];
+  // Two convex shapes are apart when a side of one of them has the other wholly beyond it.
+  const apart = (a, b) => a.some((p, i) => {
+    const q = a[(i + 1) % a.length];
+    const side = ([u, v]) => (q[0] - p[0]) * (v - p[1]) - (q[1] - p[1]) * (u - p[0]);
+    return b.every((c) => side(c) < 0);
+  });
+  return outline.length > 2 && !apart(outline, block) && !apart(block, outline);
 }
 
 function corner({ min, max }, i, out) {

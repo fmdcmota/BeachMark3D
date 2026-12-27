@@ -8,6 +8,7 @@
 .strip .seg > button { width: auto; height: 24px; padding: 0 9px; }
 .seg > button[aria-disabled="true"], .seg > button[aria-disabled="true"]:hover { color: var(--text-2); opacity: 0.45; cursor: default; }
 .strip .tool { padding: 0; }
+.strip .word { display: none; }
 .strip .sep { margin: 0 3px; }
 
 .substrip { position: absolute; top: 56px; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); height: 36px; margin: 0 auto; padding: 4px 6px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-weight: 500; }
@@ -39,13 +40,15 @@ button.tag { pointer-events: auto; }
 .tag.first { height: 30px; border-radius: 8px; font-size: 13px; }
 .tag.first .rank { align-self: stretch; display: grid; place-items: center; min-width: 28px; margin-right: 6px; border-right: 1px solid var(--hair); }
 .tag .reserve { margin-left: 4px; font-weight: 600; }
+/* The share of a limit used, in the colour of the key, pulled towards the text to be read. */
+.tag .reserve.used { color: color-mix(in srgb, var(--tone) 72%, var(--text)); }
 .tag.lit { background: color-mix(in srgb, var(--raised) 88%, var(--text)); }
 .tag.selected { background: var(--ink); color: var(--ink-text); }
 .tag.selected :is(.rank, .reserve) { color: inherit; border-color: color-mix(in srgb, var(--ink-text) 20%, transparent); }
 .tag.force { display: block; height: auto; padding: 0 4px; background: none; box-shadow: none; line-height: 18px; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px var(--view), 0 0 2px var(--view), 0 0 4px var(--view); }
 
 /* The key */
-.legend { position: absolute; left: 12px; bottom: 12px; width: 272px; max-width: calc(100% - 24px); padding: 8px 14px 10px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-size: 11px; line-height: 14px; letter-spacing: 0.02em; pointer-events: none; }
+.legend { position: absolute; left: 12px; bottom: 12px; width: max-content; max-width: calc(100% - 24px); padding: 8px 14px 10px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-size: 11px; line-height: 14px; letter-spacing: 0.02em; pointer-events: none; }
 .legend .lg-title { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0; }
 .legend .lg-ramp { position: relative; width: 244px; height: 6px; margin-top: 8px; }
 .legend .lg-ramp i { position: absolute; top: 0; bottom: 0; }
@@ -57,7 +60,7 @@ button.tag { pointer-events: auto; }
 .legend .lg-ticks .lg-over { right: 0; transform: none; color: var(--bad); font-weight: 600; }
 .legend .lg-unknown-key { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-2); }
 .legend .lg-unknown-key i { width: 14px; height: 6px; }
-.legend .lg-arrows { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.legend .lg-arrows { display: flex; flex-wrap: wrap; gap: 2px 10px; max-width: 244px; }
 .legend .lg-scale:not([hidden]) + .lg-arrows:not([hidden]) { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--hair); }
 .legend .lg-arrows span { display: flex; align-items: center; gap: 5px; }
 .legend svg { fill: none; stroke: currentColor; stroke-width: 1.25; }
@@ -77,6 +80,15 @@ button.tag { pointer-events: auto; }
 .status > .grow { flex: 1; }
 .status > span:empty:not(.grow) { display: none; }
 .status .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+/* The tools have their words where there is room for them. */
+@container stage (min-width: 901px) {
+  .strip .word { display: inline; }
+  .strip .tool { gap: 6px; padding: 0 8px; }
+}
+@container stage (min-width: 901px) and (max-width: 1040px) {
+  .strip, .substrip { margin-right: 118px; }
+}
 
 /* Short of room beside the view cube: the bars move left of it, then lose what they can. */
 @container stage (max-width: 800px) {
