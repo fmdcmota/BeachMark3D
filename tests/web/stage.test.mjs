@@ -73,3 +73,21 @@ test("a label stays where it was while there is room", () => {
   const [next] = placeLabels([{ x: 410, y: 300, w: 30, h: 20, last: first.offset }], room);
   assert.equal(next.left, first.left + 10);
 });
+
+test("the model is kept clear of a block in a corner only where it would reach into it", async () => {
+  const { covers, hull } = await import("../../src/beachmark3d/web/static/viewer.js");
+  const key = { x: "left", y: "bottom", width: 100, height: 80 };
+  const diamond = hull([[400, 50], [750, 300], [400, 550], [50, 300], [400, 300]]);
+  assert.equal(diamond.length, 4);
+  assert.equal(covers(diamond, key, 800, 600), false);
+  // A side that passes through the corner of the block counts, with no point inside it.
+  assert.equal(covers(hull([[20, 300], [400, 590], [400, 300]]), key, 800, 600), true);
+});
+
+test("a key of loads alone is left out, as each arrow has its figure", async () => {
+  const { needed } = await import("../../src/beachmark3d/web/static/legend.js");
+  assert.equal(needed({ painted: null, arrows: ["load"] }), false);
+  assert.equal(needed({ painted: null, arrows: [] }), false);
+  assert.equal(needed({ painted: null, arrows: ["load", "joint"] }), true);
+  assert.equal(needed({ painted: "risk", arrows: [] }), true);
+});
