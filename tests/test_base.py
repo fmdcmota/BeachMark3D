@@ -1,0 +1,34 @@
+"""Rules shared by the fatigue checks."""
+
+import numpy as np
+import pytest
+
+from beachmark3d.checks.base import goodman, stress_cycles
+
+
+def test_life_and_reserve_agree_on_either_side_of_the_strength():
+    # 60 MPa each way is past the 55 MPa ultimate, although the Basquin line alone
+    # would give 1e6 (11/60)^4.4 = 573 cycles.
+    reserve, life = goodman(np.array([-60e6]), np.array([60e6]), 11e6, 4.4, 55e6, 100)
+    assert reserve[0] == pytest.approx(55 / 60)
+    assert life[0] == 0
+    # 30 MPa each way lasts 1e6 (11/30)^4.4 = 12,100 cycles.
+    reserve, life = goodman(np.array([-30e6]), np.array([30e6]), 11e6, 4.4, 55e6, 12_100)
+    assert life[0] == pytest.approx(12_100, rel=2e-3)
+    assert reserve[0] == pytest.approx(1, rel=1e-3)
+
+
+def test_stress_cycles_in_one_cycle_of_the_mechanism():
+    t = (np.arange(720) + 0.5) / 720
+    turn = 2 * np.pi * t
+    history = np.stack(
+        [
+            np.sin(turn),
+            np.sin(20 * turn),
+            np.maximum(np.sin(5 * turn), 0),
+            np.sin(turn) + 0.1 * np.sin(50 * turn),  # a small ripple on one large swing
+            np.full(720, 7.0),
+        ],
+        axis=1,
+    )
+    assert stress_cycles(history).tolist() == [1, 20, 5, 1, 1]

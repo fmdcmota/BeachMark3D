@@ -304,7 +304,7 @@ def test_spur_pair(speed):
     mech = mechanism(bodies, joints, Drive("a", speed=speed), gears={"teeth": mesh}, loads=[resist])
     motion = solve(mech, Sampler(0), Library())
     tooth = load / (rb * math.cos(alpha))
-    np.testing.assert_allclose(motion.mesh_force["teeth"], tooth, rtol=1e-6)
+    np.testing.assert_allclose(np.abs(motion.mesh_force["teeth"]), tooth, rtol=1e-6)
     np.testing.assert_allclose(np.abs(motion.effort), load * ra / rb, rtol=1e-6)
     np.testing.assert_allclose(motion.spin["b"], -speed / 2, rtol=1e-6)
     # The teeth push gear a towards -x, so its bearing holds it towards +x.

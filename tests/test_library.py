@@ -81,3 +81,12 @@ mu = { low = "0.3", nominal = "0.4", high = "0.5", source = "judgement" }
     assert library.get("PLA").props["E"].nominal == 3e9
     assert library.get("PLA").props["ultimate"].nominal == pytest.approx(54.9e6)
     assert library.pair("ASA", "hardened steel").mu.nominal == 0.4
+
+
+def test_no_material_breaks_before_it_yields():
+    library = Library.load()
+    for name in library.names():
+        props = library.get(name).props
+        for end in ("low", "nominal", "high"):
+            assert getattr(props["ultimate"], end) >= getattr(props["yield_strength"], end), name
+        assert "conductivity" in props, name

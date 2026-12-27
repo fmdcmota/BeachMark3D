@@ -63,7 +63,7 @@ def test_forces_and_torques(result):
     assert min(x, y) / max(x, y) == pytest.approx(np.tan(ALPHA), rel=1e-6)
 
     assert motion.effort[0] == pytest.approx(hand["motor torque"], rel=0.005)
-    assert motion.mesh_force["drive"][0] == pytest.approx(hand["tooth"], rel=0.005)
+    assert np.abs(motion.mesh_force["drive"][0]) == pytest.approx(hand["tooth"], rel=0.005)
     assert radial["motor"] == pytest.approx(hand["tooth"], rel=0.005)
     # The tool lets the two bearings share a little tilting moment, so not exact statics.
     assert radial["bush"] == pytest.approx(hand["bush"], rel=0.02)

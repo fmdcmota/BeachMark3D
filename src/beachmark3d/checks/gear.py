@@ -30,6 +30,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     force = ctx.motion.mesh_force.get(mesh.name)
     if force is None:
         raise MissingInput("the tooth force could not be solved", [f"{mesh.name}.mesh_force"])
+    force = np.abs(force)
     za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
     zb = ctx.dim(mesh, "teeth_b", "the number of teeth of gear b")
     m = ctx.dim(mesh, "module", "the module")

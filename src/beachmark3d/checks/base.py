@@ -60,7 +60,11 @@ class Context:
             raise MissingInput(
                 f"no {name.replace('_', ' ')} for {material.name}", [f"{material.name}.{name}"]
             )
-        return self.sampler.draw(f"{material.name}.{name}", value)
+        out = self.sampler.draw(f"{material.name}.{name}", value)
+        if name == "ultimate" and "yield_strength" in material.props:
+            # The two are drawn apart, but nothing breaks below the stress it yields at.
+            out = np.maximum(out, self.prop(material, "yield_strength"))
+        return out
 
     def friction(self, iface: Interface, a: str, b: str) -> tuple[np.ndarray, str]:
         """Samples of the friction coefficient at an interface, and their key."""
@@ -138,4 +142,24 @@ def goodman(
     room = 1 - mean / ultimate
     with np.errstate(over="ignore", divide="ignore"):
         life = 1e6 * (fatigue_1e6 * np.maximum(room, 0) / amp) ** slope
-    return reserve, np.where(room <= 0, 0.0, life)
+    # Past the ultimate strength it breaks at once, whatever the Basquin line says.
+    return reserve, np.where(amp + mean >= ultimate, 0.0, life)
+
+
+def stress_cycles(history: np.ndarray) -> np.ndarray:
+    """Stress cycles in one cycle of the mechanism, at least 1. Time runs along axis 0.
+
+    A mechanism's cycle can hold many turns of a fast shaft, and so many stress cycles.
+    Each swing through the middle half of the range counts as one full cycle, which is
+    cautious. Smaller swings are left out: at most half the stress, they do little harm.
+    """
+    low, high = history.min(axis=0), history.max(axis=0)
+    place = (2 * history - low - high) / np.maximum(high - low, 1e-30)
+    side = np.where(place > 0.5, 1, np.where(place < -0.5, -1, 0))
+    # Carry the last side reached through the middle, twice round because time is a loop.
+    side = np.concatenate([side, side])
+    last = np.maximum.accumulate(
+        np.where(side != 0, np.arange(len(side)).reshape(-1, *[1] * (side.ndim - 1)), 0), axis=0
+    )
+    side = np.take_along_axis(side, last, axis=0)[len(history) - 1 :]
+    return np.maximum((np.diff(side, axis=0) > 0).sum(axis=0), 1)

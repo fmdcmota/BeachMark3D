@@ -21,6 +21,7 @@ _DIMS = {
     "fatigue_slope": units.NONE,
     "layer_ratio": units.NONE,
     "max_temp": units.TEMPERATURE,
+    "conductivity": units.parse_unit("W/m/K")[1],
     "pv_limit": units.parse_unit("MPa m/s")[1],
     "pressure_limit": units.STRESS,
     "speed_limit": units.SPEED,

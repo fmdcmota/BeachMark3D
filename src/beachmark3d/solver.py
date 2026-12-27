@@ -38,7 +38,7 @@ def solve(mech: Mechanism, sampler: Sampler, library, steps: int = 72) -> Motion
     link = Linkage(mech)
     turns = _turns(link)
     if turns > 1:
-        steps = min(max(steps, 24 * turns), 4 * steps)
+        steps = min(max(steps, 24 * turns), 8 * steps)
         while math.gcd(steps, turns) > 1:  # so that each turn is seen at different angles
             steps += 1
     cycle = _cycle(link, steps, turns)
@@ -649,7 +649,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         reaction={k: wrench[:, :, i] for i, k in enumerate(names)},
         spin={k: spin[:, i] for i, k in enumerate(names)},
         slip={k: slip[:, i] for i, k in enumerate(names)},
-        mesh_force={g["name"]: np.abs(lam[:, :, gear_rows[i]]) for i, g in enumerate(link.gears)},
+        mesh_force={g["name"]: lam[:, :, gear_rows[i]] for i, g in enumerate(link.gears)},
         effort=effort,
         jammed=jammed,
         determinate=_determinacy(link, s_map, svd[0], rank, inverse(tuple(sigma[0, 0]))[0], b[0]),

@@ -23,6 +23,7 @@ pla-ball = "PLA against a steel ball, https://pmc.ncbi.nlm.nih.gov/articles/PMC1
 abs-pin = "ABS pin-on-disc, https://pmc.ncbi.nlm.nih.gov/articles/PMC8434245/"
 wiki-wear = "Wikipedia, wear coefficient (K given there without a citation), https://en.wikipedia.org/wiki/Wear_coefficient"
 toolbox = "Engineering ToolBox, friction, https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+heat = "judgement, common handbook value; igus takes 0.24 for plastics and 46 for steel, https://www.igus.eu/plain-bearing/wiki/px-v-value-and-lubrication"
 
 [[material]]
 name = "PLA"
@@ -33,11 +34,12 @@ density = { low = "1220 kg/m3", nominal = "1240 kg/m3", high = "1250 kg/m3", sou
 E = { low = "2.2 GPa", nominal = "2.3 GPa", high = "2.5 GPa", source = "{prusa-pla}" }
 nu = { low = "0.33", nominal = "0.36", high = "0.38", source = "judgement, no measurement found" }
 yield_strength = { low = "48 MPa", nominal = "51 MPa", high = "61 MPa", source = "{prusa-pla}, 51 flat, 59 on edge" }
-ultimate = { low = "46 MPa", nominal = "54.9 MPa", high = "61 MPa", source = "{martins}, measured; range is judgement" }
+ultimate = { low = "49 MPa", nominal = "54.9 MPa", high = "62 MPa", source = "{martins}, measured; range is judgement" }
 fatigue_1e6 = { low = "5.49 MPa", nominal = "11 MPa", high = "16.5 MPa", source = "judgement; two studies of printed PLA disagree by up to 4 times: {brcic} and {martins}" }
 fatigue_slope = { low = "2.4", nominal = "4.4", high = "5.3", source = "exponents fitted in {brcic} and {martins}, extrapolated; choice of range is judgement" }
 layer_ratio = { low = "0.29", nominal = "0.33", high = "0.7", source = "{prusa-pla}, layer adhesion 17 of 51 MPa for low and nominal; high is judgement" }
 max_temp = { low = "45 degC", nominal = "50 degC", high = "55 degC", source = "{prusa-pla}: deflects at 55 degC under 0.45 MPa, taken as high; nominal and low are judgement, set below it" }
+conductivity = { low = "0.11 W/m/K", nominal = "0.13 W/m/K", high = "0.2 W/m/K", source = "{heat}" }
 pv_limit = { low = "0.02 MPa m/s", nominal = "0.04 MPa m/s", high = "0.06 MPa m/s", source = "judgement, no measurement found" }
 pressure_limit = { low = "5 MPa", nominal = "10 MPa", high = "20 MPa", source = "judgement, no measurement found" }
 speed_limit = { low = "0.2 m/s", nominal = "0.3 m/s", high = "0.5 m/s", source = "judgement, no measurement found" }
@@ -50,12 +52,13 @@ aliases = ["PETG printed"]
 density = { low = "1250 kg/m3", nominal = "1270 kg/m3", high = "1280 kg/m3", source = "{prusa-petg}, measured; range is judgement" }
 E = { low = "1.4 GPa", nominal = "1.5 GPa", high = "1.6 GPa", source = "{prusa-petg}" }
 nu = { low = "0.36", nominal = "0.38", high = "0.42", source = "judgement, no measurement found" }
-yield_strength = { low = "45 MPa", nominal = "47 MPa", high = "51 MPa", source = "{prusa-petg}, 47 flat, 50 on edge" }
-ultimate = { low = "33 MPa", nominal = "41 MPa", high = "50 MPa", source = "33 to 41 measured in {martins}; high is judgement" }
+yield_strength = { low = "36 MPa", nominal = "47 MPa", high = "51 MPa", source = "{prusa-petg}, 47 flat, 50 on edge; low is judgement, as {martins} measured a strength of only 33 to 41" }
+ultimate = { low = "38 MPa", nominal = "49 MPa", high = "53 MPa", source = "judgement, just above yield, which is the highest stress it carries" }
 fatigue_1e6 = { low = "4.1 MPa", nominal = "8.2 MPa", high = "12.3 MPa", source = "judgement; two studies of printed PLA disagree by up to 4 times: {brcic} and {martins}" }
 fatigue_slope = { low = "3", nominal = "3.6", high = "8", source = "exponent fitted in {martins}, extrapolated; range is judgement" }
 layer_ratio = { low = "0.33", nominal = "0.6", high = "0.7", source = "{prusa-petg}, 30 of 50 MPa for nominal; low and high are judgement" }
 max_temp = { low = "60 degC", nominal = "64 degC", high = "68 degC", source = "{prusa-petg}: deflects at 68 degC under 0.45 MPa, taken as high; nominal and low are judgement, set below it" }
+conductivity = { low = "0.15 W/m/K", nominal = "0.2 W/m/K", high = "0.29 W/m/K", source = "{heat}" }
 pv_limit = { low = "0.02 MPa m/s", nominal = "0.05 MPa m/s", high = "0.08 MPa m/s", source = "judgement, no measurement found" }
 pressure_limit = { low = "5 MPa", nominal = "10 MPa", high = "20 MPa", source = "judgement, no measurement found" }
 speed_limit = { low = "0.2 m/s", nominal = "0.4 m/s", high = "0.6 m/s", source = "judgement, no measurement found" }
@@ -69,11 +72,12 @@ density = { low = "1080 kg/m3", nominal = "1100 kg/m3", high = "1110 kg/m3", sou
 E = { low = "1.93 GPa", nominal = "1.96 GPa", high = "2.0 GPa", source = "{um-abs}" }
 nu = { low = "0.35", nominal = "0.37", high = "0.39", source = "judgement, no measurement found" }
 yield_strength = { low = "37.7 MPa", nominal = "38.1 MPa", high = "38.6 MPa", source = "{um-abs}" }
-ultimate = { low = "23 MPa", nominal = "34 MPa", high = "36 MPa", source = "{um-abs} and {brcic}" }
+ultimate = { low = "38 MPa", nominal = "39 MPa", high = "40 MPa", source = "judgement, just above yield, which is the highest stress it carries; {um-abs} gives 34 at break" }
 fatigue_1e6 = { low = "3.4 MPa", nominal = "6.8 MPa", high = "10.2 MPa", source = "judgement; two studies of printed PLA disagree by up to 4 times: {brcic} and {martins}" }
 fatigue_slope = { low = "2.5", nominal = "4", high = "8", source = "one exponent fitted in {brcic}, extrapolated; range is judgement" }
 layer_ratio = { low = "0.35", nominal = "0.55", high = "0.65", source = "derived from {um-abs} (tensile 0.56, bending 0.35); high is judgement" }
 max_temp = { low = "75 degC", nominal = "82 degC", high = "87 degC", source = "{um-abs}: deflects at 87 degC under 0.45 MPa, taken as high; nominal and low are judgement, set below it" }
+conductivity = { low = "0.14 W/m/K", nominal = "0.17 W/m/K", high = "0.2 W/m/K", source = "{heat}" }
 pv_limit = { low = "0.02 MPa m/s", nominal = "0.05 MPa m/s", high = "0.08 MPa m/s", source = "judgement, no measurement found" }
 pressure_limit = { low = "5 MPa", nominal = "10 MPa", high = "20 MPa", source = "judgement, no measurement found" }
 speed_limit = { low = "0.2 m/s", nominal = "0.4 m/s", high = "0.6 m/s", source = "judgement, no measurement found" }
@@ -92,6 +96,7 @@ fatigue_1e6 = { low = "4.8 MPa", nominal = "9.6 MPa", high = "14.4 MPa", source 
 fatigue_slope = { low = "6", nominal = "9", high = "12", source = "exponent quoted in {rodrigues}; range is judgement" }
 layer_ratio = { low = "0.8", nominal = "0.9", high = "1.0", source = "judgement, no measurement found" }
 max_temp = { low = "80 degC", nominal = "95 degC", high = "150 degC", source = "judgement, no measurement found" }
+conductivity = { low = "0.15 W/m/K", nominal = "0.22 W/m/K", high = "0.3 W/m/K", source = "{heat}" }
 pv_limit = { low = "0.05 MPa m/s", nominal = "0.08 MPa m/s", high = "0.12 MPa m/s", source = "judgement, no measurement found" }
 pressure_limit = { low = "10 MPa", nominal = "15 MPa", high = "25 MPa", source = "judgement, no measurement found" }
 speed_limit = { low = "0.5 m/s", nominal = "1 m/s", high = "1.5 m/s", source = "judgement, no measurement found" }
@@ -108,6 +113,7 @@ ultimate = { low = "62 MPa", nominal = "67 MPa", high = "72 MPa", source = "{pom
 fatigue_1e6 = { low = "25 MPa", nominal = "30 MPa", high = "32 MPa", source = "judgement, no measurement found" }
 fatigue_slope = { low = "10", nominal = "12.5", high = "15", source = "judgement, no measurement found" }
 max_temp = { low = "80 degC", nominal = "90 degC", high = "100 degC", source = "judgement, no measurement found" }
+conductivity = { low = "0.23 W/m/K", nominal = "0.3 W/m/K", high = "0.37 W/m/K", source = "{heat}" }
 pv_limit = { low = "0.08 MPa m/s", nominal = "0.12 MPa m/s", high = "0.15 MPa m/s", source = "judgement, no measurement found" }
 pressure_limit = { low = "10 MPa", nominal = "20 MPa", high = "35 MPa", source = "judgement, no measurement found" }
 speed_limit = { low = "1.5 m/s", nominal = "2 m/s", high = "3 m/s", source = "judgement, no measurement found" }
@@ -125,6 +131,7 @@ ultimate = { low = "420 MPa", nominal = "440 MPa", high = "460 MPa", source = "{
 fatigue_1e6 = { low = "180 MPa", nominal = "220 MPa", high = "270 MPa", source = "judgement, about half of ultimate, no measurement found" }
 fatigue_slope = { low = "10", nominal = "11.8", high = "14", source = "judgement, no measurement found" }
 max_temp = { low = "300 degC", nominal = "400 degC", high = "450 degC", source = "judgement, no measurement found" }
+conductivity = { low = "45 W/m/K", nominal = "51 W/m/K", high = "60 W/m/K", source = "{heat}" }
 
 [[material]]
 name = "304 stainless"
@@ -139,6 +146,7 @@ ultimate = { low = "515 MPa", nominal = "580 MPa", high = "700 MPa", source = "l
 fatigue_1e6 = { low = "200 MPa", nominal = "240 MPa", high = "280 MPa", source = "judgement, no measurement found" }
 fatigue_slope = { low = "9", nominal = "11", high = "13", source = "judgement, no measurement found" }
 max_temp = { low = "350 degC", nominal = "425 degC", high = "450 degC", source = "judgement, no measurement found" }
+conductivity = { low = "14 W/m/K", nominal = "16 W/m/K", high = "17 W/m/K", source = "{heat}" }
 
 [[material]]
 name = "hardened steel"
@@ -153,6 +161,7 @@ ultimate = { low = "1600 MPa", nominal = "1900 MPa", high = "2100 MPa", source =
 fatigue_1e6 = { low = "600 MPa", nominal = "750 MPa", high = "900 MPa", source = "judgement, no measurement found" }
 fatigue_slope = { low = "10", nominal = "11.8", high = "14", source = "judgement, no measurement found" }
 max_temp = { low = "120 degC", nominal = "150 degC", high = "200 degC", source = "judgement, no measurement found" }
+conductivity = { low = "30 W/m/K", nominal = "43 W/m/K", high = "50 W/m/K", source = "{heat}" }
 
 [[material]]
 name = "6061-T6"
@@ -166,6 +175,7 @@ ultimate = { low = "290 MPa", nominal = "310 MPa", high = "320 MPa", source = "l
 fatigue_1e6 = { low = "110 MPa", nominal = "125 MPa", high = "140 MPa", source = "judgement, the only measurement found is 97 MPa at 5e8 cycles, {wiki-6061}" }
 fatigue_slope = { low = "8", nominal = "10", high = "12", source = "judgement, no measurement found" }
 max_temp = { low = "100 degC", nominal = "150 degC", high = "170 degC", source = "judgement, no measurement found" }
+conductivity = { low = "150 W/m/K", nominal = "167 W/m/K", high = "180 W/m/K", source = "{heat}" }
 
 [[material]]
 name = "C36000 brass"
@@ -179,6 +189,7 @@ ultimate = { low = "310 MPa", nominal = "380 MPa", high = "470 MPa", source = "l
 fatigue_1e6 = { low = "100 MPa", nominal = "140 MPa", high = "170 MPa", source = "judgement, no measurement found" }
 fatigue_slope = { low = "8", nominal = "10", high = "12", source = "judgement, no measurement found" }
 max_temp = { low = "150 degC", nominal = "200 degC", high = "250 degC", source = "judgement, no measurement found" }
+conductivity = { low = "105 W/m/K", nominal = "115 W/m/K", high = "125 W/m/K", source = "{heat}" }
 
 [[material]]
 name = "SAE 841 bronze"
@@ -191,6 +202,7 @@ yield_strength = { low = "60 MPa", nominal = "75 MPa", high = "110 MPa", source 
 ultimate = { low = "95 MPa", nominal = "120 MPa", high = "140 MPa", source = "judgement, no measurement found" }
 fatigue_1e6 = { low = "25 MPa", nominal = "38 MPa", high = "50 MPa", source = "judgement, no measurement found" }
 max_temp = { low = "80 degC", nominal = "100 degC", high = "120 degC", source = "judgement, limited by the oil, no measurement found" }
+conductivity = { low = "20 W/m/K", nominal = "30 W/m/K", high = "60 W/m/K", source = "{heat}" }
 pv_limit = { low = "1.2 MPa m/s", nominal = "1.75 MPa m/s", high = "1.8 MPa m/s", source = "catalogue rating, oiled, {anchor}; range is judgement" }
 pressure_limit = { low = "10 MPa", nominal = "13.8 MPa", high = "14 MPa", source = "catalogue rating, {anchor}; range is judgement" }
 speed_limit = { low = "4.5 m/s", nominal = "6.1 m/s", high = "6.5 m/s", source = "catalogue rating, {anchor}; range is judgement" }

@@ -75,7 +75,8 @@ class Motion:
     reaction: dict[str, np.ndarray]
     spin: dict[str, np.ndarray]  # joint -> (T,) child relative to parent about z, rad/s
     slip: dict[str, np.ndarray]  # joint -> (T,) child relative to parent along z, m/s
-    mesh_force: dict[str, np.ndarray]  # gear mesh -> (n, T) normal tooth force, N
+    # gear mesh -> (n, T) normal tooth force, N. The sign says which flank carries it.
+    mesh_force: dict[str, np.ndarray]
     effort: np.ndarray  # (n, T) torque or force needed at the drive
     jammed: np.ndarray  # (n, T) bool: friction locks the mechanism here
     determinate: dict[str, Determinacy]
