@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .checks.base import end_forces
+from .checks.base import SLIDING, end_forces
 from .checks.base import friction as friction_of
 from .kinematics import Linkage, SolveError, move, screw_joints, screw_lead, thread_joint
 from .model import GROUND, Mechanism, Origin, Value
@@ -196,7 +196,9 @@ def _cycle(link: Linkage, steps: int, turns: int) -> dict:
             ep, _, _, pb = link._frames(x, i)
             out["joint_pos"][t, i], out["joint_rot"][t, i] = pb, ep
             out["spin"][t, i] = link.turn(i, ep[:, 2])[:size]
-            out["slip"][t, i] = link.line(x, i, ep[:, 2], pb)[:size]
+            # Along z, except in a slot, which runs along x.
+            along = ep[:, 0] if link.joints[i].kind == "pin_slot" else ep[:, 2]
+            out["slip"][t, i] = link.line(x, i, along, pb)[:size]
         for g, gear in enumerate(link.gears):
             ca, u = link._centre(x, gear)
             point = ca + gear["ra"] * u
@@ -435,17 +437,46 @@ def _frictions(link, cycle, sampler, library, notes):
             if entry["act"] is None:
                 notes.append(f"joint {name}: no turning joint for the screw, so no friction there")
                 continue
+        entry["travel"] = slip[:, entry["source"]]
+        entry["slot"] = iface.kind == "slider" and joint.kind == "pin_slot"
+        if (
+            iface.kind == "plain_pin"
+            and joint.kind in ("cylindrical", "pin_slot")
+            and np.abs(slip[:, i]).max() > SLIDING
+        ):
+            out += _sliding_pin(joint, iface, entry, spin[:, i], slip[:, i], notes)
+            continue
         velocity = slip if iface.kind == "slider" else spin
         entry["sign"] = _smooth(velocity[:, entry["act"]])
         entry["row"] = "slip" if iface.kind == "slider" else "spin"
-        entry["travel"] = slip[:, entry["source"]]
         out.append(entry)
     return out
+
+
+def _sliding_pin(joint, iface, entry, spin, slip, notes):
+    """A pin that slides as it turns: a friction moment, and a friction force along the slide.
+
+    The two share one rubbing speed, so each gets the part of the friction that opposes it.
+    """
+    slot = joint.kind == "pin_slot"
+    if slot and np.abs(spin).max() > 0:
+        notes.append(
+            f"joint {joint.name}: the pin turns and slides in a slot. For the loads, its "
+            "friction is taken to oppose only the faster of the two at each step"
+        )
+    rubbing = np.hypot(spin * iface.dims["d"].nominal / 2, slip)
+    entry |= dict(slot=slot, spin=spin, slide=slip, eased=0.01 * math.sqrt(np.mean(rubbing**2)))
+    return [
+        entry | dict(part="turn", sign=_smooth(spin), row="spin"),
+        entry | dict(part="slide", sign=_smooth(slip), row="slip"),
+    ]
 
 
 def _magnitude(f, wrench, sample, step):
     """Friction torque or force for the joint wrench (P, 6) at points (P,)."""
     mu = f["mu"][sample]
+    if f.get("slot"):  # friction along the slot is no force on its walls
+        wrench = wrench * [0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
     radial = np.hypot(wrench[:, 0], wrench[:, 1])
     if f["kind"] == "rolling_bearing":
         return mu * radial * f["d"][sample] / 2
@@ -468,6 +499,19 @@ def _magnitude(f, wrench, sample, step):
         radial = (np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1))[:, 0]
     if f["kind"] == "slider":
         return mu * radial
+    if "part" in f:
+        r = f["d"][sample] / 2
+        around = np.abs(f["spin"][step]) * r
+        along = np.abs(f["slide"][step])
+        if f["slot"]:
+            turn = (around > along).astype(float)
+            slide = 1.0 - turn
+        else:
+            speed = np.sqrt(around**2 + along**2 + f["eased"] ** 2)
+            turn, slide = around / speed, along / speed
+            # The radial force is what is left of the normal force and the friction round the pin.
+            radial = radial / np.sqrt(1 + (mu * turn) ** 2)
+        return mu * radial * (turn * r if f["part"] == "turn" else slide)
     r = f["d"][sample] / 2  # friction circle of a loose pin
     return r * mu / np.sqrt(1 + mu**2) * radial + mu * np.abs(wrench[:, 2]) * r
 
@@ -688,7 +732,8 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
     for f, entry in enumerate(friction):
         i = entry["act"]
         onto[:, :, f] = cycle[entry["row"]][:, i] * entry["sign"][:, None]
-        own[:, 6 * i + (2 if entry["row"] == "slip" else 5), f] = -entry["sign"]
+        along = 0 if entry["slot"] else 2  # Fx in a slot, otherwise Fz
+        own[:, 6 * i + (along if entry["row"] == "slip" else 5), f] = -entry["sign"]
     seen, own_seen = _seen(link, s_map, friction, own)
     gear_rows = cycle["gear_rows"]
     cache: dict[tuple, tuple] = {}

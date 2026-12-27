@@ -21,6 +21,8 @@ from ..sampling import Z95, Sampler
 WARM_UP = 600.0
 # Wear of two joints with the same materials still differs by up to about this much.
 WEAR_SCATTER = 1.5
+# A joint that moves along its slide faster than this slides, m/s. Below it is rounding.
+SLIDING = 1e-6
 
 
 @dataclass

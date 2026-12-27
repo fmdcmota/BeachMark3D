@@ -575,3 +575,53 @@ def test_a_middle_bearing_that_carries_nothing_when_all_are_alike():
     # A part that has nothing to do with the shaft does not change its samples.
     more = solve(shaft("fan"), Sampler(40), Library())
     np.testing.assert_allclose(more.reaction["middle"], motion.reaction["middle"], atol=1e-9)
+
+
+@pytest.mark.parametrize("slides", [True, False])
+def test_a_pin_that_slides_as_it_turns_has_friction_along_both(slides):
+    # A journal of d 10 with a screw lead of 5 mm/rad, so it slides as fast as it rubs round.
+    # mu 0.5, radial 100 N: N = 100 / sqrt(1 + 0.5^2 / 2) = 94.281 N, and the motor does the
+    # work mu N sqrt((w r)^2 + v^2): T = 0.5 x 94.281 x 0.005 x sqrt(2) = 0.33333 N m.
+    # Turning only: T = 0.005 x 0.5 / sqrt(1.25) x 100 = 0.22361 N m.
+    lead = 0.005 if slides else None
+    kind = "cylindrical" if slides else "revolute"
+    mech = mechanism(
+        [body("shaft")],
+        [Joint("j", kind, "world", "shaft", lead=lead)],
+        Drive("j", speed=W),
+        loads=[against("shaft", 100.0, direction="with_world", vector=X)],
+        interfaces={"j": with_mu(pin("j", 0.01), 0.5)},
+    )
+    motion = solve(mech, Sampler(0), Library())
+    np.testing.assert_allclose(motion.effort[0], 1 / 3 if slides else 0.22361, rtol=2e-4)
+
+
+def scotch_yoke(kind, mu):
+    # The crank pin runs in a slot across the yoke, which a 30 N load pushes along x.
+    slot = np.column_stack([Y, -X, Z])  # slot along world y
+    joints = [
+        Joint("A", "revolute", "world", "crank"),
+        Joint("guide", "prismatic", "world", "yoke", at(rot=ALONG_X), at(rot=ALONG_X), slide=R),
+        Joint("slot", "pin_slot", "yoke", "crank", at(rot=slot), at(R, rot=slot), closure=True),
+    ]
+    dims = {"d": exact(1e-6, "m")} if kind == "plain_pin" else {"width": exact(0.01, "m")}
+    dims |= {"length": exact(0.01, "m"), "friction": exact(mu)}
+    return mechanism(
+        [body("crank"), body("yoke", at(R))],
+        joints,
+        Drive("A", speed=W),
+        loads=[against("yoke", F, direction="with_world", vector=X)],
+        interfaces={"slot": Interface("slot", kind, dims)},
+    )
+
+
+@pytest.mark.parametrize("kind", ["plain_pin", "slider"])
+def test_friction_along_a_slot(kind):
+    # The wall carries the 30 N, and the pin moves up and down the slot at R w cos(angle),
+    # so T = F R sin(angle) + mu F R |cos(angle)|. The pin here is too thin to matter.
+    motion = solve(scotch_yoke(kind, 0.3), Sampler(0), Library())
+    angle = W * motion.time
+    want = F * R * np.sin(angle) + 0.3 * F * R * np.abs(np.cos(angle))
+    away = np.abs(np.cos(angle)) > 0.1
+    np.testing.assert_allclose(motion.effort[0][away], want[away], rtol=1e-3)
+    assert np.abs(motion.slip["slot"]).max() == pytest.approx(R * W, rel=2e-3)

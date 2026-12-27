@@ -181,11 +181,22 @@ Source: source not read, standard textbook form.
 
 Reported as not assessed when the largest force along the pin in the nominal case is more than 0.1 N and more than 5% of the largest radial force. The pressure, wear and heat on the faces that take it are not worked out.
 
+### Rubbing speed
+
+On a joint that only turns, v = |turning speed| d / 2. A plain pin may also sit on a joint that slides:
+
+```
+round ram (cylindrical)   v = sqrt( (turning speed * d/2)^2 + sliding speed^2 )
+pin in a slot (pin_slot)  v = |sliding speed +/- turning speed * d/2|
+```
+
+In a slot the pin touches one wall, and the sign depends on which. Only the force across the slot presses on the wall. Friction mu N acts against the rubbing. On a round ram it takes a moment mu N r (w r)/v about the axis and a force mu N s/v along it, where w is the turning speed, r = d/2 and s the sliding speed. In a slot the solver takes the friction to oppose only the faster of turning and sliding at each step, and says so in a note; the checks use the full rubbing speed. Wear, overheating and PV all use v.
+
 ### Bush wear and pin wear
 
 ```
 p(angle) = 4 F_eq / (π d L) * cos(angle - load direction),   over the loaded half
-sliding speed v = |turning speed| d / 2
+sliding speed v = the rubbing speed (below)
 depth per cycle = k * max over the surface of sum( p * v * dt )
 cycles = wear_limit / depth
 ```
@@ -203,7 +214,8 @@ Source: Archard, https://en.wikipedia.org/wiki/Archard_equation ; wear rate scat
 ### Overheating
 
 ```
-power = mean over the cycle of mu / sqrt(1 + mu^2) * (|F_end1| + |F_end2|) * v
+power = mean over the cycle of mu / sqrt(1 + (mu c)^2) * (|F_end1| + |F_end2|) * v
+c     = the share of v that goes round the pin: 1 on a joint that only turns, 0 in a slot
 
 bush path:  R_bush = ln 3 / (2 π k_bush L) + 1 / (h A_bush)
             A_bush = 3 π d L + 4 π d^2       plastic pin
@@ -249,7 +261,7 @@ Source: source not read, standard textbook form. The limits are material data, a
 
 ## Slider (`type = "slider"`)
 
-Sizes: w `width` of the sliding faces, L `length` guided. Roles: `runner` (taken as the short child part) and `rail`. The same w is used for both pairs of faces. A twisting moment about the slide direction is not included.
+Sizes: w `width` of the sliding faces, L `length` guided. Roles: `runner` (taken as the short child part) and `rail`. The same w is used for both pairs of faces. A twisting moment about the slide direction is not included. A slider in a slot (`pin_slot`) slides along the slot. If its joint also turns, the rubbing from turning is not counted and a note says so.
 
 ### Slider pressure
 
@@ -866,7 +878,7 @@ A note appears if the distance is off by more than 0.05 m (m the module). Shafts
 
 | Joint | Friction torque or force |
 |---|---|
-| plain pin | d/2 * ( mu / sqrt(1 + mu^2) * (\|F_end1\| + \|F_end2\|) + mu \|Fz\| ) |
+| plain pin | d/2 * ( mu / sqrt(1 + mu^2) * (\|F_end1\| + \|F_end2\|) + mu \|Fz\| ); on a joint that also slides, a moment and a force (see Rubbing speed) |
 | slider | mu (\|F_end1\| + \|F_end2\|) |
 | rolling bearing | mu Fr d/2 |
 | power screw | \|Fz\| dm/2 * (tan(phi + λ) - tan λ) raising, (tan(phi - λ) + tan λ) lowering |

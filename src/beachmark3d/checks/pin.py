@@ -10,6 +10,7 @@ import numpy as np
 
 from ..results import Mode, NotAssessed, Suggestion
 from .base import (
+    SLIDING,
     WARM_UP,
     Context,
     default,
@@ -139,7 +140,34 @@ def bush_pressure(ctx: Context, item) -> Mode:
     )
 
 
+def _slides(ctx: Context, joint: str) -> bool:
+    return bool(np.abs(ctx.motion.slip[joint]).max() > SLIDING)
+
+
+def _rubbing(ctx: Context, joint: str, d, top, low):
+    """Load on a pin's surface (n, T), its rubbing speed (n, T), and the share of that
+    speed which goes round the pin.
+    """
+    spin = ctx.motion.spin[joint]
+    around = np.abs(spin) * d[:, None] / 2
+    force = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
+    if not _slides(ctx, joint):
+        return force, around, 1.0
+    slip = ctx.motion.slip[joint]
+    if ctx.mech.joints[joint].kind == "pin_slot":
+        # The pin touches one wall of the slot, along x, so its surface there moves with
+        # the slide or against it. Only the force across the slot presses on the wall.
+        wall = np.sign(ctx.motion.reaction[joint][..., 1])
+        speed = np.abs(slip + wall * spin * d[:, None] / 2)
+        return np.abs(top[..., 1]) + np.abs(low[..., 1]), speed, 0.0
+    speed = np.hypot(around, slip)  # round the pin and along it, at right angles
+    return force, speed, around / np.maximum(speed, 1e-30)
+
+
 def pin_thrust(ctx: Context, item) -> NotAssessed | None:
+    joint = ctx.mech.joints[item.joint]
+    if joint.kind == "cylindrical" and joint.lead is None and _slides(ctx, item.joint):
+        return None  # free to slide, so no faces take a thrust
     reaction = ctx.motion.reaction[item.joint][0]
     thrust = np.abs(reaction[:, 2]).max()
     if thrust <= max(0.05 * np.linalg.norm(reaction[:, :2], axis=-1).max(), 0.1):
@@ -315,7 +343,7 @@ def _wear(ctx: Context, item, worn_name: str) -> Mode | None:
     )
     # in the worn part's own axes: a load that is still there wears one spot
     force = _seen_from(ctx, item.joint, side, _equivalent(top, low))
-    speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2  # (n, T)
+    speed = _rubbing(ctx, item.joint, d, top, low)[1]  # (n, T)
     dt = ctx.motion.period / speed.shape[1]
     # Archard with a cosine pressure over half the circle, peak p0 = 4F/(pi d L)
     pressed = np.maximum(force @ np.stack([np.cos(ROUND), np.sin(ROUND)]), 0)  # (n, T, 72)
@@ -424,10 +452,9 @@ def overheating(ctx: Context, item) -> Mode:
     fixed, bush_side, _ = _side(ctx, item)
     pin, bush = _materials(ctx, item, "pin", "bush")
     mu, friction = ctx.friction(item, pin.name, bush.name)
-    normal = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
-    speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2
-    # The solver's friction: the force acts on the friction circle.
-    power = mu / np.sqrt(1 + mu**2) * (normal * speed).mean(axis=1)
+    force, speed, share = _rubbing(ctx, item.joint, d, top, low)
+    # The solver's friction: the force acts on the friction circle, as far as it goes round.
+    power = mu * (force / np.sqrt(1 + (mu[:, None] * share) ** 2) * speed).mean(axis=1)
     # Housing: a cylinder of diameter 3d. Each path is conduction through its wall,
     # ln(3)/(2 pi k L), then convection from the curved face 3 pi d L and from end
     # rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each.
@@ -479,8 +506,7 @@ def pv(ctx: Context, item) -> Mode:
     (bush,) = _materials(ctx, item, "bush")
     d, length, (top, low) = _pin(ctx, item)
     _, bush_side, _ = _side(ctx, item)
-    force = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
-    speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2
+    force, speed, _ = _rubbing(ctx, item.joint, d, top, low)
     value = (force * speed).mean(axis=1) / (d * length)
     notes = []
     rated, peak = bush.props.get("speed_limit"), speed[0].max()
@@ -510,13 +536,26 @@ def pv(ctx: Context, item) -> Mode:
 def _slider(ctx: Context, item):
     width = ctx.dim(item, "width", "the contact width")
     length = ctx.dim(item, "length", "the contact length")
-    return width, length, end_forces(ctx.motion.reaction[item.joint], length)
+    reaction = ctx.motion.reaction[item.joint]
+    if ctx.mech.joints[item.joint].kind == "pin_slot":
+        # A slot runs along x, so the force there is friction and presses on no face.
+        reaction = reaction * [0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    return width, length, end_forces(reaction, length)
 
 
 def _twist(ctx: Context, item) -> list[str]:
     if np.abs(ctx.motion.reaction[item.joint][0, :, 5]).max() < 1e-3:
         return []
     return ["A twisting load about the slide direction is not included."]
+
+
+def _turning(ctx: Context, item) -> list[str]:
+    if np.abs(ctx.motion.spin[item.joint]).max() <= 1e-6:
+        return []
+    return [
+        "The joint also turns. A slider has no diameter, so rubbing from turning is not "
+        "counted; type plain_pin counts it."
+    ]
 
 
 def slider_pressure(ctx: Context, item) -> Mode:
@@ -578,7 +617,8 @@ def slider_wear(ctx: Context, item) -> Mode:
         {"depth per cycle": (depth[0], "um"), "wear limit": (limit[0], "mm")},
         ["The child part is taken as the short runner, which wears fastest."]
         + _wear_notes(item)
-        + _twist(ctx, item),
+        + _twist(ctx, item)
+        + _turning(ctx, item),
         [*_keys(item, "width", "length", "wear_limit"), rate],
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "lowers the pressure"),
     )
@@ -603,6 +643,7 @@ def slider_heat(ctx: Context, item) -> Mode:
     part = _part(ctx, item.joint, "child")
     mode = _temperature(ctx, item, power, lambda h: path(h, length), part, (runner, rail))
     mode.inputs += [*_keys(item, "width", "length"), friction, f"{runner.name}.conductivity"]
+    mode.limits += _turning(ctx, item)
     r = mode.reserve[0]
     if r > 0:
         h = ctx.sampler.records[f"{item.joint}.h"].samples

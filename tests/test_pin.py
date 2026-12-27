@@ -261,3 +261,45 @@ def test_the_plastic_side_wears():
     for name in ("plastic", "steel"):
         both = turning("parent", pin=name, bush=name)
         assert run(pin.pin_wear, both, load) and run(pin.bush_wear, both, load)
+
+
+def sliding_pin(kind, wrench, slip):
+    motion = steady("j", wrench, spin=RPM60, slip=slip)
+    item = iface()
+    ctx = context(motion, interfaces=(item,), library=conducting())
+    ctx.mech.joints["j"].kind = kind
+    return ctx, item
+
+
+@pytest.mark.parametrize(
+    "kind, load, speed",
+    [
+        # w r = 2 pi x 2.5 mm = 0.015708 m/s, sliding 0.1 m/s
+        ("cylindrical", 30, np.hypot(0.015708, 0.1)),  # at right angles
+        ("pin_slot", 30, 0.115708),  # on one wall of the slot they add
+        ("pin_slot", -30, 0.084292),  # on the other they take away
+    ],
+)
+def test_rubbing_of_a_pin_that_slides(kind, load, speed):
+    wrench = [30, 0, 0, 0, 0, 0] if kind == "cylindrical" else [0, load, 0, 0, 0, 0]
+    ctx, item = sliding_pin(kind, wrench, 0.1)
+    # The library's mu is 0.3. On the round ram part of the 30 N is friction round the pin:
+    # N = 30 / sqrt(1 + (0.3 x 0.015708 / speed)^2). In the slot N = 30 N.
+    share = 0.015708 / speed if kind == "cylindrical" else 0.0
+    power = 0.3 * 30 / np.hypot(1, 0.3 * share) * speed
+    assert pin.overheating(ctx, item).figures["friction power"][0] == pytest.approx(power, rel=1e-5)
+    # p0 = 4 x 30 / (pi d L) = 954.93 kPa, and the load is still on the pin's bush
+    depth = pin.bush_wear(ctx, item).figures["depth per cycle"][0]
+    assert depth == pytest.approx(2e-14 * 954.93e3 * speed, rel=1e-5)
+
+
+def test_a_slider_in_a_slot_rubs_along_it():
+    motion = steady("j", [9, 30, 0, 0, 0, 0], slip=0.5)  # 9 N along the slot is friction
+    item = Interface(
+        "j", "slider", {"width": exact(0.01), "length": exact(0.02)},
+        {"runner": "plastic", "rail": "steel"},
+    )  # fmt: skip
+    ctx = context(motion, interfaces=(item,), library=conducting())
+    ctx.mech.joints["j"].kind = "pin_slot"
+    mode = pin.slider_heat(ctx, item)
+    assert mode.figures["friction power"][0] == pytest.approx(0.3 * 30 * 0.5)
