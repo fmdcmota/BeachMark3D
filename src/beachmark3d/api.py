@@ -207,6 +207,7 @@ def analyse_mechanism(
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
     library = Library.load()
+    _refuse_layers(mech, library)
     weighed = _fill_measured(mech, masses or {}, library)
     warnings = partup.fill_mass(mech, folder, library) if folder else []
     _without_mass(mech, loadcase)
@@ -317,6 +318,17 @@ def _without_mass(mech: Mechanism, loadcase: dict | Path) -> None:
     if problems:
         error = loadcases.LoadCaseError("the load case", problems)
         raise InputError(str(error), error.errors)
+
+
+def _refuse_layers(mech: Mechanism, library) -> None:
+    for member in mech.members.values():
+        name = mech.bodies[member.body].material
+        material = library.get(name) if name else None
+        if "layer_factor" in member.dims and material and not material.printed:
+            raise InputError(
+                f"[part.{member.body}].layer_factor: {material.name} is not printed, so it has "
+                "no layers. Take it out, or give the printed material of the part"
+            )
 
 
 def _fill_measured(mech: Mechanism, masses: dict, library) -> list[str]:

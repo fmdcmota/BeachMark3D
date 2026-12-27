@@ -59,28 +59,39 @@ def fill_mass(mech: Mechanism, design_dir, library, exe: str | None = None) -> l
     """Give a mass, centre and inertia to bodies with no stated mass. Returns warnings."""
     still = mech.fixed_to(GROUND)  # their weight moves nothing
     wanted = [b for b in mech.bodies.values() if b.mass is None and b.name not in still]
-    if not wanted:
-        return []
+    warnings, dense = [], []
+    for body in wanted:
+        density = body.params.get("density")
+        material = library.get(body.material) if body.material else None
+        if density is None and material:
+            density = material.props.get("density")
+        if density is None:
+            why = f"{body.name} has no material"
+            if body.material:
+                why = f"the density of {body.material!r} is not known"
+            warnings.append(
+                f"No mass for {body.name}: {why}, so its weight and inertia are left out. "
+                f"Give mass under [part.{body.name}]."
+            )
+        else:
+            dense.append((body, density))
+    if not dense:
+        return warnings
+    wanted = [body for body, _ in dense]
     exe = exe or shutil.which("partup")
     if exe is None:
         names = ", ".join(b.name for b in wanted)
         return [
+            *warnings,
             f"PartUp is not installed, so the masses of {names} are missing: their weight "
-            "and inertia are left out."
+            "and inertia are left out.",
         ]
-    warnings, measured = [], {}
-    for body in wanted:
+    measured = {}
+    for body, density in dense:
         lost = f"the weight and inertia of {body.name} are left out"
         path = _part_file(body, Path(design_dir))
         if path is None:
             warnings.append(f"No part file found for {body.name}: {lost}.")
-            continue
-        density = body.params.get("density")
-        if density is None:
-            material = library.get(body.material) if body.material else None
-            density = material.props.get("density") if material else None
-        if density is None:
-            warnings.append(f"No density for {body.name}: {lost}.")
             continue
         try:
             if path not in measured:

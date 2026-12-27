@@ -55,3 +55,16 @@ def test_without_partup(tmp_path, monkeypatch):
     (warning,) = fill_mass(mech, tmp_path, Library())
     assert "not installed" in warning and "inertia are left out" in warning
     assert mech.bodies["a"].mass is None
+
+
+def test_a_material_without_a_density_is_named_not_partup(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    mech = Mechanism("m", bodies={"crank": Body("crank", "Delrin 500P")})
+
+    class NoDensity:
+        def get(self, name):
+            return None
+
+    (warning,) = fill_mass(mech, tmp_path, NoDensity())
+    assert "density of 'Delrin 500P' is not known" in warning and "PartUp" not in warning
+    assert "Give mass under [part.crank]" in warning

@@ -182,6 +182,7 @@ _USE = {
 _STORED_AS = {"element": "type"}
 _SURFACE = (_N, "+", "fatigue strength factor for the surface finish")
 _FINISH = ("ground", "machined", "hot_rolled")
+_PLUS_MINUS = re.compile(r"\+/-|\+-|±")
 _LAYER_FACTOR = (_N, "+", "strength across the printed layers over strength along them")
 
 MEMBERS = {
@@ -346,7 +347,7 @@ class _Reader:
                 return None
             low, high = raw.get("low"), raw.get("high")
             raw = raw["value"]
-        parts = re.split(r"\+/-|±", raw) if isinstance(raw, str) else [raw]
+        parts = _PLUS_MINUS.split(raw) if isinstance(raw, str) else [raw]
         plus_minus = None
         if len(parts) == 2:
             raw, plus_minus = parts[0].strip(), parts[1].strip()
@@ -410,7 +411,7 @@ class _Reader:
     def spread(raw) -> bool:
         if isinstance(raw, dict):
             return "low" in raw or "high" in raw or _Reader.spread(raw.get("value"))
-        return isinstance(raw, str) and ("±" in raw or "+/-" in raw)
+        return isinstance(raw, str) and bool(_PLUS_MINUS.search(raw))
 
     def load_value(self, raw, where: str, dims, percent: int) -> Value | None:
         """A load or motor limit. Without a spread, one is assumed and said so."""
@@ -937,8 +938,27 @@ def read(path) -> dict:
         return tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
     except OSError as exc:
         raise LoadCaseError(path, [f"cannot read the file: {exc.strerror}"]) from exc
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+    except tomllib.TOMLDecodeError as exc:
+        raise LoadCaseError(path, [_toml_mistake(path, exc)]) from exc
+    except UnicodeDecodeError as exc:
         raise LoadCaseError(path, [f"not valid TOML: {exc}"]) from exc
+
+
+def _toml_mistake(path, exc: tomllib.TOMLDecodeError) -> str:
+    """The two likeliest mistakes in plain words, otherwise what the parser says."""
+    found = re.search(r"at line (\d+)", str(exc))
+    if found:
+        number = int(found[1])
+        line = Path(path).read_text(encoding="utf-8-sig").splitlines()[number - 1]
+        if re.search("^[^#]*[\u201c\u201d\u2018\u2019]", line):
+            return f'line {number}: use straight quotes ("), not curly ones'
+        bare = re.match(r"\s*([\w.-]+)\s*=\s*([-+]?\.?\d[\d.eE+-]*\s*[A-Za-z%°µ][^#]*)", line)
+        if bare:
+            return (
+                f"line {number}: a value with a unit needs quotes, such as "
+                f'{bare[1]} = "{bare[2].strip()}"'
+            )
+    return f"not valid TOML: {exc}"
 
 
 def _without_none(x):

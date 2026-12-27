@@ -6,6 +6,7 @@ expects a length (then it is millimetres) or an angle (then it is degrees).
 
 from __future__ import annotations
 
+import difflib
 import math
 
 import numpy as np
@@ -164,7 +165,13 @@ def make_frame(origin: np.ndarray, z: np.ndarray, x: np.ndarray | None = None) -
 
 def place(args: list, options: dict) -> Frame:
     """`place(origin:, z:, x:)` from evaluated arguments."""
-    if args or set(options) - {"origin", "z", "x"}:
+    names = ("origin", "z", "x")
+    unknown = [k for k in options if k not in names]
+    for key in unknown:
+        close = difflib.get_close_matches(key, names, n=1, cutoff=0.4)
+        if close and not args:
+            raise ValueError(f"place(...) has no '{key}'. Did you mean '{close[0]}'?")
+    if args or unknown:
         raise ValueError("this form of place(...) needs solid geometry")
     origin = vector(options["origin"]) if "origin" in options else np.zeros(3)
     z = vector(options["z"], NONE) if "z" in options else np.array([0.0, 0.0, 1.0])

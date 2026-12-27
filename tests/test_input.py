@@ -1,11 +1,13 @@
 """What is typed is used or refused, and what is assumed is said."""
 
+import re
 from pathlib import Path
 
 import pytest
 
 from beachmark3d import report
 from beachmark3d.api import InputError, analyse
+from beachmark3d.partdown.expressions import place
 
 HEADER = "partdown 3\n"
 PLACE = " frame {} = place(origin: [{}], z: [0, 0, 1], x: [1, 0, 0])\n"
@@ -160,3 +162,40 @@ def test_the_first_failure_has_one_time(tmp_path):
     life = found["ranking"][0]["life"]
     assert life["median"] == found["first_after"]["median"] < life["overall"]
     assert "Time to failure: the median" in report.to_text(found).replace("\n", " ")
+
+
+@pytest.mark.parametrize(
+    "line, said",
+    [
+        ("force = 30 N", 'line 2: a value with a unit needs quotes, such as force = "30 N"'),
+        ("speed = 2.5e1 rpm  # fast", 'such as speed = "2.5e1 rpm"'),
+        ("force = \u201c30 N\u201d", "line 2: use straight quotes"),
+        ("force = = 1", "not valid TOML"),
+    ],
+)
+def test_a_likely_slip_in_the_file_is_said_in_plain_words(tmp_path, line, said):
+    path = tmp_path / "loadcase.toml"
+    path.write_text(f"[drive]\n{line}\n", encoding="utf-8")
+    with pytest.raises(InputError, match=re.escape(said)):
+        run(tmp_path, machine(tmp_path, ""), path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("sign", ["+-", "+/-", "\u00b1"])
+def test_a_spread_on_the_speed_is_named_as_one(tmp_path, sign):
+    loadcase = SWEEP.replace("sweep", "speed = '60 rpm " + sign + " 10%'\n# sweep")
+    loadcase = loadcase.replace("stroke_time", "# stroke_time")
+    with pytest.raises(InputError, match="speed takes one value without a spread"):
+        run(tmp_path, machine(tmp_path, ""), loadcase)
+
+
+@pytest.mark.parametrize("key, meant", [("orgin", "origin"), ("xdir", "x")])
+def test_a_misspelt_word_in_place_is_named(key, meant):
+    with pytest.raises(ValueError, match=rf"has no '{key}'. Did you mean '{meant}'"):
+        place([], {key: [0.0, 0.0, 0.0]})
+
+
+def test_layer_factor_on_a_part_that_is_not_printed_is_refused(tmp_path):
+    design = pulled_bar(tmp_path)
+    link = 'd = "10 mm"\nmaterial = "mild steel"\nlayer_factor = 0.5\n'
+    with pytest.raises(InputError, match="steel is not printed, so it has no layers"):
+        run(tmp_path, design, PULL + link)
