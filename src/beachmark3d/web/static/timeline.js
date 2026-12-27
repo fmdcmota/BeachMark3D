@@ -235,10 +235,13 @@ export function mount(root, app) {
   let sweeping = 0;
 
   const report = () => settle(app.state.result?.report ?? null);
-  // A preview of a changed drive is newer than the motion of the last test.
-  const motion = () =>
-    (app.state.stale && app.state.design?.motion) ||
-    (app.state.result?.motion ?? app.state.design?.motion ?? null);
+  // The time, the axis and the chart are of one motion. A test's loads belong to its own, also
+  // when a newer preview exists; the chart is then marked out of date.
+  const motion = () => {
+    const { result, design, stale } = app.state;
+    if (result?.loads) return result.motion;
+    return (stale && design?.motion) || (result?.motion ?? design?.motion ?? null);
+  };
   const isLife = () => app.clock.mode === "life" && !!report();
   const hours = () => Math.max(app.clock.life || 0, FIRST);
   const position = () =>
@@ -313,7 +316,7 @@ export function mount(root, app) {
           `<span class="tm-note quiet small clip">at a stand-in speed until you say how it is driven</span>`;
       }
     }
-    return [lineStrip({ ...series, head, period: (loads ? result.motion : m).period }), series.values];
+    return [lineStrip({ ...series, head, period: m.period }), series.values];
   }
 
   function draw() {
@@ -467,6 +470,7 @@ export function mount(root, app) {
 
   document.addEventListener("keydown", (e) => {
     if (e.code !== "Space" || e.repeat || e.defaultPrevented || play.disabled) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     // The switch between the two views is no field: space plays there as well.
     const busy = "input:not([name=tm-view]), textarea, select, button, summary, a, [contenteditable]";
     if (e.target.closest?.(busy)) return;
