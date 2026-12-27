@@ -592,6 +592,7 @@ class _Reader:
             if body and size:
                 load = Load(name, body, size, point, kind, direction, vector, schedule, where)
                 load.pull_of = pull_of or ""
+                load.at = at if isinstance(at, str) else ""
                 out.append(load)
         return out
 

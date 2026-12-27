@@ -306,6 +306,76 @@ def _drive(ctx: Context) -> dict | None:
     }
 
 
+def _vector(v) -> str:
+    return f"[{', '.join(f'{x:.3g}' for x in np.asarray(v) + 0.0)}]"
+
+
+def _tested_load(load) -> dict:
+    """One load as it was applied: how much, where, which way and when."""
+    size, unit = _display(load.size.nominal, load.size.unit)
+    body = names.plain(load.body)
+    if load.kind == "moment":  # the same wherever it acts on the part
+        where = f"on {body}"
+    elif load.at:
+        where = f"on {body} at {names.plain(load.at)}"
+    elif np.any(load.point):
+        where = f"on {body} at {_vector(load.point * 1000)} mm from its origin"
+    else:
+        where = f"on {body} at its origin"
+    about = "about" if load.kind == "moment" else "along"
+    way = "against its motion"
+    if load.direction == "with_world":
+        way = f"{about} {_vector(load.vector)} in world axes"
+    elif load.direction == "with_body":
+        way = f"{about} {_vector(load.vector)} of {body}, turning with it"
+    when = "all cycle"
+    if load.schedule:
+        steps = ", ".join(f"{scale:g} at {100 * at:g}%" for at, scale in load.schedule)
+        when = f"times {steps} of the cycle"
+    said = f"{names.plain(load.name)}: {_quantity(size, unit)} {where}, {way}, {when}"
+    if load.pull_of:
+        said += f", as the pull that drives {names.plain(load.pull_of)}"
+    return {
+        "name": load.name,
+        "body": load.body,
+        "at": load.at or None,
+        "point_mm": [_num(x * 1000) for x in load.point],
+        "kind": load.kind,
+        "size": size,
+        "unit": unit,
+        "direction": load.direction,
+        "vector": None if load.vector is None else [_num(x) for x in load.vector],
+        "schedule": load.schedule and [list(pair) for pair in load.schedule],
+        "pull_of": load.pull_of or None,
+        "said": said,
+    }
+
+
+def _tested_drive(mech) -> dict | None:
+    drive = mech.drive
+    if drive is None:
+        return None
+    joint = mech.joints.get(drive.joint)
+    linear = joint is not None and joint.kind == "prismatic"
+    name = names.plain(drive.joint)
+    out = {"joint": drive.joint, "mode": drive.mode}
+    if drive.mode == "continuous":
+        unit = "mm/s" if linear else "rpm"
+        out["speed"], out["speed_unit"] = _display(drive.speed, unit)
+        verb = "moves" if linear else "turns"
+        out["said"] = f"{name} {verb} all the time at {_quantity(out['speed'], unit)}"
+        return out
+    unit = "mm" if linear else "deg"
+    start, stop = (_display(x, unit)[0] for x in (drive.start, drive.stop))
+    out |= {"start": start, "stop": stop, "unit": unit, "stroke_time": _num(drive.stroke_time)}
+    out["said"] = (
+        f"{name} {'slides' if linear else 'sweeps'} from {_quantity(start, unit)} to "
+        f"{_quantity(stop, unit)} and back, {_fmt(drive.stroke_time)} s each way, starting and "
+        "stopping smoothly"
+    )
+    return out
+
+
 def _mode(m: Mode) -> dict:
     figures = {}
     for name, (x, unit) in m.figures.items():
@@ -347,6 +417,10 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
         "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
+        "test": {
+            "drive": _tested_drive(ctx.mech),
+            "loads": [_tested_load(load) for load in ctx.mech.loads],
+        },
         "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
         "units": {
             "share": "fraction of samples, 0 to 1",
@@ -586,6 +660,14 @@ def to_text(d: dict) -> str:
     out = [*_wrap(f"{d['design']}: {d['verdict']}", "", "")]
     out += [f"Confidence: {d['confidence']}", d["disclaimer"], ""]
 
+    out.append("WHAT WAS TESTED")
+    drive, loads = d["test"]["drive"], d["test"]["loads"]
+    for said in [*([drive["said"]] if drive else []), *(x["said"] for x in loads)]:
+        out += _wrap(names.cap(said))
+    if not loads:
+        out.append("  No external load.")
+    out.append("")
+
     out += [f"RANKING (wanted life {life})"]
     out += _wrap(d["legend"], "", "")
     out += _text_rows(d["ranking"][:SHOWN]) if d["ranking"] else ["  Nothing could be ranked."]
@@ -784,19 +866,16 @@ def _title_block(d: dict) -> str:
         return f'<th scope="row">{label}</th><td{wide}>{value}</td>'
 
     rows = [pair("Design", f"<h1>{_e(d['design'])}</h1>", 3)]
-    drive = d["loads"]["drive"]
+    drive, tested = d["loads"]["drive"], d["test"]
     if drive:
         unit = drive["unit"]
-        text = f"{names.cap(_words(drive['joint']))}: peak {_quantity(drive['peak'], unit)}"
+        said = tested["drive"]["said"] if tested["drive"] else names.plain(drive["joint"])
+        text = f"{names.cap(said)}. Peak {_quantity(drive['peak'], unit)}"
         if drive["available"] is not None:
             text += f", {_quantity(drive['available'], unit)} available"
         rows.append(pair("Driven at", _e(text), 3))
-    loads = [
-        f"{_words(i['key'].removeprefix('load.'))} {_quantity(i['value'], i['unit'])}"
-        for i in sorted(d["inputs"], key=lambda i: i["key"])
-        if i["key"].startswith("load.")
-    ]
-    rows.append(pair("Loads", _e(names.cap("; ".join(loads)) or "None given"), 3))
+    loads = "<br>".join(_e(names.cap(x["said"])) for x in tested["loads"])
+    rows.append(pair("Loads", loads or "None given", 3))
     wanted = pair("Wanted life", _e(_quantity(d["life_wanted"]["value"], d["life_wanted"]["unit"])))
     tool = pair("Made with", _e(f"{d['tool']} {d['version']}"))
     count = f"{d['samples']:,}" if d["samples"] else "none, typical values only"

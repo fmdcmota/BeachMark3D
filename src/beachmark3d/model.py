@@ -211,6 +211,7 @@ class Load:
     schedule: list[tuple[float, float]] | None = None
     source: str = ""
     pull_of: str = ""  # the tied joint whose belt or rack force this load is
+    at: str = ""  # the name of the frame at `point`, where it was given by name
 
 
 @dataclass

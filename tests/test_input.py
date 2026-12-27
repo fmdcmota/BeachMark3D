@@ -133,3 +133,17 @@ def test_a_typed_mass_keeps_the_measured_centre(tmp_path):
     # 2 kg x (20 pi rad/s)^2 x 20 mm, give or take its 19.6 N of weight.
     assert hub["radial"] == pytest.approx(158, abs=21)
     assert any("as if the mass given" in note for note in found["loads"]["notes"])
+
+
+def test_the_report_says_what_was_tested(tmp_path):
+    design = pulled_bar(tmp_path)
+    found = run(tmp_path, design, PULL + 'd = "10 mm"\n')
+    drive = "top turns all the time at 1 rpm"
+    load = "pull: 800 N on hook at a, along [0, 0, 1] in world axes, all cycle"
+    assert (found["test"]["drive"]["said"], found["test"]["loads"][0]["said"]) == (drive, load)
+    assert load[1:] in report.to_text(found) and load[1:] in report.to_html(found)
+    (tmp_path / "swing").mkdir()
+    found = run(tmp_path / "swing", machine(tmp_path / "swing", ""), SWEEP)
+    assert found["test"]["drive"]["said"] == (
+        "hub sweeps from 0° to 90° and back, 10 s each way, starting and stopping smoothly"
+    )
