@@ -1,0 +1,137 @@
+# A small air pump at about half a bar: each piston is pushed back while it moves outwards.
+
+[drive]
+joint = "crank_shaft"
+speed = "60 rpm"
+motor_torque = "1.5 N*m"  # a 12 V metal gear motor
+
+[duty]
+life = "100 h"
+
+[[load]]
+name = "air on piston 1"
+body = "piston1"
+at = "head"
+force = "25 N"
+direction = [0, 0, -1]
+schedule = [[0, 0], [0.5, 0], [0.8056, 1], [0.999, 1], [1, 0]]
+
+[[load]]
+name = "air on piston 2"
+body = "piston2"
+at = "head"
+force = "25 N"
+direction = [0.866025, 0, 0.5]
+schedule = [[0, 0.545], [0.1389, 1], [0.3323, 1], [0.3333, 0], [0.8333, 0], [1, 0.545]]
+
+[[load]]
+name = "air on piston 3"
+body = "piston3"
+at = "head"
+force = "25 N"
+direction = [-0.866025, 0, 0.5]
+schedule = [[0, 0], [0.1667, 0], [0.4722, 1], [0.6657, 1], [0.6667, 0], [1, 0]]
+
+[joint.crank_shaft]
+type = "plain_pin"
+d = "=crank.shaft_d"
+length = "9 mm"
+gap = "2 mm"
+support = "single"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.big_end1]
+type = "plain_pin"
+d = "=crank.pin"
+length = "3.6 mm"
+gap = "2.6 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.wrist1]
+type = "plain_pin"
+d = "=piston1.wrist"
+length = "3.6 mm"
+side = "2 mm"
+gap = "1.2 mm"
+support = "double"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.bore1]
+type = "slider"
+width = "24 mm"
+length = "20 mm"
+runner = "PLA"
+rail = "PLA"
+wear_limit = "0.4 mm"
+
+[joint.big_end2]
+type = "plain_pin"
+d = "=crank.pin"
+length = "3.6 mm"
+gap = "6.6 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.wrist2]
+type = "plain_pin"
+d = "=piston1.wrist"
+length = "3.6 mm"
+side = "2 mm"
+gap = "5.2 mm"
+support = "double"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.bore2]
+type = "slider"
+width = "24 mm"
+length = "20 mm"
+runner = "PLA"
+rail = "PLA"
+wear_limit = "0.4 mm"
+
+[joint.big_end3]
+type = "plain_pin"
+d = "=crank.pin"
+length = "3.6 mm"
+gap = "10.6 mm"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.wrist3]
+type = "plain_pin"
+d = "=piston1.wrist"
+length = "3.6 mm"
+side = "2 mm"
+gap = "1.2 mm"
+support = "double"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.bore3]
+type = "slider"
+width = "24 mm"
+length = "20 mm"
+runner = "PLA"
+rail = "PLA"
+wear_limit = "0.4 mm"

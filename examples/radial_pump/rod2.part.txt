@@ -1,0 +1,15 @@
+// Connecting rod 2: it shares the crank pin with the other two, each in its own layer.
+partdown 3
+part "Rod 2" {
+  material "PLA"
+  made by print
+  color "#93a4b5"
+  mass 5 g
+  com [24 mm, 0 mm, 0]
+  param big = 8.2 mm "Crank pin bore"
+  param small = 5.2 mm "Wrist pin bore"
+  sketch body_s on xz(-1.8 mm) { outline = slot(from: [0, 0], to: [52 mm, 0], width: 7 mm) + circle(d: 15 mm) + circle(d: 12 mm, center: [52 mm, 0]) - circle(d: big) - circle(d: small, center: [52 mm, 0]) - slot(from: [12 mm, 0], to: [40 mm, 0], width: 2.6 mm) }
+  body = extrude(body_s, 3.6 mm)
+  frame big_end = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame small_end = place(origin: [52 mm, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

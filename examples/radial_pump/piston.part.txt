@@ -1,0 +1,21 @@
+// Piston: a crown, two cheeks and the wrist pin that the rod swings on.
+partdown 3
+part "Piston" {
+  material "PLA"
+  made by print
+  color "#e9e3d5"
+  mass 14 g
+  com [6 mm, 0, 0]
+  param wrist = 5 mm "Wrist pin diameter"
+  sketch crown_s on xz(-9 mm) { outline = rect(10 mm, 24 mm, center: [14 mm, 0], corner: 2 mm) - rect(2.2 mm, 3 mm, center: [15 mm, 12 mm]) - rect(2.2 mm, 3 mm, center: [15 mm, -12 mm]) }
+  crown = extrude(crown_s, 18 mm)
+  sketch front_cheek_s on xz(7 mm) { outline = slot(from: [0, 0], to: [4 mm, 0], width: 16 mm) + rect(9 mm, 24 mm, center: [5.5 mm, 0], corner: 2 mm) }
+  front_cheek = extrude(front_cheek_s, 2 mm)
+  sketch back_cheek_s on xz(-9 mm) { outline = slot(from: [0, 0], to: [4 mm, 0], width: 16 mm) + rect(9 mm, 24 mm, center: [5.5 mm, 0], corner: 2 mm) }
+  back_cheek = extrude(back_cheek_s, 2 mm)
+  sketch pin_s on xz(-9 mm) { outline = circle(d: wrist) }
+  pin = extrude(pin_s, 18 mm)
+  frame wrist = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame slide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame head = place(origin: [19 mm, 0, 0])
+}

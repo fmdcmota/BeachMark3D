@@ -1,0 +1,24 @@
+// Frame: the back plate with the crank bearing and three seats for the cylinders.
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  color "#5d6875"
+  mass 70 g
+  com [0, 16 mm, 0]
+  param bore = 8.3 mm "Crank bearing bore"
+  sketch plate_s on xz(-19 mm) {
+    body = circle(d: 76 mm) + slot(from: [0, 0], to: [0 mm, 76 mm], width: 40 mm) + slot(from: [0, 0], to: [-65.818 mm, -38 mm], width: 40 mm) + slot(from: [0, 0], to: [65.818 mm, -38 mm], width: 40 mm) + slot(from: [0 mm, 76 mm], to: [0 mm, 88 mm], width: 14 mm) + slot(from: [-65.818 mm, -38 mm], to: [-76.21 mm, -44 mm], width: 14 mm) + slot(from: [65.818 mm, -38 mm], to: [76.21 mm, -44 mm], width: 14 mm)
+    outline = body - circle(d: bore) - slot(from: [-27.713 mm, 16 mm], to: [-28.579 mm, 16.5 mm], width: 9 mm) + slot(from: [0 mm, -32 mm], to: [0 mm, -33 mm], width: 9 mm) + slot(from: [27.713 mm, 16 mm], to: [28.579 mm, 16.5 mm], width: 9 mm) + slot(from: [0 mm, 47 mm], to: [0 mm, 68 mm], width: 14 mm) + slot(from: [-40.703 mm, -23.5 mm], to: [-58.89 mm, -34 mm], width: 14 mm) + slot(from: [40.703 mm, -23.5 mm], to: [58.89 mm, -34 mm], width: 14 mm) - circle(d: 4.3 mm, center: [0 mm, 88 mm]) + circle(d: 4.3 mm, center: [-76.21 mm, -44 mm]) + circle(d: 4.3 mm, center: [76.21 mm, -44 mm])
+  }
+  plate = extrude(plate_s, 5 mm)
+  sketch boss_s on xz(-23 mm) { outline = circle(d: 18 mm) - circle(d: bore) }
+  boss = extrude(boss_s, 4 mm)
+  frame axis = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame seat1 = place(origin: [0, 0, 0], z: [0, -1, 0], x: [0, 0, 1])
+  frame bore1 = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, 1, 0])
+  frame seat2 = place(origin: [0, 0, 0], z: [0, -1, 0], x: [-0.866025, 0, -0.5])
+  frame bore2 = place(origin: [0, 0, 0], z: [-0.866025, 0, -0.5], x: [0, 1, 0])
+  frame seat3 = place(origin: [0, 0, 0], z: [0, -1, 0], x: [0.866025, 0, -0.5])
+  frame bore3 = place(origin: [0, 0, 0], z: [0.866025, 0, -0.5], x: [0, 1, 0])
+}

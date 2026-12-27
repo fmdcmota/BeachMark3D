@@ -1,0 +1,32 @@
+// Three-cylinder radial air pump: one crank pin drives three pistons in turn.
+partdown 3
+assembly "Radial pump" {
+  use frame = part("frame.part")
+  use crank = part("crank.part")
+  use cylinder1 = part("cylinder.part")
+  use rod1 = part("rod1.part")
+  use piston1 = part("piston.part")
+  use cylinder2 = part("cylinder.part")
+  use rod2 = part("rod2.part")
+  use piston2 = part("piston.part")
+  use cylinder3 = part("cylinder.part")
+  use rod3 = part("rod3.part")
+  use piston3 = part("piston.part")
+
+  joint crank_shaft = revolute(frame.axis, crank.shaft, same_way: true, at: 0 deg, free: true)
+
+  joint seat1 = fixed(frame.seat1, cylinder1.seat, same_way: true)
+  joint big_end1 = revolute(crank.pin, rod1.big_end, same_way: true, at: 90 deg, free: true)
+  joint wrist1 = revolute(rod1.small_end, piston1.wrist, same_way: true, at: 0 deg, free: true)
+  close bore1 = prismatic(frame.bore1, piston1.slide, same_way: true)
+
+  joint seat2 = fixed(frame.seat2, cylinder2.seat, same_way: true)
+  joint big_end2 = revolute(crank.pin, rod2.big_end, same_way: true, at: -136.516774 deg, free: true)
+  joint wrist2 = revolute(rod2.small_end, piston2.wrist, same_way: true, at: -13.483226 deg, free: true)
+  close bore2 = prismatic(frame.bore2, piston2.slide, same_way: true)
+
+  joint seat3 = fixed(frame.seat3, cylinder3.seat, same_way: true)
+  joint big_end3 = revolute(crank.pin, rod3.big_end, same_way: true, at: -43.483226 deg, free: true)
+  joint wrist3 = revolute(rod3.small_end, piston3.wrist, same_way: true, at: 13.483226 deg, free: true)
+  close bore3 = prismatic(frame.bore3, piston3.slide, same_way: true)
+}
