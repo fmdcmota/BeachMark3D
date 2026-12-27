@@ -282,19 +282,23 @@ export function createApp() {
     async exportToml() {
       try {
         const { text } = await call("toml", { loadcase: app.state.loadcase });
-        save("loadcase.toml", text, "application/toml");
+        await save("loadcase.toml", text, "application/toml");
       } catch (error) {
         fail(error);
       }
     },
     /** The report of the test on the screen, as it was written when the test ran. */
-    exportHtml() {
+    async exportHtml() {
       const { result, stale } = app.state;
       if (!result) return;
       if (stale) {
         return fail(new Error("The results are out of date. Run the test again, then save the report."));
       }
-      save(`${result.report.design}.html`, result.html, "text/html");
+      try {
+        await save(`${result.report.design}.html`, result.html, "text/html");
+      } catch (error) {
+        fail(error);
+      }
     },
 
     measure(body) {
@@ -668,9 +672,22 @@ function sum(bytes) {
 
 const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path) }));
 
-function save(name, text, type) {
+async function save(name, text, type) {
+  const blob = new Blob([text], { type });
+  if (window.showSaveFilePicker) {
+    try {
+      const file = await window.showSaveFilePicker({ suggestedName: name });
+      const out = await file.createWritable();
+      await out.write(blob);
+      return await out.close();
+    } catch (error) {
+      if (error.name === "AbortError") return; // the box was closed
+      // The box is refused once the click is long past, and the link below still saves.
+      if (error.name !== "SecurityError") throw error;
+    }
+  }
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.href = URL.createObjectURL(blob);
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
