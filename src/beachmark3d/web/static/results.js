@@ -10,23 +10,8 @@ import { riskLevel, stateClass } from "./theme.js";
 const SHOWN = 8;
 
 /** A failure as it is called everywhere: "Crank pin overheats", "Rod cracks from fatigue". */
-export function modeName(row) {
-  if (row.mode === "drive.stall") return cap(row.title);
-  const place = nice(row.where).split(" ");
-  const what = row.title.replace(/^bearing surface /, "").split(" ");
-  // The words that end the place and also begin the failure are said once.
-  let same = Math.min(place.length, what.length);
-  const end = (n) => place.slice(-n).join(" ").toLowerCase();
-  while (same && end(same) !== what.slice(0, same).join(" ").toLowerCase()) same -= 1;
-  return cap([...place, ...what.slice(same)].join(" "));
-}
+export const modeName = (row) => row.name;
 
-const CONFIDENCE = {
-  clear: "The samples largely agree on this answer.",
-  leaning: "One answer is ahead, but a fair share of samples disagree.",
-  "too close to call": "The samples are split. Treat this as open.",
-  "nominal values only": "One calculation with typical values, so no spread is known.",
-};
 
 /** The running time of one failure, for its row in the table. */
 export function timeText(life, wantedHours) {
@@ -64,7 +49,7 @@ function margin(row) {
 function missingLine(count) {
   if (!count) return "";
   if (count === 1) return "1 thing could not be assessed. It could fail earlier.";
-  return `${count} things could not be assessed. One of them could fail earlier.`;
+  return `${count} things could not be assessed. ${count === 2 ? "Either" : "Any of them"} could fail earlier.`;
 }
 
 const lower = (text) => (/^.[A-Z0-9]/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
@@ -87,7 +72,7 @@ export function headline(report) {
   const [top, second] = report.ranking;
   const out = {
     confidence: report.confidence,
-    meaning: CONFIDENCE[report.confidence] ?? "",
+    meaning: "",
     missing: missingLine(report.not_assessed.length),
     disclaimer: report.disclaimer,
     hot: "",
@@ -98,6 +83,10 @@ export function headline(report) {
   const wanted = report.life_wanted.value;
   const survive = report.survive_share;
   const nominal = report.confidence === "nominal values only";
+  if (nominal) out.meaning = "One calculation with typical values, so no spread is known.";
+  if (report.confidence === "leaning" && survive <= 0.5 && second && !report.close) {
+    out.meaning = `Next most often: ${lower(modeName(second))}.`;
+  }
   const life = duration(wanted);
   out.share = nominal
     ? `With typical values, ${survive > 0.5 ? "nothing" : "something"} fails within ${life}.`
@@ -113,15 +102,16 @@ export function headline(report) {
       detail: `Nearest its limit: ${modeName(top)}, which ${margin(top)}.`,
     };
   }
-  const close = second !== undefined && top.lead_share < 0.45;
-  const hot = close ? either(top, second) : brief(top);
+  const close = second !== undefined && report.close;
+  const first = close ? either(top, second) : brief(top);
+  const hot = open ? lower(first) : first;
   const time = close ? "" : firstTime(report.first_after, nominal);
   const then = time ? `, ${time}` : "";
   let title = `${hot} first${then}`;
   if (open) {
     title = failing
-      ? `It could go either way. Likeliest first, if anything fails: ${hot}${then}`
-      : `It could go either way. Nearest its limit: ${hot}`;
+      ? `No clear answer. Most often first: ${hot}${then}`
+      : `No clear answer. Nearest its limit: ${hot}`;
   }
   return { ...out, tone: open ? "warn" : "bad", title, hot };
 }
@@ -176,27 +166,11 @@ export function fieldPath(key, loadcase = {}, design = {}) {
   return table ? joinPath([table, where, name]) : null;
 }
 
-const WORDS = {
-  "duty.ambient": "Room temperature",
-  "duty.life": "Running time wanted",
-  "drive.effort": "Motor torque or force",
-  "drive.motor_torque": "Motor torque",
-  "drive.motor_force": "Motor force",
-};
-const SHORT = { d: "diameter", h: "cooling coefficient", max_temp: "highest temperature" };
+/** An input or a size by the name that the setup gives it: "PLA on PLA, wear rate". */
+export const inputName = (report, key) => report.names?.[key] ?? cap(nice(key).replaceAll(".", ", "));
 
-/** An input or a size as a person would say it: "PLA on PLA, wear rate". */
-export function inputName(key) {
-  if (WORDS[key]) return WORDS[key];
-  if (key.startsWith("load.")) return cap(nice(key.slice(5)));
-  const dot = key.lastIndexOf(".");
-  if (dot < 0) return cap(nice(key));
-  const name = key.slice(dot + 1);
-  return `${cap(nice(key.slice(0, dot)))}, ${SHORT[name] ?? nice(name)}`;
-}
-
-function changeText(c) {
-  const what = inputName(c.parameter).replace(",", "");
+function changeText(report, c) {
+  const what = inputName(report, c.parameter).replace(",", "");
   if (c.to === null) return `${cap(c.change)} ${lower(what)}`;
   const from = c.from === null ? "" : ` ${quantity(c.from)}`;
   return `${what}${from} to ${quantity(c.to, c.unit)}`;
@@ -264,9 +238,9 @@ function valueHtml(input) {
   return `${esc(quantity(input.value, input.unit))}${range}${guess}`;
 }
 
-function nameHtml(app, key) {
+function nameHtml(app, report, key) {
   const path = fieldPath(key, app.state.loadcase, app.state.design);
-  return path ? link("ask", path, inputName(key)) : esc(inputName(key));
+  return path ? link("ask", path, inputName(report, key)) : esc(inputName(report, key));
 }
 
 function pairs(rows) {
@@ -310,21 +284,17 @@ function detailHtml(app, report, row, was) {
     (used.length
       ? `<h4>Inputs</h4>` +
         (most.length
-          ? `<p>Depends most on: ${most.map((i) => esc(inputName(i.key))).join("; ")}.</p>`
+          ? `<p>Depends most on: ${most.map((i) => esc(inputName(report, i.key))).join("; ")}.</p>`
           : "") +
-        pairs(used.map((i) => [nameHtml(app, i.key), valueHtml(i)]))
+        pairs(used.map((i) => [nameHtml(app, report, i.key), valueHtml(i)]))
       : "")
   );
 }
 
-/** The line under a failure's name: how often it leads, how often it fails, and by when. */
+/** The line under a failure's name: how often it leads and how often it fails, of all samples. */
 export function rowFacts(report, row) {
   const leads = report.survive_share <= 0.5 ? "first in" : "nearest in";
-  const facts = [`${leads} ${percent(row.lead_share)}`, `fails in ${percent(row.fail_share)}`];
-  if (row.fail_share < 0.5) return facts;
-  // Not the time in the headline, which is that of the samples where it comes first.
-  const { median } = row.life;
-  return [...facts, median === 0 ? "half on the first cycle" : `half by ${duration(median)}`];
+  return [`${leads} ${percent(row.lead_share)}`, `fails in ${percent(row.fail_share)}`];
 }
 
 function rowHtml(app, report, row, diff) {
@@ -384,11 +354,11 @@ function tableHtml(app, report, diff, showAll) {
 function meaningsHtml(report, open) {
   const lasts = report.survive_share > 0.5;
   const terms = [
+    ["Sample", "one calculation of the whole mechanism, with every uncertain input picked from its range"],
     lasts
-      ? ["Nearest in", "of the samples with no failure, the share in which this one is nearest to failing"]
-      : ["First in", "of the samples with a failure, the share in which this one comes first"],
+      ? ["Nearest in", "share of samples in which nothing fails and this is nearest to failing"]
+      : ["First in", "share of samples in which this fails first"],
     ["Fails in", "share of samples in which it fails within the wanted life"],
-    ["Half by", "running time by which half of the samples have failed in this way"],
     ["Reserve", "how many times larger the loads could be before it fails within the wanted life. Below 1 it fails"],
     ["Time at the top", "median of only those samples in which that failure comes first"],
     ["Bar", "the line is the 5 to 95% range, the tick is the median and the upright line is 1×"],
@@ -408,7 +378,7 @@ function missingHtml(app, report) {
     if (!path) return esc(cap(need));
     const field = fieldPath(path, app.state.loadcase, app.state.design) ?? path;
     const joint = /^joint\.([\w-]+)$/.exec(path);
-    const text = joint ? `Type and sizes of the ${nice(joint[1])} joint` : inputName(path);
+    const text = joint ? `Type and sizes of the ${nice(joint[1])} joint` : inputName(report, need);
     return link("ask", field, text);
   };
   const items = report.not_assessed.map((n) => {
@@ -434,7 +404,7 @@ function changesHtml(app, report) {
   if (!report.changes.length) return "";
   const names = new Map(report.ranking.map((r) => [r.mode, modeName(r)]));
   const items = report.changes.map((c, i) => {
-    const text = changeText(c);
+    const text = changeText(report, c);
     return (
       `<li data-key="change${i}"><p class="row"><strong class="grow">${esc(text)}</strong>` +
       (c.edits
@@ -461,7 +431,7 @@ function restsHtml(app, report, open) {
     items
       .map(
         (i) =>
-          `<tr><th scope="row">${nameHtml(app, i.key)}</th><td class="num">${valueHtml(i)}</td></tr>` +
+          `<tr><th scope="row">${nameHtml(app, report, i.key)}</th><td class="num">${valueHtml(i)}</td></tr>` +
           `<tr class="about"><td colspan="2" class="quiet small">` +
           (i.has_effect ? `<p>${esc(effect(i, "low"))} ${esc(effect(i, "high"))}</p>` : "") +
           `<p>${esc(cap(i.from.replace(/\bdegC\b/g, "°C")))}${i.note ? `, ${esc(i.note)}` : ""}</p></td></tr>`,

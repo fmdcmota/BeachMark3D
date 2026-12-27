@@ -47,7 +47,7 @@ test("headline of a mechanism that is likely to fail", () => {
   assert.equal(h.hot, "Crank pin overheats");
   assert.match(h.title, /^Crank pin overheats first, typically after about [\d.]+ min$/);
   assert.match(h.share, /^Something fails within 200 h in \d+% of samples\.$/);
-  assert.equal(h.missing, "2 things could not be assessed. One of them could fail earlier.");
+  assert.equal(h.missing, "2 things could not be assessed. Either could fail earlier.");
   assert.equal(h.disclaimer, "Estimate for comparing designs, not a certification.");
 });
 
@@ -64,26 +64,26 @@ test("headline of mechanisms that are likely to last is never a plain pass", () 
 
 const row = (mode, over = {}) => ({
   rank: 1, mode, where: mode.split(".")[0], part: "rod", kind: "wear", title: "wears",
-  lead_share: 0.3, fail_share: 0.5,
+  name: "A wears", lead_share: 0.3, fail_share: 0.5,
   reserve: { low: 0.5, median: 0.8, high: 2, unlimited: {} },
   life: { low: 1, median: 100, high: 300, never: {} },
   ...over,
 });
 const made = (ranking, survive, confidence = "leaning") => ({
-  ranking, survive_share: survive, confidence, not_assessed: [], disclaimer: "d",
+  close: ranking[0]?.lead_share < 0.45, ranking, survive_share: survive, confidence, not_assessed: [], disclaimer: "d",
   life_wanted: { value: 200 },
 });
 
 test("headline says when it is open", () => {
   const two = [
-    row("crank_pin.overheating", { title: "bearing surface overheats" }),
-    row("crank_pin.bush_wear", { title: "bush wears past its limit" }),
+    row("crank_pin.overheating", { name: "Crank pin overheats" }),
+    row("crank_pin.bush_wear", { name: "Crank pin bush wears past its limit" }),
   ];
   // The place that both share is said once.
   assert.equal(headline(made(two, 0.1)).title, "Crank pin overheats or bush wears first");
   // 50% survive: neither side reaches 65%.
-  assert.match(headline(made(two, 0.5)).title, /^It could go either way\. Likeliest first/);
-  assert.match(headline(made(two, 0.6)).title, /^It could go either way\. Nearest its limit/);
+  assert.match(headline(made(two, 0.5)).title, /^No clear answer\. Most often first: crank pin overheats/);
+  assert.match(headline(made(two, 0.6)).title, /^No clear answer\. Nearest its limit: crank pin/);
   assert.equal(headline(made([], 0)).title, "Nothing could be assessed");
   assert.equal(headline(made([two[0]], 1, "nominal values only")).share,
     "With typical values, nothing fails within 200 h.");
@@ -107,18 +107,9 @@ test("a reserve that is not a factor on the load is not called one", () => {
   assert.match(says("a.hub_split"), /has a strength about 1\.6 times the stress from pressing it on\.$/);
 });
 
-test("a failure is named once, without its own words twice", () => {
-  const name = (where, title) => modeName(row(`${where}.x`, { where, title }));
-  assert.equal(name("rod", "rod cracks from fatigue"), "Rod cracks from fatigue");
-  assert.equal(name("crank_pin", "pin bends"), "Crank pin bends");
-  assert.equal(name("crank_pin", "bearing surface overheats"), "Crank pin overheats");
-  assert.equal(name("bush", "bush wears past its limit"), "Bush wears past its limit");
-  assert.equal(modeName(row("drive.stall", { title: "motor stalls" })), "Motor stalls");
-});
-
 test("inputs are named in words and lead to their field in the setup", () => {
-  assert.equal(inputName("PLA on PLA.wear_rate"), "PLA on PLA, wear rate");
-  assert.equal(inputName("duty.ambient"), "Room temperature");
+  const report = { names: { "rod.eye_width": "Rod, width across the pin hole boss" } };
+  assert.equal(inputName(report, "rod.eye_width"), "Rod, width across the pin hole boss");
   const loadcase = { load: [{ name: "lid", moment: "1 N*m" }], gear: { mesh: {} }, drive: { joint: "rail" } };
   const design = { joints: [{ name: "rail", kind: "prismatic" }], bodies: [{ name: "rod" }] };
   const at = (key) => fieldPath(key, loadcase, design);
@@ -281,8 +272,6 @@ test("give texts that name a field", () => {
 test("a row gives the time by which half the samples have failed, and only if half do", () => {
   const report = { survive_share: 0.2 };
   const row = (fail_share, median) => ({ lead_share: 0.6, fail_share, life: { median } });
-  assert.deepEqual(rowFacts(report, row(0.58, 0.105)), ["first in 60%", "fails in 58%", "half by 6.3 min"]);
-  assert.deepEqual(rowFacts(report, row(0.58, 0)).at(-1), "half on the first cycle");
-  assert.equal(rowFacts(report, row(0.34, 500)).length, 2);
+  assert.deepEqual(rowFacts(report, row(0.58, 0.105)), ["first in 60%", "fails in 58%"]);
   assert.equal(rowFacts({ survive_share: 0.9 }, row(0.1, null))[0], "nearest in 60%");
 });
