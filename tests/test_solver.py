@@ -747,3 +747,22 @@ def test_another_joint_past_its_limit_is_said():
     assert "goes to 45" in beyond["guide"] and "but the design allows 50 mm to 80 mm" in beyond["guide"]
     mech.joints["guide"].limit = (0.045, 0.075)
     assert not solve(mech, Sampler(0), Library()).beyond
+
+
+def test_a_loop_drawn_open_is_said_with_what_was_moved_to_close_it():
+    # The second crank of the parallel linkage is drawn at -60 deg for 60 deg. Its tip is
+    # then 2 x 30 x sin 60 = 51.96 mm from the end of the coupler.
+    mech = linkage()
+    mech.joints["rock"].turn = -math.radians(60)
+    low = at(0.1, rot=_turned(-60))
+    mech.bodies["rocker"] = body("rocker", low)
+    mech.joints["rock"].frame_parent = at(0.1)
+    (said,) = [n for n in solve(mech, Sampler(0), Library()).notes if "open" in n]
+    assert said.startswith("pin_b is drawn 52 mm open. To close it moved ")
+    assert "rock from -60 to " in said
+    assert not any("open" in n for n in solve(linkage(), Sampler(0), Library()).notes)
+
+
+def _turned(degrees):
+    a = math.radians(degrees)
+    return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], Z])

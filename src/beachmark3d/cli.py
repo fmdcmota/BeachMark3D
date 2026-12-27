@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .api import InputError, analyse, read_design
+from .kinematics import open_loops
 from .model import GROUND
 
 
@@ -68,6 +69,8 @@ def _show(args) -> int:
             print(f"  part {body.name:19} {body.material or 'no material'}")
     for gap in mech.gaps:
         print(f"  ! {gap.where}: {gap.reason}. {gap.effect}".rstrip())
+    for said in open_loops(mech):
+        print(f"  ! {said}")
     return 0
 
 

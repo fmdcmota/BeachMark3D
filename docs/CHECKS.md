@@ -898,6 +898,8 @@ The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle 
 
 **Dependence on the steps.** The loads are solved a second time, at nominal values, with the steps moved on by about half a step (0.49, so as not to land on a round angle). Where the peak force or moment on a joint, or the peak effort, changes by more than a fifth, it is listed as not assessed for that reason, as above. A schedule is read the same in both.
 
+**Loops drawn open.** Where the two frames of a `close` are more than 0.1 mm or 0.1 deg apart as the design places the parts, `beachmark show` and the run say by how much, and which joints were turned or slid, from what to what, to close it. A linkage can often be put together in two ways, so look that it is the one you mean. `show` has no drive to go by and holds the first joint from the ground; the run holds the driven joint.
+
 **Joint limits.** A `limit` on a joint in the design is compared with the motion, with 0.01 deg or 0.01 mm to spare. A drive that takes its own joint past it stops the run, and so does a drive that turns on and on at a joint with a limit: the machine cannot make that motion, so its loads would mean nothing, and it is known before anything is solved. Any other joint that passes its limit at a step is listed as not assessed, with how far, where in the cycle and the drive position. The force at the stop is not worked out. `beachmark init` offers the limits of the driven joint as the sweep.
 
 **Cycle length.** A sweep is one cycle. A continuous drive with gears runs for the turns that bring every shaft back. If that is more than 12, and more than the slowest shaft needs for one turn, only that one turn of the slowest shaft is taken. The limit is 200 turns of the drive.

@@ -8,10 +8,11 @@ that has no interface move as one group. Ground is the last group.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
-from .model import GROUND, Frame, Mechanism, Origin, Value
+from .model import GROUND, Drive, Frame, Mechanism, Origin, Value
 
 _EYE = np.eye(3)
 # Locked translation and rotation axes of the parent frame, by joint kind.
@@ -25,6 +26,9 @@ LOCKED = {
     "rides": ((), ()),
 }
 TOLERANCE = 1e-7  # m or rad
+# A loop drawn further open than this is said. Less comes of angles typed with a few digits.
+OPEN_BY = 1e-4  # m
+OPEN_TURNED = math.radians(0.1)
 
 
 class SolveError(Exception):
@@ -211,6 +215,27 @@ def thread_problem(d, lead, pitch=None) -> str | None:
     return None
 
 
+def open_loops(mech: Mechanism) -> list[str]:
+    """`Linkage.open_loops` for a design on its own, without a load case to say what drives it.
+
+    The first joint from the ground that turns or slides is held where it is drawn.
+    """
+    if not any(j.closure for j in mech.joints.values()):
+        return []
+    if mech.drive is None:
+        moving = [j for j in mech.joints.values() if j.kind != "fixed" and not j.closure]
+        grounded = [j for j in moving if GROUND in (j.parent, j.child)]
+        if not moving:
+            return []
+        mech = replace(mech, drive=Drive((grounded or moving)[0].name))
+    try:
+        link = Linkage(mech)
+        link.assemble()
+    except SolveError as error:
+        return [str(error)]
+    return link.open_loops()
+
+
 class Linkage:
     """The mechanism as constraint rows. `rows` names each row of the Jacobian."""
 
@@ -276,6 +301,7 @@ class Linkage:
         self.driven = self.index[mech.drive.joint]
         self.ref = {i: self.joints[i].turn for i in range(len(self.joints))}
         self.ref = {i: self._coordinate(self.start, i) for i in range(len(self.joints))}
+        self.drawn = dict(self.ref)
         self.threads, self.unheld = self._threads()
         self.gears = self._gears()
         self.stride = 0.1  # rad or 2 mm, until `survey` knows how fast the parts turn
@@ -732,6 +758,41 @@ class Linkage:
             raise SolveError(f"the mechanism does not close: {worst} is off by {size[worst]:.3g}")
         self.accept(x)
         return x
+
+    def open_loops(self) -> list[str]:
+        """The closing joints that the design draws apart, and what closing them moved."""
+        opened = []
+        for i, joint in enumerate(self.joints):
+            if not joint.closure:
+                continue
+            ep, pa, ec, pb = self._frames(self.start, i)
+            translate, rotate = LOCKED[joint.kind]
+            apart = math.hypot(*(ep[:, k] @ (pb - pa) - joint.slide * (k == 2) for k in translate))
+            angle = 0.0
+            if len(rotate) == 2:
+                angle = math.atan2(np.linalg.norm(_cross(ep[:, 2], ec[:, 2])), ep[:, 2] @ ec[:, 2])
+            elif rotate:
+                c, s = math.cos(joint.turn), math.sin(joint.turn)
+                turned = ep @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+                angle = math.acos(np.clip((np.trace(ec @ turned.T) - 1) / 2, -1, 1))
+            by = [f"{apart * 1000:.3g} mm"] if apart > OPEN_BY else []
+            by += [f"{math.degrees(angle):.3g} deg"] if angle > OPEN_TURNED else []
+            if by:
+                opened.append(f"{joint.name} is drawn {' and '.join(by)} open")
+        if not opened:
+            return []
+        moved = []
+        for i, joint in enumerate(self.joints):
+            if joint.closure or joint.kind in ("fixed", "ball", "rides"):
+                continue
+            linear = self.linear(i)
+            was, now = self.drawn[i], self.ref[i]
+            if abs(now - was) <= (OPEN_BY if linear else OPEN_TURNED):
+                continue
+            scale, unit = (1000, "mm") if linear else (180 / math.pi, "deg")
+            moved.append(f"{joint.name} from {was * scale:.4g} to {now * scale:.4g} {unit}")
+        closed = f"moved {', '.join(moved)}" if moved else "moved the parts"
+        return [f"{', '.join(opened)}. To close it {closed}: check that this is the way meant"]
 
     def survey(self, x):
         """Find the joints that turn at a fixed ratio to the drive, as gears make them.

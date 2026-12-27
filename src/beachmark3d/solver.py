@@ -80,7 +80,9 @@ def trace(mech: Mechanism, steps: int = 72, shift: float = 0.0) -> Path:
     """
     link = Linkage(mech)
     _check_drive_limit(mech)
-    link.survey(link.assemble())
+    x = link.assemble()
+    link.notes += link.open_loops()  # before anything moves the angles on from the closed design
+    link.survey(x)
     turns = _turns(link)
     cycle = _cycle(link, _steps(link, steps, turns), turns, shift)
     # Tilting the teeth does not change which motions or self-stresses are possible.
