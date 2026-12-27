@@ -1065,7 +1065,7 @@ LABELS = {
     "lubrication": "Lubrication",
     "element": "Ball or roller",
     "must_hold": "Must hold its position unpowered",
-    "pull": "Direction that pulls on the screw",
+    "pull": "Pull on the screw (unset: either way)",
     "finish": "Surface finish",
 }
 # The sizes without which the main checks of a kind cannot run.
@@ -1089,7 +1089,6 @@ _DEFAULTS = {
     "eye_stress_factor": "3.5",
     "stress_factor": "1.5",
     "finish": "machined",
-    "pull": "positive",
     "lubrication": "none",
 }
 _UNITS = {

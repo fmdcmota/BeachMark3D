@@ -399,3 +399,8 @@ def test_a_stress_factor_cannot_lower_the_stress(tmp_path, table, key, value):
     mech.joints["weld"] = Joint("weld", "fixed", "base", "crank")
     said = refused(tmp_path, f"no_external_load = true\n{table}\n{key} = {value}\n", mech)
     assert f"{key}: must be 1 or more" in said
+
+
+def test_the_form_gives_no_default_for_pull():
+    pull = loadcase.schema()["interfaces"]["screw"]["options"]["pull"]
+    assert pull["default"] is None and "either" in pull["label"]
