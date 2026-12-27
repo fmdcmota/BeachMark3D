@@ -850,6 +850,8 @@ class _Reader:
                 self.error(where, f"{key} is missing: a joint of {name} ({', '.join(touching)})")
             elif self.known(joint, touching, f"{where}.{key}", f"joint of {name}"):
                 ends.append(joint)
+        if kind == "link" and "d" in t and t.keys() & {"width", "thickness"}:
+            self.error(where, "give either d, or width and thickness (not both)")
         options = self.options(t, spec["options"], where)
         if layers:
             options["layers"] = layers

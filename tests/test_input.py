@@ -104,3 +104,9 @@ def test_a_typed_layer_factor_is_used(tmp_path, layers):
     found = run(tmp_path, design, PULL + link)
     mode = next(m for m in found["modes"] if m["mode"] == "rod.yield")
     assert mode["figures"]["layer factor"]["value"] == pytest.approx(0.15)
+
+
+def test_a_link_is_round_or_flat_not_both(tmp_path):
+    design = pulled_bar(tmp_path)
+    with pytest.raises(InputError, match="either d, or width and thickness"):
+        run(tmp_path, design, PULL + 'd = "10 mm"\nwidth = "10 mm"\nthickness = "2 mm"\n')
