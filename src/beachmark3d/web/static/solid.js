@@ -63,6 +63,55 @@ export function fromMesh(positions, index) {
   return toSolid(mesh);
 }
 
+/**
+ * How much each pair of parts runs into each other, in mm3: [{a, b, volume}].
+ * `parts` is [{name, tree, poses}], where every part has the same number of poses, each
+ * {pos, quat}, and the worst of them counts. `skip(a, b)` leaves a pair out.
+ */
+export function overlaps(parts, { quality = 0.4, skip = () => false } = {}) {
+  if (!kernel) throw new Error("The geometry kernel is not loaded: await ready() first.");
+  const made = [];
+  const keep = (object) => (made.push(object), object);
+  const found = [];
+  try {
+    const bodies = [];
+    for (const { name, tree, poses } of parts) {
+      let body;
+      try {
+        body = solidNode(tree, { keep, quality, byNode: new Map(), byText: new Map() });
+      } catch {
+        continue; // it is not drawn either, and the model tree says why
+      }
+      bodies.push({ name, placed: poses.map((pose) => keep(body.transform(poseMat4(pose)))) });
+    }
+    for (const [i, one] of bodies.entries()) {
+      for (const other of bodies.slice(i + 1)) {
+        if (skip(one.name, other.name)) continue;
+        let volume = 0;
+        one.placed.forEach((body, k) => {
+          const [p, q] = [body.boundingBox(), other.placed[k].boundingBox()];
+          if ([0, 1, 2].some((n) => p.max[n] <= q.min[n] || q.max[n] <= p.min[n])) return;
+          volume = Math.max(volume, keep(body.intersect(other.placed[k])).volume());
+        });
+        if (volume > 0) found.push({ a: one.name, b: other.name, volume });
+      }
+    }
+  } finally {
+    for (const object of made) object.delete();
+  }
+  return found.sort((p, q) => q.volume - p.volume);
+}
+
+/** The kernel's column-major matrix of a pose. */
+function poseMat4({ pos, quat: [x, y, z, w] }) {
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+    2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+    ...pos, 1,
+  ];
+}
+
 // ---- tree evaluation -------------------------------------------------------
 
 function withKernel(tree, quality, use) {

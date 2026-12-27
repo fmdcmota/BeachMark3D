@@ -1,0 +1,57 @@
+// The loads in the setup as arrows on the model, before any test has worked them out.
+
+import { parseQuantity } from "./setup.js";
+
+const NEWTONS = { N: 1, mN: 1e-3, kN: 1e3, MN: 1e6, lbf: 4.4482216, kgf: 9.80665 };
+const MM = { mm: 1, cm: 10, m: 1000, um: 1e-3, in: 25.4, ft: 304.8 };
+
+function read(text, units, plain) {
+  const value = parseQuantity(typeof text === "object" ? text?.value : text, plain);
+  return value.kind === "number" ? value.number * (units[value.unit] ?? NaN) : NaN;
+}
+
+const minus = (a, b) => a.map((x, i) => x - b[i]);
+const length = (v) => Math.hypot(...v);
+const scaled = (v, k) => v.map((x) => x * k);
+
+function turned([x, y, z, w], v) {
+  const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+  return [
+    v[0] + w * t[0] + y * t[2] - z * t[1],
+    v[1] + w * t[1] + z * t[0] - x * t[2],
+    v[2] + w * t[2] + x * t[1] - y * t[0],
+  ];
+}
+
+/** The forces of a load case, step by step: [{name, body, at, force}], in mm and N. */
+export function plannedLoads(design, loadcase, motion) {
+  const out = [];
+  for (const load of loadcase.load ?? []) {
+    const body = design.bodies.find((b) => b.name === load.body);
+    const size = read(load.force, NEWTONS, "N");
+    if (!body || !(Math.abs(size) > 0)) continue;
+    let point = [0, 0, 0];
+    if (Array.isArray(load.at)) point = load.at.map((x) => read(x, MM, "mm"));
+    else if (load.at) point = body.frames.find((f) => f.name === load.at)?.pos;
+    if (!point?.every(Number.isFinite)) continue;
+
+    const track = motion?.bodies[body.name] ?? { pos: [body.placement.pos], quat: [body.placement.quat] };
+    const at = track.pos.map((p, i) => turned(track.quat[i], point).map((x, k) => x + p[k]));
+    const count = at.length;
+    const steps = at.map((_, i) => minus(at[(i + 1) % count], at[(i + count - 1) % count]));
+    const fastest = Math.max(...steps.map(length));
+    const force = at.map((_, i) => {
+      const { direction } = load;
+      if (direction === "against_motion") {
+        // Where it turns round there is no direction, and so no force.
+        return length(steps[i]) > 1e-3 * fastest ? scaled(steps[i], -size / length(steps[i])) : [0, 0, 0];
+      }
+      const given = (direction?.part ?? direction)?.map?.(Number);
+      if (!given || !(length(given) > 0)) return [0, 0, 0];
+      const v = scaled(given, size / length(given));
+      return direction.part ? turned(track.quat[i], v) : v;
+    });
+    out.push({ name: load.name, body: body.name, at, force });
+  }
+  return out;
+}

@@ -5,6 +5,7 @@ import { before, test } from "node:test";
 import {
   build,
   fromMesh,
+  overlaps,
   ready,
   section,
   split,
@@ -328,4 +329,21 @@ test("a part with twenty operations builds quickly", (t) => {
   t.diagnostic(`median ${times[3].toFixed(1)} ms, ${s.triangles} triangles`);
   checkNormals(s);
   assert.ok(times[3] < 1000); // a loose bound: this only catches something badly wrong
+});
+
+test("parts that run into each other are found, at their worst moment", () => {
+  const cube = (size) => box(size, size, size);
+  const still = { pos: [0, 0, 0], quat: [0, 0, 0, 1] };
+  const quarter = { pos: [5, 0, 0], quat: [0, 0, Math.SQRT1_2, Math.SQRT1_2] };
+  const parts = [
+    { name: "a", tree: cube(10), poses: [still, still] },
+    // Clear of a at first; then turned by 90 deg about z, so that it covers x from 1 to 5.
+    { name: "b", tree: cube(4), poses: [{ ...still, pos: [20, 0, 0] }, quarter] },
+    { name: "c", tree: cube(3), poses: [{ ...still, pos: [0, 0, -3] }, { ...still, pos: [0, 0, -3] }] },
+  ];
+  const found = overlaps(parts);
+  assert.equal(found.length, 1); // c only touches a
+  assert.deepEqual([found[0].a, found[0].b], ["a", "b"]);
+  close(found[0].volume, 64);
+  assert.deepEqual(overlaps(parts, { skip: (a, b) => a === "a" && b === "b" }), []);
 });
