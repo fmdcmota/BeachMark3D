@@ -220,3 +220,32 @@ test("problems of an earlier test go when the design is read again", async () =>
   await wait(200);
   assert.deepEqual(app.state.problems, []);
 });
+
+test("undo brings back the values and the test that belongs to them", async () => {
+  const app = createApp();
+  await app.openDesign({}, {});
+  assert.equal(app.canUndo(), false);
+  app.setLoadcase("joint.pin.length", "9 mm");
+  await app.run();
+  const first = app.state.result;
+  app.setLoadcase("joint.pin.length", "12 mm");
+  app.setLoadcase("joint.pin.length", "13 mm"); // typed on: one step
+  app.setParam("arm", "width", "7 mm");
+  await wait(200);
+  assert.equal(app.state.stale, true);
+
+  app.undo();
+  await wait(200);
+  assert.deepEqual(app.state.params, {});
+  assert.equal(app.state.design.bodies[0].params[0].value, 5);
+  assert.equal(app.state.loadcase.joint.pin.length, "13 mm");
+  app.undo();
+  assert.equal(app.state.loadcase.joint.pin.length, "9 mm");
+  assert.equal(app.state.result, first);
+  assert.equal(app.state.stale, false);
+  app.redo();
+  assert.equal(app.state.loadcase.joint.pin.length, "13 mm");
+  assert.equal(app.state.stale, true);
+  app.setLoadcase("duty.life", "5 h");
+  assert.equal(app.canRedo(), false);
+});

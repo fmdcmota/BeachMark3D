@@ -49,6 +49,7 @@ export function createApp() {
   let testing = null; // the job of the test that is under way
   const jobs = new Set(); // what the app is busy with, the newest last
   const drawable = new Set(); // bodies that have been drawn since the design was opened
+  const history = { past: [], future: [], last: null, at: 0 }; // for undo and redo
 
   const app = {
     state: {
@@ -101,6 +102,7 @@ export function createApp() {
           const lost = strangers(meshes);
           const known = Object.entries(meshes).filter(([name]) => !lost.includes(name));
           if (known.length) {
+            forget(); // the results of before are not of these shapes
             app.state.meshes = { ...app.state.meshes, ...Object.fromEntries(known) };
             stale(); // a new shape has a new weight
             await (drawing = draw(app.state.design, true));
@@ -176,6 +178,7 @@ export function createApp() {
       solids.clear();
       drawn.clear();
       drawable.clear();
+      forget();
       const draft = answer.draft ?? {};
       const kept = keep ? follow(app.state.loadcase, app.state.draft, draft, app.state.typed) : null;
       if (!keep) app.state.typed = new Set();
@@ -198,6 +201,7 @@ export function createApp() {
     },
 
     setParam(body, name, text) {
+      remember(`size ${body} ${name}`);
       setSize(body, name, text);
       stale();
       changed = true;
@@ -207,6 +211,7 @@ export function createApp() {
     // ------------------------------------------------------------ the test
 
     setLoadcase(path, value) {
+      remember(path);
       const next = structuredClone(app.state.loadcase);
       put(next, splitPath(path), value);
       markTyped(app.state.loadcase, next, splitPath(path));
@@ -223,6 +228,7 @@ export function createApp() {
       if (testing || !state.design) return;
       const turn = ++ran;
       const job = (testing = begin("Testing"));
+      history.last = null; // what is typed after a test is a step of its own
       try {
         // The parts must be drawn with the sizes on screen, because that gives their weights.
         await read();
@@ -253,6 +259,7 @@ export function createApp() {
     /** Put a suggested change into the design or the setup, and test again. */
     async applyChange({ edits: places }) {
       if (!places?.length) return;
+      remember(null);
       const next = structuredClone(app.state.loadcase);
       for (const { path, part, param, value } of places) {
         if (path) {
@@ -266,6 +273,11 @@ export function createApp() {
       app.emit("loadcase");
       await app.run();
     },
+
+    canUndo: () => history.past.length > 0,
+    canRedo: () => history.future.length > 0,
+    undo: () => travel(history.past, history.future),
+    redo: () => travel(history.future, history.past),
 
     async exportToml() {
       try {
@@ -339,6 +351,46 @@ export function createApp() {
     if (!app.state.result || app.state.stale) return;
     app.state.stale = true;
     app.emit("result", { stale: true });
+  }
+
+  /** What can be set, and the test that belongs to it. The load case is replaced, never changed. */
+  function moment() {
+    const { loadcase, params, typed, result, before, stale } = app.state;
+    return { loadcase, params, typed: new Set(typed), result, before, stale };
+  }
+
+  /** Keep how things are before a change of `what`. Quick changes of one thing are one step. */
+  function remember(what) {
+    const now = Date.now();
+    if (what === null || what !== history.last || now - history.at > 1200) {
+      history.past.push(moment());
+      if (history.past.length > 200) history.past.shift();
+    }
+    Object.assign(history, { last: what, at: now });
+    history.future.length = 0;
+    app.emit("history");
+  }
+
+  function forget() {
+    history.past.length = history.future.length = 0;
+    history.last = null;
+    app.emit("history");
+  }
+
+  function travel(from, to) {
+    if (!from.length || testing) return;
+    const now = moment();
+    const then = from.pop();
+    to.push(now);
+    history.last = null;
+    edits += 1;
+    Object.assign(app.state, then, { typed: new Set(then.typed), error: null, refused: null, problems: [] });
+    if (!same(now.params, then.params)) changed = true;
+    app.emit("loadcase");
+    if (now.result !== then.result || now.stale !== then.stale) app.emit("result", { stale: then.stale });
+    app.emit("history");
+    if (changed) readSoon();
+    preview();
   }
 
   function setSize(body, name, text) {

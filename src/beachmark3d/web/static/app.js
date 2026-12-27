@@ -25,6 +25,9 @@ function header() {
     <span class="name clip"><strong class="clip"></strong><span class="quiet tiny clip"></span></span>
     <button class="btn plain" data-do="open" data-tip="Open files" data-keys="Ctrl+O">${icon("open")}Open</button>
     <button class="btn plain with-design" data-menu="save" aria-haspopup="menu">${icon("save")}Save${CARET}</button>
+    <span class="bar with-design wide"></span>
+    <button class="btn plain square with-design wide" data-do="undo" aria-label="Undo" data-tip="Undo" data-keys="Ctrl+Z">${icon("undo")}</button>
+    <button class="btn plain square with-design wide" data-do="redo" aria-label="Redo" data-tip="Redo" data-keys="Ctrl+Y">${icon("redo")}</button>
     <span class="grow"></span>
     <button class="btn square" data-menu="view" aria-haspopup="menu" aria-label="View and theme" data-tip="View and theme">${icon("settings")}</button>
     <span class="bar with-design wide"></span>
@@ -38,6 +41,8 @@ function header() {
     const button = target.closest("button");
     if (button?.dataset.do === "open") picker.click();
     if (button?.dataset.do === "run" && !app.state.busy) app.run();
+    if (button?.dataset.do === "undo") app.undo();
+    if (button?.dataset.do === "redo") app.redo();
     if (button?.dataset.menu) menu(button, MENUS[button.dataset.menu]());
   });
   const update = () => {
@@ -51,12 +56,14 @@ function header() {
     const run = $("[data-do=run]", head);
     // Not `disabled`, which would throw the keyboard out of the button.
     run.setAttribute("aria-disabled", String(Boolean(busy)));
+    $("[data-do=undo]", head).setAttribute("aria-disabled", String(!app.canUndo()));
+    $("[data-do=redo]", head).setAttribute("aria-disabled", String(!app.canRedo()));
     run.lastChild.textContent = busy === "Testing" ? "Testing" : "Run test";
     head.classList.toggle("working", Boolean(busy));
     document.title = design ? `${design.name} - BeachMark3D` : "BeachMark3D";
     page.classList.toggle("empty", !design);
   };
-  for (const event of ["design", "result", "busy", "view"]) app.on(event, update);
+  for (const event of ["design", "result", "busy", "view", "history"]) app.on(event, update);
   update();
 }
 
@@ -287,6 +294,14 @@ function splitter() {
 function keys() {
   addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") app.run();
+    // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
+    const typing = e.target.matches?.("input, textarea") && e.target.value !== e.target.defaultValue;
+    const key = (e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase();
+    if (key === "z" || key === "y") {
+      e.preventDefault();
+      if (key === "y" || e.shiftKey) app.redo();
+      else app.undo();
+    }
     if ((e.ctrlKey || e.metaKey) && e.key === "o") {
       e.preventDefault();
       picker.click();
