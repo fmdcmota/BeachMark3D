@@ -122,7 +122,10 @@ class Interface:
 
 @dataclass
 class GearMesh:
-    """Two gears in contact. Each turns with the child body of its joint."""
+    """Two gears in contact. Each turns with the child body of its joint.
+
+    `part_a` and `part_b` name the gears themselves where they are fixed to that body.
+    """
 
     name: str
     joint_a: str
@@ -131,6 +134,8 @@ class GearMesh:
     materials: dict[str, str] = field(default_factory=dict)  # a, b
     internal: bool = False  # b is a ring gear
     source: str = ""
+    part_a: str = ""
+    part_b: str = ""
 
 
 @dataclass
@@ -232,3 +237,25 @@ class Mechanism:
     fits: list[tuple[str, str, str]] = field(default_factory=list)  # kind, body, body
     source: str = ""
     schema: int = SCHEMA_VERSION
+
+    def fixed_to(self, body: str) -> dict[str, Joint]:
+        """Bodies that move as one with `body`, and the joint on `body` that leads to each.
+
+        A fixed joint with an interface to check, such as a press fit, is not counted:
+        its load is worked out like that of any other joint.
+        """
+        found: dict[str, Joint] = {}
+        queue = [(body, None)]
+        while queue:
+            here, first = queue.pop(0)
+            for joint in self.joints.values():
+                if joint.kind != "fixed" or joint.closure or joint.name in self.interfaces:
+                    continue
+                if here not in (joint.parent, joint.child):
+                    continue
+                other = joint.child if here == joint.parent else joint.parent
+                if other in (GROUND, body) or other in found:
+                    continue
+                found[other] = first or joint
+                queue.append((other, found[other]))
+        return found

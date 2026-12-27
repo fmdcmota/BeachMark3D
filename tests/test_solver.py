@@ -364,3 +364,37 @@ def test_missing_friction_is_said():
     motion = solve(mech, Sampler(0), Library())
     assert any("A: no friction data" in note for note in motion.notes)
     check_slider_crank(motion, 0.0, 1e-3)
+
+
+def geared_slider_crank(pinion, wheel, module=0.001):
+    """The slider-crank with its crank turned through a pair of spur gears."""
+    mech = slider_crank(loads=[against("slider", F)])
+    apart = module * (pinion + wheel) / 2
+    mech.bodies["pinion"] = body("pinion", at(-apart))
+    mech.joints["P"] = Joint("P", "revolute", "world", "pinion", at(-apart))
+    mech.joints["A"].follows, mech.joints["A"].ratio = "P", -pinion / wheel
+    sizes = {
+        "teeth_a": exact(pinion),
+        "teeth_b": exact(wheel),
+        "module": exact(module, "m"),
+        "pressure_angle": exact(math.radians(20)),
+    }
+    mech.gears["mesh"] = GearMesh("mesh", "P", "A", sizes)
+    mech.drive = Drive("P", speed=W)
+    return mech
+
+
+def test_a_geared_crank_is_followed_for_its_whole_turn():
+    plain = solve(slider_crank(loads=[against("slider", F)]), Sampler(0), Library())
+    geared = solve(geared_slider_crank(15, 45), Sampler(0), Library())
+    assert geared.period == pytest.approx(3 * plain.period)
+    assert "one cycle is 3 turns of the drive" in geared.notes
+    # One turn of the pinion takes the crank to 120 degrees. The return stroke comes later.
+    assert np.ptp(geared.slip["guide"]) == pytest.approx(np.ptp(plain.slip["guide"]) / 3, rel=5e-3)
+    top, gear_top = np.abs(plain.effort).max(), np.abs(geared.effort).max()
+    assert gear_top == pytest.approx(top / 3, rel=5e-3)
+
+    never = solve(geared_slider_crank(15, 47), Sampler(0), Library())
+    assert never.period == pytest.approx(4 * plain.period)  # the crank turns just over once
+    assert any("not quite back" in n for n in never.notes)
+    assert np.abs(never.effort).max() == pytest.approx(top * 15 / 47, rel=5e-3)

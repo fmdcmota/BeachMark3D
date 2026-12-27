@@ -8,6 +8,7 @@ that has no interface move as one group. Ground is the last group.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 
@@ -121,6 +122,8 @@ class Linkage:
         self.ref = {i: self.joints[i].turn for i in range(len(self.joints))}
         self.ref = {i: self._coordinate(self.start, i) for i in range(len(self.joints))}
         self.gears = self._gears()
+        self.geared = self._ratios()
+        self.stride = self._stride()
         self.rows = self._rows()
         self.const = [0.0] * len(self.rows)
         self.target = self.ref[self.driven]
@@ -132,6 +135,10 @@ class Linkage:
     def linear(self, i: int) -> bool:
         return self.joints[i].kind == "prismatic"
 
+    def _meshes(self):
+        """The gear meshes that can be solved."""
+        return [m for m in self.mech.gears.values() if m.name in {g["name"] for g in self.gears}]
+
     def _gears(self):
         out = []
         for mesh in self.mech.gears.values():
@@ -139,12 +146,13 @@ class Linkage:
             missing = [n for n in need if n not in mesh.dims]
             if missing or mesh.joint_a not in self.index or mesh.joint_b not in self.index:
                 self.notes.append(
-                    f"gear mesh {mesh.name}: without {', '.join(missing) or 'its joints'} the "
-                    "bearing loads from the teeth are missing"
+                    f"gear mesh {mesh.name} is left out: "
+                    f"{', '.join(missing) or 'one of its joints'} is not given"
                 )
                 continue
             teeth_a, teeth_b, module, alpha = (mesh.dims[n].nominal for n in need)
             a, b = self.index[mesh.joint_a], self.index[mesh.joint_b]
+            level = self._level(mesh, a, b)
             ga, gb = self.ends[a][1], self.ends[b][1]
             gear = dict(
                 name=mesh.name,
@@ -155,6 +163,7 @@ class Linkage:
                 ra=module * teeth_a / 2,
                 rb=module * teeth_b / 2,
                 alpha=alpha,
+                level=level,
                 sign=-1.0 if mesh.internal else 1.0,
             )
             z = self._frames(self.start, a)[0][:, 2]
@@ -165,6 +174,52 @@ class Linkage:
             gear["ref"] = np.zeros(3)  # turn of a, turn of b, turn of the line of centres
             out.append(gear)
         return out
+
+    def _level(self, mesh, a, b):
+        """How far along its axis from joint a the teeth meet."""
+        origin, axis = self._frames(self.start, a)[3], self._frames(self.start, a)[0][:, 2]
+        at = {}
+        for part, joint in ((mesh.part_a, a), (mesh.part_b, b)):
+            body = self.joints[joint].child
+            if part and part != body:
+                on = self.mech.fixed_to(body)[part]
+                g = self.group[body]
+                frame = on.frame_parent if on.parent == body else on.frame_child
+                hub = (self.within[body] @ frame).origin
+                at[part] = axis @ (self.start[0][g] + self.start[1][g] @ hub - origin)
+        if len(at) == 2 and abs(np.ptp(list(at.values()))) > 1e-3:
+            self.notes.append(
+                f"gear mesh {mesh.name}: {' and '.join(at)} do not sit at the same height; "
+                f"the teeth are taken to meet at {list(at)[0]}"
+            )
+        return next(iter(at.values()), 0.0)
+
+    def _ratios(self) -> dict[int, Fraction]:
+        """Turns of each joint geared to the drive, for one turn of the drive."""
+        pairs = []
+        for gear, mesh in zip(self.gears, self._meshes(), strict=True):
+            sizes = [round(mesh.dims[n].nominal) for n in ("teeth_a", "teeth_b")]
+            pairs.append((gear["a"], gear["b"], Fraction(*sizes)))
+        for i, j in enumerate(self.joints):
+            if j.follows in self.index and j.ratio and not self.linear(i):
+                pairs.append((self.index[j.follows], i, Fraction(j.ratio).limit_denominator(1000)))
+        out = {self.driven: Fraction(1)}
+        for _ in self.joints:
+            for a, b, ratio in pairs:
+                if a in out and b not in out:
+                    out[b] = out[a] * abs(ratio)
+                elif b in out and a not in out:
+                    out[a] = out[b] / abs(ratio)
+        return out
+
+    def _stride(self) -> float:
+        """Largest step of the drive that moves no linkage by more than 0.1 rad or 2 mm."""
+        if self.linear(self.driven):
+            return 0.002
+        shaft = self.ends[self.driven][1]
+        alone = sum(shaft in ends[:2] for ends in self.ends) == 1
+        others = [r for i, r in self.geared.items() if i != self.driven]
+        return float(min(0.5, 0.1 / max(others))) if alone and others else 0.1
 
     def _frames(self, x, i):
         """Parent joint axes and origin, child joint axes and origin, in the world."""
@@ -185,13 +240,13 @@ class Linkage:
         return self.ref[i] + _wrap(raw - self.ref[i])
 
     def _centre(self, x, gear):
-        """Gear a's centre, and the unit vector from it towards the pitch point."""
+        """Gear a's centre, level with the teeth, and the way from it to the pitch point."""
         ca = self._frames(x, gear["a"])[3]
         cb = self._frames(x, gear["b"])[3]
         u = gear["sign"] * (cb - ca)
         z = self._frames(x, gear["a"])[0][:, 2]
         u -= z * (z @ u)
-        return ca, u / math.sqrt(u @ u)
+        return ca + gear["level"] * z, u / math.sqrt(u @ u)
 
     def _angles(self, x, gear):
         z, u = gear["z"], gear["u"]
@@ -341,8 +396,7 @@ class Linkage:
     def advance(self, x, target):
         """Follow the drive from where it is to `target`, halving the step when stuck."""
         here = self.ref[self.driven]
-        largest = 0.002 if self.linear(self.driven) else 0.1
-        step = (target - here) / max(1, math.ceil(abs(target - here) / largest))
+        step = (target - here) / max(1, math.ceil(abs(target - here) / self.stride))
         least = abs(step) / 64
         while abs(target - here) > 1e-12:
             step = math.copysign(min(abs(step), abs(target - here)), step)

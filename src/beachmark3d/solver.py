@@ -22,6 +22,7 @@ from .sampling import Sampler
 __all__ = ["SolveError", "solve"]
 
 DRAWS = 16  # stiffness draws besides the nominal equal one
+MOST_TURNS = 200  # of the drive, in one cycle of a geared mechanism
 LENGTH = 0.01  # m, engaged length of a joint that gives none
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
 BEARING_MU = Value(0.002, "", Origin.DEFAULT, "rolling bearing friction", 0.0015, 0.003)
@@ -33,9 +34,14 @@ ROLES = {
 
 
 def solve(mech: Mechanism, sampler: Sampler, library, steps: int = 72) -> Motion:
-    """One cycle of the drive, with the loads for every sample."""
+    """One full cycle, until every part is back where it began, with the loads for every sample."""
     link = Linkage(mech)
-    cycle = _cycle(link, steps)
+    turns = _turns(link)
+    if turns > 1:
+        steps = min(max(steps, 24 * turns), 4 * steps)
+        while math.gcd(steps, turns) > 1:  # so that each turn is seen at different angles
+            steps += 1
+    cycle = _cycle(link, steps, turns)
     notes = link.notes
     vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
     # Tilting the teeth does not change which motions or self-stresses are possible.
@@ -59,13 +65,29 @@ def _smooth(v):
     return v / (under if v.ndim == 1 else under[:, None])
 
 
-def _cycle(link: Linkage, steps: int) -> dict:
+def _turns(link: Linkage) -> int:
+    """Whole turns of the drive until the mechanism is back where it began.
+
+    Where the gears need a great many, it is enough that the slowest shaft turns once.
+    """
+    if link.mech.drive.mode != "continuous" or len(link.geared) < 2:
+        return 1
+    back = math.lcm(*(r.denominator for r in link.geared.values()))
+    whole = math.ceil(1 / min(abs(r) for r in link.geared.values()))
+    turns = min(back if back <= max(whole, 12) else whole, MOST_TURNS)
+    if turns > 1:
+        link.notes.append(f"one cycle is {turns} turns of the drive")
+    return turns
+
+
+def _cycle(link: Linkage, steps: int, turns: int) -> dict:
     """Configuration, Jacobians, velocity and acceleration at every step."""
     drive = link.mech.drive
     designed = link.ref[link.driven]
     # The middle of each step. Many mechanisms stop and reverse exactly at the start or half way,
     # where friction and loads against the motion have no direction.
-    time = (np.arange(steps) + 0.5) * drive.period / steps
+    period = turns * drive.period
+    time = (np.arange(steps) + 0.5) * period / steps
     if drive.mode == "continuous":
         if drive.speed == 0:
             raise SolveError("the drive speed is zero")
@@ -83,6 +105,7 @@ def _cycle(link: Linkage, steps: int) -> dict:
     nj, ng, nr = len(link.joints), len(link.gears), len(link.rows)
     out = dict(
         time=time,
+        period=period,
         q=q,
         jac=np.zeros((steps, nr, size)),
         v=np.zeros((steps, size)),
@@ -122,6 +145,14 @@ def _cycle(link: Linkage, steps: int) -> dict:
             out["pitch"][t, g] = point
             out["toward"][t, g] = np.cross(out["joint_rot"][t, gear["a"]][:, 2], u), u
             out["radial"][t, g] = link._between(x, gear["ga"], gear["gb"], u, point)[:size]
+    if drive.mode == "continuous":
+        x = link.advance(x, q[0] + drive.speed * period)
+        gap = [np.abs(a - out[k][0]).max() for k, a in zip(("origin", "rot"), x, strict=True)]
+        if max(gap) > 1e-5:
+            link.notes.append(
+                "the parts are not quite back where they began at the end of this cycle, and a "
+                "later one could be a little worse"
+            )
     out["tangent"] = out["jac"][:, gear_rows]
     out["gear_rows"] = gear_rows
     return out
@@ -200,7 +231,7 @@ def _loads(link, cycle, sampler, notes):
             "faster or slower is left out"
         )
 
-    fraction = cycle["time"] / mech.drive.period
+    fraction = cycle["time"] / mech.drive.period % 1  # of one cycle of the drive
     for load in mech.loads:
         g = link.group[load.body]
         pos, vel = _point(link, cycle, load.body, load.point)
@@ -269,7 +300,9 @@ def _check_driven(link, cycle, vectors, vt, rank):
         return ", ".join(b for b, g in link.group.items() if g in groups and b != GROUND)
 
     if harmed:
-        raise SolveError(f"nothing drives or holds {names(harmed)}, and loads act on it")
+        left = [n for n in link.notes if n.startswith("gear mesh") and "left out" in n]
+        why = "".join(f". The {n}" for n in left)
+        raise SolveError(f"nothing drives or holds {names(harmed)}, and loads act on it{why}")
     if loose:
         link.notes.append(f"{names(loose)} can move freely; no load or inertia depends on it")
 
@@ -607,7 +640,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         notes.append("friction locks the mechanism at some steps: the effort there is infinite")
     return Motion(
         time=cycle["time"],
-        period=mech.drive.period,
+        period=cycle["period"],
         drive=cycle["q"],
         pos=pos,
         rot=rot,
