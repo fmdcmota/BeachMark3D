@@ -7,8 +7,9 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  duration, logPosition, logValue, percent, reserveAt, sampleCycle, stripRange, timeTicks,
+  logPosition, logValue, reserveAt, sampleCycle, stripRange, timeTicks,
 } from "../../src/beachmark3d/web/static/charts.js";
+import { duration, percent, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import { askPath, changedSince, headline, timeText } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeMarks, selectedLoad, speedNote, stateText,
@@ -124,6 +125,16 @@ test("friendly durations", () => {
   assert.equal(timeText(life(0, false, 0), 200), "first cycle");
   assert.equal(percent(0.001), "<1%");
   assert.equal(percent(0.999), ">99%");
+});
+
+test("units and reserves are printed as a person writes them", () => {
+  assert.equal(unit("N*m"), "N·m");
+  assert.equal(unit("mm3/N/m"), "mm³/(N·m)");
+  assert.equal(unit("W/m^2"), "W/m²");
+  assert.equal(quantity(30, "N"), "30 N");
+  assert.equal(quantity(20, "deg"), "20°");
+  assert.equal(times(0.783), "0.78×");
+  assert.equal(times(42), "10× or more");
 });
 
 test("log axis ticks and scales", () => {

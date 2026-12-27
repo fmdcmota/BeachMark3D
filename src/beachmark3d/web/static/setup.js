@@ -1,6 +1,9 @@
 // The test setup panel, built from app.state.schema and editing app.state.loadcase.
 // The exported functions above `mount` are plain logic and need no page.
 
+import { morph, reveal, svg } from "./dom.js";
+import { cap, esc, nice, unit as shownUnit } from "./text.js";
+
 // ---- Paths ----
 
 // A path is keys with dots between them. A name that holds a dot stands in quotes, as in TOML.
@@ -259,93 +262,6 @@ export function linkProblem(text) {
   return key ? `${table[1]}.${key}` : table[1];
 }
 
-// ---- Drawing helpers, shared with the tree ----
-
-const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]);
-
-export const svg = (body, cls = "icon") =>
-  `<svg class="${cls}" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${body}</svg>`;
-
-const keyOf = (n) => (n.nodeType === 1 ? `${n.nodeName} ${n.dataset.key ?? ""}` : n.nodeName);
-
-// Patch the page towards `next` so that focus, typing and scrolling survive a redraw.
-function patch(old, next) {
-  if (old.nodeType !== 1) {
-    if (old.data !== next.data) old.data = next.data;
-    return;
-  }
-  for (const { name } of [...old.attributes]) {
-    if (!next.hasAttribute(name)) old.removeAttribute(name);
-  }
-  for (const { name, value } of [...next.attributes]) {
-    if (old.getAttribute(name) !== value) old.setAttribute(name, value);
-  }
-  patchChildren(old, next);
-  if (old.nodeName === "INPUT" && old !== old.ownerDocument.activeElement) {
-    old.value = next.getAttribute("value") ?? "";
-    old.checked = next.hasAttribute("checked");
-  }
-  if (old.nodeName === "SELECT") {
-    const picked = next.querySelector("option[selected]") ?? next.querySelector("option");
-    old.value = picked?.getAttribute("value") ?? "";
-  }
-}
-
-function patchChildren(old, next) {
-  const pool = new Map();
-  for (const child of old.childNodes) {
-    const key = keyOf(child);
-    if (!pool.has(key)) pool.set(key, []);
-    pool.get(key).push(child);
-  }
-  let cursor = old.firstChild;
-  for (const want of [...next.childNodes]) {
-    const have = pool.get(keyOf(want))?.shift();
-    if (have) patch(have, want);
-    const node = have ?? want;
-    if (node === cursor) cursor = cursor.nextSibling;
-    else old.insertBefore(node, cursor);
-  }
-  for (const rest of pool.values()) rest.forEach((n) => n.remove());
-}
-
-export function morph(element, html) {
-  const template = element.ownerDocument.createElement("template");
-  template.innerHTML = html;
-  const doc = element.ownerDocument;
-  const focused = element.contains(doc.activeElement) ? doc.activeElement : null;
-  patchChildren(element, template.content);
-  if (focused?.isConnected && doc.activeElement !== focused) focused.focus({ preventScroll: true });
-}
-
-/** Bring `element` into sight by scrolling its own list, so that the app's frame stays put. */
-export function reveal(element, centre = false) {
-  const list = element.closest(".scroll");
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const behavior = calm ? "auto" : "smooth";
-  // On a narrow screen the list does not scroll; the page does.
-  if (!list || list.scrollHeight <= list.clientHeight) {
-    element.scrollIntoView({ block: "nearest", behavior });
-    return;
-  }
-  const box = element.getBoundingClientRect();
-  const frame = list.getBoundingClientRect();
-  let by = 0;
-  if (centre) by = box.top + box.height / 2 - (frame.top + frame.height / 2);
-  else if (box.top < frame.top) by = box.top - frame.top;
-  else if (box.bottom > frame.bottom) by = box.bottom - frame.bottom;
-  list.scrollBy({ top: by, behavior });
-}
-
-export function useStyles() {
-  if (document.querySelector('link[href$="setup.css"]')) return;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = new URL("./setup.css", import.meta.url).href;
-  document.head.append(link);
-}
-
 // ---- The panel ----
 
 const PICTURES = {
@@ -385,11 +301,8 @@ const axisName = (v) => {
   return `${Number(v[i]) < 0 ? "-" : "+"}${"xyz"[i]}`;
 };
 const axisVector = (name) => AXES[name[1]].map((x) => (name[0] === "-" && x ? -x : x));
-const label = (s) => String(s).replace(/_/g, " ");
-const capital = (s) => label(s).replace(/^./, (c) => c.toUpperCase());
 
 export function mount(root, app) {
-  useStyles();
   const ui = { open: {}, edited: new Set(), design: null, sweep: null, custom: new Set(),
     loads: null, pick: false };
   let pending = null;
@@ -542,7 +455,7 @@ export function mount(root, app) {
     } else motion = quantity("drive.speed", "Speed", speed, list(speed));
     const picker = `<div class="su-pick">
       <div class="grow">${select("drive.joint", "Joint the motor moves",
-        movable.map((j) => [j.name, `${label(j.name)} (${j.kind === "prismatic" ? "slides" : "turns"})`]),
+        movable.map((j) => [j.name, `${nice(j.name)} (${j.kind === "prismatic" ? "slides" : "turns"})`]),
         drive.joint, "Choose a joint", "drive-joint")}</div>
       <button type="button" class="btn" data-act="pick" aria-pressed="${ui.pick}"
         aria-label="Pick the joint in the model" title="Pick the joint in the model">
@@ -580,7 +493,7 @@ export function mount(root, app) {
     const kind = "moment" in load ? "moment" : "force";
     const unit = kind === "force" ? "N" : "N*m";
     const at = Array.isArray(load.at) ? "point" : (load.at ?? "");
-    const frames = (body?.frames ?? []).map((f) => [f.name, `At ${label(f.name)}`]);
+    const frames = (body?.frames ?? []).map((f) => [f.name, `At ${nice(f.name)}`]);
     const current = directionValue(load, i);
     const directions = [["against_motion", "Against motion"],
       ...Object.entries(WORLD).map(([k, t]) => [`world${k}`, t]),
@@ -594,7 +507,7 @@ export function mount(root, app) {
         <button type="button" class="btn ghost icon" data-act="remove-load" data-value="${i}"
           aria-label="Remove ${esc(load.name ?? `load ${i + 1}`)}">${svg(CROSS)}</button></div>
       <div class="su-two">
-        ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, label(b.name)]), load.body,
+        ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, nice(b.name)]), load.body,
           "Choose a part", "load-body")}
         ${select(`${p}.at`, "Where", [...frames, ["point", "A point"]], at, "Part's origin", "load-at")}
       </div>
@@ -638,7 +551,7 @@ export function mount(root, app) {
     return Object.entries(schema().interfaces ?? {}).filter(([, s]) => s.joints?.includes(j.kind));
   }
 
-  function materialSelect(path, role, title = `${capital(role)} material`) {
+  function materialSelect(path, role, title = `${cap(nice(role))} material`) {
     const families = {};
     for (const m of schema().materials ?? []) (families[m.family] ??= []).push(m.name);
     const current = getPath(lc(), path) ?? "";
@@ -646,18 +559,18 @@ export function mount(root, app) {
     return field(path, title,
       `<select class="select" id="su-${esc(path)}" data-path="${esc(path)}">
         ${option("", "Choose a material", current)}${known ? "" : option(current, current, current)}
-        ${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(capital(family))}">
+        ${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
           ${names.map((n) => option(n, n, current)).join("")}</optgroup>`).join("")}</select>`);
   }
 
   function optionField(path, key, spec, j) {
     let current = getPath(lc(), path);
-    const title = spec.label ?? capital(key);
-    const blank = filled(spec.default) ? `Default: ${label(spec.default)}` : "Not set";
+    const title = spec.label ?? cap(nice(key));
+    const blank = filled(spec.default) ? `Default: ${nice(spec.default)}` : "Not set";
     if (!spec.choices) return quantityText(path, title, filled(spec.default) ? spec.default : "");
-    let choices = spec.choices.map((c) => [c, capital(c)]);
+    let choices = spec.choices.map((c) => [c, cap(nice(c))]);
     if (key === "pin_fixed_to" && j) {
-      choices = choices.map(([c]) => [c, c === "parent" ? label(j.parent) : label(j.child)]);
+      choices = choices.map(([c]) => [c, c === "parent" ? nice(j.parent) : nice(j.child)]);
       if (current === j.parent) current = "parent";
       if (current === j.child) current = "child";
     }
@@ -682,7 +595,7 @@ export function mount(root, app) {
     const list = `su-${base}`;
     for (const [key, dim] of Object.entries(dims ?? {})) {
       const path = `${base}.${key}`;
-      place(path, quantity(path, dim.label ?? capital(key), dim.unit ?? "", {
+      place(path, quantity(path, dim.label ?? cap(nice(key)), dim.unit ?? "", {
         list: `${list}-${dim.unit ?? ""}`,
         placeholder: filled(dim.default) ? String(dim.default) : dim.required ? "" : "optional",
       }), dim.required);
@@ -713,7 +626,7 @@ export function mount(root, app) {
     const tiles = kinds.map(([kind, s]) => `<button type="button" class="su-tile" data-act="type"
       data-joint="${esc(j.name)}" data-value="${esc(kind)}" data-path="${key}.type"
       aria-pressed="${kind === chosen}">${svg(PICTURES[kind] ?? '<circle cx="10" cy="10" r="6"/>')}
-      <span>${esc(WORDS[kind] ?? s.label ?? capital(kind))}</span></button>`).join("");
+      <span>${esc(WORDS[kind] ?? s.label ?? cap(nice(kind)))}</span></button>`).join("");
     const body = kinds.length
       ? `<div class="su-tiles" role="group" aria-label="Type of ${esc(j.name)}">${tiles}</div>
         ${tag(`${base}.type`)}${below(`${base}.type`)}
@@ -722,8 +635,8 @@ export function mount(root, app) {
       : '<p class="su-why">This kind of joint cannot be assessed yet.</p>';
     const badge = state === "needs" ? mark("needs")
       : state === "done" ? mark("done") : '<span class="chip unknown">not checked</span>';
-    const summary = `<span class="grow"><b class="clip">${esc(label(j.name))}</b>
-      <span class="su-why clip">${esc(label(j.parent))} and ${esc(label(j.child))}</span></span>${badge}`;
+    const summary = `<span class="grow"><b class="clip">${esc(nice(j.name))}</b>
+      <span class="su-why clip">${esc(nice(j.parent))} and ${esc(nice(j.child))}</span></span>${badge}`;
     return `<div class="su-joint" data-key="${key}" data-card="${key}" data-hover="${esc(j.name)}">
       ${details(base, summary, body, state === "needs", "su-fold")}</div>`;
   }
@@ -742,7 +655,7 @@ export function mount(root, app) {
     const add = spare.length
       ? `<select class="select" data-key="add-fixed" data-act="add-fixed" aria-label="Check a fixed joint">
           ${option("", "+ Check a fixed joint (screws, press fit)", "")}
-          ${spare.map((j) => option(j.name, label(j.name), "")).join("")}</select>`
+          ${spare.map((j) => option(j.name, nice(j.name), "")).join("")}</select>`
       : "";
     const state = stateOf(open, "joint", Object.keys(lc().joint ?? {}).length ? "done" : "optional");
     return card("joint", 4, "Joints", state, shown.map((j) => jointItem(j, open)).join("") + add);
@@ -756,7 +669,7 @@ export function mount(root, app) {
     const meshes = Object.entries(lc().gear ?? {});
     const spec = schema().gears;
     const turning = joints().filter((j) => MOVABLE.includes(j.kind) && j.kind !== "prismatic")
-      .map((j) => [j.name, `${label(j.name)} (${label(j.child)})`]);
+      .map((j) => [j.name, `${nice(j.name)} (${nice(j.child)})`]);
     const items = meshes.map(([name, table]) => {
       const base = joinPath(["gear", name]);
       const given = gearSizes(design(), table, name);
@@ -770,10 +683,10 @@ export function mount(root, app) {
         const gears = gearsOn(design(), table[`joint_${side}`]);
         if (gears.length < 2) return "";
         return select(`${base}.part_${side}`, `Which gear, ${side === "a" ? "first" : "second"}`,
-          gears.map((b) => [b.name, label(b.name)]), table[`part_${side}`]);
+          gears.map((b) => [b.name, nice(b.name)]), table[`part_${side}`]);
       }).join("");
       return `<div class="su-item" data-key="${esc(base)}" data-card="${esc(base)}">
-        <div class="su-head"><b class="grow clip">${esc(label(name))}</b>
+        <div class="su-head"><b class="grow clip">${esc(nice(name))}</b>
           <button type="button" class="btn ghost icon" data-act="remove" data-value="${esc(base)}"
             aria-label="Remove gear mesh ${esc(name)}">${svg(CROSS)}</button></div>
         <div class="su-two">
@@ -793,10 +706,10 @@ export function mount(root, app) {
     const items = parts.map(([name, t]) => {
       const base = joinPath(["part", name]);
       const touching = joints().filter((j) => j.parent === name || j.child === name)
-        .map((j) => [j.name, label(j.name)]);
+        .map((j) => [j.name, nice(j.name)]);
       const spec = kinds[t.type] ?? {};
       return `<div class="su-item" data-key="${esc(base)}" data-card="${esc(base)}">
-        <div class="su-head"><b class="grow clip">${esc(label(name))}</b>
+        <div class="su-head"><b class="grow clip">${esc(nice(name))}</b>
           <span class="chip">${esc(WORDS[t.type] ?? t.type)}</span>
           <button type="button" class="btn ghost icon" data-act="remove" data-value="${esc(base)}"
             aria-label="Stop checking ${esc(name)}">${svg(CROSS)}</button></div>
@@ -809,7 +722,7 @@ export function mount(root, app) {
       `<select class="select" data-key="add-${esc(kind)}" data-act="add-part" data-value="${esc(kind)}"
         aria-label="Check a part as a ${esc(spec.label ?? kind)}">
         ${option("", `+ Check a part as a ${(WORDS[kind] ?? spec.label ?? kind).toLowerCase()}`, "")}
-        ${spare.map((b) => option(b.name, label(b.name), "")).join("")}</select>`).join("");
+        ${spare.map((b) => option(b.name, nice(b.name), "")).join("")}</select>`).join("");
     return foldCard("part", number, "Parts to check for strength",
       stateOf(open, "part", parts.length ? "done" : "optional"),
       `${items}${spare.length ? add : ""}`);

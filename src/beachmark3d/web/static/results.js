@@ -1,12 +1,11 @@
 // The right side after a test: verdict, ranking, what could not be checked, what it rests on.
 
-import { duration, esc, fmt, percent, reserveAt, reserveBar, RESERVE_MAX } from "./charts.js";
+import { reserveAt, reserveBar, RESERVE_MAX } from "./charts.js";
+import { cap, duration, esc, fmt, nice, percent } from "./text.js";
 import { riskLevel } from "./theme.js";
 
 const SHOWN = 8;
 
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-export const nice = (name) => String(name).replace(/_/g, " ");
 
 export function modeName(row) {
   if (row.mode === "drive.stall") return cap(row.title);

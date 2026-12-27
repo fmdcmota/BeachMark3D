@@ -1,7 +1,8 @@
 // The bar under the viewport: one cycle of the motion, or the whole life on a log time axis.
 
-import { duration, esc, fmt, lineStrip, logPosition, logValue, moveStrip, timeTicks } from "./charts.js";
-import { modeName, nice } from "./results.js";
+import { lineStrip, logPosition, logValue, moveStrip, timeTicks } from "./charts.js";
+import { modeName } from "./results.js";
+import { duration, esc, fmt, nice } from "./text.js";
 
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
 const SWEEP_MS = 12000;

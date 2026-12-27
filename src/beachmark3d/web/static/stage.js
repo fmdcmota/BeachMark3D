@@ -2,8 +2,8 @@
 
 import { icon } from "./icons.js";
 import { rampCss, risk, riskLevel } from "./theme.js";
-import { duration } from "./charts.js";
-import { modeName, nice } from "./results.js";
+import { duration, nice } from "./text.js";
+import { modeName } from "./results.js";
 import { plannedLoads } from "./planned.js";
 import { damageAt } from "./timeline.js";
 import { split } from "./solid.js";
@@ -16,7 +16,7 @@ const MODES = [
 ];
 const SHOWN_TAGS = 5;
 
-export function mountStage(root, app, start) {
+export function mountStage({ strip, view: root, status }, app, start) {
   root.append(start);
   let viewer;
   try {
@@ -24,13 +24,13 @@ export function mountStage(root, app, start) {
   } catch {
     const note = `<p class="toast bad" style="position:static;transform:none">This browser cannot draw in 3D
         (WebGL is off). Results still work; turn on hardware acceleration to see the model.</p>`;
-    start.querySelector(".drop").insertAdjacentHTML("beforebegin", note);
+    start.querySelector(".start-in").insertAdjacentHTML("beforebegin", note);
     app.on("design", () => {
       if (start.isConnected) start.outerHTML = `<div class="start">${note}</div>`;
     });
     return null;
   }
-  const tools = toolbar(root, app, viewer);
+  const tools = toolbar(strip, app, viewer);
   const key = legend(root);
   const life = lifeShow(app, viewer, (text) => {
     stamp.hidden = !text;

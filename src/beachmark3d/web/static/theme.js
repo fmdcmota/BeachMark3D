@@ -1,6 +1,7 @@
 // Colours with a meaning. Everything else on screen stays neutral.
 
-// Safe to failed: steel blue, pale, straw, orange, red. It also reads in greyscale.
+// Far from failing to failed: steel blue, pale, straw, orange, red. Both ends are the same grey
+// without colour, so wherever it is used the reserve is also written as a number.
 const RAMP = [
   [0.0, [70, 120, 168]],
   [0.35, [138, 178, 190]],
@@ -34,23 +35,35 @@ export function riskLevel(reserve) {
   return reserve < 1 ? "bad" : reserve < 1.5 ? "warn" : "ok";
 }
 
-/** A CSS colour that follows the theme, for text and marks in the panels. */
-export function riskColor(reserve) {
-  return `var(--${riskLevel(reserve)})`;
+/** The class for a number in a panel: "fails", "near", or none, because no estimate is a pass. */
+export function stateClass(reserve) {
+  return { bad: "fails", warn: "near" }[riskLevel(reserve)] ?? "";
 }
 
 export function rampCss(x) {
   return `rgb(${ramp(x).map(Math.round).join(", ")})`;
 }
 
+/** The colour now in use, "light" or "dark". */
 export function getTheme() {
   return document.documentElement.dataset.theme;
 }
 
-export function setTheme(name) {
-  document.documentElement.dataset.theme = name;
+/** What was asked for: "light", "dark" or "system". */
+export function chosenTheme() {
   try {
-    localStorage.setItem("beachmark-theme", name);
+    return localStorage.getItem("beachmark-theme") ?? "system";
+  } catch {
+    return "system";
+  }
+}
+
+export function setTheme(name) {
+  const dark = name === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : name === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  try {
+    if (name === "system") localStorage.removeItem("beachmark-theme");
+    else localStorage.setItem("beachmark-theme", name);
   } catch {
     // Private windows may refuse storage. The choice then lasts for this page.
   }

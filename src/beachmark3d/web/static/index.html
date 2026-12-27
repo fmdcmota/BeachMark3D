@@ -1,12 +1,15 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>BeachMark3D</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="tree.css" />
     <link rel="stylesheet" href="setup.css" />
+    <link rel="stylesheet" href="stage.css" />
+    <link rel="stylesheet" href="timeline.css" />
     <link rel="stylesheet" href="results.css" />
     <script src="early.js"></script>
     <script type="module" src="app.js"></script>
@@ -14,12 +17,18 @@
   <body>
     <div id="app" class="empty">
       <header class="head"></header>
-      <aside class="left" aria-label="Model and test setup"></aside>
+      <aside class="left" aria-label="Parts and test setup">
+        <section class="tree-pane" aria-label="Parts and joints"></section>
+        <div class="split" role="separator" aria-orientation="horizontal" aria-label="Height of the parts list" tabindex="0"></div>
+        <section class="setup-pane" aria-label="Test setup"></section>
+      </aside>
       <main class="center">
+        <div class="strip" role="toolbar" aria-label="View"></div>
         <div class="view"></div>
         <div class="bottom"></div>
       </main>
       <aside class="right" aria-label="Results"></aside>
+      <footer class="status"></footer>
     </div>
     <input id="picker" type="file" multiple hidden accept=".txt,.part,.asm,.toml,.zip,.stl,.json" />
     <noscript>BeachMark3D needs JavaScript to draw your mechanism.</noscript>

@@ -1,0 +1,62 @@
+// Words and numbers as they are shown, the same in every panel.
+
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]);
+
+export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** A name from a design as a person would write it. */
+export const nice = (name) => String(name).replace(/_/g, " ");
+
+/** Three significant figures, with thousands separated. */
+export function fmt(x) {
+  if (x === null || x === undefined || !Number.isFinite(x)) return "-";
+  if (x === 0) return "0";
+  if (Math.abs(x) >= 1e7 || Math.abs(x) < 1e-3) return x.toExponential(2);
+  return Number(x.toPrecision(3)).toLocaleString("en-GB", { maximumFractionDigits: 6 });
+}
+
+export function percent(share) {
+  if (share === null || share === undefined) return "-";
+  if (share > 0 && share < 0.005) return "<1%";
+  if (share < 1 && share > 0.995) return ">99%";
+  return `${Math.round(share * 100)}%`;
+}
+
+const two = (x) => Number(x.toPrecision(2)).toLocaleString("en-GB");
+
+/** Running time in the unit a person would use. */
+export function duration(hours) {
+  if (hours === null || hours === undefined || !Number.isFinite(hours)) return "never";
+  if (hours <= 0) return "first cycle";
+  const seconds = hours * 3600;
+  if (seconds < 1) return "under 1 s";
+  if (seconds < 59.5) return `${two(seconds)} s`;
+  if (seconds < 3570) return `${two(seconds / 60)} min`;
+  if (hours < 99.5) return `${two(hours)} h`;
+  if (hours > 1e5) return "over 100,000 h";
+  return `${fmt(hours)} h`;
+}
+
+const UNITS = {
+  "": "", "N*m": "N·m", "N*mm": "N·mm", um: "µm", degC: "°C", deg: "°", "mm3/N/m": "mm³/(N·m)",
+  "mm2": "mm²", "mm3": "mm³", "kg/m3": "kg/m³", "g/cm3": "g/cm³", "W/m/K": "W/(m·K)", "MPa m/s": "MPa·m/s",
+};
+
+/** A unit as it is printed. The typed form, such as N*m, stays what is stored. */
+export function unit(text) {
+  if (text in UNITS) return UNITS[text];
+  return String(text).replace(/\*/g, "·").replace(/\^?2\b/g, "²").replace(/\^?3\b/g, "³").replace(/\bum\b/g, "µm");
+}
+
+/** A number with its unit: 30 N, 0.3 N·m, 20°. */
+export function quantity(x, u = "") {
+  const shown = unit(u);
+  return `${fmt(x)}${shown && shown !== "°" ? " " : ""}${shown}`;
+}
+
+/** A reserve to the two figures that an estimate earns. */
+export function times(reserve) {
+  if (reserve === null || reserve === undefined) return "-";
+  return reserve >= 10 ? "10× or more" : `${Number(reserve.toPrecision(2))}×`;
+}

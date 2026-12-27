@@ -6,6 +6,8 @@
   } catch {
     theme = null;
   }
-  theme ??= matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  if (theme !== "light" && theme !== "dark") {
+    theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
   document.documentElement.dataset.theme = theme;
 })();

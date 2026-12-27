@@ -2,38 +2,7 @@
 // viewBox with non-scaling strokes, so they stay sharp at any width and pixel ratio, and every
 // colour comes from a CSS class.
 
-export const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/** Three significant figures, with thousands separated. */
-export function fmt(x) {
-  if (x === null || x === undefined || !Number.isFinite(x)) return "-";
-  if (x === 0) return "0";
-  if (Math.abs(x) >= 1e7 || Math.abs(x) < 1e-3) return x.toExponential(2);
-  return Number(x.toPrecision(3)).toLocaleString("en-GB", { maximumFractionDigits: 6 });
-}
-
-export function percent(share) {
-  if (share === null || share === undefined) return "-";
-  if (share > 0 && share < 0.005) return "<1%";
-  if (share < 1 && share > 0.995) return ">99%";
-  return `${Math.round(share * 100)}%`;
-}
-
-const two = (x) => Number(x.toPrecision(2)).toLocaleString("en-GB");
-
-/** Running time in the unit a person would use. */
-export function duration(hours) {
-  if (hours === null || hours === undefined || !Number.isFinite(hours)) return "never";
-  if (hours <= 0) return "first cycle";
-  const seconds = hours * 3600;
-  if (seconds < 1) return "under 1 s";
-  if (seconds < 59.5) return `${two(seconds)} s`;
-  if (seconds < 3570) return `${two(seconds / 60)} min`;
-  if (hours < 99.5) return `${two(hours)} h`;
-  if (hours > 1e5) return "over 100,000 h";
-  return `${fmt(hours)} h`;
-}
+import { esc, fmt, percent, duration } from "./text.js";
 
 /** Where `x` sits between `lo` and `hi` on a log scale, 0 to 1, held inside the ends. */
 export function logPosition(x, lo, hi) {

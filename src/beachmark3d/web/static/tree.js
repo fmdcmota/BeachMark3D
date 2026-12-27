@@ -1,5 +1,6 @@
 // The model tree: parts, joints, the sizes of the selected part and what was not read.
-import { esc, morph, reveal, svg, useStyles } from "./setup.js";
+import { morph, reveal, svg } from "./dom.js";
+import { esc } from "./text.js";
 import { riskLevel } from "./theme.js";
 
 const ICONS = {
@@ -81,7 +82,6 @@ export function meshReserve(mesh, worst) {
 }
 
 export function mount(root, app) {
-  useStyles();
   const hidden = new Set();
   const open = { sizes: true, gaps: false };
   let own = false;
