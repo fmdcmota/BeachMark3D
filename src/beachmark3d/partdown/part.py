@@ -7,6 +7,7 @@ sketch on a principal plane, where its plane follows from the numbers alone.
 from __future__ import annotations
 
 import math
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
@@ -52,9 +53,12 @@ class Budget:
     """How many more files a design may use."""
 
     left: int = MOST_USES
+    # What this reading of a design has worked out, so each file is read once for each set
+    # of parameters. Copies are handed out, since what is read is changed later.
+    seen: dict = field(default_factory=dict)
 
-    def spend(self) -> None:
-        self.left -= 1
+    def spend(self, uses: int = 1) -> None:
+        self.left -= uses
         if self.left < 0:
             raise Refused(
                 f"the design uses files more than {MOST_USES} times, one inside another; "
@@ -132,8 +136,23 @@ def read_part(
     budget: Budget | None = None,
 ) -> Part:
     budget = budget or Budget()
-    budget.spend()
     chain = follow(chain, path)
+    # The depth is in the key because a part may be too deep in one place and not another.
+    key = ("part", path.resolve(), depth, repr(sorted(overrides.items())))
+    if key in budget.seen:
+        part, uses = budget.seen[key]
+        budget.spend(uses)  # the limit counts every use, read again or not
+        return deepcopy(part)
+    before = budget.left
+    part = _read_part(path, overrides, depth, chain, budget)
+    budget.seen[key] = deepcopy(part), before - budget.left
+    return part
+
+
+def _read_part(
+    path: Path, overrides: dict, depth: int, chain: tuple[Path, ...], budget: Budget
+) -> Part:
+    budget.spend()
     version, kind, _, statements = load(path)
     part = Part()
     if kind != "part":

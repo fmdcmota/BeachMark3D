@@ -246,7 +246,7 @@ class Reader:
     def shape(self, path: Path, part: Part, name: str):
         """What the part looks like, or None with a gap that says why."""
         try:
-            return part_shape(path, dict(part.env), part.material)
+            return part_shape(path, dict(part.env), part.material, self.budget.seen)
         except Exception as error:  # a part that cannot be drawn can still be analysed
             traceback.print_exc(file=sys.stderr)
             why = f"the shape could not be read ({type(error).__name__}: {error})"

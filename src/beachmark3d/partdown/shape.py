@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import struct
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import numpy as np
 
 from ..units import ANGLE, LENGTH, NONE, Quantity
 from .expressions import Parser, evaluate, make_frame, place, si
-from .part import _PLANES, face_x, part_file, read_part
+from .part import _PLANES, Budget, face_x, part_file, read_part
 from .tokens import load, tokens
 
 CHORD = 0.02  # mm, largest gap between a curve and the straight pieces drawn for it
@@ -1063,8 +1064,9 @@ def _stl(path: Path) -> dict:
 
 
 class _Reader:
-    def __init__(self, path: Path, env: dict, depth: int):
+    def __init__(self, path: Path, env: dict, depth: int, seen: dict):
         self.path, self.env, self.depth = path, dict(env), depth
+        self.seen = seen  # as in `part.Budget`
         self.shape = Shape()
         self.sketches: dict[str, Sketch] = {}
         self.profiles: dict[str, dict] = {}
@@ -2158,8 +2160,8 @@ class _Reader:
                 raise Unsupported("parts are imported inside each other too deeply")
             found = part_file(self.path.parent, file)
             if env is None:
-                env = read_part(found, {}).env
-            sub = _read(found, env, self.depth + 1)
+                env = read_part(found, {}, budget=Budget(seen=self.seen)).env
+            sub = _read(found, env, self.depth + 1, self.seen)
             for g in sub.gaps:
                 self.shape.gaps.append(ShapeGap(g.what, line, f"in {file}: {g.effect}"))
             self.shape.complete &= sub.complete
@@ -2510,8 +2512,15 @@ def _turned_cylinders(regions: list, frame: Frame3, removing: bool, name: str) -
     return out
 
 
-def _read(path: Path, env: dict, depth: int) -> Shape:
-    reader = _Reader(path, env, depth)
+def _read(path: Path, env: dict, depth: int, seen: dict) -> Shape:
+    key = ("shape", path.resolve(), depth, repr(env))
+    if key not in seen:
+        seen[key] = _draw(path, env, depth, seen)
+    return deepcopy(seen[key])
+
+
+def _draw(path: Path, env: dict, depth: int, seen: dict) -> Shape:
+    reader = _Reader(path, env, depth, seen)
     try:
         return reader.read()
     except Exception as error:  # a file that cannot be read at all
@@ -2520,9 +2529,11 @@ def _read(path: Path, env: dict, depth: int) -> Shape:
         return shape
 
 
-def part_shape(path: Path, env: dict, material: str | None = None) -> Shape:
+def part_shape(
+    path: Path, env: dict, material: str | None = None, seen: dict | None = None
+) -> Shape:
     """The solid of one part, with `env` as `read_part` leaves it."""
-    return _read(Path(path), env, 0)
+    return _read(Path(path), env, 0, {} if seen is None else seen)
 
 
 def read_shape(path: Path, overrides: dict | None = None) -> Shape:

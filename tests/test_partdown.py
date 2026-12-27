@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from beachmark3d.partdown import PartdownError, read
+from beachmark3d.partdown import PartdownError, part, read, shape
 
 DESIGNS = Path(__file__).parent / "designs"
 EXAMPLES = Path(__file__).parents[1] / "examples" / "slider_crank"
@@ -275,3 +275,35 @@ def test_a_slide_whose_travel_cannot_be_read_is_not_tied(tmp_path, option):
     # A ratio of 1 would be 6283 mm a turn.
     assert mech.joints["s"].follows in (None, "")
     assert "not tied" in gaps(mech, "s")
+
+
+def test_a_part_imported_many_times_is_read_once(tmp_path, monkeypatch):
+    end = "  frame a = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])\n}\n"
+
+    def imports(name, file):
+        lines = "".join(f'  c{i} = import("{file}", at: [{10 * i} mm, 0, 0])\n' for i in range(3))
+        return f'partdown 3\npart "{name}" {{\n{lines}{end}'
+
+    tooth = 'partdown 3\npart "Tooth" {\n  sketch s on xy { outline = rect(8 mm, 2 mm) }\n'
+    (tmp_path / "tooth.part.txt").write_text(tooth + "  b = extrude(s, 1 mm)\n" + end)
+    (tmp_path / "strip.part.txt").write_text(imports("Strip", "tooth.part"))
+    (tmp_path / "plate.part.txt").write_text(imports("Plate", "strip.part"))
+    (tmp_path / "main.asm.txt").write_text(
+        'partdown 3\nassembly "A" {\n  use base = part("plate.part")\n'
+        '  use arm = part("plate.part")\n'
+        "  joint turn = revolute(base.a, arm.a, same_way: true, at: 0 deg, free: true)\n}\n"
+    )
+    loaded = []
+
+    def count(path, load=part.load):
+        loaded.append(path.name)
+        return load(path)
+
+    monkeypatch.setattr(part, "load", count)
+    monkeypatch.setattr(shape, "load", count)
+    mech = read(tmp_path / "main.asm.txt", shapes=True)
+    # Each file is read for its numbers (once at each depth) and drawn once, whatever the copies.
+    assert loaded.count("tooth.part.txt") <= 4 and loaded.count("plate.part.txt") <= 2
+    base, arm = mech.bodies["base"], mech.bodies["arm"]
+    assert base.shape == arm.shape and base.shape is not arm.shape
+    assert len(base.frames) == 1 and base.frames is not arm.frames
