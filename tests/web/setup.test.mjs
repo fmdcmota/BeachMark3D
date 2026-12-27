@@ -7,6 +7,7 @@ import {
   joinPath,
   linkProblem,
   parseQuantity,
+  problemText,
   progress,
   quotePath,
   requiredPaths,
@@ -183,6 +184,14 @@ test("a problem leads to the field it names", () => {
   assert.equal(linkProblem("[[load]] 2 (pull).body: unknown body"), "load.1.body");
   assert.equal(linkProblem("[[load]]: no load given"), "load");
   assert.equal(linkProblem("the file is empty"), null);
+});
+
+test("a problem at its field does not repeat the field's name", () => {
+  assert.equal(problemText("[joint.crank_pin].d: needs a unit"), "Needs a unit");
+  assert.equal(problemText("[[load]] 2 (pull).body: unknown body"), "Unknown body");
+  assert.equal(problemText("[drive]: speed is missing"), "Speed is missing");
+  assert.equal(problemText("[drive]: give sweep with stroke_time"), "Give sweep with stroke time");
+  assert.match(problemText("[[load]]: none, or write no_external_load = true"), /Nothing pushes on it$/);
 });
 
 test("each row takes its worst reserve", () => {
