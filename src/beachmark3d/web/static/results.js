@@ -6,7 +6,7 @@ import { morph, reveal } from "./dom.js";
 import { failureIcon, icon } from "./icons.js";
 import * as setup from "./setup.js";
 import * as tree from "./tree.js";
-import { cap, duration, esc, nice, percent, prose, quantity, times } from "./text.js";
+import { cap, duration, esc, fmt, nice, percent, prose, quantity, times } from "./text.js";
 import { riskLevel, stateClass } from "./theme.js";
 
 const { joinPath, quotePath } = setup;
@@ -90,6 +90,8 @@ function either(a, b) {
   return `${first} or ${shared ? second.slice(place.length) : lower(second)}`;
 }
 
+const DOWN = "Which way is down was not given, and it changes this answer. Set [gravity] in the setup file.";
+
 /**
  * The answer in plain words. Follows the branches of the ranking, and claims no more.
  * `title` is the one sentence, and `hot` the part of it that names what fails. On screen it is
@@ -108,6 +110,7 @@ export function headline(report) {
     share: "",
     then: "",
     facts: [],
+    down: report.gravity?.changes_answer ? DOWN : "",
   };
   const open_ = unassessed ? { strong: String(unassessed), text: "not assessed", goto: "unassessed" } : null;
   if (open_) out.facts.push(open_);
@@ -277,6 +280,7 @@ function answerHtml(report, testing) {
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
     `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
     `<div><h2>${tied(h.lead)}</h2>${second(then, testing)}</div></div>` +
+    (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)}</span></p>` : "") +
     (h.detail ? `<p>${esc(h.detail)}</p>` : "") +
     (h.facts.length ? `<ul class="facts num">${h.facts.map(fact).join("")}</ul>` : "") +
     `<p class="quiet small">${esc(h.disclaimer)}</p></section>`
@@ -627,6 +631,22 @@ function changesHtml(app, report) {
   );
 }
 
+/** What the test took that the setup panel does not show. */
+export function testedBeyondSetup(report) {
+  const { gravity, test } = report;
+  if (!test) return [];
+  const loads = test.loads.flatMap((load) => [
+    load.schedule && `${cap(plain(load.name))}: ` +
+      `times ${load.schedule.map(([at, scale]) => `${fmt(scale)} at ${fmt(100 * at)}%`).join(", ")} of the cycle`,
+    load.pull_of && `${cap(plain(load.name))}: the pull that drives ${plain(load.pull_of)}`,
+  ]);
+  return [
+    cap(plain(prose(gravity.note))),
+    test.drive?.mode === "sweep" && "The drive starts and stops smoothly at each end",
+    ...loads,
+  ].filter(Boolean);
+}
+
 function inputsHtml(app, report, open) {
   const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
   const first = report.survive_share <= 0.5 ? "first" : "nearest";
@@ -644,11 +664,13 @@ function inputsHtml(app, report, open) {
   const matters = report.inputs.filter((i) => i.has_effect);
   const shown = matters.slice(0, 3);
   const rest = [...matters.slice(3), ...report.inputs.filter((i) => !i.has_effect)];
+  const tested = testedBeyondSetup(report);
   return section(
     "rests",
     "Inputs that matter most",
     (shown.length ? entries(shown) : `<p>No single input moves the ranking measurably.</p>`) +
-      (rest.length ? fold("rest", open, `${rest.length} other inputs`, entries(rest)) : ""),
+      (rest.length ? fold("rest", open, `${rest.length} other inputs`, entries(rest)) : "") +
+      (tested.length ? fold("tested", open, "How it was tested", list(tested)) : ""),
   );
 }
 

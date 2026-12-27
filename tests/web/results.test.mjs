@@ -12,7 +12,7 @@ import {
 import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
   askPath, changedSince, deciding, editedSizes, fieldPath, firstTime, headline, inputName, modeName,
-  merged, newOverlaps, rowFacts, settle, timeText, collisionText, changeText,
+  merged, newOverlaps, rowFacts, settle, testedBeyondSetup, timeText, collisionText, changeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
@@ -385,4 +385,25 @@ test("the time of the first failure stands before the next one", () => {
   const two = [row("a.bush_wear", { name: "A wears" }), row("b.bush_wear", { name: "B wears", where: "b" })];
   const h = headline({ ...made(two, 0.5), close: false, first_after: { median: 0.05, never: {} } });
   assert.deepEqual(h.facts.map((f) => f.text), ["Typically after about 3 min", "fail within 200 h", "B wears"]);
+});
+
+test("the answer warns when another way down would change it", () => {
+  const report = reports.slider_crank;
+  const gravity = (changes_answer) => ({ ...report, gravity: { ...report.gravity, changes_answer } });
+  assert.match(headline(gravity(true)).down, /way is down/);
+  assert.equal(headline(gravity(false)).down, "");
+});
+
+test("what was tested adds only what the setup panel leaves out", () => {
+  const load = { name: "weight on_foot", schedule: [[0, 1], [0.26, 0]], pull_of: null };
+  const report = {
+    gravity: { note: "weight acts along -z of the design" },
+    test: { drive: { mode: "continuous" }, loads: [load, { name: "steady", schedule: null, pull_of: null }] },
+  };
+  assert.deepEqual(testedBeyondSetup(report), [
+    "Weight acts along -z of the design",
+    "Weight on foot: times 1 at 0%, 0 at 26% of the cycle",
+  ]);
+  report.test = { drive: { mode: "sweep" }, loads: [] };
+  assert.equal(testedBeyondSetup(report).length, 2);
 });

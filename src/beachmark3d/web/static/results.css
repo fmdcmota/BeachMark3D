@@ -9,7 +9,8 @@
 .results .banners { position: sticky; top: 0; z-index: 2; background: var(--panel); }
 .results .banner { display: grid; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--hair); }
 .results .banner.stale { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; }
-.stale .icon { color: var(--warn); margin-top: 1px; }
+.stale .icon, .down .icon { color: var(--warn); margin-top: 1px; }
+.down { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; }
 .stale span { flex: 1; }
 .stale .link { white-space: nowrap; }
 .stale.waiting .link { visibility: hidden; }
@@ -109,7 +110,7 @@
 .checks .icon { color: var(--text-2); }
 
 /* A test of an earlier setup claims no state and shows no colour of the scale. */
-.results .old, .old :is(.fails, .near), .old .verdict > span { color: var(--text-2); }
+.results .old, .old :is(.fails, .near), .old .verdict > span, .old .down .icon { color: var(--text-2); }
 .old .rb-band { fill: var(--edge-2); }
 .old .rb-mark { fill: var(--text-2); }
 .old .meter span { background: var(--edge-2); }
