@@ -78,7 +78,8 @@ def of_failure(where: str, title: str, mode: str = "") -> str:
     if mode == "drive.stall":
         return cap(title)
     place, what = plain(where).split(), title.removeprefix("bearing surface ").split()
+    copy = [place.pop()] if len(place) > 1 and place[-1].isdigit() and "[" in where else []
     same = min(len(place), len(what))
     while same and [w.lower() for w in place[-same:]] != [w.lower() for w in what[:same]]:
         same -= 1
-    return cap(" ".join(place + what[same:]))
+    return cap(" ".join(place + copy + what[same:]))
