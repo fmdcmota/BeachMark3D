@@ -93,6 +93,9 @@ class Motion:
     # nut joint -> (n, T) the force along its axis through the screw thread, N. Unlike the
     # joint's own Fz it leaves out the guide friction and a drive on the sliding joint.
     thread_force: dict[str, np.ndarray] = field(default_factory=dict)
+    # (turning joint, sliding joint) of each screw that no joint is seen to hold along its
+    # axis, so that the thrust is in no joint's load
+    unheld: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

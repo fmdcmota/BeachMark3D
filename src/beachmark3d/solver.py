@@ -181,6 +181,7 @@ def _cycle(link: Linkage, steps: int, turns: int) -> dict:
         rot=np.zeros((steps, link.n + 1, 3, 3)),
         joint_pos=np.zeros((steps, nj, 3)),
         joint_rot=np.zeros((steps, nj, 3, 3)),
+        screw_at={i: np.zeros((steps, 3)) for i in link.threads},  # on the screw, per nut
         spin=np.zeros((steps, nj, size)),  # rows giving the relative velocity about z
         slip=np.zeros((steps, nj, size)),  # and along z
         radial=np.zeros((steps, ng, size)),  # rows along each gear's line of centres
@@ -208,6 +209,8 @@ def _cycle(link: Linkage, steps: int, turns: int) -> dict:
             # Along z, except in a slot, which runs along x.
             along = ep[:, 0] if link.joints[i].kind == "pin_slot" else ep[:, 2]
             out["slip"][t, i] = link.line(x, i, along, pb)[:size]
+        for i in link.threads:
+            out["screw_at"][i][t] = link.screw_point(x, i)
         for g, gear in enumerate(link.gears):
             ca, u = link._centre(x, gear)
             point = ca + gear["ra"] * u
@@ -889,6 +892,8 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
                 Applied(gear["name"], (), cycle["pitch"][:, i], way, np.zeros_like(way))
             )
 
+    _thrust_on_screws(link, cycle, s_map, lam, applied)
+
     effort = np.where(jammed, np.inf, lam[:, :, -1])
     wrench = wrench.reshape(n, steps, nj, 6)
     mech = link.mech
@@ -920,4 +925,33 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         applied=applied,
         notes=notes,
         thread_force=_thread_forces(link, s_map, lam),
+        unheld=link.unheld,
     )
+
+
+def _thrust_on_screws(link, cycle, s_map, lam, applied):
+    """The thread's force on each screw, as a body sees it.
+
+    The nut's joint reports the force on the nut, and the screw's bearing what holds the
+    screw, so the parts in between need the force of the thread itself to balance.
+    """
+    for i, (turn, screw, travels) in link.threads.items():
+        nut, hub = link.joints[i], link.joints[turn]
+        rows = [
+            k
+            for k, row in enumerate(link.rows)
+            if row[0] == "follows" and set(row[1:]) == {i, turn}
+        ]
+        along = cycle["joint_rot"][:, i, :, 2]
+        force = (lam[:, :, rows] @ s_map[6 * i + 2, rows])[:, :, None] * along
+        body = hub.child if link.group[hub.child] == screw else hub.parent
+        at = cycle["screw_at"][i]
+        none = np.zeros_like(force)
+        sense = 1.0 if travels else -1.0
+        applied.setdefault(body, []).append(
+            Applied(f"thread at {nut.name}", (), at, sense * force, none)
+        )
+        if travels:  # it did not come through the nut's own joint, as that reports
+            applied.setdefault(nut.child, []).append(
+                Applied(f"thread at {nut.name}", (), cycle["joint_pos"][:, i], -force, none)
+            )

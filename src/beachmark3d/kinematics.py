@@ -222,6 +222,7 @@ class Linkage:
         self.driven = self.index[mech.drive.joint]
         self.ref = {i: self.joints[i].turn for i in range(len(self.joints))}
         self.ref = {i: self._coordinate(self.start, i) for i in range(len(self.joints))}
+        self.threads, self.unheld = self._threads()
         self.gears = self._gears()
         self.stride = 0.1  # rad or 2 mm, until `survey` knows how fast the parts turn
         self.rates: dict[int, float] = {}
@@ -235,6 +236,81 @@ class Linkage:
 
     def linear(self, i: int) -> bool:
         return self.joints[i].kind == "prismatic"
+
+    def _rigid(self):
+        """For each group, the one it is bolted or pressed to, or itself."""
+        root = list(range(self.n + 1))
+
+        def find(g):
+            while root[g] != g:
+                g = root[g]
+            return g
+
+        for j in self.joints:
+            if j.kind == "fixed" and not j.closure:
+                root[find(self.group[j.parent])] = find(self.group[j.child])
+        return [find(g) for g in range(self.n + 1)]
+
+    def _threads(self):
+        """The nuts whose force goes into a screw: travel along the axis it turns about.
+
+        {sliding joint: (turning joint, screw's group, whether the screw travels with the
+        nut's joint)}, and the (turning, sliding) pairs where nothing is seen to hold the
+        screw along its axis.
+        """
+        rigid, out, unheld = self._rigid(), {}, []
+        axis = [self._frames(self.start, i)[0][:, 2] for i in range(len(self.joints))]
+        for i, joint in enumerate(self.joints):
+            h = self.index.get(joint.follows)
+            if h is None or self.linear(i) == self.linear(h):
+                continue
+            s, t = (i, h) if self.linear(i) else (h, i)
+            if abs(axis[s] @ axis[t]) < 0.999:
+                continue  # across the axis, as a rack runs past its pinion
+            nut_side = [rigid[g] for g in self.ends[s][:2]]
+            # The end of the turning joint that is the screw, and not what it turns in.
+            screw, other = self.ends[t][1], self.ends[t][0]
+            if screw == self.n:
+                screw = other
+            holders = [
+                rigid[g]
+                for k, ends in enumerate(self.ends)
+                if self.joints[k].kind == "revolute"
+                and screw in ends[:2]
+                and abs(axis[k] @ axis[t]) > 0.999
+                for g in ends[:2]
+                if g != screw
+            ]
+            if rigid[screw] == nut_side[1]:
+                continue
+            if nut_side[0] in holders:
+                out[s] = (t, screw, False)
+            elif nut_side[1] in holders:
+                out[s] = (t, screw, True)
+            else:
+                unheld.append((self.joints[t].name, self.joints[s].name))
+        return out, unheld
+
+    def screw_point(self, x, s):
+        """The point on the screw's axis level with the nut on sliding joint `s`."""
+        ep, _, _, pt = self._frames(x, self.threads[s][0])
+        z = ep[:, 2]
+        return pt + z * (z @ (self._frames(x, s)[3] - pt))
+
+    def tie_row(self, x, i):
+        """`coordinate_row`, but a nut's travel is measured from its screw.
+
+        The force in the tie then acts between the two, so that the screw's bearing gets
+        the thrust. The screw does not travel against what holds it, so the motion is the
+        same either way.
+        """
+        if i not in self.threads:
+            return self.coordinate_row(x, i)
+        _, screw, travels = self.threads[i]
+        ep, _, _, pb = self._frames(x, i)
+        parent = self.ends[i][0]
+        thrust = self._between(x, screw, parent, ep[:, 2], self.screw_point(x, i))
+        return thrust if travels else self.line(x, i, ep[:, 2], pb) - thrust
 
     def _gears(self):
         out = []
@@ -445,7 +521,7 @@ class Linkage:
                 r[k] = ep[:, 2] @ (pb - pa) - joint.slide - joint.lead * (angle - joint.turn)
             elif kind == "follows":
                 h = row[2]
-                jac[k] = self.coordinate_row(x, i) - joint.ratio * self.coordinate_row(x, h)
+                jac[k] = self.tie_row(x, i) - joint.ratio * self.tie_row(x, h)
                 q = self._coordinate(x, i) - joint.ratio * self._coordinate(x, h)
                 r[k] = q - self.const[k]
             else:  # drive

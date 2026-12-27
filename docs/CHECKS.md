@@ -367,6 +367,8 @@ Put the power screw on the joint that turns, or on the sliding joint of the nut.
 
 For buckling and the core, where the screw is held along its axis is not known. A length of screw then carries at most all the nut forces that point one way, F = max(sum of those one way, sum of those the other way): between two equal and opposite nuts the screw carries one nut's force, and beyond them none or that. The nut forces are all added if their joint axes cannot be compared. The torque is the sum of the raising torques of all nuts, which the length between the drive and the first nut carries.
 
+**The thrust on the screw.** A nut is a sliding joint tied to a turning one, with its travel along the axis of the turn. Its force acts between the nut and the screw, so the bearing that holds the screw takes it. The bearing is the joint that turns the screw, or a `revolute` joint beside it. With the power screw itself on the turning joint there is no place to describe that bearing, and the report lists it as not assessed. It does the same where no `revolute` joint is seen to hold the screw.
+
 The screw body is checked for buckling and for yield of its core. Its thread is not checked.
 
 ### Nut thread pressure

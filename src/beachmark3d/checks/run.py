@@ -67,6 +67,7 @@ def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
                 missed.append(found)
 
     _drive(ctx, modes, missed)
+    _screws_held(ctx, missed)
     _unchecked(mech, missed)
 
     for mode in modes:
@@ -90,6 +91,41 @@ def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
         elif e.title not in old.title.split("; "):
             out[key] = replace(old, title=f"{old.title}; {e.title}")
     return list(out.values())
+
+
+def _screws_held(ctx: Context, missed: list[NotAssessed]) -> None:
+    """Say where the thrust of a screw goes into something that is not checked."""
+    mech, motion, title = ctx.mech, ctx.motion, "what holds the screw along its axis"
+    for name, item in mech.interfaces.items():
+        joint = mech.joints.get(name)
+        if item.kind != "power_screw" or joint is None or joint.kind == "prismatic":
+            continue
+        reaction = motion.reaction.get(name)
+        thrust = 0.0 if reaction is None else np.abs(reaction[0, :, 2]).max()
+        if thrust > 0.1 and joint.lead is None:
+            missed.append(
+                NotAssessed(
+                    name,
+                    title,
+                    f"up to {thrust:.3g} N of thrust is taken along the screw at this joint. "
+                    f"[joint.{name}] describes the thread, so the bearing or collar that takes "
+                    "the thrust is not checked",
+                )
+            )
+    for turn, nut in motion.unheld:
+        force = motion.thread_force.get(nut)
+        if force is None:
+            force = motion.reaction[nut][..., 2]
+        thrust = np.abs(force[0]).max()
+        if thrust > 0.1:
+            missed.append(
+                NotAssessed(
+                    turn,
+                    title,
+                    f"no revolute joint is seen to hold the screw against the {thrust:.3g} N of "
+                    f"the nut on {nut}, so this thrust is in no joint's load",
+                )
+            )
 
 
 def _round_up(x: float) -> float:
