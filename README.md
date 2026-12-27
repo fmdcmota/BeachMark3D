@@ -1,6 +1,8 @@
 # BeachMark3D
 
-**What breaks first?** Give it a mechanism and the job it has to do. It works out the load on every joint through one full cycle, checks each one, and ranks what is likely to fail first, how, when, and what to change.
+**What breaks first?** Give BeachMark3D a mechanism and the job it has to do. It works out the load on every joint through one full cycle and ranks what is likely to fail first, how, when, and what to change.
+
+![The app after testing a small press: the model in the middle with the parts coloured by how near they are to failing, the setup on the left, and the ranked failures on the right, led by "Crank pin overheats first".](docs/images/app.webp)
 
 Beach marks are the rings that a fatigue crack leaves on a broken part.
 
@@ -19,19 +21,30 @@ python -m pip install .
 beachmark ui
 ```
 
-This opens the program in a window of its own. `beachmark shortcut` puts it in the Start menu or applications menu (`--desktop` on the desktop too), and from then on no terminal is needed. Try one of the samples, or drop in your own design. Then:
+This opens the program in a window of its own. `beachmark shortcut` puts it in the Start menu or applications menu (`--desktop` on the desktop too), and from then on no terminal is needed.
+
+![The start page: a button for your own files, and six examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
+
+For a first test, pick **Slider crank press** and press **Run test**. Then try the others, or drop in your own design:
 
 - **Watch it move**, cut it open, pull it apart, or look through it.
 - **Say what it does:** what drives it, what it works against, and how long it should last. Pins, bores, guides and gears are measured from the parts, and the app asks only for the rest.
 - **Test it.** The parts take the colour of how near they are to failing, the forces move with the mechanism, and the list says what goes first and why.
 - **Play its whole life** to see wear and heat build up until something gives.
 - **Apply a suggested change**, or drag a size, and test again.
+- **Save** a report, a picture or a short film.
+
+![Two panels of the app: a joint's setup, with the pin diameter and length taken from the design, beside the worst failure opened up, with its temperature against the limit.](docs/images/setup-results.webp)
+
+![A planetary gearbox pulled apart, showing the ring, the three planets on their carrier and the base.](docs/images/exploded.webp)
 
 Everything runs on your computer, and no file leaves it.
 
 The window on Windows is drawn by WebView2, which comes with Windows 11 and with Edge. On Linux it uses WebKitGTK if Python can reach it. Without these the app opens in an Edge, Chrome or Chromium window, or else in your web browser, which `beachmark ui --browser` asks for directly.
 
-The same test from the command line:
+## The command line
+
+The same first test, run in the BeachMark3D folder:
 
 ```
 beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.toml --html report.html
@@ -49,7 +62,7 @@ Estimate for comparing designs, not a certification.
 RANKING (wanted life 200 h)
 #   failure                             first fails reserve (5 to 95)    time to failure
 1   Crank pin overheats                 51%   58%   0.88 (0.37 to 3)     7.14 min
-2   Crank pin bush wears past its limit 22%   58%   0.73 (0.053 to 6)    146 h
+2   Crank pin bush wears past its limit 23%   58%   0.73 (0.053 to 6)    146 h
 3   Main bearing overheats              6%    32%   1.3 (0.56 to 4.7)    beyond the wanted life
 
 WHAT TO CHANGE
@@ -67,7 +80,7 @@ In the app, drop the files on the page. From the command line:
 
 1. **Get the source.** You need the `.asm.txt` file and the `.part.txt` files it uses, in one folder. STEP and STL will not do, because they have no joints.
 2. **Look at what was read:** `beachmark show main.asm.txt`
-3. **Write a load case:** `beachmark init main.asm.txt` makes a draft with the sizes it could measure. Guesses are marked, and stay out until you agree. Fill in the drive, the loads and how long it should last.
+3. **Write a load case:** `beachmark init main.asm.txt` makes a draft with the sizes it could measure. Its guesses are commented out: remove the `#` from those you agree with. Then fill in the drive, the loads and how long it should last.
 4. **Run it:** `beachmark run main.asm.txt loadcase.toml --html report.html --json report.json`
 
 To try another size without editing a part, give it in the load case, as `thick = "10 mm"` under `[size.rod]`. **Save > Setup** in the app writes such a file, `<design> setup.toml`, with the sizes you changed there; its first lines give the command that repeats the test. Kept beside the design, it is the setup that the app opens. **Save > Changed parts** gives a zip of the design files with the new sizes written into them.
@@ -96,11 +109,19 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 | Cam contact, with a force you give | surface yielding |
 | Drive | stalling, with friction in the joints and gear teeth; friction lock |
 
-Formulas, limits and sources are in [docs/CHECKS.md](docs/CHECKS.md). It does not cover impact, backlash, motion driven by a cam, or helical, bevel and worm gears.
+Formulas, limits and sources are in [docs/CHECKS.md](docs/CHECKS.md).
+
+## What it cannot do
+
+- It does not cover impact, backlash, motors that slow under load, or motion driven by a cam.
+- It does not check helical, bevel or worm gears, cords, belts or chains.
+- It does not read STEP or STL as a design: they have no joints.
+- It is not a stress analysis. The colours show the reserve of a whole part or joint, not stress from point to point.
+- It is not a certification, and nothing in it has yet been compared with a part broken on the bench. See [Validation](docs/VALIDATION.md).
 
 ## More
 
-- Two more samples: a [geared winch](examples/geared_winch) and a [lid on two hinges](examples/hinged_lid)
+- The files of the examples are in [examples/](examples), with two pumps that are not on the start page: a [radial pump](examples/radial_pump) and a [Scotch yoke pump](examples/scotch_yoke_pump)
 - [Design and decisions](docs/DESIGN.md)
 - [A slider-crank worked by hand](docs/WORKED_EXAMPLE.md)
 - [Validation, and a test that could prove it wrong](docs/VALIDATION.md)
