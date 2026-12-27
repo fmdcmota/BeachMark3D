@@ -27,6 +27,7 @@ from ..api import (
     analyse_mechanism,
     check_sizes,
     read_design,
+    shape_mark,
     size_params,
     sized,
 )
@@ -443,6 +444,8 @@ def _toml(payload: dict) -> dict:
         raise InputError("there is no load case to write")
     sizes = _params({"params": payload.get("sizes")})
     measured = payload.get("measured") or {}
+    if measured and payload.get("files"):
+        measured = _marked(payload, measured)
     data = {**loadcase, **({"size": sizes} if sizes else {})}
     data |= {"measured": measured} if measured else {}
     try:
@@ -450,6 +453,13 @@ def _toml(payload: dict) -> dict:
     except ValueError as error:
         raise InputError(str(error)) from error
     return {"text": _heading(payload.get("run"), bool(measured)) + text}
+
+
+def _marked(payload: dict, measured: dict) -> dict:
+    """Each weight with a mark of the shape it was taken from (see `api.shape_mark`)."""
+    with _design(payload, shapes=True) as (mech, *_):
+        marks = {name: shape_mark(mech.bodies.get(name)) for name in measured}
+    return {n: {**t, "shape": marks[n]} if marks[n] else t for n, t in measured.items()}
 
 
 def _heading(run, measured: bool) -> str:
@@ -462,8 +472,8 @@ def _heading(run, measured: bool) -> str:
         f'  beachmark run "{design}" "{setup}" --samples {int(run.get("samples", 1000))}',
     ]
     if measured:
-        lines.append("[measured] is what the drawn parts weigh at these sizes. Take it out if you")
-        lines.append("change a size by hand.")
+        lines.append("[measured] is what the drawn parts weigh at these sizes. A part whose shape")
+        lines.append("is changed afterwards is not weighed from it, and the run says so.")
     return "".join(f"# {line}\n" for line in lines) + "\n"
 
 

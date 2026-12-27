@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -118,6 +119,40 @@ def sized(path: str | Path, table, shapes: bool = False) -> Mechanism:
     return changed
 
 
+def shape_mark(body) -> str | None:
+    """A short mark of a part's drawn shape, kept with what was weighed from it."""
+    if body is None or body.shape is None:
+        return None
+
+    def bare(x):  # without the line numbers, so that a new comment changes nothing
+        if isinstance(x, dict):
+            return {k: bare(v) for k, v in x.items() if k != "line"}
+        if isinstance(x, list | tuple):
+            return [bare(v) for v in x]
+        return round(x, 6) + 0.0 if isinstance(x, float) else x
+
+    text = json.dumps(bare(body.shape), sort_keys=True)
+    return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:12]
+
+
+def _still_fitting(design, data: dict) -> tuple[dict, list[str]]:
+    """The [measured] tables that were taken from the parts as they are now, and a note on
+    those that were not."""
+    measured = data.get("measured", {})
+    if not isinstance(measured, dict):
+        raise InputError("[measured]: must be a table")
+    marked = {n: t["shape"] for n, t in measured.items() if isinstance(t, dict) and "shape" in t}
+    if not marked:
+        return measured, []
+    bodies = sized(design, data.get("size"), shapes=True).bodies
+    stale = [n for n, mark in marked.items() if n in bodies and shape_mark(bodies[n]) != mark]
+    if not stale:
+        return measured, []
+    note = f"the saved weight of {', '.join(stale)} was not used, since the shape has changed "
+    note += "since the setup was saved; save the setup again from the app"
+    return {n: t for n, t in measured.items() if n not in stale}, [note]
+
+
 def analyse(
     design: str | Path, loadcase: str | Path, *, samples: int = 1000, steps: int = 72, seed: int = 1
 ) -> tuple[Context, Ranking]:
@@ -128,9 +163,7 @@ def analyse(
         data = read(Path(loadcase))
     except LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
-    measured = data.get("measured", {})
-    if not isinstance(measured, dict):
-        raise InputError("[measured]: must be a table")
+    measured, notes = _still_fitting(design, data)
     return analyse_mechanism(
         sized(design, data.get("size")),
         Path(loadcase),
@@ -139,6 +172,7 @@ def analyse(
         seed=seed,
         folder=Path(design).parent,
         masses=measured,
+        notes=notes,
     )
 
 
@@ -151,6 +185,7 @@ def analyse_mechanism(
     seed: int = 1,
     folder: Path | None = None,
     masses: dict | None = None,
+    notes: list[str] | None = None,
 ) -> tuple[Context, Ranking]:
     """`analyse` for a mechanism in memory. It is changed: the load case is added to it.
 
@@ -176,7 +211,7 @@ def analyse_mechanism(
     sampler = Sampler(samples, seed)
     try:
         motion = solve(mech, sampler, library, steps)
-        motion.notes.extend(warnings)
+        motion.notes.extend([*(notes or []), *warnings])
         ctx = Context(mech, motion, sampler, library)
         modes, missed = run_checks(ctx)
     except SolveError as error:

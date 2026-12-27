@@ -343,7 +343,7 @@ export function createApp() {
         const { loadcase, params, design: { name }, main, view: { samples } } = app.state;
         const file = `${fileName(name)} setup.toml`;
         const { text } = await call("toml", {
-          loadcase, sizes: params, measured: masses(), run: { main, name: file, samples },
+          loadcase, ...design(), sizes: params, measured: masses(), run: { main, name: file, samples },
         });
         await save(file, text, "application/toml");
       } catch (error) {

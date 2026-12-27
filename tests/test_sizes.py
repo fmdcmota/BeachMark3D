@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import re
 import shutil
 import tomllib
 import zipfile
@@ -214,3 +215,26 @@ def test_copies_share_the_size_a_setup_refers_to():
         mech.bodies[f"planet[{i}]"] = Body(f"planet[{i}]", params={"face": wide})
     reader = _Reader(mech)
     assert reader.value("=planet.face", "x", LENGTH) is wide and not reader.errors
+
+
+def test_a_weight_is_not_used_once_the_part_has_changed(design, tmp_path, capsys):
+    weighed = {"volume_mm3": 4000.5, "com": [7.25, 0.0, 0.0],
+               "inertia_mm5": [1e5, 0, 0, 0, 4e5, 0, 0, 0, 4e5]}  # fmt: skip
+    text = saved(design, measured={"ram": weighed}, files=design["files"])
+    assert "shape" in tomllib.loads(text)["measured"]["ram"]
+    shutil.copytree(FOLDER, tmp_path / "design")
+    setup = tmp_path / "design" / "Press setup.toml"
+    setup.write_text(text, encoding="utf-8")
+    command = ["run", str(tmp_path / "design" / "main.asm.txt"), str(setup)]
+    command += ["--samples", "100", "--steps", "24"]
+    assert main(command) == 0
+    assert "was not used" not in capsys.readouterr().out
+    part = tmp_path / "design" / "ram.part.txt"
+    source = part.read_text(encoding="utf-8")
+    part.write_text(source.replace("partdown", "// a remark\n\npartdown", 1), encoding="utf-8")
+    assert main(command) == 0
+    assert "was not used" not in capsys.readouterr().out
+    part.write_text(re.sub(r"(param width\b[^=]*=\s*)\d+", r"\g<1>18", source), encoding="utf-8")
+    assert part.read_text(encoding="utf-8") != source
+    assert main(command) == 0
+    assert "saved weight of ram was not used" in " ".join(capsys.readouterr().out.split())
