@@ -287,6 +287,10 @@ export class Viewer {
     entry.group.clear();
     entry.outer = null;
     entry.solid = solid;
+    // Metal is brushed along the longest side of the part.
+    const spans = solid.bounds ? [0, 1, 2].map((i) => solid.bounds.max[i] - solid.bounds.min[i]) : [1, 0, 0];
+    const long = spans.indexOf(Math.max(...spans));
+    entry.material.userData.uniforms.uBrush.value.set(+(long === 0), +(long === 1), +(long === 2));
     entry.mesh = new T.Mesh(toGeometry(solid), entry.material);
     entry.mesh.userData.ref = { kind: "body", name: entry.body.name };
     entry.mesh.castShadow = entry.mesh.receiveShadow = true;

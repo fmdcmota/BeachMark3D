@@ -6,22 +6,25 @@ import { ramp } from "./theme.js";
 
 export const SPOTS = 6; // risk spots a single part can show
 
-// Roughness and metalness, and the colour of a part that states none.
+// The colour of a part that states none, roughness and metalness, how strongly bands of light
+// cross its faces, and how much brushed grain it has. Steel is dark and polished, aluminium pale
+// and brushed, brass and its kin warm; plastic and rubber are matt and even.
 const KINDS = [
-  ["steel", /steel|iron/i, "#acb4bf", 0.27, 1],
-  ["aluminium", /alumin/i, "#dde1e5", 0.4, 1],
-  ["brass", /brass/i, "#e2bc6e", 0.26, 1],
-  ["bronze", /bronze/i, "#bd8c55", 0.38, 1],
-  ["copper", /copper/i, "#cb825c", 0.32, 1],
-  ["rubber", /rubber|silicone|neoprene|nitrile|epdm|\btpu\b|\btpe\b/i, "#303236", 0.92, 0],
+  ["steel", /steel|iron/i, "#868f9d", 0.24, 1, 0.34, 0.07],
+  ["aluminium", /alumin/i, "#dcdedf", 0.46, 1, 0.09, 0.11],
+  ["brass", /brass/i, "#e6b857", 0.24, 1, 0.3, 0.05],
+  ["bronze", /bronze/i, "#b07c48", 0.38, 1, 0.22, 0.1],
+  ["copper", /copper/i, "#cf7a50", 0.3, 1, 0.28, 0.07],
+  ["rubber", /rubber|silicone|neoprene|nitrile|epdm|\btpu\b|\btpe\b/i, "#303236", 0.92, 0, 0, 0],
 ];
-const PLASTICS = ["#c9cccf", "#76869a", "#bda983", "#5f7182", "#8fa899", "#8e839d"];
+const PLASTICS = ["#d6d2c6", "#76869a", "#a2998a", "#5f7182", "#8fa899", "#8e839d"];
 
 /** What a part looks like, from the name of its material. A colour in the design wins. */
 export function finishOf(body, index = 0) {
   const kind = KINDS.find(([, pattern]) => pattern.test(body.material ?? ""));
-  const [name, , color, roughness, metalness] = kind ?? ["plastic", null, PLASTICS[index % PLASTICS.length], 0.52, 0];
-  return { name, color: body.color ?? color, roughness, metalness };
+  const [name, , color, roughness, metalness, sheen, grain] =
+    kind ?? ["plastic", null, PLASTICS[index % PLASTICS.length], 0.6, 0, 0, 0];
+  return { name, color: body.color ?? color, roughness, metalness, sheen, grain };
 }
 
 // The stops of theme.js, so that the model and the key show one scale.
@@ -48,6 +51,9 @@ uniform vec3 uNeutral;
 uniform vec3 uRamp[5];
 uniform vec3 uCrack;
 uniform float uCrackSize;
+uniform float uSheen;
+uniform float uGrain;
+uniform vec3 uBrush; // the way the grain runs, in the part
 
 vec3 rampAt(float x) {
   vec3 c = mix(uRamp[0], uRamp[1], clamp(x / 0.35, 0.0, 1.0));
@@ -58,6 +64,23 @@ vec3 rampAt(float x) {
 
 float grain(vec3 p) {
   return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
+// Noise that changes smoothly, from 0 to 1.
+float smoothGrain(vec3 p) {
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = mix(mix(grain(p), grain(p + vec3(1, 0, 0)), f.x), mix(grain(p + vec3(0, 1, 0)), grain(p + vec3(1, 1, 0)), f.x), f.y);
+  float b = mix(mix(grain(p + vec3(0, 0, 1)), grain(p + vec3(1, 0, 1)), f.x), mix(grain(p + vec3(0, 1, 1)), grain(p + vec3(1)), f.x), f.y);
+  return mix(a, b, f.z);
+}
+
+// Streaks along the brushing, gone where they would be finer than the pixels.
+float brushed(vec3 p, vec3 way) {
+  vec3 q = p * 1.1 - way * dot(p, way) * 1.06;
+  vec3 step = fwidth(q);
+  float fine = 1.0 - smoothstep(0.5, 1.2, max(step.x, max(step.y, step.z)));
+  return (smoothGrain(q) - 0.5) * fine + (smoothGrain(q * 0.27) - 0.5) * 0.6;
 }
 `;
 
@@ -77,6 +100,8 @@ for (int i = 0; i < ${SPOTS}; i++) {
 }
 float paint = smoothstep(0.12, 0.42, seen) * uRisk;
 diffuseColor.rgb = mix(diffuseColor.rgb, uNeutral, uRisk);
+float brush = uGrain > 0.0 ? brushed(vBody, uBrush) * uGrain * (1.0 - uRisk) : 0.0;
+diffuseColor.rgb *= 1.0 + brush;
 if (uHatch > 0.0) {
   float stripe = abs(fract((gl_FragCoord.x + gl_FragCoord.y) / uHatch) - 0.5) * uHatch;
   diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(0.3, 1.3, stripe));
@@ -94,7 +119,15 @@ if (vCut > 0.5) {
 `;
 
 // Hot places are laid on after the light, so that they show the colour of the key exactly.
+// A flat face of polished metal mirrors one place only, and would be one flat tone. Soft bands
+// are laid across it, which move as reflections do when the view turns.
 const FINISH = /* glsl */ `
+if (uSheen > 0.0 && vCut < 0.5) {
+  vec2 across = vViewPosition.xy / vViewPosition.z;
+  float turn = dot(across, vec2(9.0, 15.0)) + dot(normal.xy, vec2(2.6, 1.7));
+  float band = sin(turn) + 0.35 * sin(2.3 * turn + 1.0);
+  gl_FragColor.rgb *= 1.0 + uSheen * (1.0 - uRisk) * band;
+}
 if (paint > 0.0) {
   float facing = clamp(dot(normal, normalize(vec3(-0.35, 0.6, 0.72))), 0.0, 1.0);
   vec3 hot = rampAt(heat) * (0.78 + 0.3 * facing);
@@ -130,6 +163,9 @@ export function makeMaterial(body, index) {
     uRamp: { value: RAMP },
     uCrack: { value: new T.Vector3() },
     uCrackSize: { value: 1 },
+    uSheen: { value: finish.sheen },
+    uGrain: { value: finish.grain },
+    uBrush: { value: new T.Vector3(1, 0, 0) },
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -153,6 +189,7 @@ export function makeMaterial(body, index) {
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor + brush * 0.5, 0.05, 1.0);
         roughnessFactor = mix(roughnessFactor, 0.56, uRisk);
         if (vCut > 0.5) roughnessFactor = 0.5;`,
       )
