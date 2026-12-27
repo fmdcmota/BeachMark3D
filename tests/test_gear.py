@@ -2,9 +2,12 @@ import numpy as np
 import pytest
 from fakes import Library, context, exact, plastic, steady, steel
 
+from beachmark3d.checks.base import Context
 from beachmark3d.checks.gear import GEAR, tooth_friction
-from beachmark3d.model import Body, GearMesh, Joint
-from beachmark3d.results import MissingInput, NotAssessed
+from beachmark3d.model import Body, Drive, Duty, Frame, GearMesh, Joint, Load, Mechanism
+from beachmark3d.results import MissingInput, Mode, NotAssessed
+from beachmark3d.sampling import Sampler
+from beachmark3d.solver import solve
 
 A20 = np.radians(20)
 CHECKS = {f.__name__: f for f in GEAR}
@@ -14,6 +17,9 @@ def mesh_of(za=20, zb=30, spin=(0.0, 0.0), force=2660.0, mat="steel", width=0.02
     motion = steady("ja", [0] * 6)
     motion.spin = {"ja": np.full(72, spin[0]), "jb": np.full(72, spin[1])}
     motion.mesh_force = {"m": np.full((1, 72), force)}
+    # Two shafts side by side, both with their axis along z.
+    motion.joint_rot = {j: np.tile(np.eye(3), (72, 1, 1)) for j in ("ja", "jb")}
+    motion.joint_pos = {"ja": np.zeros((72, 3)), "jb": np.tile([0.1, 0.0, 0.0], (72, 1))}
     ctx = context(motion, library=lib or Library(steel(), plastic()))
     ctx.mech.joints = {j: Joint(j, "revolute", "base", j + "_gear") for j in ("ja", "jb")}
     ctx.mech.bodies = {n: Body(n, mat) for n in ("ja_gear", "jb_gear")}
@@ -182,3 +188,63 @@ def test_metal_gear_has_no_heat_mode_and_given_friction_is_used():
     power, key = tooth_friction(ctx, mesh)
     assert key == "m.friction"
     assert power.mean() == pytest.approx(3.52 * 0.09 / 0.45, rel=3e-3)
+
+
+def planetary():
+    """A 30 tooth sun, a 15 tooth planet on a carrier and a fixed 60 tooth ring, module 1 mm.
+
+    The sun turns at 120 rpm, so the carrier turns at 120 x 30/(30 + 60) = 40 rpm.
+    """
+
+    def at(x=0.0):
+        return Frame(np.array([x, 0.0, 0.0]))
+
+    joints = [
+        Joint("sun", "revolute", "world", "sun_gear"),
+        Joint("arm", "revolute", "world", "carrier"),
+        Joint("pin", "revolute", "carrier", "planet", at(0.0225)),
+        Joint("hold", "revolute", "world", "ring", follows="sun", ratio=0.0),  # stands still
+    ]
+    bodies = [
+        Body(n, placement=at(0.0225 if n == "planet" else 0.0), com=np.zeros(3),
+             inertia=np.zeros((3, 3)))
+        for n in ("sun_gear", "carrier", "planet", "ring")
+    ]  # fmt: skip
+
+    def mesh(name, a, b, za, zb, internal=False):
+        sizes = dict(teeth_a=za, teeth_b=zb, module=0.001, pressure_angle=A20, face_width=0.01)
+        dims = {k: exact(v) for k, v in sizes.items()}
+        return GearMesh(name, a, b, dims, {"a": "steel", "b": "steel"}, internal)
+
+    meshes = [
+        mesh("inner", "sun", "pin", 30, 15),
+        mesh("outer", "pin", "hold", 15, 60, True),
+    ]
+    return Mechanism(
+        "planetary",
+        bodies={b.name: b for b in bodies},
+        joints={j.name: j for j in joints},
+        gears={m.name: m for m in meshes},
+        drive=Drive("sun", speed=4 * np.pi),
+        loads=[
+            Load("work", "carrier", exact(1.0, "N*m"), kind="moment",
+                 vector=np.array([0, 0, 1.0]), direction="against_motion")
+        ],
+        duty=Duty(exact(3600.0, "h"), exact(295.15, "degC")),
+        gravity=np.zeros(3),
+    )  # fmt: skip
+
+
+def per_minute(ctx, mode):
+    return mode.figures["engagements per cycle"][0] * 60 / ctx.motion.period
+
+
+def test_teeth_are_counted_relative_to_the_line_of_centres():
+    mech, lib = planetary(), Library(steel())
+    motion = solve(mech, Sampler(0), lib)
+    ctx = Context(mech, motion, Sampler(0), lib)
+    # A sun tooth meets the planet at 120 - 40 rpm, a ring tooth at 40 rpm and a planet
+    # tooth, on its pin, at 80 x 30/15 rpm.
+    for name, side, wanted in (("inner", "a", 80), ("inner", "b", 160), ("outer", "b", 40)):
+        mode = CHECKS[f"bending_fatigue_{side}"](ctx, mech.gears[name])
+        assert per_minute(ctx, mode) == pytest.approx(wanted, rel=0.02)

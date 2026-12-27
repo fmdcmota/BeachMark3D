@@ -597,13 +597,13 @@ wanted stress cycles = wanted mechanism cycles * engagements per cycle
 life = 0 if peak >= Su
 ```
 
-Engagements are counted from the gear's angle history. 72 positions round the gear are followed, each pass of a position through the mesh is counted, and the busiest position is used, with at least 1. A rocking gear so counts both the way out and the way back.
+Engagements are counted from the gear's angle relative to the line that joins the two gear centres. For shafts that stand still that is its angle on its joint; on a planet carrier the line turns too, so a fixed ring gear is met once for each turn of the carrier. The same speed, relative to the line, is used for the pitch line speed, the sliding and the shares of the two flanks. The rest of the count follows the angle history: 72 positions round the gear are followed, each pass of a position through the mesh is counted, and the busiest position is used, with at least 1. A rocking gear so counts both the way out and the way back.
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `fillet_factor` Kf | 1.45 | 1.3 to 1.6 |
 
-The layer factor scales Su and Sf too. No surface, size or temperature factors. A gear that does not turn on its joint while its mate does is not assessed. An idler's two meshes are still taken one at a time.
+The layer factor scales Su and Sf too. No surface, size or temperature factors. A pair that never turns against the line between its centres has no tooth fatigue or wear. An idler's two meshes are still taken one at a time.
 
 Source for Kf 1.4 to 1.5: https://mechanics.ju.se/MachineElements/gear-strength.html .
 

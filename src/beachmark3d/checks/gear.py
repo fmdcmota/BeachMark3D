@@ -26,6 +26,35 @@ def form_factor(teeth: np.ndarray) -> np.ndarray:
     return np.interp(1 / teeth, x, [RACK] + FORM[::-1])
 
 
+def _turn_rate(vectors: np.ndarray, axis: np.ndarray, period: float) -> np.ndarray:
+    """How fast `vectors` (T, 3), one a step round a cycle, turn about `axis` (T, 3), rad/s."""
+    u = vectors - axis * np.sum(vectors * axis, axis=1, keepdims=True)
+    v = np.roll(u, -1, axis=0)
+    step = np.arctan2(np.sum(np.cross(u, v) * axis, axis=1), np.sum(u * v, axis=1))
+    # A sweep or a gear train comes back to its start. Where a cycle does not, its last
+    # step is a jump, and the one before it is used instead.
+    if abs(step[-1] - step[-2]) > 0.1:
+        step[-1] = step[-2]
+    rate = step * len(step) / period
+    return np.where(np.abs(rate) > 1e-6, rate, 0.0)  # what stands still, without rounding
+
+
+def _turning(ctx: Context, mesh: GearMesh, joint: str) -> np.ndarray:
+    """Speed of the gear on `joint` relative to the line between the gear centres, (T,) rad/s.
+
+    It is what moves the teeth through the mesh. On a planet carrier the line turns too.
+    """
+    motion = ctx.motion
+    axis = motion.joint_rot[joint][:, :, 2]
+    line = motion.joint_pos[mesh.joint_b] - motion.joint_pos[mesh.joint_a]
+    speed = motion.spin[joint] - _turn_rate(line, axis, motion.period)
+    parent = motion.rot.get(ctx.mech.joints[joint].parent)
+    if parent is not None:  # the joint's own speed is measured from its parent
+        across = parent[0].T @ np.cross(axis[0], np.eye(3)[np.argmin(np.abs(axis[0]))])
+        speed = speed + _turn_rate(parent @ across, axis, motion.period)
+    return speed
+
+
 def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     signed = ctx.motion.mesh_force.get(mesh.name)  # the sign says which flank carries it
     if signed is None:
@@ -41,13 +70,13 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         raise MissingInput("a ring gear needs more teeth than its pinion", [f"{mesh.name}.teeth_b"])
     z = za if side == "a" else zb
     d = z * m
-    spin = np.abs(ctx.motion.spin[joint[side]])
-    revs = float(spin.mean() * ctx.motion.period / (2 * np.pi))
-    mate_spin = float(np.abs(ctx.motion.spin[joint[other]]).mean())
+    turning = _turning(ctx, mesh, joint[side])
+    revs = float(np.abs(turning).mean() * ctx.motion.period / (2 * np.pi))
     mat = ctx.material(mesh.materials.get(side), mesh.name, side)
     mate = ctx.material(mesh.materials.get(other), mesh.name, other)
     # Pitch line speed, the same for both gears.
-    speed = np.abs(ctx.motion.spin[mesh.joint_a])[None, :] * (za * m / 2)[:, None]
+    first = turning if side == "a" else _turning(ctx, mesh, mesh.joint_a)
+    speed = np.abs(first)[None, :] * (za * m / 2)[:, None]
     kv = (6.1 + speed) / 6.1 if mat.kind == "metal" else np.ones_like(speed)
     keys = [
         f"{mesh.name}.{n}" for n in ("teeth_a", "teeth_b", "module", "pressure_angle", "face_width")
@@ -68,7 +97,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
 
     return SimpleNamespace(
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
-        alpha=alpha, width=width, d=d, revs=revs, mate_spin=mate_spin,
+        alpha=alpha, width=width, d=d, turning=turning, speed=speed, revs=revs,
         force=np.abs(signed), signed=signed, kv=kv, ratios=ratios, keys=keys, limits=limits,
         part=getattr(mesh, f"part_{side}") or ctx.mech.joints[joint[side]].child,
     )  # fmt: skip
@@ -93,8 +122,7 @@ def _contact_ratios(za, zb, m, alpha, internal):
 
 def _engagements(ctx: Context, g) -> float:
     """Passes of the busiest tooth through the mesh in one cycle of the mechanism, at least 1."""
-    spin = ctx.motion.spin[g.joint]
-    angle = np.concatenate([[0.0], np.cumsum(spin)]) * ctx.motion.period / spin.size
+    angle = np.concatenate([[0.0], np.cumsum(g.turning)]) * ctx.motion.period / g.turning.size
     teeth = (np.arange(72) + 0.5) * 2 * np.pi / 72  # positions round the gear, rad
     turn = np.floor((angle[:, None] - teeth) / (2 * np.pi))
     count = max(float(np.abs(np.diff(turn, axis=0)).sum(axis=0).max()), 1.0)
@@ -106,18 +134,6 @@ def _engagements(ctx: Context, g) -> float:
 def _named(g) -> str:
     """The gear as its designer calls it."""
     return g.part.replace("_", " ")
-
-
-def _not_turning(g, title):
-    if g.revs > 1e-9:
-        return None
-    if g.mate_spin <= 1e-9:
-        return False
-    return NotAssessed(
-        g.mesh.name,
-        f"{_named(g)} {title}",
-        "This gear does not turn on its joint, so its tooth engagements cannot be counted.",
-    )
 
 
 def _strength_factor(ctx: Context, g) -> np.ndarray:
@@ -221,9 +237,8 @@ def bending_yield(ctx: Context, mesh: GearMesh, side: str):
 
 def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
     g = _setup(ctx, mesh, side)
-    still = _not_turning(g, "tooth fatigue")
-    if still is not None:
-        return still or None
+    if g.revs <= 1e-9:
+        return None  # neither gear goes through the mesh
     nominal, _ = _bending_stress(ctx, g)
     kf = ctx.optional(
         mesh,
@@ -284,8 +299,7 @@ def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
         key, value = f"{pair.key}.friction", pair.mu
     mu = ctx.sampler.draw(key, value)
     lost = mu * _loss_factor(g.za, g.zb, *g.ratios, mesh.internal)
-    speed = np.abs(ctx.motion.spin[mesh.joint_a]) * (g.za * g.m / 2)[:, None]
-    return lost[:, None] * g.force * np.cos(g.alpha)[:, None] * speed, key
+    return lost[:, None] * g.force * np.cos(g.alpha)[:, None] * g.speed, key
 
 
 def flank_contact(ctx: Context, mesh: GearMesh, side: str):
@@ -347,9 +361,8 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
             "Wear of hard metal teeth depends on their lubrication and is not worked out.",
             ("wear data for this pair",),
         )
-    still = _not_turning(g, "tooth wear")
-    if still is not None:
-        return still or None
+    if g.revs <= 1e-9:
+        return None
     a, b = (g.mat, g.mate) if side == "a" else (g.mate, g.mat)
     k, rate = ctx.wear_rate(mesh, a.name, b.name)
     if "wear_rate" not in mesh.dims:
@@ -371,7 +384,7 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     # A flank wears only while it carries the load, so take the flank with more of it.
     # Average over the gear's travel: each tooth in turn is taken to meet the whole cycle,
     # so the worse flank gets its share of the travel on every one of its passes.
-    weight = np.abs(ctx.motion.spin[g.joint])
+    weight = np.abs(g.turning)
     flanks = [np.maximum(way * g.signed, 0) @ weight / weight.sum() for way in (1, -1)]
     force = np.maximum(*flanks)
     if g.force[0].max() > 1.2 * (g.force[0] @ weight) / weight.sum():
@@ -409,14 +422,8 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
     g = _setup(ctx, mesh, side)
     if g.mat.kind != "polymer":
         return None
-    if not np.any(ctx.motion.spin[mesh.joint_a]):
-        if g.mate_spin <= 1e-9 and g.revs <= 1e-9:
-            return None
-        return NotAssessed(
-            mesh.name,
-            f"{_named(g)} teeth overheat",
-            "The first gear does not turn on its joint, so the sliding speed is not known.",
-        )
+    if not np.any(g.speed):
+        return None
     power, friction = tooth_friction(ctx, mesh)
     loss = power.mean(axis=1)
     h = ctx.optional(
