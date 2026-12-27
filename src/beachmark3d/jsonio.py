@@ -146,6 +146,8 @@ def load(data: dict) -> Mechanism:
     version = data.get("schema")
     if version != SCHEMA_VERSION:
         raise ValueError(f"this file has schema {version!r}; only {SCHEMA_VERSION} can be read")
+    if "gravity" in data:
+        data = {"down_given": True, **data}
     mech = _decode(Mechanism, data, "mechanism")
     _references(mech)
     return mech

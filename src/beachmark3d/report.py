@@ -269,6 +269,20 @@ def _sharing(ctx: Context) -> list[str]:
     ]
 
 
+def _down(mech) -> str:
+    """Which way the weight acts, which the figures all rest on."""
+    size = float(np.linalg.norm(mech.gravity))
+    if size == 0:
+        return "weight is left out, as the load case says"
+    if not mech.down_given:
+        return (
+            "weight acts along -z of the design, which was assumed: give [gravity] if that "
+            "is not down"
+        )
+    way = ", ".join(f"{x:.3g}" for x in mech.gravity / size + 0.0)
+    return f"weight acts along [{way}] of the design, as given"
+
+
 def _drive(ctx: Context) -> dict | None:
     mech, motion = ctx.mech, ctx.motion
     drive = mech.drive
@@ -329,6 +343,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
         "confidence": ranking.confidence,
         "close": ranking.close,
+        "gravity": {"note": _down(ctx.mech), "changes_answer": bool(ranking.down)},
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
         "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
@@ -354,7 +369,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "loads": {
             "joints": _joint_loads(ctx),
             "drive": _drive(ctx),
-            "notes": _sharing(ctx) + list(ctx.motion.notes),
+            "notes": [_down(ctx.mech), *_sharing(ctx), *ctx.motion.notes],
             "gaps": [
                 {"where": g.where, "reason": g.reason, "effect": g.effect} for g in ctx.mech.gaps
             ],
@@ -595,6 +610,8 @@ def to_text(d: dict) -> str:
     out += ["", "WHAT THIS RESTS ON"]
     matters = [i for i in d["inputs"] if i["has_effect"]]
     quiet = [i for i in d["inputs"] if i["assumed"] and not i["has_effect"]]
+    if d["gravity"]["changes_answer"]:
+        out += _wrap(f"{names.cap(d['gravity']['note'])}. It changes the answer, see the top.")
     for i in matters:
         out += _wrap(f"{i['key']} = {_value(i)}; {_origin(i)}. {_switch(i)}")
     if not matters:
@@ -792,7 +809,8 @@ def _sureness(d: dict) -> str:
     """How far the samples agree, where the verdict does not say it."""
     if d["confidence"] == "nominal values only" and d["ranking"]:
         return "One calculation with typical values, so no spread is known."
-    if d["confidence"] == "leaning" and not d["close"] and len(d["ranking"]) > 1:
+    others = d["ranking"][1:2]
+    if d["confidence"] == "leaning" and not d["close"] and others and others[0]["lead_share"]:
         return f"Next most often: {d['ranking'][1]['name']}."
     return ""
 
@@ -1012,6 +1030,9 @@ def _inputs_section(d: dict, failures: dict) -> list[str]:
     matters = [i for i in d["inputs"] if i["has_effect"]]
     quiet = [i for i in d["inputs"] if not i["has_effect"]]
     out = ["<h2>What this rests on</h2>"]
+    if d["gravity"]["changes_answer"]:
+        note = f"{names.cap(d['gravity']['note'])}. It changes the answer, see the top."
+        out.append(_p(_words(note), "lead"))
     if matters:
         out.append(
             _p(

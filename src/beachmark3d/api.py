@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -219,8 +220,62 @@ def analyse_mechanism(
     except NameClash as error:
         raise InputError(str(error)) from error
     ranking = rank(ctx, modes, missed)
+    ranking.down = _other_down(ctx, steps)
+    if ranking.down:
+        ranking.verdict += f" {ranking.down}"
+        if ranking.confidence == "clear":
+            ranking.confidence = "leaning"
     try_changes(ctx, ranking.standings, steps)
     return ctx, ranking
+
+
+_OTHER_WAYS = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1)}
+
+
+def _other_down(ctx: Context, steps: int) -> str:
+    """Where nobody said which way is down, what another way would change, at nominal values."""
+    from .checks.run import run_checks
+    from .ranking import named, rank
+    from .solver import SolveError, solve
+
+    mech = ctx.mech
+    still = {GROUND, *mech.fixed_to(GROUND)}
+    if mech.down_given or all(b.mass is None for n, b in mech.bodies.items() if n not in still):
+        return ""
+
+    def answer(way) -> tuple[bool, object]:
+        """Whether something fails, and which failure leads."""
+        turned = replace(mech, gravity=9.80665 * np.array(way, float))
+        sampler = Sampler(0)
+        motion = solve(turned, sampler, ctx.library, steps, ctx.motion.path, compare=False)
+        near = Context(turned, motion, sampler, ctx.library)
+        found = rank(near, *run_checks(near))
+        first = found.standings[0] if found.standings else None
+        return found.survive_share == 0, first.mode if first and first.lead_share else None
+
+    fails, lead = answer((0, 0, -1))
+    changed = []
+    for way, vector in _OTHER_WAYS.items():
+        try:
+            other_fails, other = answer(vector)
+        except SolveError:
+            continue
+        if (other_fails, other and other.id) != (fails, lead and lead.id):
+            worst = float(other.reserve[0]) if other else np.inf
+            changed.append((not other_fails, worst, way, other))
+    if not changed:
+        return ""
+    survives, _, way, mode = min(changed, key=lambda c: c[:2])
+    if not survives:
+        then = f"{named(mode)} would fail first"
+    elif mode:
+        then = f"nothing would fail, and {named(mode)} would be nearest its limit"
+    else:
+        then = "nothing would fail"
+    return (
+        f"Which way is down was not given and changes this: with weight along {way} instead "
+        f"of -z, {then}. Give [gravity] if -z is not down."
+    )
 
 
 def _fill_measured(mech: Mechanism, masses: dict, library) -> None:

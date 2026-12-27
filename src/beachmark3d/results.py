@@ -216,3 +216,4 @@ class Ranking:
     # None where the verdict gives no time.
     first_after: Range | None = None
     close: bool = False  # no failure leads clearly, so the verdict names the first two
+    down: str = ""  # how the answer changes if down is not where it was assumed to be

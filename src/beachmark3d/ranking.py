@@ -65,9 +65,9 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
     sure = max(survive, 1 - survive)
     share = leader.lead_share / sure  # among the samples on the likelier side
     wanted = ctx.mech.duty.life.nominal
-    label = _label(leader.mode)
+    label = named(leader.mode)
     close = len(standings) > 1 and share < LEANING
-    other = _label(standings[1].mode) if close else ""
+    other = named(standings[1].mode) if close else ""
     # How sure the claim in the verdict is, as a place in LEVELS.
     level = 0 if sure >= 0.9 else 1 if sure >= 0.65 else 2
     if survive <= 0.5:
@@ -177,7 +177,7 @@ def _distance(a: np.ndarray, b: np.ndarray, codes: int) -> float:
     return 0.5 * np.abs(diff).sum() / len(a)
 
 
-def _label(mode: Mode) -> str:
+def named(mode: Mode) -> str:
     name = names.of_failure(mode.where, mode.title, mode.id)
     return name[:1].lower() + name[1:]
 

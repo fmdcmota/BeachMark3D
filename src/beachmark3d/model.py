@@ -242,6 +242,7 @@ class Mechanism:
     loads: list[Load] = field(default_factory=list)
     duty: Duty | None = None
     gravity: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, -9.80665]))
+    down_given: bool = False  # which is otherwise assumed, and said so
     gaps: list[Gap] = field(default_factory=list)
     fits: list[tuple[str, str, str]] = field(default_factory=list)  # kind, body, body
     source: str = ""

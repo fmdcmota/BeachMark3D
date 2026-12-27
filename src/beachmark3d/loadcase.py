@@ -936,7 +936,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     mech.drive, mech.duty, mech.loads = drive, duty, loads
     mech.gaps.extend(r.gaps)
     if gravity is not None:
-        mech.gravity = gravity
+        mech.gravity, mech.down_given = gravity, True
     mech.interfaces.update(interfaces)
     mech.gears.update(gears)
     mech.contacts.update(contacts)
@@ -1318,6 +1318,10 @@ def template(mech: Mechanism, draft=None) -> str:
             '# stroke_time = "1 s"  # time for one stroke',
         ]
     lines += [
+        "",
+        "# Which way is down, in the design's axes. Without it weight acts along -z.",
+        "[gravity]",
+        "# direction = [0, 0, -1]",
         "",
         "[drive]",
         f'# joint = "{guess}"  # a guess: the joint the motor turns or pushes',
