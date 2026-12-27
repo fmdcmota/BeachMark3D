@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import shutil
 import subprocess
 import sys
@@ -86,15 +87,43 @@ def install(
     where = where or folders(on)
     start = command()
     picture = icon.write(state.data_folder(), "icon.ico" if on == "windows" else "icon.png")
+    # Where it really is, which Explorer can also read when it is a package's private folder.
+    picture = Path(os.path.realpath(picture))
     made = _files(on, where, desktop)
+    lost = []
     for file in made:
         file.parent.mkdir(parents=True, exist_ok=True)
         if on == "windows":
             _link(file, start, picture)
+            if not _brought_out(file):
+                lost.append(file)
         else:
             file.write_text(desktop_entry(start, picture), encoding="utf-8", newline="\n")
             file.chmod(0o755)  # a desktop runs only what may be run
+    if lost:
+        other = "" if desktop else " 'beachmark shortcut --desktop' puts one on the desktop, or"
+        raise OSError(
+            0,
+            f"this Python cannot write {', '.join(map(str, lost))}."
+            f"{other} start the program with: {subprocess.list2cmdline(start)}",
+        )
     return made
+
+
+def _brought_out(file: Path) -> bool:
+    """If Windows kept `file` to this Python's package, put it where it was meant to be.
+    False if it cannot be put there."""
+    from . import outside
+
+    if not outside.private(file):
+        return True
+    hidden = Path(os.path.realpath(file))
+    try:
+        outside.copy(hidden, file)
+    except OSError:
+        pass  # what is there now says whether it worked
+    hidden.unlink(missing_ok=True)
+    return file.is_file() and not outside.private(file)
 
 
 def remove(on: str | None = None, where: Mapping[str, Path] | None = None) -> list[Path]:
@@ -105,6 +134,10 @@ def remove(on: str | None = None, where: Mapping[str, Path] | None = None) -> li
     gone = [f for f in _files(on, where or folders(on), True) if f.is_file()]
     for file in gone:
         file.unlink()
+        if on == "windows" and file.is_file():  # the one outside the package
+            from . import outside
+
+            outside.delete(file)
     return gone
 
 
