@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from test_shape import area, checks, inside2, make, round_surfaces, solid
+from test_shape import area, checks, inside2, make, round_surfaces, shape, solid
 
 from beachmark3d.partdown.part import face_frame, read_part
 from beachmark3d.partdown.shape import read_shape
@@ -155,3 +155,65 @@ def test_round_of_copies(tmp_path):
     # Two squares apart, each 16 - (4 - pi) = 15.14.
     assert [area(r["points"]) for r in region["of"]] == pytest.approx([15.14] * 2, rel=0.01)
     assert not gaps
+
+
+# ---- draft
+
+
+def extents(section):
+    """The size of the first loop of a loft section."""
+    loop = np.array(section["loops"][0])
+    return loop.max(0) - loop.min(0)
+
+
+def test_draft_moves_every_side_in_by_the_same(tmp_path):
+    made = solid(tmp_path, "sketch s on xy { r = rect(40, 10) }\np = extrude(s, 10, draft: 10 deg)")
+    bottom, top = made.tree["sections"]
+    # Each side moves 10 tan 10 = 1.7633: 40 x 10 becomes 36.47 x 6.47.
+    np.testing.assert_allclose(extents(bottom), (40, 10))
+    np.testing.assert_allclose(extents(top), (36.473, 6.473), atol=1e-3)
+
+
+def test_draft_keeps_a_hole_where_it_is(tmp_path):
+    made = solid(
+        tmp_path,
+        "sketch s on xy { r = rect(40, 40) - circle(d: 10, center: [12, 0]) }\n"
+        "p = extrude(s, 10, draft: 5 deg)",
+    )
+    for section, inset in zip(made.tree["sections"], (0, 0.87489), strict=True):
+        hole = np.array(section["loops"][1])
+        np.testing.assert_allclose(hole.mean(0), (12, 0), atol=1e-4)
+        # The hole widens as the material around it narrows.
+        np.testing.assert_allclose(np.linalg.norm(hole - (12, 0), axis=1), 5 + inset, atol=1e-4)
+
+
+def test_draft_of_a_pocket_and_both_ways(tmp_path):
+    made = solid(
+        tmp_path,
+        "sketch s on xy { r = rect(40, 40) }\nplate = extrude(s, 10)\n"
+        "sketch t on xy(10) { r = rect(20, 10) }\np = cut(t, depth: 5, draft: 45 deg)",
+    )
+    # 5 deep at 45 degrees: the floor at z = 5 is 10 by 0.
+    checks(made, [(0, 4, 5.2), (6, 0, 5.1), (9.95, 0, 9.9)], [(9.8, 0, 9.9), (4, 0, 5.1)])
+    made = solid(
+        tmp_path,
+        "sketch s on xy { r = rect(10, 10) }\np = extrude(s, 4, both: true, draft: 45 deg)",
+    )
+    # Narrows by 2 a side towards z = -2 and towards z = 2.
+    checks(made, [(4.8, 0, 0), (2.9, 0, 1.9), (2.9, 0, -1.9)], [(3.2, 0, 1.9), (3.2, 0, -1.9)])
+
+
+@pytest.mark.parametrize(
+    "outline",
+    [
+        "rect(40, 3)",  # the narrow sides meet before the top
+        "rect(10, 10) + rect(10, 10, center: [10, 0])",  # joined outlines
+        "rect(40, 40, corner: 1)",  # corners tighter than the inset
+    ],
+)
+def test_draft_that_cannot_be_said_is_drawn_straight(tmp_path, outline):
+    made = shape(tmp_path, f"sketch s on xy {{ b = {outline} }}\np = extrude(s, 10, draft: 10 deg)")
+    assert made.tree["op"] == "extrude" and not made.complete
+    assert [(g.what, g.effect) for g in made.gaps] == [
+        ("tilted faces (draft) on 'p'", "drawn with straight sides")
+    ]

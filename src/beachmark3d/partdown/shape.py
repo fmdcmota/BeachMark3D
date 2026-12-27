@@ -735,30 +735,120 @@ def _union(nodes: list) -> dict:
     return nodes[0] if len(nodes) == 1 else {"op": "union", "of": nodes}
 
 
-def _extrusion(region: dict, frame: Frame3, z0: float, z1: float, scale: float = 1.0) -> dict:
+def _extrusion(region: dict, frame: Frame3, z0: float, z1: float) -> dict:
     if z1 - z0 < 1e-6:
         raise ValueError("the depth must be above zero")
-    at = frame.point((0, 0, z0))
-    if scale != 1.0:
-        # Draft shrinks about the middle of the outline, not about the sketch origin.
-        cx, cy = _box2(region).mean(0)
-        at = at + frame.rot[:, 0] * cx + frame.rot[:, 1] * cy
-        region = {"op": "place", "of": region, "at": _clean((-cx, -cy)), "turn": 0}
-    node = {
+    return {
         "op": "extrude",
         "region": region,
         "height": _clean([z1 - z0])[0],
-        "frame": Frame3(frame.rot, at).flat(),
+        "frame": Frame3(frame.rot, frame.point((0, 0, z0))).flat(),
     }
-    if scale != 1.0:
-        node["scale"] = _clean([scale])[0]
-    return node
 
 
-def _draft_scale(region: dict, height: float, degrees: float) -> float:
-    size = _box2(region)[1] - _box2(region)[0]
-    inset = 2 * height * math.tan(math.radians(degrees))
-    return float(np.mean([max((s - inset) / s, 0.001) if s > 1e-9 else 1 for s in size]))
+def _pieces(region: dict) -> list | None:
+    """The pieces of a flat outline as [outline, hole, ...], or None where they join or overlap."""
+    op = region["op"]
+    if op in ("circle", "polygon"):
+        return [[region]]
+    if op not in ("union", "cut"):
+        return None
+    made = [_pieces(r) for r in region["of"]]
+    if any(m is None for m in made):
+        return None
+    if op == "union":
+        return [piece for m in made for piece in m]
+    pieces, tools = made[0], [piece for m in made[1:] for piece in m]
+    for tool in tools:
+        if len(tool) > 1:
+            return None
+        point = _outline_loops(tool[0])[0][0]
+        for piece in pieces:
+            if _covers(piece[0], point) and not any(_covers(hole, point) for hole in piece[1:]):
+                # A tool that takes a whole hole with it would change the hole's outline.
+                if any(_covers(tool[0], _outline_loops(h)[0][0]) for h in piece[1:]):
+                    return None
+                piece.append(tool[0])
+                break
+    return pieces
+
+
+def _inset(leaf: dict, inset: float, pieces: int) -> np.ndarray | None:
+    """A circle or polygon with every side moved `inset` inwards, anticlockwise.
+
+    None where a side would vanish and turn round.
+    """
+    if leaf["op"] == "circle":
+        r = leaf["r"] - inset
+        if r < -1e-6:
+            return None
+        a = np.linspace(0, 2 * math.pi, pieces, endpoint=False)
+        return np.array(leaf["at"]) + max(r, 0.0) * np.column_stack([np.cos(a), np.sin(a)])
+    points = _loops(leaf)[0]
+    side = np.roll(points, -1, axis=0) - points
+    along = side / np.linalg.norm(side, axis=1)[:, None]
+    normal = np.column_stack([-along[:, 1], along[:, 0]])
+    before = np.roll(normal, 1, axis=0)
+    lean = 1 + (before * normal).sum(1)
+    if lean.min() < 1e-3:
+        return None
+    moved = points + inset * (before + normal) / lean[:, None]
+    kept = ((np.roll(moved, -1, axis=0) - moved) * along).sum(1)
+    return moved if kept.min() >= -1e-6 else None
+
+
+def _crosses_itself(loop: np.ndarray) -> bool:
+    """Whether two edges of a loop that are not neighbours pass through each other."""
+    n = len(loop)
+    if n < 4:
+        return False
+    if n > 2000:
+        return True  # too long to compare: the cautious answer
+    a, b = loop[:, None], np.roll(loop, -1, axis=0)[:, None]
+    c, d = loop[None], np.roll(loop, -1, axis=0)[None]
+    hit = (_side(a, b, c) * _side(a, b, d) < 0) & (_side(c, d, a) * _side(c, d, b) < 0)
+    return bool(hit.any())
+
+
+def _drafted(region: dict, frame: Frame3, stations: list) -> dict | None:
+    """An outline swept through (height, inset) stations with its sides slanting.
+
+    None where that cannot be said: outlines that join, or a side that runs out on the way.
+    """
+    if _copies(region) > 200:
+        return None
+    flat = _flat(region)
+    pieces = _pieces(flat)
+    leaves = [leaf for piece in pieces or [] for leaf in piece]
+    if not leaves or any(_regions_meet(a, b) for i, a in enumerate(leaves) for b in leaves[:i]):
+        return None
+    nodes = []
+    for piece in pieces:
+        sections = [[] for _ in stations]
+        for i, leaf in enumerate(piece):
+            widest = max(abs(inset) for _, inset in stations)
+            count = _segments(leaf["r"] + widest) if leaf["op"] == "circle" else 0
+            for loops, (_, inset) in zip(sections, stations, strict=True):
+                # Material narrows, so a hole grows.
+                loop = _inset(leaf, -inset if i else inset, count)
+                if loop is None or _crosses_itself(loop):
+                    return None
+                loops.append(loop)
+        if any(_meet(a, b) for loops in sections for i, a in enumerate(loops) for b in loops[:i]):
+            return None
+        nodes.append(
+            {
+                "op": "loft",
+                "sections": [
+                    {
+                        "loops": [[_clean(p) for p in loop] for loop in loops],
+                        "frame": Frame3(frame.rot, frame.point((0, 0, z))).flat(),
+                    }
+                    for loops, (z, _) in zip(sections, stations, strict=True)
+                ],
+            }
+        )
+    return _union(nodes)
 
 
 def _circle_cylinders(region, frame: Frame3, z0, z1, removing: bool, name: str) -> list:
@@ -1411,7 +1501,7 @@ class _Reader:
         through = size is None
         if through and not removing:
             raise ValueError("the height is missing")
-        floor = None
+        floor, node, straight = None, None, False
         if through:
             low, high = self.span(frame)
             z0, z1 = low - 1, high + 1
@@ -1419,6 +1509,7 @@ class _Reader:
                 z1 = -start
             clip = (max(low, z0), min(high, z1))
             node = _extrusion(region, frame, z0, z1)
+            straight = bool(draft)
         else:
             h = _mm(size)
             if h < 0 and not removing:
@@ -1433,24 +1524,21 @@ class _Reader:
                 if removing:
                     floor = z0
             clip = (z0, z1)
+            lead = OVERSHOOT if removing and not both else 0.0
             if draft:
-                scale = _draft_scale(region, h, draft)
-                if sign < 0 and not both:
-                    # Built upwards from the entry and mirrored, so it narrows going down.
-                    entry = -start
-                    up = _extrusion(region, frame, entry, entry + h, scale)
-                    n = frame.rot[:, 2]
-                    node = {
-                        "op": "mirror",
-                        "of": up,
-                        "normal": _clean(n),
-                        "offset": _clean([n @ frame.point((0, 0, entry))])[0],
-                    }
+                slope = math.tan(math.radians(draft))
+                if both:
+                    stations = [(z0, h / 2 * slope), (0.0, 0.0), (z1, h / 2 * slope)]
                 else:
-                    node = _extrusion(region, frame, z0, z1, scale)
-            else:
-                lead = OVERSHOOT if removing and not both else 0.0
+                    entry = sign * start
+                    stations = [(entry - sign * lead, -lead * slope), (entry + sign * h, h * slope)]
+                node = _drafted(region, frame, sorted(stations))
+            if node is None:
                 node = _extrusion(region, frame, z0, z1 + lead)
+                if draft:
+                    straight = True
+        if straight:
+            self.gap(f"tilted faces (draft) on '{name}'", line, "drawn with straight sides")
         cylinders = []
         if not draft:
             cylinders = _circle_cylinders(region, frame, *clip, action == "cut", name)
