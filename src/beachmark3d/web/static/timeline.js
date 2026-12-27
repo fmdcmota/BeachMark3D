@@ -1,14 +1,18 @@
-// The panel under the model: one cycle of the motion, or the whole life on a log time axis.
+// The panel under the model: the transport, and one cycle of the motion or the whole life on a log
+// time axis. The chart is the slider.
 
 import { lineStrip, logPosition, logValue, moveStrip, timeTicks } from "./charts.js";
+import { morph } from "./dom.js";
 import { modeName } from "./results.js";
-import { icon } from "./icons.js";
+import { failureIcon, icon } from "./icons.js";
 import { duration, esc, nice, percent } from "./text.js";
 
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
 const SWEEP_MS = 12000;
 const FIRST = 1 / 3600; // the life axis starts at one second, in hours
 const HEAT_S = 600; // the report takes about 10 minutes to get fully hot
+const ROWS = 5; // failures followed, besides the selected one
+const FOLDED = "beachmark-timeline-folded";
 
 /** Real time, unless a cycle would flash by (under 1.5 s) or drag on (over 12 s). */
 export function defaultSpeed(period) {
@@ -37,42 +41,48 @@ export function damageAt(mode, hours, wanted = Infinity) {
   return load;
 }
 
-/** The share of its limit that a failure has reached, as the table says it. */
-export const stateText = (x) => (x >= 1 ? "past its limit" : percent(x));
+/** The share of its limit that a failure has reached. */
+export const stateText = (x) => (x > 1 ? "over 100%" : percent(x));
 
 export const lifeEnd = (report) => Math.max(report.life_wanted.value * 3, 1);
 
-/** The failures worth a marker: at least 1 sample in 20, with a median time on the axis. */
-export function lifeMarks(report) {
-  const end = lifeEnd(report);
-  return report.ranking
-    .filter((r) => r.fail_share >= 0.05 && !r.life.never.median && r.life.median !== null)
-    .filter((r) => r.life.median <= end)
-    .slice(0, 6)
-    .map((row) => {
-      const at = logPosition(row.life.median, FIRST, end);
-      return {
-        row,
-        at,
-        low: logPosition(row.life.low ?? end, FIRST, end),
-        high: row.life.never.high ? 1 : logPosition(row.life.high, FIRST, end),
-      };
-    })
-    .sort((a, b) => a.at - b.at)
-    .map(spread);
+const coming = (row) => (row.life.never.median ? Infinity : (row.life.median ?? Infinity));
+
+/** The failures expected on the axis: at least 1 sample in 20, with a median time before its end. */
+export const lifeMarks = (report) =>
+  report.ranking.filter((r) => r.fail_share >= 0.05 && coming(r) <= lifeEnd(report));
+
+/**
+ * The failures to follow at `hours`: those past half of their limit then, nearest first, filled up
+ * with the next to come; and the selected one. They are listed in the order in which they come.
+ */
+export function lifeRows(report, hours, selected) {
+  const used = (r) => Math.min(1, damageAt(r, hours, report.life_wanted.value));
+  const order = (a, b) => (coming(a) === coming(b) ? a.rank - b.rank : coming(a) - coming(b));
+  const far = (r) => (used(r) >= 0.5 ? used(r) : 0);
+  const soon = (r) => (coming(r) <= lifeEnd(report) ? coming(r) : Infinity);
+  const next = (a, b) => (soon(a) === soon(b) ? used(b) - used(a) || order(a, b) : soon(a) - soon(b));
+  const rows = [...report.ranking].sort((a, b) => far(b) - far(a) || next(a, b)).slice(0, ROWS);
+  const picked = selected?.kind === "mode" && report.ranking.find((r) => r.mode === selected.name);
+  if (picked && !rows.includes(picked)) rows.push(picked);
+  return rows.sort(order);
 }
 
-const APART = 0.035; // of the axis: room for one rank number beside the next
-
-/** Puts `number`, where a mark's rank is written, clear of its neighbours and of the ends. */
-function spread(mark, i, marks) {
-  const least = i ? marks[i - 1].number + APART : 0.01;
-  const most = 0.99 - (marks.length - 1 - i) * APART;
-  mark.number = Math.min(most, Math.max(least, mark.at));
-  return mark;
+/**
+ * Where the 5 to 95 percent life of a failure lies on the axis, 0 to 1, with its median if that is
+ * on the axis too. Null for a failure that does not come on this axis.
+ */
+export function lifeBar(row, end) {
+  const { low, median, high, never } = row.life;
+  if (never.low || low === null || low >= end) return null;
+  return {
+    low: logPosition(low, FIRST, end),
+    high: never.high || high === null ? 1 : logPosition(high, FIRST, end),
+    median: coming(row) <= end ? logPosition(median, FIRST, end) : null,
+  };
 }
 
-/** The load at what is selected, or null where the motor's own effort is the thing to plot. */
+/** The load at what is selected, or null where there is none to plot. */
 export function selectedLoad(result, selected) {
   if (!result?.loads || !selected) return null;
   const ref = selected.kind === "mode" ? result.places?.[selected.name] : selected;
@@ -87,95 +97,149 @@ export function selectedLoad(result, selected) {
   return null;
 }
 
-// icons.js has no pause.
+/** The motion of the driven joint, which is known before any test: its angle or its travel. */
+export function motionSeries({ drive, turns }) {
+  const values = drive.value;
+  const angle = drive.unit === "deg";
+  const span = Math.max(...values) - Math.min(...values);
+  // A shaft that turns on ends a whole number of turns from where it began.
+  const on = angle && Math.abs(values.at(-1) - values[0]) > span / 2;
+  return {
+    values,
+    unit: drive.unit,
+    label: `${angle ? "Angle" : "Travel"} of ${nice(drive.joint)}`,
+    ramp: on ? Math.sign(values.at(-1) - values[0]) * 360 * turns : 0,
+    peak: false,
+  };
+}
 
-const FRAME = `
+const button = (cls, name, text, keys = "") =>
+  `<button type="button" class="btn square ${cls}" aria-label="${text}" data-tip="${text}"` +
+  `${keys && ` data-keys="${keys}"`}>${icon(name)}</button>`;
+
+const view = (value, text) =>
+  `<label><input type="radio" name="tm-view" value="${value}"><span>${text}</span></label>`;
+
+const FRAME = () => `
 <div class="tm">
   <div class="tm-bar">
-    <div class="tm-views" role="group" aria-label="Timeline view">
-      <button type="button" class="tool" data-view="cycle">One cycle</button>
-      <button type="button" class="tool" data-view="life">Whole life</button>
-    </div>
-    <button type="button" class="btn square tm-play"></button>
-    <input type="range" class="tm-scrub" min="0" max="1000" step="1" aria-label="Position in time">
+    <div class="seg" role="radiogroup" aria-label="Timeline view">${view("cycle", "One cycle")}${view("life", "Whole life")}</div>
+    <span class="tm-transport">${button("tm-back", "step", "Step back")}${button("tm-play", "play", "Play", "Space")}${button("tm-on", "step", "Step forward")}</span>
     <span class="tm-time num"></span>
-    <select class="select tm-speed" aria-label="Playback speed">
+    <span class="tm-old quiet small" data-tip="From the test before the last change" hidden>Out of date</span>
+    <span class="grow"></span>
+    <select class="select tm-speed num" aria-label="Playback speed">
       ${SPEEDS.map((s) => `<option value="${s}">${s}×</option>`).join("")}
     </select>
+    ${button("tm-fold", "chevron", "Hide the chart")}
   </div>
   <div class="tm-body"></div>
 </div>`;
 
 const percentAt = (u) => `${(u * 100).toFixed(2)}%`;
-const OLD = '<span class="tm-old quiet small">From the test before the last change</span>';
+const brief = (row) => modeName(row).replace(/ past its limit$/, "");
 
-function axisHtml(report) {
+/** What could not be assessed, in one line under the words that say so. */
+function unassessed(report) {
+  // Named as the results name them: with the place, unless the title already has it.
+  const names = report.not_assessed
+    .map((n) => {
+      const place = nice(n.where);
+      const said = n.where === "bodies" || n.title.includes(place.replace(/s$/, ""));
+      return said ? n.title : `${place}: ${n.title}`;
+    })
+    .join("; ");
+  if (!names) return "";
+  return `<span class="clip" title="${esc(names)}"><span class="unknown">Could not be assessed</span>: ${esc(names)}</span>`;
+}
+
+function notice(report) {
+  if (!report.ranking.length) return `<strong>Nothing could be assessed</strong>${unassessed(report)}`;
+  if (lifeMarks(report).length) return "";
+  return `<span>No failure expected before ${esc(duration(lifeEnd(report)))}</span>${unassessed(report)}`;
+}
+
+function laneHtml(row, report) {
+  const end = lifeEnd(report);
+  const bar = lifeBar(row, end);
+  if (!bar) {
+    const why = row.life.never.low ? "not expected" : `beyond ${duration(lifeEnd(report))}`;
+    return `<span class="tm-no tiny quiet">${esc(why)}</span>`;
+  }
+  const { low, high, median } = bar;
+  return (
+    `<span class="tm-span" style="left:${percentAt(low)};width:${percentAt(Math.max(high - low, 0.005))}"></span>` +
+    (median === null ? "" : `<span class="tm-median" style="left:${percentAt(median)}"></span>`)
+  );
+}
+
+function lifeHtml(report, rows) {
   const end = lifeEnd(report);
   const wanted = report.life_wanted.value;
-  const ticks = timeTicks(FIRST, end, 0.12)
+  const ticks = timeTicks(FIRST, end, 0.1)
+    .filter((t) => t.label)
     .map(({ at, label }) => {
-      const side = at < 0.03 ? " start" : at > 0.95 ? " end" : "";
+      const side = at < 0.03 ? " first" : at > 0.95 ? " last" : "";
       return `<span class="tm-tick${side}" style="left:${percentAt(at)}">${esc(label)}</span>`;
     })
     .join("");
-  const found = lifeMarks(report);
-  // How far apart the 5 and 95 percent lives lie, for the failure that leads.
-  const lead = found.find((m) => m.row === report.ranking[0]);
-  const range = lead
-    ? `<span class="tm-range" style="left:${percentAt(lead.low)};width:${percentAt(lead.high - lead.low)}"></span>`
-    : "";
-  const marks = found
-    .map(({ row, at, number }) => {
-      const tip = `${row.rank}. ${modeName(row)}: ${duration(row.life.median)}, 5 to 95 range ` +
-        `${duration(row.life.low)} to ${row.life.never.high ? "never" : duration(row.life.high)}`;
+  const body = rows
+    .map((row) => {
+      const name = modeName(row);
+      const range = row.life.never.low
+        ? "not expected at this load"
+        : `between ${duration(row.life.low)} and ${row.life.never.high ? "never" : duration(row.life.high)}`;
       return (
-        `<span class="tm-at" data-mode="${esc(row.mode)}" style="left:${percentAt(at)}"></span>` +
-        `<button type="button" class="tm-mark num" style="left:${percentAt(number)}" ` +
-        `data-mode="${esc(row.mode)}" title="${esc(tip)}" aria-label="${esc(tip)}">${row.rank}</button>`
+        `<div class="tm-row" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
+        `<button type="button" class="tm-name" title="${esc(name)}" aria-label="${esc(`${name}, ${range}`)}">` +
+        `${icon(failureIcon(row.mode))}<span class="clip">${esc(brief(row))}</span></button>` +
+        `<span class="tm-lane">${laneHtml(row, report)}</span>` +
+        `<span class="tm-share num"></span></div>`
       );
     })
     .join("");
-  const none = marks ? "" : '<span class="tm-none quiet">No likely failure on this time scale</span>';
+  const said = notice(report);
   return (
-    `<div class="tm-axis small"><div class="tm-track">` +
+    `<div class="tm-life">` +
+    `<div class="tm-columns tiny quiet">${rows.length ? "<span>Limit used</span>" : ""}</div>` +
+    (said ? `<div class="tm-notice small">${said}</div>` : "") +
+    `<div class="tm-rows">${body}</div>` +
+    `<div class="tm-ticks tiny num" aria-hidden="true">${ticks}</div>` +
+    `<div class="tm-over-rows tm-slider" role="slider" tabindex="0" aria-label="Running time" ` +
+    `aria-valuemin="0" aria-valuemax="1000">` +
     `<span class="tm-wanted" style="left:${percentAt(logPosition(wanted, FIRST, end))}">` +
-    `<span class="num">wanted ${esc(duration(wanted))}</span></span>` +
-    `${none}${range}${marks}${ticks}<span class="tm-cursor"></span></div></div>`
+    `<span class="tiny num">wanted ${esc(duration(wanted))}</span></span>` +
+    `<span class="tm-cursor"></span></div></div>`
   );
 }
 
-/** The three failures to follow through the life: the leading ones, and the selected one. */
-function followed(report, selected) {
-  const rows = report.ranking.slice(0, 3);
-  const picked = selected?.kind === "mode" && report.ranking.find((r) => r.mode === selected.name);
-  if (picked && !rows.includes(picked)) rows[rows.length - 1] = picked;
-  return rows;
+function remember(folded) {
+  try {
+    sessionStorage.setItem(FOLDED, folded ? "1" : "");
+  } catch {
+    // Private windows may refuse storage. The choice then lasts for this page.
+  }
 }
 
-function damageHtml(rows, old) {
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-mode="${esc(row.mode)}"><td class="num">${row.rank}</td>` +
-        `<td title="${esc(modeName(row))}">${esc(modeName(row))}</td><td class="num tm-share"></td></tr>`,
-    )
-    .join("");
-  return (
-    `<table class="tm-damage small"><thead><tr><th></th>` +
-    `<th>Failure${old ? ` ${OLD}` : ""}</th><th class="num">Share of limit</th></tr></thead>` +
-    `<tbody>${body}</tbody></table>`
-  );
+function remembered() {
+  try {
+    return sessionStorage.getItem(FOLDED) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export function mount(root, app) {
-  root.innerHTML = FRAME;
+  root.innerHTML = FRAME();
   const $ = (selector) => root.querySelector(selector);
   const panel = $(".tm");
   const body = $(".tm-body");
-  const scrub = $(".tm-scrub");
   const play = $(".tm-play");
   const speed = $(".tm-speed");
-  const lifeButton = $('[data-view="life"]');
+  const fold = $(".tm-fold");
+  const time = $(".tm-time");
+  let folded = remembered();
+  let atSelection = true; // plot the force at the selected place rather than the motor
   let plot = null; // the drawn plot and its values
   let drawn;
   let period;
@@ -188,6 +252,8 @@ export function mount(root, app) {
     (app.state.result?.motion ?? app.state.design?.motion ?? null);
   const isLife = () => app.clock.mode === "life" && !!report();
   const hours = () => Math.max(app.clock.life || 0, FIRST);
+  const position = () =>
+    isLife() ? logPosition(hours(), FIRST, lifeEnd(report())) : app.clock.t || 0;
 
   function stopSweep() {
     cancelAnimationFrame(sweeping);
@@ -199,14 +265,13 @@ export function mount(root, app) {
     let from = logPosition(hours(), FIRST, end);
     if (from > 0.999) from = 0;
     const start = performance.now();
-    app.clock.set({ playing: true });
     const step = (now) => {
       const u = Math.min(1, from + Math.max(0, now - start) / SWEEP_MS);
-      app.clock.set({ life: logValue(u, FIRST, end), playing: u < 1 });
       sweeping = u < 1 ? requestAnimationFrame(step) : 0;
-      update();
+      app.clock.set({ life: logValue(u, FIRST, end), playing: u < 1 });
     };
     sweeping = requestAnimationFrame(step);
+    app.clock.set({ playing: true });
   }
 
   function toggle() {
@@ -215,7 +280,6 @@ export function mount(root, app) {
       stopSweep();
       app.clock.set({ playing: false });
     } else sweep();
-    update();
   }
 
   function seek(u) {
@@ -223,31 +287,44 @@ export function mount(root, app) {
     const at = Math.min(1, Math.max(0, u));
     if (isLife()) app.clock.set({ life: logValue(at, FIRST, lifeEnd(report())), playing: false });
     else app.clock.set({ t: Math.min(at, 0.9999), playing: false });
-    update();
   }
 
-  function drawCycle(load) {
-    const { result, standIn, stale } = app.state;
-    const loads = result?.loads;
-    if (!loads) {
-      const text = !motion()
-        ? "Say which joint the motor moves, and how fast, to see it move"
-        : standIn
-          ? "Shown at a slow stand-in speed until you say how it is driven"
-          : "Run a test to plot the motor torque through the cycle";
-      body.innerHTML = `<p class="tm-empty quiet">${text}</p>`;
-      return;
+  /** One sample of the cycle, or a hundredth of the life axis. */
+  const stride = () => (isLife() ? 0.01 : 1 / (motion()?.drive.value.length || 100));
+  const step = (by) => seek(position() + by * stride());
+
+  function cycleHtml(load) {
+    const { result, standIn } = app.state;
+    const m = motion();
+    if (!m) {
+      return ['<p class="tm-empty quiet">Say which joint the motor moves, and how fast, to see it move</p>'];
     }
-    const series = load ?? {
-      values: loads.effort,
-      limit: loads.available,
-      unit: loads.unit,
-      label: loads.unit === "N" ? "Motor force" : "Motor torque",
-    };
-    body.innerHTML = lineStrip({ ...series, period: result.motion.period });
-    const el = body.firstElementChild;
-    if (stale) el.querySelector(".tm-head").insertAdjacentHTML("beforeend", OLD);
-    plot = [el, series.values];
+    const loads = result?.loads;
+    let series;
+    let head;
+    if (loads) {
+      const motor = {
+        values: loads.effort,
+        limit: loads.available,
+        unit: loads.unit,
+        label: loads.unit === "N" ? "Motor force" : "Motor torque",
+      };
+      series = load && atSelection ? load : motor;
+      if (load) {
+        const choice = (on, text) =>
+          `<button type="button" data-plot="${on ? "load" : "motor"}" title="${esc(text)}" ` +
+          `aria-pressed="${on === atSelection}"><span class="clip">${esc(text)}</span></button>`;
+        head = `<div class="seg" role="group" aria-label="What is plotted">${choice(false, motor.label)}${choice(true, load.label)}</div>`;
+      }
+    } else {
+      series = motionSeries(m);
+      if (standIn) {
+        head =
+          `<span class="tm-what clip">${esc(series.label)}</span>` +
+          `<span class="tm-note quiet small clip">at a stand-in speed until you say how it is driven</span>`;
+      }
+    }
+    return [lineStrip({ ...series, head, period: (loads ? result.motion : m).period }), series.values];
   }
 
   function draw() {
@@ -259,66 +336,70 @@ export function mount(root, app) {
     }
     const life = isLife();
     const load = life ? null : selectedLoad(result, selected);
-    const rows = life ? followed(report(), selected) : [];
-    const next = [result, m, life, load?.label, rows.map((r) => r.mode).join(), standIn, stale];
+    const rows = life ? lifeRows(report(), hours(), selected) : [];
+    const next = [result, m, life, load?.label, rows.map((r) => r.mode).join(), standIn, stale, atSelection];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
       plot = null;
-      if (life) body.innerHTML = axisHtml(report()) + damageHtml(rows, stale);
+      if (life) morph(body, lifeHtml(report(), rows));
       else {
         stopSweep();
-        drawCycle(load);
+        const [html, values] = cycleHtml(load);
+        morph(body, html);
+        if (values) plot = [body.firstElementChild, values];
       }
       panel.classList.toggle("life", life);
       panel.classList.toggle("old", stale);
-      panel.classList.toggle("tested", !!result);
-      for (const button of root.querySelectorAll("[data-view]")) {
-        button.setAttribute("aria-pressed", String((button.dataset.view === "life") === life));
+      $(".tm-old").hidden = !stale;
+      for (const radio of root.querySelectorAll('[name="tm-view"]')) {
+        radio.checked = (radio.value === "life") === life;
+        radio.disabled = radio.value === "life" && !report();
       }
-      lifeButton.disabled = !report();
-      lifeButton.title = report() ? "" : "Run a test to see the whole life";
-      play.disabled = scrub.disabled = speed.disabled = !m && !life;
+      $('[value="life"]').parentElement.dataset.tip = report() ? "" : "Run a test to see the whole life";
+      for (const el of root.querySelectorAll(".tm-transport button, .tm-speed")) el.disabled = !m && !life;
     }
     update();
     mark();
   }
 
+  /** Move what moves: the playhead, the figures at it and the play button. */
   function update() {
     const playing = isLife() ? !!sweeping : app.clock.playing;
-    const label = `${playing ? "Pause" : "Play"} (space)`;
+    const label = playing ? "Pause" : "Play";
     if (play.getAttribute("aria-label") !== label) {
       play.setAttribute("aria-label", label);
-      play.title = label;
+      play.dataset.tip = label;
       play.innerHTML = icon(playing ? "pause" : "play");
     }
     speed.value = String(app.clock.speed);
     if (isLife()) updateLife();
     else updateCycle();
-    scrub.setAttribute("aria-valuetext", $(".tm-time").textContent);
+    const slider = $(".tm-slider");
+    slider?.setAttribute("aria-valuenow", String(Math.round(position() * 1000)));
+    slider?.setAttribute("aria-valuetext", time.textContent);
   }
 
   function updateCycle() {
     const t = app.clock.t || 0;
-    scrub.value = String(Math.round(t * 1000));
     const p = motion()?.period;
-    $(".tm-time").textContent = p ? `${(t * p).toFixed(2)} of ${p.toFixed(2)} s` : "";
+    time.textContent = p ? `${(t * p).toFixed(2)} of ${p.toFixed(2)} s` : "";
     if (plot) moveStrip(plot[0], plot[1], t);
   }
 
   function updateLife() {
     const r = report();
-    const u = logPosition(hours(), FIRST, lifeEnd(r));
-    scrub.value = String(Math.round(u * 1000));
-    $(".tm-time").textContent = `after ${duration(hours())}`;
-    const cursor = body.querySelector(".tm-cursor");
-    if (!cursor) return;
-    cursor.style.left = percentAt(u);
-    for (const tr of body.querySelectorAll("tbody tr")) {
-      const row = r.ranking.find((x) => x.mode === tr.dataset.mode);
-      const x = damageAt(row, hours(), r.life_wanted.value);
-      tr.classList.toggle("past", x >= 1);
-      tr.querySelector(".tm-share").textContent = stateText(x);
-    }
+    const wanted = r.life_wanted.value;
+    // Which failures are nearest their limit changes with the time.
+    const rows = lifeRows(r, hours(), app.state.selected);
+    if (rows.map((x) => x.mode).join() !== drawn?.[4]) return draw();
+    time.textContent = `${duration(hours())} of ${duration(wanted)}`;
+    body.querySelector(".tm-cursor").style.left = percentAt(position());
+    body.querySelectorAll(".tm-row").forEach((el) => {
+      const x = damageAt(rows.find((row) => row.mode === el.dataset.mode), hours(), wanted);
+      const share = el.querySelector(".tm-share");
+      share.textContent = stateText(x);
+      share.classList.toggle("fails", x > 1 && !app.state.stale);
+    });
   }
 
   function mark() {
@@ -327,36 +408,52 @@ export function mount(root, app) {
       const is = (ref) => ref?.kind === "mode" && ref.name === el.dataset.mode;
       el.classList.toggle("selected", is(selected));
       el.classList.toggle("hovered", is(hovered));
+      el.querySelector(".tm-name").setAttribute("aria-pressed", String(is(selected)));
     }
   }
 
+  function setFolded(to) {
+    folded = to;
+    panel.classList.toggle("folded", folded);
+    const label = folded ? "Show the chart" : "Hide the chart";
+    fold.setAttribute("aria-label", label);
+    fold.dataset.tip = label;
+    fold.setAttribute("aria-expanded", String(!folded));
+  }
+
   root.addEventListener("click", (e) => {
-    const view = e.target.closest("[data-view]");
-    const mode = e.target.closest("[data-mode]");
-    if (view) {
-      stopSweep();
-      app.clock.set({ mode: view.dataset.view, playing: false });
+    const chosen = e.target.closest("[data-plot]");
+    const row = e.target.closest(".tm-name, .tm-share")?.closest("[data-mode]");
+    if (chosen) {
+      atSelection = chosen.dataset.plot === "load";
       draw();
-    } else if (mode) app.select({ kind: "mode", name: mode.dataset.mode });
+    } else if (row) app.select({ kind: "mode", name: row.dataset.mode });
     else if (e.target.closest(".tm-play")) toggle();
+    else if (e.target.closest(".tm-back")) step(-1);
+    else if (e.target.closest(".tm-on")) step(1);
+    else if (e.target.closest(".tm-fold")) {
+      setFolded(!folded);
+      remember(folded);
+    }
+  });
+  root.addEventListener("change", (e) => {
+    if (e.target.name === "tm-view") {
+      stopSweep();
+      app.clock.set({ mode: e.target.value, playing: false });
+    } else if (e.target === speed) app.clock.set({ speed: Number(speed.value) });
   });
   for (const [event, on] of [["pointerover", true], ["pointerout", false]]) {
     body.addEventListener(event, (e) => {
       const el = e.target.closest("[data-mode]");
-      if (el) app.hover(on ? { kind: "mode", name: el.dataset.mode } : null);
+      if (el && !el.contains(e.relatedTarget)) app.hover(on ? { kind: "mode", name: el.dataset.mode } : null);
     });
   }
-  scrub.addEventListener("input", () => seek(Number(scrub.value) / 1000));
-  speed.addEventListener("change", () => {
-    app.clock.set({ speed: Number(speed.value) });
-    update();
-  });
 
-  // Dragging on the plot or on the life axis moves time.
+  // Pressing or dragging anywhere on the chart moves the playhead.
   body.addEventListener("pointerdown", (e) => {
-    const area = e.target.closest(".tm-area, .tm-track");
-    if (!area || e.target.closest("button")) return;
-    const box = area.getBoundingClientRect();
+    const slider = $(".tm-slider");
+    if (!slider || e.button || e.target.closest("button, .tm-share, .tm-notice")) return;
+    const box = slider.getBoundingClientRect();
     const move = (at) => seek((at.clientX - box.left) / box.width);
     const done = () => {
       window.removeEventListener("pointermove", move);
@@ -367,19 +464,37 @@ export function mount(root, app) {
     window.addEventListener("pointerup", done);
     window.addEventListener("pointercancel", done);
     e.preventDefault();
+    slider.focus({ preventScroll: true, focusVisible: false });
     move(e);
+  });
+
+  body.addEventListener("keydown", (e) => {
+    if (!e.target.matches(".tm-slider") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 }[e.key];
+    if (by) step(by);
+    else if (e.key === "Home") seek(0);
+    else if (e.key === "End") seek(1);
+    else return;
+    e.preventDefault();
   });
 
   document.addEventListener("keydown", (e) => {
     if (e.code !== "Space" || e.repeat || e.defaultPrevented || play.disabled) return;
-    if (e.target.closest?.("input:not([type=range]), textarea, select, button, summary, a")) return;
+    // The switch between the two views is no field: space plays there as well.
+    const busy = "input:not([name=tm-view]), textarea, select, button, summary, a, [contenteditable]";
+    if (e.target.closest?.(busy)) return;
     e.preventDefault();
     toggle();
   });
 
-  for (const event of ["result", "design", "motion", "select", "view", "busy"]) app.on(event, draw);
+  for (const event of ["result", "design", "motion", "view", "busy"]) app.on(event, draw);
+  app.on("select", () => {
+    atSelection = true;
+    draw();
+  });
   app.on("hover", mark);
   app.on("clock", () => (isLife() !== drawn?.[2] ? draw() : update()));
   app.on("frame", update);
+  setFolded(folded);
   draw();
 }

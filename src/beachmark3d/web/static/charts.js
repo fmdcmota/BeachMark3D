@@ -113,16 +113,22 @@ export function reserveMove(from, to) {
   );
 }
 
-/** Value of a periodic series sampled at the middle of equal steps, at cycle fraction `t`. */
-export function sampleCycle(values, t) {
+/**
+ * Value of a periodic series sampled at the middle of equal steps, at cycle fraction `t`. A series
+ * that climbs by `ramp` in every cycle, such as the angle of a shaft that turns on, carries on
+ * across the seam in place of falling back.
+ */
+export function sampleCycle(values, t, ramp = 0) {
   const n = values.length;
   if (!n) return null;
   const x = (((t % 1) + 1) % 1) * n - 0.5;
   const i = Math.floor(x);
-  const a = values[(i + n) % n];
+  const a = i < 0 ? values[n - 1] : values[i];
   const b = values[(i + 1) % n];
   if (a === null || b === null) return a ?? b;
-  return a + (b - a) * (x - i);
+  const from = i < 0 ? a - ramp : a;
+  const to = i + 1 >= n ? b + ramp : b;
+  return from + (to - from) * (x - i);
 }
 
 /** Range of a line strip: always holds zero, and the limit when there is one. */
@@ -137,10 +143,11 @@ export function stripRange(values, limit) {
   return { lo: lo < 0 ? lo - pad : 0, hi: hi + pad };
 }
 
-/** The multiples of a round step that lie from `lo` to `hi`: two or more, and `most` at most. */
-function roundTicks(lo, hi, most) {
-  for (let decade = 10 ** Math.floor(Math.log10((hi - lo) / most)); ; decade *= 10) {
-    for (const step of [1, 2, 2.5, 5].map((m) => m * decade)) {
+/** The multiples of a round step that lie from `lo` to `hi`, `most` at most. Angles go by 45°. */
+function roundTicks(lo, hi, most, angle = false) {
+  const turns = angle && hi - lo >= 90;
+  for (let decade = turns ? 1 : 10 ** Math.floor(Math.log10((hi - lo) / most)); ; decade *= 10) {
+    for (const step of (turns ? [45, 90, 180, 360, 720] : [1, 2, 2.5, 5]).map((m) => m * decade)) {
       const first = Math.ceil(lo / step - 1e-6);
       const count = Math.floor(hi / step + 1e-6) - first + 1;
       if (count <= most) return { step, ticks: Array.from({ length: count }, (_, i) => (first + i) * step) };
@@ -150,66 +157,101 @@ function roundTicks(lo, hi, most) {
 
 const pct = (u) => `${(u * 100).toFixed(2)}%`;
 
-/**
- * A line over one cycle of `period` seconds, with its axes. The cursor and the value in the
- * heading are set later by `moveStrip`.
- */
-export function lineStrip({ values, limit, unit, label, period }) {
-  const { lo, hi } = stripRange(values, limit);
-  const y = (v) => (100 * (hi - v)) / (hi - lo);
+/** The line through the samples and the area between it and zero, in a 1000 by 100 box. */
+function shapes(values, ramp, y) {
   const n = values.length;
-  let path = "";
-  let pen = "M";
-  // The samples sit mid-step; the value where the cycle closes carries the line to both ends.
-  const seam = sampleCycle(values, 0);
-  const points = [[0, seam], ...values.map((v, i) => [(i + 0.5) / n, v]), [1, seam]];
+  // The samples sit mid-step; the values where the cycle closes carry the line to both ends.
+  const points = [
+    [0, sampleCycle(values, 0, ramp)],
+    ...values.map((v, i) => [(i + 0.5) / n, v]),
+    [1, sampleCycle(values, 0, ramp) + ramp],
+  ];
+  const runs = [[]];
   for (const [at, v] of points) {
-    if (!Number.isFinite(v)) {
-      pen = "M";
-      continue;
-    }
-    path += `${pen}${(at * 1000).toFixed(1)} ${y(v).toFixed(2)}`;
-    pen = "L";
+    if (Number.isFinite(v)) runs.at(-1).push(`${(at * 1000).toFixed(1)} ${y(v).toFixed(2)}`);
+    else runs.push([]);
   }
+  const drawn = runs.filter((run) => run.length);
+  const line = drawn.map((run) => `M${run.join("L")}`).join("");
+  const zero = y(0).toFixed(2);
+  const area = drawn
+    .map((run) => `M${run[0].split(" ")[0]} ${zero}L${run.join("L")}L${run.at(-1).split(" ")[0]} ${zero}Z`)
+    .join("");
+  return { line, area };
+}
+
+/**
+ * A curve over one cycle of `period` seconds, with its axes. `limit` is what the motor can give,
+ * and whatever lies beyond it is drawn as a failure. `head` replaces the label above the plot.
+ * The playhead and the value are set later by `moveStrip`.
+ */
+export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak = true, head }) {
+  const range = stripRange(values, limit);
+  const { lo } = range;
+  // Room over the curve for the words at its peak.
+  const hi = peak ? range.hi + (range.hi - lo) * 0.12 : range.hi;
+  const y = (v) => (100 * (hi - v)) / (hi - lo);
   const finite = values.filter((v) => Number.isFinite(v));
-  const peak = finite.length ? Math.max(...finite.map(Math.abs)) : null;
-  const limits = Number.isFinite(limit) ? (lo < 0 ? [limit, -limit] : [limit]) : [];
+  const top = finite.length ? Math.max(...finite.map(Math.abs)) : null;
+  const limited = Number.isFinite(limit);
+  const limits = limited ? (lo < 0 ? [limit, -limit] : [limit]) : [];
+  const over = limited && top > limit;
   const u = printed(unit);
   const text =
-    `${label} through one cycle, peak ${fmt(peak)} ${u}` +
-    (limits.length ? `, available ${fmt(limit)} ${u}` : "");
-  const line = (v, cls) => `<line class="${cls}" x1="0" x2="1000" y1="${y(v)}" y2="${y(v)}"/>`;
-  const up = roundTicks(lo, hi, 4);
+    `${label} through one cycle` +
+    (peak ? `, peak ${fmt(top)} ${u}` : "") +
+    (limited ? `, available ${fmt(limit)} ${u}` : "") +
+    (over ? ", more than is available" : "");
+  const { line, area } = shapes(values, ramp, y);
+  const flat = (v, cls) => `<line class="${cls}" x1="0" x2="1000" y1="${y(v)}" y2="${y(v)}"/>`;
+  const up = roundTicks(lo, hi, 4, unit === "deg");
   const along = roundTicks(0, period, 6).ticks;
   // As many decimals as the axis can tell apart, so that the value keeps its width.
   const decimals = Math.min(4, Math.max(0, 1 - Math.floor(Math.log10(up.step))));
-  // The limit is named at the end where the line leaves it more room.
-  const reach = (part) => Math.max(0, ...part.filter((v) => Number.isFinite(v)));
-  const side = reach(values.slice(0, n / 4)) < reach(values.slice((3 * n) / 4)) ? "start" : "end";
+  const beyond = (v, from) =>
+    `<rect x="0" width="1000" y="${from}" height="${Math.abs(y(v) - from)}"/>`;
+  const red = over
+    ? `<clipPath id="tm-over">${beyond(limit, 0)}` +
+      (lo < 0 ? `<rect x="0" width="1000" y="${y(-limit)}" height="${100 - y(-limit)}"/>` : "") +
+      `</clipPath><g clip-path="url(#tm-over)"><path class="tm-over-fill" d="${area}"/>` +
+      `<path class="tm-over" d="${line}"/></g>`
+    : "";
+  let mark = "";
+  if (peak && top > 0) {
+    const i = values.findIndex((v) => Math.abs(v) === top);
+    const at = (i + 0.5) / values.length;
+    const side = `${at > 0.7 ? " before" : ""}${values[i] < 0 ? " under" : ""}`;
+    mark =
+      `<span class="tm-peak${side}${over ? " fails" : ""}" style="left:${pct(at)};top:${y(values[i]).toFixed(2)}%">` +
+      `<span class="num">peak ${esc(fmt(values[i]))}${over ? ", too much" : ""}</span></span>`;
+  }
   return (
-    `<div class="tm-plot" data-lo="${lo}" data-hi="${hi}" data-decimals="${decimals}">` +
-    `<span class="tm-unit">${esc(u)}</span>` +
-    `<div class="tm-head"><span class="clip">${esc(label)}</span>` +
+    `<div class="tm-plot" data-lo="${lo}" data-hi="${hi}" data-ramp="${ramp}" data-decimals="${decimals}">` +
+    `<span class="tm-unit tiny">${esc(u)}</span>` +
+    `<div class="tm-head">${head ?? `<span class="tm-what clip">${esc(label)}</span>`}` +
     `<span class="num tm-value" data-unit="${esc(u)}"></span></div>` +
-    `<div class="tm-y num" aria-hidden="true">` +
+    `<div class="tm-y tiny num" aria-hidden="true">` +
     up.ticks.map((v) => `<span style="top:${y(v).toFixed(2)}%">${fmt(v)}</span>`).join("") +
     `</div>` +
-    `<div class="tm-area" role="img" aria-label="${esc(text)}">` +
-    `<svg viewBox="0 0 1000 100" preserveAspectRatio="none">` +
-    up.ticks.map((v) => line(v, "tm-rule")).join("") +
-    (lo < 0 ? line(0, "tm-zero") : "") +
-    limits.map((v) => line(v, "tm-limit")).join("") +
-    `<path class="tm-line" d="${path}"/></svg>` +
-    (limits.length
-      ? `<span class="tm-tag num ${side}${y(limit) < 20 ? " under" : ""}" style="top:${y(limit).toFixed(2)}%">` +
-        `${esc(`${fmt(limit)} ${u}`)} available</span>`
+    `<div class="tm-area tm-slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="1000" ` +
+    `aria-label="${esc(`Position in the cycle. ${text}`)}">` +
+    `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">` +
+    `<path class="tm-fill" d="${area}"/>` +
+    flat(0, "tm-zero") +
+    limits.map((v) => flat(v, "tm-limit")).join("") +
+    `<path class="tm-line" d="${line}"/>${red}</svg>` +
+    mark +
+    `<span class="tm-dot"></span><span class="tm-cursor"></span></div>` +
+    `<div class="tm-side tiny num">` +
+    (limited
+      ? `<span style="top:max(13px, ${y(limit).toFixed(2)}%)">${esc(`${fmt(limit)} ${u} available`)}</span>`
       : "") +
-    `<span class="tm-cursor"></span><span class="tm-dot"></span></div>` +
-    `<div class="tm-x num" aria-hidden="true">` +
+    `</div>` +
+    `<div class="tm-x tiny num" aria-hidden="true">` +
     along
       .map((s, i) => {
         const at = s / period;
-        const end = at < 0.03 ? "start" : at > 0.97 ? "end" : "";
+        const end = at < 0.03 ? "first" : at > 0.97 ? "last" : "";
         return `<span class="${end}" style="left:${pct(at)}">${fmt(s)}${i === along.length - 1 ? " s" : ""}</span>`;
       })
       .join("") +
@@ -218,14 +260,15 @@ export function lineStrip({ values, limit, unit, label, period }) {
 }
 
 export function moveStrip(plot, values, t) {
-  const v = sampleCycle(values, t);
+  const v = sampleCycle(values, t, Number(plot.dataset.ramp));
   const lo = Number(plot.dataset.lo);
   const hi = Number(plot.dataset.hi);
   const readout = plot.querySelector(".tm-value");
   const dot = plot.querySelector(".tm-dot");
   plot.querySelector(".tm-cursor").style.left = `${t * 100}%`;
-  readout.textContent =
-    v === null ? "no value" : `${v.toFixed(Number(plot.dataset.decimals))} ${readout.dataset.unit}`;
+  const text =
+    v === null ? "no value" : `${v.toFixed(Number(plot.dataset.decimals))}${readout.dataset.unit === "°" ? "" : " "}${readout.dataset.unit}`;
+  if (readout.textContent !== text) readout.textContent = text;
   dot.hidden = v === null;
   dot.style.left = `${t * 100}%`;
   if (v !== null) dot.style.top = `${(100 * (hi - v)) / (hi - lo)}%`;

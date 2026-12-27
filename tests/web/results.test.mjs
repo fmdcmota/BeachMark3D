@@ -15,7 +15,7 @@ import {
   newOverlaps, rowFacts, timeText, tried,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
-  damageAt, defaultSpeed, lifeMarks, selectedLoad, stateText,
+  damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
 } from "../../src/beachmark3d/web/static/timeline.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -163,7 +163,8 @@ test("heat follows the warming curve and loads are there from the start", () => 
   near(damageAt(row("a.shear", { kind: "overload", reserve: { unlimited: { median: true } } }), 9), 0);
   assert.equal(stateText(0.62), "62%");
   assert.equal(stateText(0.001), "<1%");
-  assert.equal(stateText(1.25), "past its limit");
+  assert.equal(stateText(1), "100%");
+  assert.equal(stateText(1.25), "over 100%");
 });
 
 test("friendly durations", () => {
@@ -219,20 +220,37 @@ test("log axis ticks and scales", () => {
   assert.equal(sparse[1].label, "");
 });
 
-test("markers only for failures that are likely and on the axis", () => {
+test("failures expected on the axis are those that are likely and come before its end", () => {
   const report = made([
     row("a.bush_wear", { rank: 1, life: { low: 1, median: 100, high: 300, never: {} } }),
     row("b.bush_wear", { rank: 2, fail_share: 0.01 }),
     row("c.bush_wear", { rank: 3, life: { low: 1, median: 5000, high: 9000, never: {} } }),
     row("d.overheating", { rank: 4, life: { low: 1, median: null, high: null, never: { median: true } } }),
   ], 0.2);
-  assert.deepEqual(lifeMarks(report).map((m) => m.row.rank), [1]);
+  assert.deepEqual(lifeMarks(report).map((r) => r.rank), [1]);
 });
 
-test("rank numbers of failures at the same time are written apart, each tick at its time", () => {
-  const marks = lifeMarks(made([row("a.bush_wear", { rank: 1 }), row("b.bush_wear", { rank: 2 })], 0.2));
-  assert.equal(marks[0].at, marks[1].at);
-  assert.ok(marks[1].number - marks[0].number > 0.03);
+test("the life view follows what is nearest its limit at the time, and the selected failure", () => {
+  const worn = (mode, rank, median) =>
+    row(mode, { rank, life: { low: median / 2, median, high: median * 2, never: {} } });
+  const report = made([
+    ...[100, 90, 80, 70, 60].map((median, i) => worn(`w${i}.bush_wear`, i + 1, median)),
+    worn("late.bush_wear", 6, 500),
+    row("drive.stall", { rank: 7, kind: "function", life: { median: null, never: { low: true, median: true } } }),
+  ], 0.2);
+  const ranks = (hours, selected) => lifeRows(report, hours, selected).map((r) => r.rank);
+  // At the start no wear has begun: the motor's load, then the first to come, listed by time.
+  assert.deepEqual(ranks(0, null), [5, 4, 3, 2, 7]);
+  assert.deepEqual(ranks(0, { kind: "mode", name: "late.bush_wear" }), [5, 4, 3, 2, 6, 7]);
+  // Once all five are past their limit, they stay ahead of the motor.
+  assert.deepEqual(ranks(200, null), [5, 4, 3, 2, 1]);
+});
+
+test("a life bar runs from the 5 to the 95 percent life, and is left out when nothing comes", () => {
+  const bar = lifeBar(row("a.bush_wear", { life: { low: 1 / 3600, median: 1, high: null, never: { high: true } } }), 1);
+  assert.deepEqual(bar, { low: 0, high: 1, median: 1 });
+  assert.equal(lifeBar(row("a.bush_wear", { life: { low: null, never: { low: true } } }), 1), null);
+  assert.equal(lifeBar(row("a.bush_wear", { life: { low: 5, median: 9, high: 12, never: {} } }), 1), null);
 });
 
 test("playback speed suits the period", () => {
@@ -246,6 +264,15 @@ test("cycle series, chart range and the selected load", () => {
   // Four steps sit at 0.125, 0.375, ... so 0.25 is halfway between the first two.
   near(sampleCycle([0, 4, 8, 4], 0.25), 2);
   near(sampleCycle([0, 4, 8, 4], 0), 2); // between the last and the first
+  // A shaft at 45, 135, 225 and 315 degrees is at 0 where the cycle closes, not at 180.
+  near(sampleCycle([45, 135, 225, 315], 0, 360), 0);
+  near(sampleCycle([45, 135, 225, 315], 0.9999, 360), 360, 0.1);
+  const turning = motionSeries({ drive: { joint: "main_bearing", unit: "deg", value: [45, 135, 225, 315] }, turns: 1 });
+  assert.equal(turning.label, "Angle of main bearing");
+  assert.equal(turning.ramp, 360);
+  assert.equal(motionSeries({ drive: { joint: "lid", unit: "deg", value: [10, 80, 80, 10] }, turns: 1 }).ramp, 0);
+  assert.match(lineStrip({ ...turning, period: 1 }), /aria-label="Position in the cycle\. Angle of main bearing through one cycle"/);
+  assert.match(lineStrip({ values: [1, 3], limit: 2, unit: "N", label: "Motor force", period: 1 }), /peak 3 N, available 2 N, more than is available/);
   assert.equal(stripRange([0, 1], 2).lo, 0);
   assert.ok(stripRange([-1, 1], 2).lo < -2);
   const html = lineStrip({ values: [-0.1, 0.4], limit: 0.8, unit: "N*m", label: "Motor torque", period: 3 });
