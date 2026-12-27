@@ -40,9 +40,9 @@ def open_(files: dict, **more) -> dict:
 
 
 def quickly(files: dict, seconds: float = 5, **more) -> dict:
-    start = time.perf_counter()
+    start = time.process_time()  # so that a busy computer does not fail the test
     got = open_(files, **more)
-    assert time.perf_counter() - start < seconds
+    assert time.process_time() - start < seconds
     return got
 
 
@@ -117,6 +117,11 @@ def test_an_unclosed_quote_is_read_in_good_time():
     assert time.perf_counter() - start < 10
     # The rest of a line is still read as before, and a comment still ends it.
     assert [t[1] for t in tokens('a = "b\\" 2')] == ["a", "=", '"', "b", "\\", '"', "2"]
+
+
+def test_brackets_nested_without_end_are_refused():
+    got = open_({"m.asm": asm(f"param x = {'(' * 2000}1{')' * 2000}")})
+    assert not got["ok"] and "m.asm:3: brackets more than 50 deep" in got["error"]
 
 
 def test_hundreds_of_copies_find_their_joints_quickly():

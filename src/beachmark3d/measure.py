@@ -719,8 +719,9 @@ class _Builder:
         toothed = []
         for name, body in self.mech.bodies.items():
             params = body.params
-            joint = self.gear_joint(name)
-            if joint and "gear.teeth" in params and "gear.module" in params:
+            if "gear.teeth" not in params or "gear.module" not in params:
+                continue
+            if joint := self.gear_joint(name):
                 teeth, module = params["gear.teeth"].nominal, params["gear.module"].nominal
                 toothed.append((name, joint, teeth, module))
         count = 0

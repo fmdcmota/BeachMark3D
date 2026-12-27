@@ -31,6 +31,7 @@ def follow(chain: tuple[Path, ...], path: Path) -> tuple[Path, ...]:
     return (*chain, path)
 
 
+DEEPEST = 50  # brackets inside one another in a statement; more would exhaust the reader
 _STRING = r'"(?:\\.|[^"\\])*"'
 # A quote that is never closed is taken whole. Left to be tried again at each later
 # quote, a long line of them would take quadratic time.
@@ -87,7 +88,12 @@ def load(path: Path) -> tuple[int, str, str, list[tuple[int, str]]]:
             start = number
         held.append(line.strip())
         bare = _QUOTED.sub(lambda m: m[2] or '""', line)
-        depth += sum(map(bare.count, "([{")) - sum(map(bare.count, ")]}"))
+        deepest = depth
+        for bracket in re.findall(r"[(\[{}\])]", bare):
+            depth += 1 if bracket in "([{" else -1
+            deepest = max(deepest, depth)
+        if deepest > DEEPEST:
+            raise PartdownError(f"brackets more than {DEEPEST} deep", path.name, number)
         if depth < 0:
             raise PartdownError("unmatched closing bracket", path.name, number)
         if depth == 0:
