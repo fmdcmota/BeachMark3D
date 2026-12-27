@@ -69,7 +69,13 @@ button, summary, select { cursor: pointer; }
 [hidden] { display: none !important; }
 ::selection { background: var(--ink); color: var(--ink-text); }
 svg.icon { flex: none; display: block; }
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: color-mix(in srgb, var(--text) 24%, transparent) content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 45%, transparent); }
+::-webkit-scrollbar-corner { background: none; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent; }
+}
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 
@@ -263,7 +269,8 @@ body.dragging::after { content: "Drop to open"; position: fixed; inset: 12px; z-
   #app:not(.empty) { height: auto; min-height: 100%; grid: "head" 56px "center" auto "right" auto "left" auto / minmax(0, 1fr); }
   #app.empty { grid-template-rows: 56px minmax(0, 1fr); }
   #app:not(.empty) > .center { grid-template-rows: 58vh auto; }
-  .strip { overflow-x: auto; scrollbar-width: none; justify-self: stretch; }
+  .strip { overflow-x: auto; justify-self: stretch; }
+  .strip::-webkit-scrollbar { display: none; }
   .tree-pane { flex: none; }
   .split, .status { display: none; }
   .scroll { overflow: visible; }

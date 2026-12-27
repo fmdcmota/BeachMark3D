@@ -674,9 +674,9 @@ const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(
 
 async function save(name, text, type) {
   const blob = new Blob([text], { type });
-  if (window.showSaveFilePicker) {
+  if (globalThis.showSaveFilePicker) {
     try {
-      const file = await window.showSaveFilePicker({ suggestedName: name });
+      const file = await globalThis.showSaveFilePicker({ suggestedName: name });
       const out = await file.createWritable();
       await out.write(blob);
       return await out.close();
