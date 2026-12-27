@@ -1160,6 +1160,24 @@ _UNCHECKED = "; its shape could not be checked for cuts, so this is not confirme
 _PART_WAY = "; a cut goes only part of the way through, so this keeps the area of the section"
 
 
+def _prismatic(node: dict, normal: np.ndarray) -> bool:
+    """Whether every solid in the tree is a straight extrusion along `normal`."""
+    op = node.get("op")
+    if op == "extrude":
+        if node.get("scale", 1) != 1 or node.get("twist"):
+            return False
+        return abs(_frame(node["frame"]).rot[:, 2] @ normal) > 1 - 1e-9
+    if op in ("union", "cut", "intersect"):
+        return all(_prismatic(n, normal) for n in node["of"])
+    if op == "place":
+        return _prismatic(node["of"], _frame(node["frame"]).rot.T @ normal)
+    if op == "repeat":
+        return all(
+            _prismatic(node["of"], _frame(f).rot.T @ normal) for f in node["frames"]
+        )  # fmt: skip
+    return False
+
+
 class _Bar:
     """The finished solid of a bar, read in the axes of the outline it starts from (mm).
 
@@ -1182,7 +1200,10 @@ class _Bar:
         marks = np.concatenate([low[:, 2], (low[:, 2] + high[:, 2]) / 2, high[:, 2]])
         marks = marks[(marks > 0.02) & (marks < thickness - 0.02)]
         marks = np.unique(np.concatenate([[0.0, thickness], np.round(marks, 2)]))
-        spacing = max(1.0, thickness / 16)
+        # Straight extrusions along the normal do not change between the marks, so one
+        # look there is exact; anything else is sampled every millimetre or so.
+        normal = frame.rot[:, 2]
+        spacing = thickness if _prismatic(body.shape, normal) else max(1.0, thickness / 16)
         levels, shares = [], []
         for a, b in zip(marks[:-1], marks[1:], strict=True):
             n = max(1, math.ceil((b - a) / spacing))

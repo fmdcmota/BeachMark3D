@@ -222,6 +222,12 @@ def _extrude(node: dict, points: np.ndarray):
         c, s = np.cos(a), np.sin(a)
         x, y = flat.T
         flat = np.column_stack([c * x - s * y, s * x + c * y])
+    else:
+        # Outside the box round the outline nothing is solid, and finding that is cheap.
+        low, high = _box2(node["region"])
+        near = ((flat >= low - 1e-6) & (flat <= high + 1e-6)).all(axis=1)
+        hit[hit] = near
+        flat = flat[near]
     return _filled(node["region"], flat, hit)
 
 
