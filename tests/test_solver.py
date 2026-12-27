@@ -1,0 +1,343 @@
+"""The solver against answers worked out independently of it."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+from fakes import Library, exact
+
+from beachmark3d.model import (
+    Body,
+    Drive,
+    Frame,
+    GearMesh,
+    Interface,
+    Joint,
+    Load,
+    Mechanism,
+)
+from beachmark3d.sampling import Sampler
+from beachmark3d.solver import SolveError, solve
+
+X, Y, Z = np.eye(3)
+ALONG_X = np.column_stack([Y, Z, X])  # joint axes with z along world x
+ALONG_Y = np.column_stack([Z, X, Y])
+R, L, W, F = 0.015, 0.06, 10.0, 30.0
+
+
+def at(x=0.0, y=0.0, z=0.0, rot=None):
+    return Frame(np.array([x, y, z], float), np.eye(3) if rot is None else rot)
+
+
+def body(name, frame=None, mass=None):
+    return Body(
+        name,
+        mass=None if mass is None else exact(mass, "kg"),
+        com=np.zeros(3),
+        inertia=np.zeros((3, 3)),
+        placement=frame or at(),
+    )
+
+
+def mechanism(bodies, joints, drive, **more):
+    return Mechanism(
+        "test",
+        bodies={b.name: b for b in bodies},
+        joints={j.name: j for j in joints},
+        drive=drive,
+        gravity=more.pop("gravity", np.zeros(3)),
+        **more,
+    )
+
+
+def against(body_name, size, name="push", **more):
+    return Load(name, body_name, exact(size, "N"), **more)
+
+
+def pin(joint, d):
+    return Interface(joint, "plain_pin", {"d": exact(d, "m"), "length": exact(0.01, "m")})
+
+
+def with_mu(iface, mu):
+    iface.dims["friction"] = exact(mu)
+    return iface
+
+
+def slider_crank(speed=W, mass=None, loads=(), interfaces=()):
+    bodies = [body("crank"), body("rod", at(R)), body("slider", at(R + L), mass)]
+    joints = [
+        Joint("A", "revolute", "world", "crank"),
+        Joint("B", "revolute", "crank", "rod", at(R)),
+        Joint("guide", "prismatic", "world", "slider", at(rot=ALONG_X), at(rot=ALONG_X)),
+        Joint("C", "revolute", "rod", "slider", at(L), at(), closure=True),
+    ]
+    joints[2].slide = R + L
+    return mechanism(
+        bodies,
+        joints,
+        Drive("A", speed=speed),
+        loads=list(loads),
+        interfaces={i.joint: i for i in interfaces},
+    )
+
+
+def soft_sign(v):
+    return v / np.sqrt(v**2 + 0.01**2 * np.mean(v**2))
+
+
+def planar_slider_crank(mu, steps=72):
+    """Force balance of each part in the plane, with friction circles at the pins.
+
+    Returns the force the slider puts on the rod (steps, 2) and the crank torque.
+    """
+    th = np.arange(steps) * 2 * np.pi / steps
+    phi = np.arcsin(-R * np.sin(th) / L)  # rod angle
+    phidot = -R * np.cos(th) * W / (L * np.cos(phi))
+    by = R * np.sin(th)
+    dx = L * np.cos(phi)
+    xdot = -R * np.sin(th) * W + L * -np.sin(phi) * phidot
+    s_a, s_b = soft_sign(np.full(steps, W)), soft_sign(phidot - W)
+    s_c, s_x = soft_sign(phidot), soft_sign(xdot)
+    k = mu / math.sqrt(1 + mu**2)
+    r_a, r_b, r_c, guide = 0.004, 0.0025, 0.0025, 0.01
+    qx, qy = -F * s_x, np.zeros(steps)
+    for _ in range(200):
+        mag = np.hypot(qx, qy)
+        # Each pin has no tilting moment, so its two end forces add up to |Q|.
+        m_b, m_c = r_b * k * mag, r_c * k * mag
+        qy = (s_b * m_b + s_c * m_c - by * qx) / dx
+        # The pin's friction torque also loads the guide as a couple over its length.
+        ends = np.maximum(np.abs(qy), 2 * np.abs(s_c * m_c) / guide)
+        qx = -s_x * (F + mu * ends)
+    mag = np.hypot(qx, qy)
+    torque = -(R * np.cos(th) * qy - by * qx) - s_b * r_b * k * mag + s_a * r_a * k * mag
+    return np.stack([qx, qy], axis=1), torque
+
+
+def check_slider_crank(motion, mu, tolerance):
+    q, torque = planar_slider_crank(mu)
+    size = np.linalg.norm(q, axis=1)
+    for joint in "ABC":
+        got = np.linalg.norm(motion.reaction[joint][0, :, :2], axis=1)
+        np.testing.assert_allclose(got, size, rtol=tolerance, atol=1e-9)
+    np.testing.assert_allclose(motion.reaction["A"][0, :, :2], -q, rtol=tolerance, atol=1e-9)
+    np.testing.assert_allclose(motion.effort[0], torque, rtol=tolerance, atol=1e-9)
+
+
+def test_slider_crank_without_friction():
+    motion = solve(slider_crank(loads=[against("slider", F)]), Sampler(0), Library())
+    check_slider_crank(motion, 0.0, 1e-3)
+    assert motion.determinate["B"].radial and not motion.determinate["B"].axial
+    assert not motion.jammed.any()
+
+
+def test_slider_crank_with_friction():
+    guide = Interface("guide", "slider", {"length": exact(0.01, "m")})
+    interfaces = [with_mu(i, 0.3) for i in (pin("A", 0.008), pin("B", 0.005), pin("C", 0.005))]
+    mech = slider_crank(loads=[against("slider", F)], interfaces=[*interfaces, with_mu(guide, 0.3)])
+    check_slider_crank(solve(mech, Sampler(3), Library()), 0.3, 5e-3)
+
+
+def test_inertia_of_a_fast_slider():
+    mass, w = 0.2, 100.0
+    motion = solve(slider_crank(speed=w, mass=mass), Sampler(0), Library())
+    th = np.arange(72) * 2 * np.pi / 72
+    s, c = np.sin(th), np.cos(th)
+    root = np.sqrt(L**2 - R**2 * s**2)
+    xdot = w * (-R * s - R**2 * s * c / root)
+    xddot = w**2 * (-R * c - R**2 * (L**2 * np.cos(2 * th) + R**2 * s**4) / root**3)
+    # The guide gives no force along x, so the pin at C gives all of m x''.
+    on_slider = np.einsum("tij,tj->ti", motion.joint_rot["C"], motion.reaction["C"][0, :, :3])
+    np.testing.assert_allclose(on_slider[:, 0], mass * xddot, rtol=1e-5)
+    np.testing.assert_allclose(motion.effort[0] * w, mass * xddot * xdot, rtol=1e-5, atol=1e-6)
+
+
+CRANK, COUPLER, ROCKER, BASE = 0.03, 0.09, 0.07, 0.1
+TORQUE = 1.0
+
+
+def four_bar_pose(th):
+    b = CRANK * np.stack([np.cos(th), np.sin(th)], axis=-1)
+    d = np.array([BASE, 0.0])
+    bd = d - b
+    dist = np.linalg.norm(bd, axis=-1, keepdims=True)
+    along = (COUPLER**2 - ROCKER**2 + dist**2) / (2 * dist)
+    up = np.sqrt(COUPLER**2 - along**2)
+    unit = bd / dist
+    c = b + along * unit + up * np.stack([-unit[..., 1], unit[..., 0]], axis=-1)
+    return b, c, d
+
+
+def four_bar():
+    b, c, d = four_bar_pose(0.0)
+    turn = lambda v: Frame(np.zeros(3), _rz(math.atan2(v[1], v[0])))  # noqa: E731
+    coupler = Frame(np.r_[b, 0], turn(c - b).rot)
+    rocker = Frame(np.r_[d, 0], turn(c - d).rot)
+    bodies = [body("crank"), body("coupler", coupler), body("rocker", rocker)]
+    joints = [
+        Joint("A", "revolute", "world", "crank"),
+        Joint("B", "revolute", "crank", "coupler", at(CRANK)),
+        Joint("D", "revolute", "world", "rocker", at(BASE)),
+        Joint("C", "revolute", "coupler", "rocker", at(COUPLER), at(ROCKER), closure=True),
+    ]
+    load = Load("resist", "rocker", exact(TORQUE, "N*m"), kind="moment")
+    return mechanism(bodies, joints, Drive("A", speed=W), loads=[load])
+
+
+def _rz(a):
+    return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+
+
+def rocker_speed(th):
+    def angle(t):
+        _, c, d = four_bar_pose(t)
+        return np.arctan2(c[..., 1] - d[1], c[..., 0] - d[0])
+
+    return (angle(th + 1e-6) - angle(th - 1e-6)) / 2e-6 * W
+
+
+def test_four_bar_and_energy():
+    motion = solve(four_bar(), Sampler(0), Library())
+    th = np.arange(72) * 2 * np.pi / 72
+    b, c, d = four_bar_pose(th)
+    w4 = rocker_speed(th)
+    s4 = soft_sign(w4)
+    # The coupler is a two-force member: moments about D give the force along it.
+    u = (c - b) / COUPLER
+    arm = (c - d)[:, 0] * u[:, 1] - (c - d)[:, 1] * u[:, 0]
+    force = np.abs(TORQUE * s4 / arm)
+    for joint in "BCD":
+        got = np.linalg.norm(motion.reaction[joint][0, :, :2], axis=1)
+        np.testing.assert_allclose(got, force, rtol=5e-3)
+    np.testing.assert_allclose(motion.effort[0], TORQUE * s4 * w4 / W, rtol=5e-3)
+    # Work in equals work against the load over a cycle.
+    work = np.mean(TORQUE * s4 * w4) * motion.period
+    assert np.mean(motion.effort[0]) * 2 * np.pi == pytest.approx(work, rel=1e-6)
+    swing = np.ptp(np.unwrap(np.arctan2(c[:, 1], c[:, 0] - BASE)))
+    assert work == pytest.approx(2 * TORQUE * swing, rel=0.01)
+
+
+def test_door_on_two_hinges():
+    mass, out, high = 5.0, 0.3, 0.2
+    g = 9.80665
+    door = body("door", mass=mass)
+    door.com = np.array([out, 0.0, 0.1])
+    joints = [
+        Joint("low", "ball", "world", "door"),
+        Joint("top", "ball", "world", "door", at(z=high), at(z=high), closure=True),
+    ]
+    mech = mechanism([door], joints, Drive("low", speed=1e-4), gravity=np.array([0, 0, -g]))
+    motion = solve(mech, Sampler(40), Library())
+    low, top = motion.reaction["low"], motion.reaction["top"]
+    pull = mass * g * out / high
+    for reaction in (low, top):
+        np.testing.assert_allclose(np.linalg.norm(reaction[..., :2], axis=-1), pull, rtol=1e-6)
+    np.testing.assert_allclose(low[..., 2] + top[..., 2], mass * g, rtol=1e-9)
+    assert motion.determinate["low"].radial and not motion.determinate["low"].axial
+    assert motion.determinate["top"].radial and not motion.determinate["top"].axial
+    # Equal stiffness shares the weight equally; other draws do not.
+    assert low[0, 0, 2] == pytest.approx(mass * g / 2)
+    assert np.ptp(low[:, 0, 2]) > 0.1 * mass * g
+
+
+def rod_pushing_slider(angle, mu):
+    """Slider `in` moves down y and pushes slider `out` along x through a rod."""
+    xb, ya = L * math.cos(angle), L * math.sin(angle)
+    bodies = [
+        body("in", at(y=ya)),
+        body("rod", at(y=ya, rot=_rz(-angle))),
+        body("out", at(xb)),
+    ]
+    joints = [
+        Joint("down", "prismatic", "world", "in", at(rot=ALONG_Y), at(rot=ALONG_Y)),
+        Joint("A", "revolute", "in", "rod"),
+        Joint("guide", "prismatic", "world", "out", at(rot=ALONG_X), at(rot=ALONG_X)),
+        Joint("B", "revolute", "rod", "out", at(L), at(), closure=True),
+    ]
+    joints[0].slide, joints[2].slide = ya, xb
+    drive = Drive("down", "sweep", start=ya, stop=ya - 1e-4, stroke_time=1.0)
+    guide = with_mu(Interface("guide", "slider", {"length": exact(0.01, "m")}), mu)
+    return mechanism(bodies, joints, drive, loads=[against("out", F)], interfaces={"guide": guide})
+
+
+def test_friction_below_and_past_self_locking():
+    mu = 0.5
+    angle = math.radians(63.0)  # mu tan = 0.98
+    motion = solve(rod_pushing_slider(angle, mu), Sampler(2), Library())
+    fast = [18, 54]  # mid stroke, where the friction is fully on
+    psi = np.arcsin(motion.drive[fast] / L)
+    assert not motion.jammed.any()
+    t = np.arange(72) * 2 / 72
+    speed = -0.5e-4 * np.pi * np.sin(np.pi * t)  # of the drive
+    xdot = speed * -np.tan(np.arcsin(motion.drive / L))
+    s = np.abs(soft_sign(xdot))[fast]
+    rod = s * F / (np.cos(psi) - mu * s * np.sin(psi))
+    np.testing.assert_allclose(np.hypot(*motion.reaction["B"][1, fast, :2].T), rod, rtol=1e-6)
+    np.testing.assert_allclose(np.abs(motion.effort[1, fast]), rod * np.sin(psi), rtol=1e-6)
+
+    locked = solve(rod_pushing_slider(math.radians(70.0), mu), Sampler(2), Library())
+    assert locked.jammed[:, fast].all()
+    assert np.isinf(locked.effort[:, fast]).all()
+    assert np.isfinite(locked.reaction["B"]).all()
+
+
+@pytest.mark.parametrize("speed", [W, -W])
+def test_spur_pair(speed):
+    alpha, module, za, zb, load = math.radians(20), 0.001, 20, 40, 0.5
+    ra, rb = module * za / 2, module * zb / 2
+    load *= 1 / math.sqrt(1 + 0.01**2)  # the smoothing of a load against steady motion
+    bodies = [body("small"), body("large", at(ra + rb))]
+    joints = [
+        Joint("a", "revolute", "world", "small"),
+        Joint("b", "revolute", "world", "large", at(ra + rb), follows="a", ratio=-0.5),
+    ]
+    dims = dict(teeth_a=za, teeth_b=zb, module=module, pressure_angle=alpha)
+    mesh = GearMesh("teeth", "a", "b", {k: exact(v) for k, v in dims.items()})
+    resist = Load("resist", "large", exact(0.5, "N*m"), kind="moment")
+    mech = mechanism(bodies, joints, Drive("a", speed=speed), gears={"teeth": mesh}, loads=[resist])
+    motion = solve(mech, Sampler(0), Library())
+    tooth = load / (rb * math.cos(alpha))
+    np.testing.assert_allclose(motion.mesh_force["teeth"], tooth, rtol=1e-6)
+    np.testing.assert_allclose(np.abs(motion.effort), load * ra / rb, rtol=1e-6)
+    np.testing.assert_allclose(motion.spin["b"], -speed / 2, rtol=1e-6)
+    # The teeth push gear a towards -x, so its bearing holds it towards +x.
+    np.testing.assert_allclose(motion.reaction["a"][..., 0], tooth * math.sin(alpha), rtol=1e-6)
+    np.testing.assert_allclose(motion.reaction["b"][..., 0], -tooth * math.sin(alpha), rtol=1e-6)
+
+
+def test_undriven_part_is_refused():
+    loose = body("pendulum", mass=0.1)
+    loose.com = np.array([0.05, 0.0, 0.0])
+    mech = mechanism(
+        [body("crank"), loose],
+        [Joint("A", "revolute", "world", "crank"), Joint("P", "revolute", "world", "pendulum")],
+        Drive("A", speed=W),
+        gravity=np.array([0, -9.81, 0]),
+    )
+    with pytest.raises(SolveError, match="pendulum"):
+        solve(mech, Sampler(0), Library())
+    # Balanced on its axis, nothing acts on the free motion.
+    loose.com = np.zeros(3)
+    motion = solve(mech, Sampler(0), Library())
+    assert any("pendulum can move freely" in note for note in motion.notes)
+
+
+def test_impossible_motion_is_refused():
+    mech = four_bar()
+    mech.joints["C"].frame_parent = at(0.2)  # too long a coupler to reach the rocker
+    with pytest.raises(SolveError, match="does not close: C"):
+        solve(mech, Sampler(0), Library())
+    mech = rod_pushing_slider(math.radians(60), 0.0)
+    mech.drive.stop = 1.2 * L  # higher than the rod can reach
+    with pytest.raises(SolveError, match="cannot move past (59|60)"):
+        solve(mech, Sampler(0), Library())
+
+
+def test_missing_friction_is_said():
+    iface = Interface("A", "plain_pin", {"d": exact(0.008, "m")})
+    mech = slider_crank(loads=[against("slider", F)], interfaces=[iface])
+    motion = solve(mech, Sampler(0), Library())
+    assert any("A: no friction data" in note for note in motion.notes)
+    check_slider_crank(motion, 0.0, 1e-3)
