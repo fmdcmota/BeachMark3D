@@ -39,7 +39,7 @@ def setup(monkeypatch, checks, **kw):
 
 def test_missing_inputs_are_merged_and_other_errors_propagate(monkeypatch):
     ctx = setup(monkeypatch, [bore, press, fine, nothing])
-    ctx.motion.determinate["j"] = Determinacy(radial=False)
+    ctx.motion.determinate["j"] = Determinacy(radial=False, spread=0.3)
     modes, missed = run.run_checks(ctx)
     at_j = [m for m in missed if m.where == "j"]
     assert [(m.title, m.needs) for m in at_j] == [("Pin shears; Bush crushes", ("j.d",))]

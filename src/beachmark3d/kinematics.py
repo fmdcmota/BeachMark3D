@@ -83,6 +83,7 @@ class Linkage:
                 if b == GROUND:
                     a, b = b, a
                 root[b] = a
+        self.notes += [f"{j.child}: {j.source}" for j in merged if j.source.startswith("assumed")]
         heads = [b for b in mech.bodies if find(b) == b and b != GROUND]
         self.n = len(heads)  # moving groups
         index = {h: i for i, h in enumerate(heads)} | {GROUND: self.n}

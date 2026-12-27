@@ -13,9 +13,10 @@ import zlib
 import numpy as np
 
 from .checks.base import end_forces
+from .checks.base import friction as friction_of
 from .kinematics import Linkage, SolveError, move
 from .model import GROUND, Mechanism, Origin, Value
-from .results import Determinacy, Motion
+from .results import Applied, Determinacy, MissingInput, Motion
 from .sampling import Sampler
 
 __all__ = ["SolveError", "solve"]
@@ -36,7 +37,7 @@ def solve(mech: Mechanism, sampler: Sampler, library, steps: int = 72) -> Motion
     link = Linkage(mech)
     cycle = _cycle(link, steps)
     notes = link.notes
-    vectors, coefficients = _loads(link, cycle, sampler, notes)
+    vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
     # Tilting the teeth does not change which motions or self-stresses are possible.
     svd = np.linalg.svd(_tilted(link, cycle, np.ones(len(link.gears))))
     rank = (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1)
@@ -45,7 +46,7 @@ def solve(mech: Mechanism, sampler: Sampler, library, steps: int = 72) -> Motion
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
-    return _dynamics(link, cycle, sampler, b, friction, svd, rank, notes)
+    return _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
 
 
 def _smooth(v):
@@ -92,6 +93,8 @@ def _cycle(link: Linkage, steps: int) -> dict:
         spin=np.zeros((steps, nj, size)),  # rows giving the relative velocity about z
         slip=np.zeros((steps, nj, size)),  # and along z
         radial=np.zeros((steps, ng, size)),  # rows along each gear's line of centres
+        pitch=np.zeros((steps, ng, 3)),  # where the teeth meet
+        toward=np.zeros((steps, ng, 2, 3)),  # unit vectors along the pitch line and centres
     )
     gear_rows = [k for k, row in enumerate(link.rows) if row[0] == "gear"]
     for t in range(steps):
@@ -114,8 +117,10 @@ def _cycle(link: Linkage, steps: int) -> dict:
             out["slip"][t, i] = link.line(x, i, ep[:, 2], pb)[:size]
         for g, gear in enumerate(link.gears):
             ca, u = link._centre(x, gear)
-            row = link._between(x, gear["ga"], gear["gb"], u, ca + gear["ra"] * u)
-            out["radial"][t, g] = row[:size]
+            point = ca + gear["ra"] * u
+            out["pitch"][t, g] = point
+            out["toward"][t, g] = np.cross(out["joint_rot"][t, gear["a"]][:, 2], u), u
+            out["radial"][t, g] = link._between(x, gear["ga"], gear["gb"], u, point)[:size]
     out["tangent"] = out["jac"][:, gear_rows]
     out["gear_rows"] = gear_rows
     return out
@@ -134,11 +139,22 @@ def _point(link, cycle, body, local):
 
 
 def _loads(link, cycle, sampler, notes):
-    """b as vectors (T, 6G), one per body and load, with coefficients (n, T)."""
+    """b as vectors (T, 6G), one per body and load, with coefficients (n, T).
+
+    The same forces come back by body as well, at the points where they act.
+    """
     mech = link.mech
     steps = len(cycle["time"])
     vectors, coefficients = [], []
-    massless, pointlike = [], []
+    applied: dict[str, list[Applied]] = {}
+    massless, centreless, turnless = [], [], []
+
+    def act(body, name, key, point, force, couple, scale):
+        scale = scale[:, :, None]
+        applied.setdefault(body, []).append(
+            Applied(name, (key,), point, scale * force, scale * couple)
+        )
+
     for name, body in mech.bodies.items():
         g = link.group[name]
         if name == GROUND or g == link.n:
@@ -146,8 +162,10 @@ def _loads(link, cycle, sampler, notes):
         if body.mass is None:
             massless.append(name)
             continue
-        if body.com is None or body.inertia is None:
-            pointlike.append(name)
+        if body.com is None:
+            centreless.append(name)
+        if body.inertia is None:
+            turnless.append(name)
         mass = body.mass.nominal
         frame = link.within[name]
         rot = cycle["rot"][:, g] @ frame.rot
@@ -158,22 +176,27 @@ def _loads(link, cycle, sampler, notes):
         alpha = cycle["a"][:, 6 * g + 3 : 6 * g + 6]
         acc = cycle["a"][:, 6 * g : 6 * g + 3] + np.cross(alpha, r) + np.cross(w, np.cross(w, r))
         force = mass * (acc - mech.gravity)
-        moment = np.cross(r, force)
+        couple = np.zeros((steps, 3))
         if body.inertia is not None:
             world = rot @ body.inertia @ rot.transpose(0, 2, 1)
             spin = np.einsum("tij,tj->ti", world, w)
-            moment += np.einsum("tij,tj->ti", world, alpha) + np.cross(w, spin)
+            couple = np.einsum("tij,tj->ti", world, alpha) + np.cross(w, spin)
         vector = np.zeros((steps, 6 * link.n))
-        vector[:, 6 * g : 6 * g + 6] = np.hstack([force, moment])
+        vector[:, 6 * g : 6 * g + 6] = np.hstack([force, np.cross(r, force) + couple])
         vectors.append(vector)
         scale = sampler.draw(f"{name}.mass", body.mass) / mass
         coefficients.append(np.repeat(scale[:, None], steps, axis=1))
+        act(name, "weight and inertia", f"{name}.mass", pos, -force, -couple, coefficients[-1])
     if massless:
         notes.append(f"no mass for {', '.join(massless)}: their weight and inertia are left out")
-    if pointlike:
+    if centreless:
         notes.append(
-            f"no centre of mass or inertia for {', '.join(pointlike)}: what is missing is taken "
-            "as zero, about the part's origin"
+            f"no centre of mass for {', '.join(centreless)}: it is taken at the part's origin"
+        )
+    if turnless:
+        notes.append(
+            f"no moment of inertia for {', '.join(turnless)}: the effort of turning them "
+            "faster or slower is left out"
         )
 
     fraction = cycle["time"] / mech.drive.period
@@ -188,7 +211,8 @@ def _loads(link, cycle, sampler, notes):
             direction = np.broadcast_to(load.vector, (steps, 3))
         else:
             direction = cycle["rot"][:, g] @ (link.within[load.body].rot @ load.vector)
-        size = sampler.draw(f"load.{load.name}", load.size)
+        key = f"load.{load.name}"
+        size = sampler.draw(key, load.size)
         scale = np.ones(steps)
         if load.schedule:
             at, value = zip(*load.schedule, strict=True)
@@ -203,10 +227,13 @@ def _loads(link, cycle, sampler, notes):
             vector[:, 6 * g : 6 * g + 6] = -np.hstack([direction, np.cross(r, direction)])
         vectors.append(vector)
         coefficients.append(size[:, None] * scale[None])
+        nothing = np.zeros((steps, 3))
+        force, couple = (nothing, direction) if load.kind == "moment" else (direction, nothing)
+        act(load.body, load.name, key, pos, force, couple, coefficients[-1])
     if not vectors:
         vectors = [np.zeros((steps, 6 * link.n))]
         coefficients = [np.zeros((sampler.n, steps))]
-    return vectors, coefficients
+    return vectors, coefficients, applied
 
 
 def _check_driven(link, cycle, vectors, vt, rank):
@@ -270,17 +297,16 @@ def _frictions(link, cycle, sampler, library, notes):
             value = iface.dims.get(key)
             return None if value is None else sampler.draw(f"{name}.{key}", value)
 
-        mu = iface.dims.get("friction")
-        if mu is None and iface.kind == "rolling_bearing":
-            mu = BEARING_MU
-        elif mu is None:
+        if iface.kind == "rolling_bearing":
+            mu = sampler.draw(f"{name}.friction", iface.dims.get("friction", BEARING_MU))
+        else:
             a, b = (iface.materials.get(role) for role in ROLES[iface.kind])
-            pair = library.pair(a, b, iface.options.get("lubrication", "dry")) if a and b else None
-            mu = pair.mu if pair else None
-        if mu is None:
-            notes.append(f"joint {name}: no friction data, so no friction there")
-            continue
-        entry = dict(kind=iface.kind, source=i, act=i, mu=sampler.draw(f"{name}.friction", mu))
+            try:
+                mu, _ = friction_of(sampler, library, iface, a, b)
+            except MissingInput as error:
+                notes.append(f"joint {name}: {error.reason}, so no friction there")
+                continue
+        entry = dict(kind=iface.kind, source=i, act=i, mu=mu)
         need = {"plain_pin": ("d",), "rolling_bearing": ("d",), "power_screw": ("d", "lead")}
         sizes = {key: dim(key) for key in need.get(iface.kind, ())}
         if any(v is None for v in sizes.values()):
@@ -420,23 +446,27 @@ def _wrench_map(link):
     return s
 
 
-def _weights(link, sampler, draws):
+def _length(link, i):
+    """Nominal engaged length of joint `i`."""
+    iface = link.mech.interfaces.get(link.joints[i].name)
+    length = iface.dims.get("length") if iface else None
+    return length.nominal if length else LENGTH
+
+
+def _weights(link, sampler):
     """sqrt of each row's stiffness, (draws, rows). Draw 0 has all joints alike."""
     rng = np.random.default_rng([sampler.seed, zlib.crc32(b"solver.stiffness")])
     k = 3.0 ** rng.uniform(-1, 1, (DRAWS + 1, len(link.joints) + len(link.gears)))
     k[0] = 1
-    out = np.zeros((draws, len(link.rows)))
+    out = np.zeros((DRAWS + 1, len(link.rows)))
     for r, row in enumerate(link.rows):
         kind = row[0]
         if kind == "gear":
-            out[:, r] = np.sqrt(k[:draws, len(link.joints) + row[1]])
+            out[:, r] = np.sqrt(k[:, len(link.joints) + row[1]])
             continue
         i = row[1]
-        iface = link.mech.interfaces.get(link.joints[i].name)
-        length = iface.dims.get("length") if iface else None
-        length = length.nominal if length else LENGTH
         angular = kind == "R" or (kind in ("follows", "drive") and not link.linear(i))
-        out[:, r] = np.sqrt(k[:draws, i]) * (length / math.sqrt(12) if angular else 1.0)
+        out[:, r] = np.sqrt(k[:, i]) * (_length(link, i) / math.sqrt(12) if angular else 1.0)
     return out
 
 
@@ -451,8 +481,12 @@ def _tilted(link, cycle, sigma):
     return jac
 
 
-def _determinacy(link, s_map, u, rank):
-    """Which joint reactions equilibrium alone fixes."""
+def _determinacy(link, s_map, u, rank, p, b):
+    """Which joint reactions equilibrium alone fixes, and how much the others can move.
+
+    `p` (draws, T, rows, 6G) gives the constraint loads for each draw of the joint
+    stiffnesses, and `b` (T, 6G) is the nominal load, without friction.
+    """
     nj = len(link.joints)
     worst = np.zeros((nj, 3))
     for t, r in enumerate(rank):
@@ -461,18 +495,24 @@ def _determinacy(link, s_map, u, rank):
             w = (s_map @ null).reshape(nj, 6, -1)
             for c, part in enumerate((slice(0, 2), slice(2, 3), slice(3, 6))):
                 worst[:, c] = np.maximum(worst[:, c], np.linalg.norm(w[:, part], axis=(1, 2)))
+    wrench = (np.einsum("dtij,tj->dti", p, b) @ s_map.T).reshape(len(p), len(b), nj, 6)
+    wrench[..., 3:] /= np.array([_length(link, i) for i in range(nj)])[:, None]
+    peak = np.linalg.norm(wrench[0], axis=-1).max(axis=0)
+    off = np.linalg.norm(wrench - wrench[0], axis=-1).max(axis=(0, 1))
+    spread = np.divide(off, peak, out=np.zeros(nj), where=peak > 1e-12)
     return {
-        j.name: Determinacy(*(bool(x <= 1e-6) for x in worst[i])) for i, j in enumerate(link.joints)
+        j.name: Determinacy(*(bool(x <= 1e-6) for x in worst[i]), float(spread[i]))
+        for i, j in enumerate(link.joints)
     }
 
 
-def _dynamics(link, cycle, sampler, b, friction, svd, rank, notes) -> Motion:
+def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> Motion:
     n, steps = sampler.n, len(cycle["time"])
     nj, nr, ng, nf = len(link.joints), len(link.rows), len(link.gears), len(friction)
-    draws = min(n, DRAWS + 1)
+    draws = DRAWS + 1
     draw = np.zeros(n, int)
     draw[1:] = 1 + np.arange(n - 1) % DRAWS
-    weights = _weights(link, sampler, draws)
+    weights = _weights(link, sampler)
     s_map = _wrench_map(link)
     # Friction magnitude m puts -sign * m on the child about or along z.
     onto = np.zeros((steps, 6 * link.n, nf))  # its share of b, per unit magnitude
@@ -542,6 +582,15 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, notes) -> Motion:
             break
         sigma = wanted
 
+    for i, gear in enumerate(link.gears):
+        along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
+        cos, sin = math.cos(gear["alpha"]), math.sin(gear["alpha"])
+        force = lam[:, :, gear_rows[i], None] * (cos * along + sin * sigma[:, :, i, None] * centres)
+        for joint, way in ((gear["a"], force), (gear["b"], -force)):
+            applied.setdefault(link.joints[joint].child, []).append(
+                Applied(gear["name"], (), cycle["pitch"][:, i], way, np.zeros_like(way))
+            )
+
     effort = np.where(jammed, np.inf, lam[:, :, -1])
     wrench = wrench.reshape(n, steps, nj, 6)
     mech = link.mech
@@ -569,6 +618,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, notes) -> Motion:
         mesh_force={g["name"]: np.abs(lam[:, :, gear_rows[i]]) for i, g in enumerate(link.gears)},
         effort=effort,
         jammed=jammed,
-        determinate=_determinacy(link, s_map, svd[0], rank),
+        determinate=_determinacy(link, s_map, svd[0], rank, inverse(tuple(sigma[0, 0]))[0], b[0]),
+        applied=applied,
         notes=notes,
     )

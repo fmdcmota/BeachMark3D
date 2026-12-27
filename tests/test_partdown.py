@@ -29,7 +29,7 @@ def test_slider_crank():
     np.testing.assert_allclose(mm(a), [75, 0, 0], atol=1e-9)
     assert mech.joints["wrist_pin"].closure
     assert mech.joints["base.ground"].source.startswith("assumed")
-    assert [g.where for g in mech.gaps] == ["base"]
+    assert mech.gaps == [] and mech.joints["base.ground"].source.startswith("assumed")
     rod = mech.bodies["rod"]
     assert rod.material == "PLA" and rod.made_by == "print"
     assert rod.mass.nominal == pytest.approx(0.009)

@@ -76,16 +76,19 @@ def test_overhung_load():
 
 
 def test_heat_and_pv():
-    # P = mu F v = 0.3 * 30 * 0.015708 = 0.14137 W
-    # A = 3 pi d L + 4 pi d^2 = 6.9115e-4 m2; rise = P/(10 A) = 20.455 K
+    # P = mu / sqrt(1 + mu^2) F v = 0.28735 * 30 * 0.015708 = 0.13541 W
+    # The steel pin also warms the part that holds it, taken as 4 mm thick:
+    # A = 3 pi d (8 + 4 mm) + 4 pi d^2 = 8.7965e-4 m2; rise = P/(10 A) = 15.393 K
     # room: 328.15 - 295.15 = 33 K
     mode = run(pin.overheating, iface(), [30, 0, 0, 0, 0, 0])
-    assert mode.reserve[0] == pytest.approx(33 / 20.4545, rel=1e-4)
+    assert mode.reserve[0] == pytest.approx(33 / 15.3934, rel=1e-4)
+    assert mode.figures["temperature rise"][0] == pytest.approx(15.3934, rel=1e-4)
     assert np.isinf(mode.cycles[0])
     hot = run(pin.overheating, iface(), [300, 0, 0, 0, 0, 0], life=60.0)
     assert hot.reserve[0] < 1
     assert hot.cycles[0] < 60  # fewer than wanted, although warm-up is 600 s
-    assert run(pin.pv, iface(), [30, 0, 0, 0, 0, 0]) is None
+    with pytest.raises(MissingInput):  # this plastic has no PV limit
+        run(pin.pv, iface(), [30, 0, 0, 0, 0, 0])
     lib = Library(plastic(pv_limit=1e5), steel())
     mode = run(pin.pv, iface(), [30, 0, 0, 0, 0, 0], library=lib)
     assert mode.reserve[0] == pytest.approx(1e5 / (30 / 4e-5 * 0.0157080), rel=1e-4)

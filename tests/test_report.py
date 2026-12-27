@@ -34,13 +34,13 @@ def _standing(where, part, kind, title, reserve, life_h, first, fail, fixes=()):
         fixes=list(fixes),
     )
     life = tuple(h * 3600 for h in life_h)
-    return Standing(mode, first, first, fail, reserve, life)
+    return Standing(mode, first, fail, reserve, life)
 
 
 def _case():
     iface = Interface("elbow", "plain_pin", {"d": Value(0.006, "mm", Origin.DESIGN)})
     motion = steady("elbow", [30, 40, 5, 0.3, 0.4, 0], spin=2 * np.pi)
-    motion.determinate["elbow"] = Determinacy(radial=False)
+    motion.determinate["elbow"] = Determinacy(radial=False, spread=0.4)
     ctx = context(motion, life=100 * 3600, interfaces=(iface,))
     ctx.mech.name = "folding arm"
     ctx.mech.gaps.append(Gap("lid", "no mass", "its weight is left out"))
@@ -65,7 +65,7 @@ def _case():
         "leaning",
         0.2,
         standings,
-        [Influence("elbow.wear_rate", wear, 0.4, "arm.overload", "elbow.wear")],
+        [Influence("elbow.wear_rate", wear, 0.4, "arm.overload", "elbow.wear", 0.1, 0.9)],
         [NotAssessed("hinge", "pin shear", "the pin size is not given", ("hinge.d",))],
     )
     return report.to_dict(ctx, ranking)
@@ -122,7 +122,7 @@ def test_order_and_same_figures_everywhere():
         assert at == sorted(at)
     for figure in ("62%", "80%", "0.7 (0.4 to 1.3)", "70 h (40 to never)", "from 6 to 12 mm"):
         assert figure in text and figure in html
-    assert d["ranking"][0]["first_share"] == 0.62
+    assert d["ranking"][0]["lead_share"] == 0.62
     assert max(len(line) for line in text.splitlines()) <= 100
     assert "\x1b" not in text
 

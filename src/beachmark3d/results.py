@@ -26,12 +26,30 @@ class Determinacy:
     """Whether equilibrium alone fixes a joint's reactions.
 
     Where it does not, the split between joints depends on their stiffness, which is
-    unknown, so the solver varies it between samples.
+    unknown, so the solver varies it between samples. `spread` is how far that moves the
+    load on this joint, as a share of its peak load. It is often far too small to matter.
     """
 
     radial: bool = True
     axial: bool = True
     moment: bool = True
+    spread: float = 0.0
+
+    @property
+    def matters(self) -> bool:
+        return self.spread > 0.02
+
+
+@dataclass(frozen=True)
+class Applied:
+    """A force and couple on one body that comes from no joint: a given load, a tooth
+    force, or the body's weight and inertia. All in world axes."""
+
+    name: str
+    keys: tuple[str, ...]  # sampler keys it depends on
+    point: np.ndarray  # (T, 3) where it acts
+    force: np.ndarray  # (n, T, 3)
+    couple: np.ndarray  # (n, T, 3)
 
 
 @dataclass
@@ -56,6 +74,7 @@ class Motion:
     effort: np.ndarray  # (n, T) torque or force needed at the drive
     jammed: np.ndarray  # (n, T) bool: friction locks the mechanism here
     determinate: dict[str, Determinacy]
+    applied: dict[str, list[Applied]] = field(default_factory=dict)  # by body
     notes: list[str] = field(default_factory=list)
 
 
@@ -112,8 +131,7 @@ class Standing:
     """Where one failure mode comes in the ranking. Shares are of the samples."""
 
     mode: Mode
-    first_share: float  # it fails before anything else, within the wanted life
-    nearest_share: float  # it has the lowest reserve, whether or not it fails
+    lead_share: float  # it fails first or, if nothing fails, has the lowest reserve
     fail_share: float  # it fails within the wanted life
     reserve: Range
     life: Range  # running time until it fails, s; may be inf
@@ -125,9 +143,12 @@ class Influence:
 
     key: str
     value: Value
-    shift: float  # 0 to 1: how far the ranking moves between its low and high thirds
-    first_if_low: str = ""  # mode id that leads when the input is low
-    first_if_high: str = ""
+    shift: float  # 0 to 1: how far the outcome moves between its low and high thirds
+    # In each of those thirds: the mode that leads, and the share in which something fails.
+    leads_if_low: str = ""
+    leads_if_high: str = ""
+    fails_if_low: float = 0.0
+    fails_if_high: float = 0.0
 
 
 @dataclass

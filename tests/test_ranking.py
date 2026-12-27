@@ -27,18 +27,19 @@ def wear_and_stall(ctx):
     return [overload("stall", s), make("wear", w, w * ctx.cycles_wanted)]
 
 
-def test_wide_spread_leads_although_its_median_reserve_is_higher():
+def test_shares_match_the_normal_distribution():
     ctx = ctx_with()
     result = rank(ctx, wear_and_stall(ctx), [])
-    wear, stall = result.standings
-    assert wear.mode.where == "wear"
+    stall, wear = result.standings
+    assert stall.mode.where == "stall"
     # sigma = ln(sqrt 10) / 1.645 = 0.700, so P(W < 1) = Phi(-ln 2 / 0.700) = 0.161.
     # Stall: sigma = 0.0297, so P(S < 1) = Phi(-6.1), nil.
-    # Nearest: Phi(-ln(2 / 1.2) / 0.7005) = Phi(-0.729) = 0.233.
+    # Leads, by failing or by being nearest: Phi(-ln(2 / 1.2) / 0.7005) = Phi(-0.729) = 0.233.
     # Standard error with 400 samples is about 0.02; allow three.
-    assert abs(wear.first_share - 0.161) < 0.055
-    assert stall.first_share == 0
-    assert abs(wear.nearest_share - 0.233) < 0.065
+    assert abs(wear.fail_share - 0.161) < 0.055
+    assert stall.fail_share == 0
+    assert abs(wear.lead_share - 0.233) < 0.065
+    assert wear.lead_share + stall.lead_share == 1
     assert stall.reserve[1] < wear.reserve[1]
     assert abs(result.survive_share - 0.839) < 0.055
     # Most samples survive, so the verdict names what is nearest.
@@ -53,8 +54,11 @@ def test_influential_and_irrelevant_inputs_are_told_apart():
     assert result.influences[0].key == "j.wear_rate"
     assert by_key["j.wear_rate"].shift > 0.3
     assert by_key["arm.width"].shift < 0.1
-    assert by_key["j.wear_rate"].first_if_low == "wear.x"
-    assert by_key["j.wear_rate"].first_if_high == "stall.x"
+    assert by_key["j.wear_rate"].leads_if_low == "wear.x"
+    assert by_key["j.wear_rate"].leads_if_high == "stall.x"
+    # All 16% of the failures are in the low third.
+    assert abs(by_key["j.wear_rate"].fails_if_low - 3 * 0.161) < 0.12
+    assert by_key["j.wear_rate"].fails_if_high == 0
 
 
 def test_equal_first_cycle_failures_go_to_the_lower_reserve():
@@ -62,7 +66,7 @@ def test_equal_first_cycle_failures_go_to_the_lower_reserve():
     modes = [overload("a", np.array([0.8])), overload("b", np.array([0.5]))]
     result = rank(ctx, modes, [NotAssessed("c", "c", "no data")])
     assert result.standings[0].mode.where == "b"
-    assert result.standings[0].first_share == 1
+    assert result.standings[0].lead_share == 1
     assert result.standings[1].fail_share == 1
     assert "b fails (b)" in result.verdict and "on the first cycle" in result.verdict
     assert result.verdict.endswith("1 thing could not be assessed, and it could fail earlier.")
@@ -94,7 +98,7 @@ def test_infinite_life_and_all_survive():
     a = result.standings[0]
     assert a.life == (1e9, 1e9, np.inf)
     assert result.standings[1].reserve == (np.inf, np.inf, np.inf)
-    assert result.survive_share == 1 and a.first_share == 0 and a.nearest_share == 1
+    assert result.survive_share == 1 and a.fail_share == 0 and a.lead_share == 1
     assert "Nothing assessed is likely to fail" in result.verdict
     assert "1.3 times" in result.verdict and "could not be assessed" not in result.verdict
 

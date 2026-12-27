@@ -18,7 +18,7 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         verdict = "Nothing could be assessed."
         if not_assessed:
             verdict = f"Nothing could be assessed. {_missing(len(not_assessed))}"
-        influences = _influences(ctx, modes, use, None)
+        influences = _influences(ctx, modes, use, None, None)
         return Ranking(verdict, "too close to call", 0.0, [], influences, list(not_assessed))
 
     reserve = np.stack([m.reserve for m in modes])[:, use]
@@ -29,66 +29,60 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
     when = np.where(fails, cycles, np.inf)
     tied = fails & (when == when.min(axis=0))
     survives = ~fails.any(axis=0)
-    first = np.where(survives, -1, np.where(tied, reserve, np.inf).argmin(axis=0))
-    nearest = np.where(np.isinf(reserve.min(axis=0)), -1, reserve.argmin(axis=0))
+    first = np.where(tied, reserve, np.inf).argmin(axis=0)
+    # Where nothing fails, the one nearest to failing takes its place in the ranking.
+    nearest = np.where(np.isinf(reserve.min(axis=0)), len(modes), reserve.argmin(axis=0))
+    leads = np.where(survives, nearest, first)
 
     period = ctx.motion.period
     standings = [
         Standing(
             mode,
-            first_share=float(np.mean(first == i)),
-            nearest_share=float(np.mean(nearest == i)),
+            lead_share=float(np.mean(leads == i)),
             fail_share=float(np.mean(fails[i])),
             reserve=_range(reserve[i]),
             life=_range(cycles[i] * period),
         )
         for i, mode in enumerate(modes)
     ]
-    standings.sort(key=lambda s: (-s.first_share, -s.nearest_share, s.reserve[1]))
+    standings.sort(key=lambda s: (-s.lead_share, -s.fail_share, s.reserve[1]))
     survive = float(np.mean(survives))
 
-    failing = survive <= 0.5
-    basis = "first_share" if failing else "nearest_share"
-    order = sorted(standings, key=lambda s: -getattr(s, basis))
-    total = sum(getattr(s, basis) for s in order)
-    part = getattr(order[0], basis) / total if total else 0.0
-    confidence = "clear" if part >= 0.7 else "leaning" if part >= 0.45 else "too close to call"
-
+    leader = standings[0]
+    share = leader.lead_share
+    confidence = "clear" if share >= 0.7 else "leaning" if share >= 0.45 else "too close to call"
     if n == 1:
         confidence = "nominal values only"
 
-    leader = order[0]
-    close = confidence == "too close to call" and len(order) > 1
+    close = confidence == "too close to call" and len(standings) > 1
     label = _label(leader.mode)
-    if failing:
+    if survive <= 0.5:
         i = modes.index(leader.mode)
-        time = _duration(_range(cycles[i][first == i] * period)[1])
-        share = _share(leader.first_share, n)
+        when = cycles[i][(leads == i) & ~survives] * period
+        time = f", {_duration(_range(when)[1])}" if when.size else ""
         if close:
-            other = order[1]
+            other = standings[1]
             verdict = (
-                f"Too close to call which fails first: {label} ({share}, {time}) "
-                f"or {_label(other.mode)} ({_share(other.first_share, n)})."
+                f"Too close to call which fails first: {label}{time} "
+                f"({_share(share, n, 'leads ')}), or {_label(other.mode)} "
+                f"({_share(other.lead_share, n)})."
             )
         else:
-            verdict = f"Most likely to fail first: {label}, {share}, {time}."
+            verdict = f"Most likely to fail first: {label}{time} ({_share(share, n, 'leads ')})."
     else:
         life = _length(ctx.mech.duty.life.nominal)
-        lead = f"Nothing assessed is likely to fail within the wanted {life}"
-        lead += f" ({_share(survive, n, 'survives ')})"
-        if total == 0:
-            verdict = f"{lead}."
-        else:
-            names = f"{label}, which {_margin(leader.reserve[1])}"
-            if close:
-                other = order[1]
-                names += f", or {_label(other.mode)}, which {_margin(other.reserve[1])}"
-            verdict = f"{lead}; nearest its limit is {names}."
+        verdict = f"Nothing assessed is likely to fail within the wanted {life}"
+        verdict += f" ({_share(survive, n, 'survives ')})"
+        if share:
+            verdict += f"; nearest its limit is {label}, which {_margin(leader.reserve[1])}"
+        if share and close:
+            other = standings[1]
+            verdict += f", or {_label(other.mode)}, which {_margin(other.reserve[1])}"
+        verdict += "."
     if not_assessed:
         verdict += f" {_missing(len(not_assessed))}"
 
-    outcome = np.where(survives, len(modes) + nearest + 1, first)
-    influences = _influences(ctx, modes, use, outcome)
+    influences = _influences(ctx, modes, use, leads, survives)
     return Ranking(verdict, confidence, survive, standings, influences, list(not_assessed))
 
 
@@ -99,39 +93,40 @@ def _range(x: np.ndarray) -> tuple[float, float, float]:
     return low, mid, high
 
 
-def _influences(ctx, modes, use, outcome) -> list[Influence]:
+def _influences(ctx, modes, use, leads, survives) -> list[Influence]:
     """How far the outcome moves between the low and high thirds of each input.
 
-    `outcome` codes each sample: a mode's index if it fails first, else M for "nothing
-    is near" or M + 1 + index for "survives, this mode is nearest".
+    The outcome of a sample is which mode leads, and whether anything fails.
     """
-    m = len(modes)
+    codes = 2 * (len(modes) + 1)
     out = []
     for key, record in ctx.sampler.records.items():
         influence = Influence(key, record.value, 0.0)
         out.append(influence)
         x = record.samples[use]
         third = len(x) // 3
-        if outcome is None or third == 0 or np.ptp(x) == 0:
+        if leads is None or third == 0 or np.ptp(x) == 0:
             continue
         order = np.argsort(x, kind="stable")
-        low, high = outcome[order[:third]], outcome[order[-third:]]
+        low, high = order[:third], order[-third:]
 
-        both = np.concatenate([low, high])
+        outcome = 2 * leads + survives
+        both = np.concatenate([outcome[low], outcome[high]])
         rng = np.random.default_rng(0)
         noise = []
         for _ in range(SHUFFLES):
             mixed = rng.permutation(both)
-            noise.append(_distance(mixed[:third], mixed[third:], 2 * m + 1))
-        influence.shift = float(max(_distance(low, high, 2 * m + 1) - np.mean(noise), 0.0))
+            noise.append(_distance(mixed[:third], mixed[third:], codes))
+        shift = _distance(outcome[low], outcome[high], codes) - np.mean(noise)
+        influence.shift = float(max(shift, 0.0))
 
-        def top(codes):
-            code = int(np.bincount(codes).argmax())
-            if code == m:
-                return ""
-            return modes[code if code < m else code - m - 1].id
+        def leader(some):
+            i = int(np.bincount(leads[some]).argmax())
+            return modes[i].id if i < len(modes) else ""
 
-        influence.first_if_low, influence.first_if_high = top(low), top(high)
+        influence.leads_if_low, influence.leads_if_high = leader(low), leader(high)
+        influence.fails_if_low = float(1 - np.mean(survives[low]))
+        influence.fails_if_high = float(1 - np.mean(survives[high]))
     out.sort(key=lambda i: (-i.shift, not i.value.assumed, i.key))
     return out
 

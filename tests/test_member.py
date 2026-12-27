@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from fakes import Library, context, exact, plastic, steady, steel
+from fakes import Library, context, exact, steady, steel
 
 from beachmark3d.checks.base import goodman
 from beachmark3d.checks.member import (
@@ -12,8 +12,8 @@ from beachmark3d.checks.member import (
     section_loads,
     shaft_fatigue,
 )
-from beachmark3d.model import Body, GearMesh, Interface, Joint, Load, Member
-from beachmark3d.results import MissingInput, NotAssessed
+from beachmark3d.model import Interface, Joint, Member
+from beachmark3d.results import Applied, MissingInput, NotAssessed
 
 LENGTH = 0.1
 # Joint axes whose z is the world x.
@@ -34,6 +34,7 @@ def bar(at_start, at_end, *, material="steel", length=LENGTH, dims=None, library
         motion.joint_pos[name] = np.tile([x, 0.0, 0.0], (steps, 1))
         motion.joint_rot[name] = np.broadcast_to(np.eye(3), (steps, 3, 3)).copy()
         motion.reaction[name] = sense * np.tile(np.asarray(wrench, float), (1, steps, 1))
+        motion.spin[name] = np.zeros(steps)
     ctx = context(motion, life=1e6, library=library)
     ctx.mech.bodies["arm"].material = material
     ctx.mech.joints["b"] = Joint("b", "revolute", "arm", "tip")
@@ -123,16 +124,9 @@ def test_shaft_with_a_central_load_fixed_in_space():
         sense = 1 if joint == "a" else -1
         in_joint_axes = np.concatenate([ALONG_X.T @ held[:3], np.zeros(3)])
         ctx.motion.reaction[joint] = sense * np.tile(in_joint_axes, (1, steps, 1))
-    ctx.mech.loads = [
-        Load(
-            "weight",
-            "arm",
-            exact(force, "N"),
-            point=np.array([LENGTH / 2, 0, 0]),
-            direction="with_world",
-            vector=np.array([0.0, 0, -1]),
-        )
-    ]
+    push = np.tile([0.0, 0, -force], (1, steps, 1))
+    middle = np.tile([LENGTH / 2, 0, 0], (steps, 1))
+    ctx.motion.applied["arm"] = [Applied("weight", (), middle, push, np.zeros_like(push))]
     member.kind = "shaft"
     member.dims["stress_factor"] = exact(1.0)
     member.options["finish"] = "ground"
@@ -143,6 +137,13 @@ def test_shaft_with_a_central_load_fixed_in_space():
     assert mode.figures["mean stress"][0] == pytest.approx(0, abs=1.0)
     ka = 1.58 * 450**-0.085
     assert mode.reserve[0] == pytest.approx(220e6 * ka / alternating, rel=1e-5)
+    # Eight turns in each cycle of the mechanism use up the life eight times faster.
+    ctx.motion.spin["a"] = np.full(steps, 8 * 2 * np.pi)
+    faster = shaft_fatigue(ctx, member)
+    assert faster.cycles[0] == pytest.approx(mode.cycles[0] / 8)
+    assert faster.reserve[0] == pytest.approx(mode.reserve[0] * 8 ** (-1 / 10))
+    member.options["finish"] = "hot_rolled"
+    assert shaft_fatigue(ctx, member).reserve[0] < faster.reserve[0]
 
 
 def test_de_goodman_published_example():
@@ -154,25 +155,3 @@ def test_de_goodman_published_example():
     alt, mean = de_goodman(sigma, 0.0, 0.0, tau, 1.58, 1.39)
     reserve, _ = goodman(mean - alt, mean + alt, 29.3 * ksi, 10.0, 105 * ksi, 1e6)
     assert reserve == pytest.approx(1.622, abs=2e-3)
-
-
-def test_gear_force_direction_comes_from_the_balance():
-    """A gear on its own axle: 100 N normal tooth force, 20 degrees."""
-    normal, angle, radius = 100.0, np.radians(20), 0.02
-    # Centre of the other gear at +y, so the radial part is -y; tangential along x.
-    teeth = normal * np.array([np.cos(angle), -np.sin(angle), 0])
-    torque = np.cross([0, radius, 0], teeth)
-    held = np.concatenate([-teeth, -torque])
-    ctx, member = bar(held, np.zeros(6), library=Library(plastic(), steel()))
-    steps = len(ctx.motion.time)
-    ctx.motion.joint_pos["c"] = np.tile([0.0, 0.06, 0.0], (steps, 1))
-    ctx.motion.joint_rot["c"] = np.tile(np.eye(3), (steps, 1, 1))
-    ctx.motion.mesh_force["g"] = np.full((1, steps), normal)
-    ctx.mech.joints["c"] = Joint("c", "revolute", "base", "wheel")
-    ctx.mech.bodies["wheel"] = Body("wheel", "steel")
-    dims = {"teeth_a": exact(20), "module": exact(0.002), "pressure_angle": exact(angle)}
-    ctx.mech.gears["g"] = GearMesh("g", "a", "c", dims)
-    assert not any("balance" in note for note in section_loads(ctx, member).notes)
-    del dims["module"]
-    with pytest.raises(MissingInput):
-        section_loads(ctx, member)

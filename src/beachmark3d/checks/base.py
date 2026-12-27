@@ -92,11 +92,10 @@ def friction(sampler: Sampler, library, iface: Interface, a: str, b: str):
         key = f"{iface.joint}.friction"
         return sampler.draw(key, iface.dims["friction"]), key
     lubrication = iface.options.get("lubrication", "dry")
-    found = library.pair(a, b, lubrication)
+    found = library.pair(a, b, lubrication) if a and b else None
     if found is None:
-        raise MissingInput(
-            f"no friction data for {a} on {b}, {lubrication}", [f"{iface.joint}.friction"]
-        )
+        pair = f"{a} on {b}, {lubrication}" if a and b else "materials that are not given"
+        raise MissingInput(f"no friction data for {pair}", [f"{iface.joint}.friction"])
     return sampler.draw(f"{found.key}.friction", found.mu), f"{found.key}.friction"
 
 

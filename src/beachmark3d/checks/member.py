@@ -8,7 +8,6 @@ They turn with the part, so a load fixed in space reverses in a turning shaft.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import product
 
 import numpy as np
 
@@ -38,121 +37,8 @@ class Sections:
     keys: list[str]  # sampler keys used
 
 
-def _unit(v: np.ndarray) -> np.ndarray:
-    size = np.linalg.norm(v, axis=-1, keepdims=True)
-    return np.divide(v, size, out=np.zeros_like(v), where=size > 1e-9)
-
-
-def _spin(rot: np.ndarray, dt: float) -> np.ndarray:
-    """Angular velocity (T, 3) in the world, by central difference round the cycle."""
-    step = np.roll(rot, -1, 0) @ np.roll(rot, 1, 0).transpose(0, 2, 1)
-    skew = np.stack([step[:, 2, 1] - step[:, 1, 2], step[:, 0, 2] - step[:, 2, 0]], -1)
-    skew = np.column_stack([skew, step[:, 1, 0] - step[:, 0, 1]])
-    sine = np.linalg.norm(skew, axis=1) / 2
-    cosine = (np.trace(step, axis1=1, axis2=2) - 1) / 2
-    return _unit(skew) * (np.arctan2(sine, cosine) / (2 * dt))[:, None]
-
-
-def _rate(x: np.ndarray, dt: float) -> np.ndarray:
-    return (np.roll(x, -1, 0) - np.roll(x, 1, 0)) / (2 * dt)
-
-
-def _external(ctx: Context, body, keys: list[str]):
-    """The given loads on `body` as (force, point, couple) in the world."""
-    motion = ctx.motion
-    pos, rot = motion.pos[body.name], motion.rot[body.name]
-    steps = len(motion.time)
-    dt = motion.period / steps
-    for load in ctx.mech.loads:
-        if load.body != body.name:
-            continue
-        key = f"load.{load.name}"
-        keys.append(key)
-        size = ctx.sampler.draw(key, load.size)[:, None, None]
-        if load.schedule:
-            at, scale = np.array(load.schedule, float).T
-            size = size * np.interp(motion.time / motion.period, at, scale, period=1)[:, None]
-        point = pos + rot @ load.point
-        if load.direction == "with_world":
-            way = np.broadcast_to(load.vector, (steps, 3))
-        elif load.direction == "with_body":
-            way = rot @ load.vector
-        elif load.kind == "moment":
-            way = -_unit(_spin(rot, dt))
-        else:
-            way = -_unit(_rate(point, dt))
-        vector = size * way
-        nothing = np.zeros_like(vector)
-        if load.kind == "moment":
-            yield nothing, point, vector
-        else:
-            yield vector, point, nothing
-
-
-def _weight(ctx: Context, body, keys: list[str]):
-    """Weight and inertia: one force at the centre of mass, and the inertial couple."""
-    if body.com is None:
-        raise MissingInput("the centre of mass is not given", [f"{body.name}.com"])
-    motion = ctx.motion
-    rot = motion.rot[body.name]
-    dt = motion.period / len(motion.time)
-    point = motion.pos[body.name] + rot @ body.com
-    accel = (np.roll(point, -1, 0) - 2 * point + np.roll(point, 1, 0)) / dt**2
-    key = f"{body.name}.mass"
-    keys.append(key)
-    mass = ctx.sampler.draw(key, body.mass)[:, None, None]
-    force = mass * (ctx.mech.gravity - accel)
-    couple = np.zeros_like(force)
-    if body.inertia is not None:
-        omega = _spin(rot, dt)
-        inertia = rot @ body.inertia @ rot.transpose(0, 2, 1)
-        momentum = np.einsum("tij,tj->ti", inertia, omega)
-        couple = couple - (
-            np.einsum("tij,tj->ti", inertia, _rate(omega, dt)) + np.cross(omega, momentum)
-        )
-    return force, point, couple
-
-
-def _teeth(ctx: Context, name: str):
-    """Meshes on body `name`: the two parts of each tooth force, without its sense.
-
-    Returns (radial, tangential, point) per mesh. The force on the body is
-    radial + s * tangential with s = +1 or -1.
-    """
-    motion = ctx.motion
-    for mesh in ctx.mech.gears.values():
-        ends = [ctx.mech.joints[j] for j in (mesh.joint_a, mesh.joint_b)]
-        if name not in (ends[0].child, ends[1].child):
-            continue
-        side = 1.0 if ends[0].child == name else -1.0
-        unknown = f"the direction of the tooth force of mesh {mesh.name} is not known"
-        if mesh.name not in motion.mesh_force:
-            raise MissingInput(unknown, [f"{mesh.name}.mesh_force"])
-        dims = {}
-        for dim in ("teeth_a", "module", "pressure_angle"):
-            dims[dim] = ctx.dim(mesh, dim, f"{dim} of the mesh")[0]
-        axis = motion.joint_rot[mesh.joint_a][:, :, 2]
-        other = motion.joint_rot[mesh.joint_b][:, :, 2]
-        if np.any(np.abs(np.sum(axis * other, 1)) < 0.999):
-            raise MissingInput(f"{unknown}: the gear axes are not parallel", [f"{mesh.name}.axes"])
-        centre = motion.joint_pos[mesh.joint_a]
-        apart = motion.joint_pos[mesh.joint_b] - centre
-        apart = _unit(apart - np.sum(apart * axis, 1)[:, None] * axis)
-        if mesh.internal:
-            apart = -apart
-        radius = dims["module"] * dims["teeth_a"] / 2
-        point = centre + radius * apart
-        if side < 0:
-            # Gear b takes the contact in the plane of its own joint.
-            offset = motion.joint_pos[mesh.joint_b] - centre
-            point = point + np.sum(offset * axis, 1)[:, None] * axis
-        size = side * np.abs(motion.mesh_force[mesh.name])[:, :, None]
-        angle = dims["pressure_angle"]
-        yield (
-            -size * np.sin(angle) * apart,
-            size * np.cos(angle) * np.cross(axis, apart),
-            point,
-        )
+def _wheels(ctx: Context, mesh) -> list[str]:
+    return [ctx.mech.joints[j].child for j in (mesh.joint_a, mesh.joint_b)]
 
 
 def section_loads(ctx: Context, member: Member) -> Sections:
@@ -180,9 +66,14 @@ def section_loads(ctx: Context, member: Member) -> Sections:
         loads.append((force, motion.joint_pos[joint.name], couple))
         if joint.name in (member.start, member.end):
             ends[joint.name] = force
-    loads.extend(_external(ctx, body, keys))
-    if body.mass is not None:
-        loads.append(_weight(ctx, body, keys))
+    for act in motion.applied.get(body.name, []):
+        loads.append((act.force, act.point, act.couple))
+        keys += act.keys
+    if any(body.name in _wheels(ctx, mesh) for mesh in ctx.mech.gears.values()):
+        notes.append(
+            "Tooth forces are taken in the plane of the gear's joint; where the gear sits "
+            "along the axis is not known."
+        )
 
     def in_body(point):
         return np.einsum("tji,tj->ti", rot, point - pos)
@@ -206,30 +97,6 @@ def section_loads(ctx: Context, member: Member) -> Sections:
 
     def place(point):
         return (in_body(point) - start) @ basis
-
-    teeth = list(_teeth(ctx, body.name))
-    if teeth:
-        # The sense of each tooth force is the one that balances the body.
-        origin = motion.joint_pos[member.start]
-        force = sum(f for f, _, _ in loads) + sum(r for r, _, _ in teeth)
-        moment = sum(np.cross(p - origin, f) + c for f, p, c in loads)
-        moment = moment + sum(np.cross(p - origin, r) for r, _, p in teeth)
-        misses = []
-        senses = list(product((1.0, -1.0), repeat=len(teeth)))
-        for signs in senses:
-            f = force + sum(s * t for s, (_, t, _) in zip(signs, teeth, strict=True))
-            m = moment + sum(
-                s * np.cross(p - origin, t) for s, (_, t, p) in zip(signs, teeth, strict=True)
-            )
-            misses.append(np.sum(f**2, -1) + np.sum(m**2, -1) / length**2)
-        best = np.argmin(misses, axis=0)  # (n, T)
-        for i, (radial, tangent, point) in enumerate(teeth):
-            sign = np.array([s[i] for s in senses])[best][:, :, None]
-            loads.append((radial + sign * tangent, point, np.zeros_like(radial)))
-        notes.append(
-            "Tooth forces are taken in the plane of the gear's joint; where the gear sits "
-            "along the axis is not known."
-        )
 
     forces = np.stack([local(f) for f, _, _ in loads], axis=2)  # (n, T, m, 3)
     points = np.stack([place(p) for _, p, _ in loads], axis=1)  # (T, m, 3)
@@ -517,7 +384,7 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
             member.body,
             f"the eyes of {member.body} tear",
             "the eyes were not checked; give eye_width (width across the eye) and edge "
-            "(material from the hole to the end)",
+            "(material between the hole and the end of the part)",
             (f"{member.body}.eye_width", f"{member.body}.edge"),
         )
     loads = section_loads(ctx, member)
@@ -651,14 +518,9 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
 
 
 def _surface(ctx: Context, member: Member, ultimate: np.ndarray, keys: list[str]) -> np.ndarray:
-    finish = member.options.get("finish", "machined").replace("_", " ")
-    if finish not in FINISH:
-        raise MissingInput(
-            f"no surface factor for the finish {finish!r}", [f"{member.body}.finish"]
-        )
-    a, b = FINISH[finish]
+    a, b = FINISH[member.options.get("finish", "machined")]
     ka = np.minimum(a * (ultimate / 1e6) ** b, 1.0)
-    if "finish" in member.options:
+    if "finish" in member.options and "surface_factor" not in member.dims:
         return ka
     keys.append(f"{member.body}.surface_factor")
     why = "the shaft surface is taken as machined; set `finish` if it is ground or hot rolled"
@@ -695,14 +557,18 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
         kf,
         kf,
     )
+    # One stress cycle for each turn, or for each cycle of the mechanism if that is more.
+    spins = [np.abs(ctx.motion.spin[j]).mean() for j in (member.start, member.end)]
+    turns = max(1.0, max(spins) * ctx.motion.period / (2 * np.pi))
     reserve, life = goodman(
         mean - alt,
         mean + alt,
         (fatigue * surface * factor)[:, None, None],
         slope,
         (ultimate * factor)[:, None, None],
-        ctx.cycles_wanted,
+        ctx.cycles_wanted * turns,
     )
+    life = life / turns
     worst = np.unravel_index(np.argmin(reserve[0]), reserve[0].shape)
     reserve, life = reserve.min(axis=(1, 2)), life.min(axis=(1, 2))
     fixes = _shaft_fix(member, reserve)

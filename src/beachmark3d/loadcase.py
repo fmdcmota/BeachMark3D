@@ -142,7 +142,7 @@ MEMBERS = {
             "thickness": (_L, "+", "thickness of the bar"),
             "d": (_L, "+", "diameter, for a round bar"),
             "eye_width": (_L, "+", "width across the eye around a pin hole"),
-            "edge": (_L, "+", "hole centre to the end of the part"),
+            "edge": (_L, "+", "material between the pin hole and the end of the part"),
             "k_across": (_N, "+", "buckling length factor out of the plane"),
             "layer_factor": _LAYER_FACTOR,
         },

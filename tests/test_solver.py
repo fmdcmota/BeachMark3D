@@ -130,6 +130,7 @@ def test_slider_crank_without_friction():
     motion = solve(slider_crank(loads=[against("slider", F)]), Sampler(0), Library())
     check_slider_crank(motion, 0.0, 1e-3)
     assert motion.determinate["B"].radial and not motion.determinate["B"].axial
+    assert not motion.determinate["B"].matters  # nothing pushes across the plane
     assert not motion.jammed.any()
 
 
@@ -137,7 +138,9 @@ def test_slider_crank_with_friction():
     guide = Interface("guide", "slider", {"length": exact(0.01, "m")})
     interfaces = [with_mu(i, 0.3) for i in (pin("A", 0.008), pin("B", 0.005), pin("C", 0.005))]
     mech = slider_crank(loads=[against("slider", F)], interfaces=[*interfaces, with_mu(guide, 0.3)])
-    check_slider_crank(solve(mech, Sampler(3), Library()), 0.3, 5e-3)
+    motion = solve(mech, Sampler(3), Library())
+    check_slider_crank(motion, 0.3, 5e-3)
+    balances(mech, motion)
 
 
 def test_inertia_of_a_fast_slider():
@@ -152,6 +155,7 @@ def test_inertia_of_a_fast_slider():
     on_slider = np.einsum("tij,tj->ti", motion.joint_rot["C"], motion.reaction["C"][0, :, :3])
     np.testing.assert_allclose(on_slider[:, 0], mass * xddot, rtol=1e-5)
     np.testing.assert_allclose(motion.effort[0] * w, mass * xddot * xdot, rtol=1e-5, atol=1e-6)
+    balances(motion=motion, mech=slider_crank(speed=w, mass=mass))
 
 
 CRANK, COUPLER, ROCKER, BASE = 0.03, 0.09, 0.07, 0.1
@@ -240,6 +244,7 @@ def test_door_on_two_hinges():
     # Equal stiffness shares the weight equally; other draws do not.
     assert low[0, 0, 2] == pytest.approx(mass * g / 2)
     assert np.ptp(low[:, 0, 2]) > 0.1 * mass * g
+    assert motion.determinate["low"].matters
 
 
 def rod_pushing_slider(angle, mu):
@@ -305,6 +310,24 @@ def test_spur_pair(speed):
     # The teeth push gear a towards -x, so its bearing holds it towards +x.
     np.testing.assert_allclose(motion.reaction["a"][..., 0], tooth * math.sin(alpha), rtol=1e-6)
     np.testing.assert_allclose(motion.reaction["b"][..., 0], -tooth * math.sin(alpha), rtol=1e-6)
+    balances(mech, motion)
+
+
+def balances(mech, motion):
+    """Joint loads and published applied loads add up to nothing on every body."""
+    for name in mech.bodies:
+        force = moment = 0.0
+        acts = [(a.force, a.point, a.couple) for a in motion.applied.get(name, [])]
+        for joint in mech.joints.values():
+            if name in (joint.parent, joint.child):
+                sense = 1 if name == joint.child else -1
+                turn = motion.joint_rot[joint.name]
+                load = sense * motion.reaction[joint.name].reshape(*motion.effort.shape, 2, 3)
+                f, c = np.einsum("tij,ntkj->knti", turn, load)
+                acts.append((f, motion.joint_pos[joint.name], c))
+        for f, point, couple in acts:
+            force, moment = force + f, moment + np.cross(point, f) + couple
+        assert np.abs(force).max() < 1e-6 and np.abs(moment).max() < 1e-8
 
 
 def test_undriven_part_is_refused():

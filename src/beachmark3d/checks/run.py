@@ -69,10 +69,10 @@ def run_checks(ctx: Context) -> tuple[list[Mode], list[NotAssessed]]:
 
     for mode in modes:
         det = ctx.motion.determinate.get(mode.where)
-        if det and not (det.radial and det.axial and det.moment):
+        if det and det.matters:
             mode.limits.append(
-                "The load on this joint is not fixed by equilibrium alone: it depends on how "
-                "stiff the joints are, which was varied between samples."
+                "The load on this joint is not fixed by equilibrium alone. It moves by up to "
+                f"{det.spread:.0%} with how stiff the joints are, which was varied between samples."
             )
     return modes, _merge(missed)
 
@@ -196,7 +196,8 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
         elif name in mech.interfaces:
             continue
         elif joint.kind == "fixed":
-            fixed.append(name)
+            if GROUND not in (joint.parent, joint.child):  # how it is mounted is not design
+                fixed.append(name)
         else:
             missed.append(
                 NotAssessed(

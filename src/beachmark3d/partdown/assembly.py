@@ -365,7 +365,8 @@ class Reader:
                 name = f"{body}.ground"
                 why = "assumed: the root part is held still"
                 mech.joints[name] = Joint(name, "fixed", GROUND, body, source=why)
-                self.gap(body, "no joint places this part", why, Path(mech.source).name)
+                if len(roots) > 1:  # one root is how most designs are drawn
+                    self.gap(body, "no joint places this part", why, Path(mech.source).name)
         for name, body in mech.bodies.items():
             body.placement = poses[name]
 

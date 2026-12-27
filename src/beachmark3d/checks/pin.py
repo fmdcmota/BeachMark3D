@@ -171,17 +171,15 @@ def _bending(ctx: Context, item, length: np.ndarray):
     if item.options.get("support") != "double":
         notes = [] if item.options.get("support") else [_ONE_END]
         return length / 2 + gap, _keys(item, "d", "length", "gap"), notes
-    side = ctx.optional(
-        item,
-        "side",
-        default(
-            item.dims["length"].nominal / 2,
-            "mm",
-            "thickness of each side that holds the pin, taken as half the bush length",
-        ),
-    )
+    side = _held(ctx, item)
     # clevis pin: M = F/2 (side/2 + gap + length/4)
     return (side / 2 + gap + length / 4) / 2, _keys(item, "d", "length", "gap", "side"), []
+
+
+def _held(ctx: Context, item) -> np.ndarray:
+    """Length of pin held on each side of the bush."""
+    why = "thickness of each side that holds the pin, taken as half the bush length"
+    return ctx.optional(item, "side", default(item.dims["length"].nominal / 2, "mm", why))
 
 
 def pin_bending(ctx: Context, item) -> Mode:
@@ -320,7 +318,7 @@ def _temperature(ctx: Context, item, power: np.ndarray, area: np.ndarray, part, 
     cycles = np.where(reserve < 1, warm, np.inf)
     figures = {
         "friction power": (power[0], "W"),
-        "temperature rise": (rise[0], "K"),
+        "temperature rise": (rise[0], "K rise"),
         "highest service temperature": (hot[0], "degC"),
     }
     notes = [
@@ -351,12 +349,19 @@ def overheating(ctx: Context, item) -> Mode:
     mu, friction = ctx.friction(item, pin.name, bush.name)
     normal = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
     speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2
-    power = mu * (normal * speed).mean(axis=1)
-    # housing: a cylinder of diameter 3d and length L round the pin. Curved face
-    # 3 pi d L, plus two end rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each.
-    area = 3 * np.pi * d * length + 4 * np.pi * d**2
+    # The solver's friction: the force acts on the friction circle.
+    power = mu / np.sqrt(1 + mu**2) * (normal * speed).mean(axis=1)
+    # Housing: a cylinder of diameter 3d round the pin. Curved face 3 pi d L, plus two end
+    # rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each. A metal pin also carries heat into the
+    # parts that hold it, so their length counts too.
+    warm = length
+    sides = []
+    if pin.kind == "metal":
+        warm = length + _held(ctx, item) * (2 if item.options.get("support") == "double" else 1)
+        sides = _keys(item, "side")
+    area = 3 * np.pi * d * warm + 4 * np.pi * d**2
     mode = _temperature(ctx, item, power, area, _part(ctx, item.joint, bush_side), bush)
-    mode.inputs += [*_keys(item, "d", "length"), friction]
+    mode.inputs += [*_keys(item, "d", "length"), *sides, friction]
     r, length0 = mode.reserve[0], length[0]
     if r > 0:
         longer = length0 + area[0] * (1.5 / r - 1) / (3 * np.pi * d[0])
@@ -364,10 +369,8 @@ def overheating(ctx: Context, item) -> Mode:
     return mode
 
 
-def pv(ctx: Context, item) -> Mode | None:
+def pv(ctx: Context, item) -> Mode:
     (bush,) = _materials(ctx, item, "bush")
-    if "pv_limit" not in bush.props:
-        return None
     d, length, (top, low) = _pin(ctx, item)
     _, bush_side, _ = _side(ctx, item)
     force = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
@@ -468,7 +471,7 @@ def slider_heat(ctx: Context, item) -> Mode:
     width, length, (top, low) = _slider(ctx, item)
     runner, rail = _materials(ctx, item, "runner", "rail")
     mu, friction = ctx.friction(item, rail.name, runner.name)
-    normal = np.abs(top).sum(axis=-1) + np.abs(low).sum(axis=-1)
+    normal = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
     power = mu * (normal * np.abs(ctx.motion.slip[item.joint])).mean(axis=1)
     # runner: a square sleeve of side 2w and length L round a rail of side w. Four
     # outer faces 8 w L, plus two ends of (2w)^2 - w^2 = 3 w^2 each.

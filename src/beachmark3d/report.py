@@ -15,9 +15,14 @@ import numpy as np
 from . import __version__
 from .checks.base import Context
 from .model import Origin, Value
-from .results import Mode, Ranking, Standing
+from .results import Influence, Mode, Ranking, Standing
 from .units import UnitError, parse_unit
 
+LEGEND = (
+    "Leads: share of samples in which it fails first or, if nothing fails, is nearest to it. "
+    "Fails: share in which it fails within the wanted life. Reserve: how many times larger the "
+    "loads could be before it does."
+)
 DISCLAIMER = "Estimate for comparing designs, not a certification."
 SHOWN = 8  # ranking rows before "Everything else that was checked"
 FIXED_MODES = 3  # leading failures whose changes are listed
@@ -42,6 +47,8 @@ def _display(x, unit: str) -> tuple[float | None, str]:
     """An SI number in its display unit. Temperatures always come out in degC."""
     if x is None:
         return None, unit
+    if unit == "K rise":  # a difference, not a temperature
+        return _num(x), "degC"
     if unit in ("degC", "degF", "K"):
         return _num(x - 273.15), "degC"
     try:
@@ -71,8 +78,7 @@ def _row(rank: int, s: Standing, wanted: float) -> dict:
         "part": m.part,
         "kind": m.kind,
         "title": m.title,
-        "first_share": _num(s.first_share),
-        "nearest_share": _num(s.nearest_share),
+        "lead_share": _num(s.lead_share),
         "fail_share": _num(s.fail_share),
         "reserve": _range(s.reserve, "", "unlimited"),
         "life": life,
@@ -96,7 +102,7 @@ def _changes(standings: list[Standing]) -> list[dict]:
     ]
 
 
-def _input(key: str, value: Value, shift: float, low_first: str, high_first: str) -> dict:
+def _input(key: str, value: Value, i: Influence | None = None) -> dict:
     nominal, unit = _display(value.nominal, value.unit)
     source = _FROM[value.origin]
     if value.source and value.origin in (Origin.TABLE, Origin.DEFAULT):
@@ -111,18 +117,18 @@ def _input(key: str, value: Value, shift: float, low_first: str, high_first: str
         "from": source,
         "note": value.note,
         "assumed": value.assumed,
-        "shift": _num(shift),
-        "has_effect": bool(shift >= EFFECT),
-        "first_if_low": low_first,
-        "first_if_high": high_first,
+        "shift": _num(i.shift) if i else 0.0,
+        "has_effect": bool(i and i.shift >= EFFECT),
+        "leads_if_low": i.leads_if_low if i else "",
+        "leads_if_high": i.leads_if_high if i else "",
+        "fails_if_low": _num(i.fails_if_low) if i else None,
+        "fails_if_high": _num(i.fails_if_high) if i else None,
     }
 
 
 def _inputs(ctx: Context, ranking: Ranking) -> list[dict]:
     """The ranked influences, then any other value used or assumed that they left out."""
-    out = [
-        _input(i.key, i.value, i.shift, i.first_if_low, i.first_if_high) for i in ranking.influences
-    ]
+    out = [_input(i.key, i.value, i) for i in ranking.influences]
     keys = {i.key for i in ranking.influences}
     seen = {id(i.value) for i in ranking.influences}
     mech = ctx.mech
@@ -138,7 +144,7 @@ def _inputs(ctx: Context, ranking: Ranking) -> list[dict]:
         if key not in keys and id(value) not in seen:
             keys.add(key)
             seen.add(id(value))
-            out.append(_input(key, value, 0.0, "", ""))
+            out.append(_input(key, value))
     return out
 
 
@@ -152,7 +158,7 @@ def _joint_loads(ctx: Context) -> list[dict]:
     for name, r in motion.reaction.items():
         radial = np.hypot(r[..., 0], r[..., 1])
         det = motion.determinate.get(name)
-        unique = [k for k in ("radial", "axial", "moment") if det and not getattr(det, k)]
+        shared = det is not None and det.matters
         row = {
             "joint": name,
             "radial": _peak(radial[0]),
@@ -171,12 +177,12 @@ def _joint_loads(ctx: Context) -> list[dict]:
             row["surface_speed"] = _display(rubbing, "mm")[0]
             row["surface_speed_unit"] = "mm/s"
         row["note"] = ""
-        if unique:
-            which = ", ".join(unique)
-            row["note"] = f"The {which} load is not unique: it depends on joint stiffness."
-            if r.shape[0] > 1 and "radial" in unique:
-                lo, hi = np.percentile(radial[1:].max(axis=1), [5, 95])
-                row["radial_range"] = [_num(lo), _num(hi)]
+        row["unique"] = not shared
+        if shared:
+            row["note"] = (
+                "This load is not unique. It is shared with other joints, and moves by up to "
+                f"{_pct(det.spread)} with how stiff each one is."
+            )
         out.append(row)
     return out
 
@@ -312,29 +318,28 @@ def _value(i: dict) -> str:
 
 
 def _switch(i: dict) -> str:
-    low, high = i["first_if_low"], i["first_if_high"]
-    if not (i["has_effect"] and low and high):
+    if not i["has_effect"]:
         return ""
-    if low == high:
-        return f"{low} fails first at both ends of the range."
-    return f"If low, {low} fails first; if high, {high}."
+    ends = []
+    for end in ("low", "high"):
+        leader = i[f"leads_if_{end}"] or "nothing"
+        ends.append(f"If {end}, {leader} leads and {_pct(i[f'fails_if_{end}'])} fail.")
+    return " ".join(ends)
 
 
 def _joint_line(j: dict) -> str:
-    parts = [
-        f"radial {_fmt(j['radial'])} N",
-        f"axial {_fmt(j['axial'])} N",
-        f"tilting {_fmt(j['tilting'])} N*m",
-        f"turning {_fmt(j['turning'])} rpm",
-    ]
-    if j["sliding"]:
-        parts.append(f"sliding {_fmt(j['sliding'])} mm/s")
-    if "surface_speed" in j:
-        parts.append(f"rubbing {_fmt(j['surface_speed'])} mm/s")
+    named = (
+        ("radial", "radial", "N"),
+        ("axial", "axial", "N"),
+        ("tilting", "tilting", "N*m"),
+        ("turning", "turning", "rpm"),
+        ("sliding", "sliding", "mm/s"),
+        ("rubbing", "surface_speed", "mm/s"),
+    )
+    # Anything smaller than this is rounding in the solver.
+    parts = [f"{word} {_fmt(j[key])} {unit}" for word, key, unit in named if j.get(key, 0) > 1e-6]
+    parts = parts or ["no load"]
     line = f"{j['joint']}: {', '.join(parts)}."
-    if "radial_range" in j:
-        lo, hi = j["radial_range"]
-        line += f" Radial {_fmt(lo)} to {_fmt(hi)} N across samples."
     return f"{line} {j['note']}".rstrip()
 
 
@@ -393,12 +398,12 @@ def _table(rows: list[tuple[str, ...]]) -> list[str]:
 
 
 def _text_rows(rows: list[dict]) -> list[str]:
-    head = ("#", "part: how it fails", "first", "fails", "reserve (5 to 95)", "time to failure")
+    head = ("#", "part: how it fails", "leads", "fails", "reserve (5 to 95)", "time to failure")
     body = [
         (
             str(r["rank"]),
             f"{r['part']}: {r['title']} ({r['kind']}, {r['mode']})",
-            _pct(r["first_share"]),
+            _pct(r["lead_share"]),
             _pct(r["fail_share"]),
             _reserve(r["reserve"]),
             _life(r["life"]),
@@ -413,7 +418,8 @@ def to_text(d: dict) -> str:
     out = [*_wrap(f"{d['design']}: {d['verdict']}", "", "")]
     out += [f"Confidence: {d['confidence']}", d["disclaimer"], ""]
 
-    out.append(f"RANKING (wanted life {life}; first/fails = share of samples)")
+    out += [f"RANKING (wanted life {life})"]
+    out += _wrap(LEGEND, "", "")
     out += _text_rows(d["ranking"][:SHOWN]) if d["ranking"] else ["  Nothing could be ranked."]
     if len(d["ranking"]) > SHOWN:
         out += ["", "Everything else that was checked"]
@@ -451,11 +457,13 @@ def to_text(d: dict) -> str:
         out += _wrap(line)
 
     out += ["", "FIGURES, METHOD AND LIMITS"]
-    for m in d["modes"]:
+    for m in d["modes"][:SHOWN]:
         out += _wrap(f"{m['mode']}: {_figure_line(m['figures'])}")
         out += _wrap(f"method: {m['method']}", "    ", "      ")
         for limit in m["limits"]:
             out += _wrap(f"limit: {limit}", "    ", "      ")
+    if len(d["modes"]) > SHOWN:
+        out.append(f"  The other {len(d['modes']) - SHOWN} are in the HTML and JSON reports.")
     return "\n".join(out) + "\n"
 
 
@@ -503,7 +511,7 @@ def _html_table(head: list[str], rows: list[list[str]]) -> str:
 
 
 def _html_rows(rows: list[dict]) -> str:
-    head = ["#", "Part", "How it fails", "First", "Fails", "Reserve (5 to 95)", "Time to failure"]
+    head = ["#", "Part", "How it fails", "Leads", "Fails", "Reserve (5 to 95)", "Time to failure"]
     return _html_table(
         head,
         [
@@ -511,7 +519,7 @@ def _html_rows(rows: list[dict]) -> str:
                 str(r["rank"]),
                 r["part"],
                 f"{r['title']} ({r['kind']}, {r['mode']})",
-                _pct(r["first_share"]),
+                _pct(r["lead_share"]),
                 _pct(r["fail_share"]),
                 _reserve(r["reserve"]),
                 _life(r["life"]),
@@ -587,9 +595,7 @@ def to_html(d: dict) -> str:
         f"<p>Confidence: <strong>{escape(d['confidence'])}</strong></p>",
         f'<p class="quiet">{escape(d["disclaimer"])}</p>',
         "<h2>Ranking</h2>",
-        f'<p class="quiet">Wanted life {escape(life)}. First and Fails are shares of the '
-        "samples. Reserve is how many times the load could grow before that failure; "
-        "under 1 it fails.</p>",
+        f'<p class="quiet">Wanted life {escape(life)}. {escape(LEGEND)}</p>',
     ]
     if rows:
         out.append(_html_rows(rows[:SHOWN]))
