@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from .model import GROUND, Frame, Mechanism
+from .model import GROUND, Frame, Mechanism, Origin, Value
 
 _EYE = np.eye(3)
 # Locked translation and rotation axes of the parent frame, by joint kind.
@@ -57,6 +57,40 @@ def move(x, dx):
         p[g] += dx[6 * g : 6 * g + 3]
         rot[g] = _exp(dx[6 * g + 3 : 6 * g + 6]) @ rot[g]
     return p, rot
+
+
+def screw_joints(mech: Mechanism, name: str) -> list[str]:
+    """The joint a power screw is on, then those tied to its turn or travel by `follows`."""
+    tied = [mech.joints[name].follows]
+    tied += [j.name for j in mech.joints.values() if j.follows == name]
+    return [name, *(t for t in tied if t in mech.joints)]
+
+
+def thread_joint(mech: Mechanism, name: str) -> str | None:
+    """The joint that passes on the axial force of the screw on joint `name`, if one does.
+
+    A joint that only turns passes none of the nut's load. It is the joint the nut slides on.
+    """
+    own = mech.joints[name]
+    if own.kind == "prismatic" or (own.kind == "cylindrical" and own.lead is not None):
+        return name
+    joints = screw_joints(mech, name)
+    for kind in ("prismatic", "cylindrical"):
+        for j in joints:
+            if mech.joints[j].kind == kind:
+                return j
+    return None
+
+
+def screw_lead(mech: Mechanism, name: str, iface) -> Value | None:
+    """Travel per turn of the screw: as given, or else as the design has it."""
+    if "lead" in iface.dims:
+        return iface.dims["lead"]
+    for j in screw_joints(mech, name):
+        joint = mech.joints[j]
+        if joint.lead:
+            return Value(abs(joint.lead) * 2 * math.pi, "mm", Origin.DESIGN, joint.source)
+    return None
 
 
 class Linkage:

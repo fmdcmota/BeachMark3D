@@ -337,13 +337,13 @@ Source: SKF catalogue, as above; see also https://coolenbearings.com/tech/rollin
 
 ## Power screw (`type = "power_screw"`)
 
-Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut engagement, `free_length`, `end_factor`. Roles: `screw`, `nut`. Option `must_hold`. Mean diameter dm = d − pitch/2. `lead` may come from the design.
+Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut engagement, `free_length`, `end_factor`. Roles: `screw`, `nut`. Option `must_hold`. Mean diameter dm = d − pitch/2. `lead` may come from the design, and then both the solver and the checks use it.
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `pitch` | equal to the lead (single start) | exact |
 
-Put the power screw on the joint that turns, or on the sliding joint of the nut. On a sliding joint the turns are worked out from the travel and the lead.
+Put the power screw on the joint that turns, or on the sliding joint of the nut. Both give the same answers. On a sliding joint the turns are worked out from the travel and the lead. The axial force is read from the nut's sliding joint. A screw on a joint that only turns, with no sliding joint tied to it by `follows`, has no known axial force, and its checks are not assessed.
 
 The screw body is checked for buckling and for yield of its core. Its thread is not checked.
 

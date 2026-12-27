@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from fakes import Library, context, exact, plastic, steady, steel
 
+from beachmark3d.checks.base import Context
 from beachmark3d.checks.fastener import (
     POWER_SCREW,
     PRESS_FIT,
@@ -19,8 +20,10 @@ from beachmark3d.checks.fastener import (
     thread_pressure,
     thread_wear,
 )
-from beachmark3d.model import Interface
+from beachmark3d.model import Body, Drive, Duty, Interface, Joint, Load, Mechanism
 from beachmark3d.results import MissingInput, NotAssessed
+from beachmark3d.sampling import Sampler
+from beachmark3d.solver import solve
 
 
 def iface(kind, materials, options=None, **dims):
@@ -28,7 +31,10 @@ def iface(kind, materials, options=None, **dims):
 
 
 def ctx_for(item, wrench, spin=0.0, slip=0.0, library=None, **kw):
-    return context(steady("j", wrench, spin, slip), library=library, interfaces=(item,), **kw)
+    ctx = context(steady("j", wrench, spin, slip), library=library, interfaces=(item,), **kw)
+    if item.kind == "power_screw":
+        ctx.mech.joints["j"].kind = "cylindrical"  # turns, and passes on the axial force
+    return ctx
 
 
 def screw(materials=None, options=None, **dims):
@@ -142,6 +148,57 @@ def test_power_screw_pressure_wear_and_buckling():
     euler = np.pi**2 * 205e9 * np.pi * core**4 / 64 / 0.3**2
     ctx = ctx_for(long, [0, 0, 500, 0, 0, 0])
     assert POWER_SCREW[2](ctx, long).reserve[0] == pytest.approx(euler / 500)
+
+
+def lift(where, lead_from="load case"):
+    """A 200 N nut hung on a T10 screw of 8 mm lead, with the screw interface on `where`."""
+    joints = [
+        Joint("turn", "revolute", "world", "screw"),
+        Joint("ride", "prismatic", "world", "nut", follows="turn", ratio=0.008 / (2 * np.pi)),
+    ]
+    dims = {"d": 0.010, "pitch": 0.002, "length": 0.020, "friction": 0.2}
+    dims = {k: exact(v) for k, v in dims.items()}
+    if lead_from == "load case":
+        dims["lead"] = exact(0.008)
+    else:
+        joints[0].lead = 0.008 / (2 * np.pi)
+    mats = {"screw": "steel", "nut": "plastic"}
+    screw = Interface(where, "power_screw", dims, mats, {"must_hold": "yes"})
+    mech = Mechanism(
+        "lift",
+        bodies={n: Body(n, "plastic", com=np.zeros(3)) for n in ("screw", "nut")},
+        joints={j.name: j for j in joints},
+        drive=Drive("turn", speed=2 * np.pi, effort=exact(0.3)),
+        interfaces={where: screw},
+        loads=[
+            Load("weight", "nut", exact(200), direction="with_world", vector=np.array([0, 0, -1.0]))
+        ],
+        duty=Duty(exact(3600), exact(295.15)),
+    )
+    lib = Library(steel(), plastic(yield_strength=20e6))
+    return Context(mech, solve(mech, Sampler(0), lib), Sampler(0), lib)
+
+
+@pytest.mark.parametrize("lead_from", ["load case", "design"])
+@pytest.mark.parametrize("where", ["turn", "ride"])
+def test_power_screw_on_either_joint(where, lead_from):
+    ctx = lift(where, lead_from)
+    item = ctx.mech.interfaces[where]
+    # dm = 9 mm: p = 2*200/(pi 9e-3 0.02) = 0.7074 MPa, 20/0.7074 = 28.27.
+    assert thread_pressure(ctx, item).reserve[0] == pytest.approx(28.27, rel=1e-3)
+    # 0.2/cos 15 = 0.20706 against 8/(9 pi) = 0.28294.
+    assert screw_backdrive(ctx, item).reserve[0] == pytest.approx(0.7318, rel=1e-3)
+    # The motor pays for the thread: lead angle 15.79 deg, friction angle 11.70 deg,
+    # 200 x 4.5e-3 x tan 27.49 deg = 0.4684 N m.
+    assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(0.4684, rel=1e-3)
+
+
+def test_power_screw_with_no_way_to_the_axial_force_is_not_assessed():
+    item = power({"must_hold": "yes"}, d=0.010, lead=0.008, length=0.02, free_length=0.3)
+    ctx = context(steady("j", [0] * 6, spin=1.0), interfaces=(item,))  # only turns, untied
+    for check in POWER_SCREW:
+        with pytest.raises(MissingInput, match="axial force"):
+            check(ctx, item)
 
 
 def test_press_fit_lame_by_hand():

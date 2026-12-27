@@ -17,7 +17,7 @@ import numpy as np
 
 from .checks.base import end_forces
 from .checks.base import friction as friction_of
-from .kinematics import Linkage, SolveError, move
+from .kinematics import Linkage, SolveError, move, screw_joints, screw_lead, thread_joint
 from .model import GROUND, Mechanism, Origin, Value
 from .results import Applied, Determinacy, MissingInput, Motion
 from .sampling import Sampler
@@ -405,8 +405,11 @@ def _frictions(link, cycle, sampler, library, notes):
                 notes.append(f"joint {name}: {error.reason}, so no friction there")
                 continue
         entry = dict(kind=iface.kind, source=i, act=i, mu=mu)
-        need = {"plain_pin": ("d",), "rolling_bearing": ("d",), "power_screw": ("d", "lead")}
+        need = {"plain_pin": ("d",), "rolling_bearing": ("d",), "power_screw": ("d",)}
         sizes = {key: dim(key) for key in need.get(iface.kind, ())}
+        if iface.kind == "power_screw":
+            lead = screw_lead(mech, name, iface)
+            sizes["lead"] = None if lead is None else sampler.draw(f"{name}.lead", lead)
         if any(v is None for v in sizes.values()):
             missing = ", ".join(k for k, v in sizes.items() if v is None)
             notes.append(f"joint {name}: no {missing}, so no friction there")
@@ -420,14 +423,15 @@ def _frictions(link, cycle, sampler, library, notes):
             if entry["length"] is None:
                 notes.append(f"joint {name}: no length, so tilting adds no friction")
         if iface.kind == "power_screw":
-            partners = [link.index.get(joint.follows)] + [
-                k for k, other in enumerate(link.joints) if other.follows == name
-            ]
-            pair = [i] + [k for k in partners if k is not None]
+            pair = [link.index[j] for j in screw_joints(mech, name) if j in link.index]
             entry["act"] = next((k for k in pair if not link.linear(k)), None)
-            entry["source"] = next(
-                (k for k in pair if link.joints[k].kind in ("prismatic", "cylindrical")), i
-            )
+            axial = thread_joint(mech, name)
+            entry["source"] = link.index.get(axial, i)
+            if axial is None:
+                notes.append(
+                    f"joint {name}: no sliding joint is tied to the screw, so thread friction "
+                    "comes only from the axial load on this joint"
+                )
             if entry["act"] is None:
                 notes.append(f"joint {name}: no turning joint for the screw, so no friction there")
                 continue
