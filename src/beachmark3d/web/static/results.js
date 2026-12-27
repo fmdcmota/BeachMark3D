@@ -24,11 +24,14 @@ const CONFIDENCE = {
 export const confidenceMeaning = (word) => CONFIDENCE[word] ?? "";
 
 export function timeText(life, wantedHours) {
-  if (life.high === 0) return "first cycle";
-  if (life.never?.median) return "not at this load";
+  if (life.high === 0 || life.median === 0) return "first cycle";
+  if (life.never?.low) return "not at this load";
+  if (life.never?.median || life.median > wantedHours) {
+    const beyond = `beyond ${duration(wantedHours)}`;
+    if (!life.early) return beyond;
+    return `${beyond}, ${life.low === 0 ? "first cycle" : duration(life.low)} at worst`;
+  }
   if (life.median === null) return "not known";
-  if (life.median === 0) return "first cycle";
-  if (life.median > wantedHours) return `beyond ${duration(wantedHours)}`;
   return `about ${duration(life.median)}`;
 }
 
@@ -342,8 +345,11 @@ function bannerHtml(state) {
     const text = typeof failed === "string" ? failed : failed.error;
     const problems = (state.problems ?? failed.problems ?? []).map((p) => `<li>${esc(p)}</li>`).join("");
     return (
-      `<div class="banner bad" role="alert"><div><strong>The test did not run.</strong> ` +
-      `${esc(text)}${problems ? `<ul>${problems}</ul>` : ""}</div></div>`
+      `<div class="banner bad" role="alert"><div>` +
+      (state.errorIn === "test" ? "<strong>The test did not run.</strong> " : "") +
+      `${esc(text)}${problems ? `<ul>${problems}</ul>` : ""}` +
+      (state.result && state.stale ? "<p>The results below are from an earlier setup.</p>" : "") +
+      `</div></div>`
     );
   }
   if (state.stale && state.result) {
@@ -405,7 +411,7 @@ export function mount(root, app) {
   }
 
   function draw() {
-    const { result, before, busy, stale, error } = app.state;
+    const { result, before, busy, stale } = app.state;
     keepFocus(() => {
       banners.innerHTML = bannerHtml(app.state);
       const next = [report(), before, !!busy];
@@ -414,7 +420,7 @@ export function mount(root, app) {
         drawReport();
       }
     });
-    body.classList.toggle("old", !!(busy || stale) && !!result && !error);
+    body.classList.toggle("old", !!(busy || stale) && !!result);
   }
 
   /** Does a ref name this failure, its joint or the part that gives way? */

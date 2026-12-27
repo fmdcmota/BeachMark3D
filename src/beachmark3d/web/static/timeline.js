@@ -23,18 +23,19 @@ export function speedNote(speed) {
 
 /**
  * How far a failure has come after `hours` of running, taken from the median estimate:
- * 0 is untouched and 1 is at its limit. `mode` is a row of the ranking.
+ * 0 is untouched and 1 is at its limit. `mode` is a row of the ranking, and `wanted` the
+ * life that its reserve was worked out for, in hours.
  */
-export function damageAt(mode, hours) {
+export function damageAt(mode, hours, wanted = Infinity) {
   const { kind, life, reserve } = mode;
   const load = reserve.unlimited?.median ? 0 : 1 / reserve.median;
   if (kind === "wear" || kind === "fatigue") {
     if (life.high === 0 || life.median === 0) return 1;
     return life.median > 0 ? hours / life.median : 0;
   }
-  // A pressure times speed rating is a limit on the load, not a temperature that builds up.
-  if (kind === "heat" && !mode.mode.endsWith(".pv")) {
-    return load * (1 - Math.exp((-3 * hours * 3600) / HEAT_S));
+  if (kind === "heat") {
+    const warmth = (h) => -Math.expm1((-3 * h * 3600) / HEAT_S);
+    return (load * warmth(hours)) / warmth(wanted);
   }
   return load;
 }
@@ -243,6 +244,8 @@ export function mount(root, app) {
     const extra = selectedLoad(app.state.result, app.state.selected);
     if (extra) series.push(extra);
     chart.innerHTML = series.map(lineStrip).join("");
+    chart.classList.toggle("old", app.state.stale);
+    if (app.state.stale) chart.insertAdjacentHTML("afterbegin", `<p class="tl-old small">From the last test, before the setup changed</p>`);
     strips = [...chart.querySelectorAll(".strip")].map((el, i) => [el, series[i].values]);
   }
 
@@ -254,7 +257,7 @@ export function mount(root, app) {
     }
     const life = isLife();
     const extra = life ? null : selectedLoad(app.state.result, app.state.selected)?.label;
-    const next = [app.state.result, m, life, extra, app.state.standIn];
+    const next = [app.state.result, m, life, extra, app.state.standIn, app.state.stale];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
       strips = [];
@@ -305,7 +308,7 @@ export function mount(root, app) {
     cursor.style.left = percentAt(u);
     for (const li of chart.querySelectorAll(".damage li")) {
       const row = r.ranking.find((x) => x.mode === li.dataset.mode);
-      const x = damageAt(row, hours());
+      const x = damageAt(row, hours(), report().life_wanted.value);
       li.classList.toggle("over", x >= 1);
       li.querySelector("i").style.width = percentAt(Math.min(1, x));
       const text = stateText(row, x);

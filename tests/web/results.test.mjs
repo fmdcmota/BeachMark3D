@@ -96,8 +96,10 @@ test("heat follows the warming curve and loads are there from the start", () => 
   near(damageAt(hot, 0), 0);
   // At 10 min: (1 - e^-3) / 0.8 = 0.950213 / 0.8 = 1.187766.
   near(damageAt(hot, 1 / 6), 1.187766, 1e-5);
-  // A pressure times speed rating does not warm up: 1 / 0.8.
-  near(damageAt(row("a.pv", { kind: "heat" }), 0), 1.25);
+  // A reserve of 0.8 found for a run of 1 / 6 h is reached at the end of that run.
+  near(damageAt(hot, 1 / 6, 1 / 6), 1.25);
+  // Pressure times speed warms the bush up in the same way.
+  near(damageAt(row("a.pv", { kind: "heat" }), 0, 200), 0);
   near(damageAt(row("drive.stall", { kind: "function" }), 0), 1.25);
   near(damageAt(row("a.shear", { kind: "overload", reserve: { unlimited: { median: true } } }), 9), 0);
   assert.equal(stateText(hot, 0.62), "heat at 62% of limit");
@@ -113,9 +115,12 @@ test("friendly durations", () => {
   assert.equal(duration(1214.14), "1,210 h");
   assert.equal(duration(4797770), "over 100,000 h");
   assert.equal(duration(null), "never");
-  const life = (median, never = false, high = 9) => ({ median, high, never: { median: never } });
+  const life = (median, never = false, high = 9) => ({ median, high, never: { low: never, median: never } });
   assert.equal(timeText(life(null, true), 200), "not at this load");
   assert.equal(timeText(life(500), 200), "beyond 200 h");
+  // The middle sample outlives the wanted time, but the weakest ones do not.
+  const weak = { ...life(null, true), early: true, low: 0.1, never: { low: false, median: true } };
+  assert.equal(timeText(weak, 200), "beyond 200 h, 6 min at worst");
   assert.equal(timeText(life(0, false, 0), 200), "first cycle");
   assert.equal(percent(0.001), "<1%");
   assert.equal(percent(0.999), ">99%");
