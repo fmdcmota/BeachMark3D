@@ -387,6 +387,12 @@ class _Reader:
                     out[name] = value
         return out
 
+    @staticmethod
+    def spread(raw) -> bool:
+        if isinstance(raw, dict):
+            return "low" in raw or "high" in raw or _Reader.spread(raw.get("value"))
+        return isinstance(raw, str) and ("±" in raw or "+/-" in raw)
+
     def load_value(self, raw, where: str, dims, percent: int) -> Value | None:
         """A load or motor limit. Without a spread, one is assumed and said so."""
         out = self.value(raw, where, dims)
@@ -437,7 +443,11 @@ class _Reader:
         turns = joints[name].kind != "prismatic"
         out = Drive(name)
         span = units.ANGLE if turns else units.LENGTH
-        if "speed" in t:
+        once = "the motion is worked out once, so {} takes one value without a spread; run the "
+        once += "lowest and highest as two cases"
+        if "speed" in t and self.spread(t["speed"]):
+            self.error(f"{where}.speed", once.format("the speed"))
+        elif "speed" in t:
             read = self._quantity(t["speed"], f"{where}.speed", _SPEEDS[turns])
             if read and read[0] == 0:
                 self.error(f"{where}.speed", "must not be zero")
@@ -458,6 +468,8 @@ class _Reader:
             else:
                 time = self.value(t["stroke_time"], f"{where}.stroke_time", units.TIME)
                 out.stroke_time = time.nominal if time else 0.0
+                if time and self.spread(t["stroke_time"]):
+                    self.error(f"{where}.stroke_time", once.format("the stroke time"))
         if "speed" in t and "sweep" not in t and "stroke_time" in t:
             self.error(f"{where}.stroke_time", "give speed, or sweep with stroke_time, not both")
         right, wrong = ("motor_torque", "motor_force") if turns else ("motor_force", "motor_torque")

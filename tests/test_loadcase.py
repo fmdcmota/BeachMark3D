@@ -413,3 +413,18 @@ def test_the_form_gives_no_default_for_pull():
 def test_gear_teeth_are_whole(tmp_path, teeth, said):
     gear = f'[gear.mesh]\njoint_a = "main_bearing"\njoint_b = "crank_pin"\nteeth_a = {teeth}\n'
     assert said in refused(tmp_path, "no_external_load = true\n" + gear)
+
+
+@pytest.mark.parametrize(
+    "speed", ['"60 rpm ± 5 rpm"', '"60 rpm +/- 5%"', '{value = "60 rpm", low = "55 rpm"}']
+)
+def test_a_spread_on_the_speed_is_refused_with_the_reason(tmp_path, speed):
+    said = refused(tmp_path, edited('speed = "60 rpm"', f"speed = {speed}"))
+    assert "[drive].speed: the motion is worked out once" in said
+    assert "cannot read" not in said
+
+
+def test_a_spread_on_the_stroke_time_is_not_dropped(tmp_path):
+    sweep = 'sweep = ["0 deg", "90 deg"]\nstroke_time = "1 s +/- 10%"'
+    said = refused(tmp_path, edited('speed = "60 rpm"', sweep))
+    assert "[drive].stroke_time: the motion is worked out once" in said

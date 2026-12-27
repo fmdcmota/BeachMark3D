@@ -885,6 +885,8 @@ The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle 
 
 **Cycle length.** A sweep is one cycle. A continuous drive with gears runs for the turns that bring every shaft back. If that is more than 12, and more than the slowest shaft needs for one turn, only that one turn of the slowest shaft is taken. The limit is 200 turns of the drive.
 
+**Speed.** The motion is worked out once for all samples, so `speed` and `stroke_time` take one value and a spread on them is refused. Inertia forces go with the square of the speed, so one factor on the loads cannot stand for it. Run the lowest and highest speed as two cases.
+
 **Gears.** The ratio comes from the teeth. The pitch circles share the real distance between the shafts, and the tooth force acts at the operating pressure angle α_op:
 
 ```
