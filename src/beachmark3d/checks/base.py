@@ -164,8 +164,9 @@ def stress_cycles(history: np.ndarray) -> np.ndarray:
     """Stress cycles in one cycle of the mechanism, at least 1. Time runs along axis 0.
 
     A mechanism's cycle can hold many turns of a fast shaft, and so many stress cycles.
-    Each swing through the middle half of the range counts as one full cycle, which is
-    cautious. Smaller swings are left out: at most half the stress, they do little harm.
+    Each swing from the bottom quarter of the range to the top quarter counts as one full
+    cycle, which is cautious. Swings that miss either are left out. They can be up to three
+    quarters of the range, but at that size a cycle does under a third of the harm.
     """
     low, high = history.min(axis=0), history.max(axis=0)
     place = (2 * history - low - high) / np.maximum(high - low, 1e-30)

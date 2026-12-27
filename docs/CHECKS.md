@@ -1,6 +1,6 @@
 # Failure checks
 
-This is the reference for every check in `src/beachmark3d/checks`. It gives what is calculated, what is assumed and where it should not be trusted.
+This is the reference for every check in `src/beachmark3d/checks`, for the loads behind them, for the ranking and for the trial of suggested changes. It gives what is calculated, what is assumed and where it should not be trusted.
 
 ## Reading the results
 
@@ -8,17 +8,19 @@ This is the reference for every check in `src/beachmark3d/checks`. It gives what
 
 | Check | What the reserve really is |
 |---|---|
-| Overload, wear, PV | A multiple of the load |
+| Overload, wear | A multiple of the load |
 | Hertz checks | A multiple of the load. Pressure grows as the square root of load, so the stress ratio is squared |
 | Bearing life | (life / wanted life)^(1/p), a multiple of the load |
 | Fatigue | A multiple of both mean and alternating stress |
-| Overheating | Allowed temperature rise / calculated rise |
+| Overheating, PV | Allowed value / value reached by the end of the wanted life (see Heat over time) |
 | Drive stall | Motor effort / peak effort needed |
 | Screw drives back | Friction slope / lead slope. Not a multiple of load |
 | Friction jam | 0 if it locks, otherwise infinite |
 | Hub split | Strength / assembly stress. The working load does not change it |
+| Screw yields, if tightening alone yields it | Sy / tightening stress |
+| Thread strips, if preload alone strips it | Strip load / preload |
 
-**Life.** Every failure also gets a number of cycles. A cycle runs until every part is back where it began: one turn of the drive, or one sweep out and back. Behind reduction gears it is as many turns of the drive as that takes, and the report gives the number. Wanted cycles = wanted life / period. Overload fails on the first cycle or never. Heat failures are placed at 10 minutes of running (never later than 0.99 of the wanted cycles). Lives are compared in running time. The failure with the fewest cycles comes first. When two fail on the first cycle, the lower reserve comes first.
+**Life.** Every failure also gets a number of cycles. A cycle runs until every part is back where it began: one turn of the drive, or one sweep out and back. Behind gears it can be many turns of the drive (see The loads behind the checks), and the report gives the number. Wanted cycles = wanted life / period. Overload fails on the first cycle or never. Heat failures get the time from the warm-up curve below. Lives are compared in running time. The failure with the fewest cycles comes first. When two tie, the lower reserve comes first.
 
 **Spread.** A value with a range is drawn from a lognormal on each side of its nominal value. The low and high ends are the 5th and 95th percentiles. A value with no range is exact. The default is 1000 samples plus the nominal case. Figures shown with a result are for the nominal case.
 
@@ -26,14 +28,15 @@ This is the reference for every check in `src/beachmark3d/checks`. It gives what
 
 **These results compare designs. They do not certify them.** Table values for wear and friction are very uncertain. No safety factor or code of practice is applied.
 
-**Suggested changes.** Sizes are suggested only when the nominal reserve is below 1.5. They aim at 1.5 using a simple scaling rule. Run the tool again to check them.
+**Suggested changes.** A change is suggested only when the nominal reserve is below 1.5. It aims at 1.5 using a simple scaling rule and is then tried on the whole mechanism (see Trial of suggested changes).
 
 ## Symbols and common rules
 
 - F force, T torque, M bending moment, SI units throughout.
 - Sy yield strength, Su ultimate strength, Sf fatigue strength (amplitude at 10^6 fully reversed cycles), m Basquin slope, E modulus, ν Poisson ratio.
 - Material properties and friction and wear pairs come from the table in `src/beachmark3d/data/materials.toml`. Your own `friction` and `wear_rate` replace the pair values. Without a value the check is not assessed.
-- **Wear rate** k is volume lost per force and sliding distance (mm3/N/m), for both surfaces together. A table value is shared by all joints with the same pair. Each joint also gets its own scatter of up to 1.5 times (5th to 95th percentile).
+- A property is drawn once per material, so two parts of one material share it. In each sample Su is never below Sy.
+- **Wear rate** k is volume lost per force and sliding distance (mm3/N/m), for both surfaces together. A table value is shared by all joints with the same pair. Each joint also gets its own scatter of up to 1.5 times (5th to 95th percentile). A `wear_rate` you give has only its own range.
 - **Tilting moment.** At a pin or slider of engaged length L, the radial force F and tilting moment M become two end forces, F/2 + M/L and F/2 − M/L. Several checks use F_eq = 2 × the larger end force. F_eq = F when nothing tilts.
 - **Goodman and Basquin**, used by all fatigue checks:
 
@@ -43,9 +46,22 @@ mean = max((high + low) / 2, 0)          no credit for compressive mean
 allowed = min(Sf * (N / 1e6)^(-1/m), Su)  N = wanted stress cycles
 reserve = 1 / (amp / allowed + mean / Su)
 life    = 1e6 * (Sf * (1 - mean / Su) / amp)^m
+life    = 0 if amp + mean >= Su           breaks at once
 ```
 
 There is no endurance limit: the Basquin line carries on falling. This is cautious for steel. Source not read, standard textbook form.
+
+**Stress cycles.** One cycle of a mechanism can hold several stress cycles, for instance many turns of a fast shaft. Wanted stress cycles = wanted mechanism cycles x stress cycles per mechanism cycle, and the life is divided by the same number. A stress cycle is counted each time the history goes from the bottom quarter of its range to the top quarter, with at least 1. Each counted cycle is given the full range. Swings that do not reach both quarters are left out, although one can be nearly three quarters of the range.
+
+**Heat over time.** A heat check finds the final temperature rise, or PV value, and the share of it that is allowed. It climbs as `1 - exp(-3 t / 600 s)`: a time constant of 200 s, and 95% of the final rise after 600 s. The same time is used for every joint and gear. It is judgement.
+
+```
+share   = allowed / final
+reserve = share / (1 - exp(-3 life / 600))     life = wanted running time, s
+time to failure = -200 ln(1 - share)  s        never, if share >= 1
+```
+
+A short wanted life can end before the part is hot.
 
 ## All checks
 
@@ -53,31 +69,36 @@ There is no endurance limit: the Basquin line carries on falling. This is cautio
 
 | Id | Failure | Applies to | Kind | Inputs that must be given |
 |---|---|---|---|---|
-| `<joint>.bush_pressure` | bush is crushed by the pin | `plain_pin` | overload | d, length, bush |
+| `<joint>.bush_pressure` | bush is crushed by the pin, or the pin by the bush | `plain_pin` | overload | d, length, bush |
 | `<joint>.pin_shear` | pin shears | `plain_pin` | overload | d, length, pin |
 | `<joint>.pin_bending` | pin bends | `plain_pin` | overload | d, length, pin |
 | `<joint>.pin_fatigue` | pin cracks from repeated bending | `plain_pin` | fatigue | d, length, pin |
 | `<joint>.bush_wear` | bush wears past its limit | `plain_pin` | wear | d, length, pin, bush |
+| `<joint>.pin_wear` | pin wears past its limit | `plain_pin` | wear | d, length, pin, bush |
+| (never calculated) | faces that take the thrust | `plain_pin` | reported only | none can help |
 | `<joint>.overheating` | bearing surface overheats | `plain_pin`, `slider` | heat | sizes, both materials |
 | `<joint>.pv` | bush is past its pressure x speed rating | `plain_pin` | heat | d, length, bush with a PV limit |
-| `<joint>.slider_pressure` | slider face is crushed | `slider` | overload | width, length, runner |
+| `<joint>.slider_pressure` | slider face is crushed | `slider` | overload | width, length, runner, rail |
 | `<joint>.slider_wear` | slider wears past its limit | `slider` | wear | width, length, runner, rail |
 | `<joint>.bearing_life` | bearing raceway pits | `rolling_bearing` | fatigue | C, and C0 for ball bearings |
 | `<joint>.bearing_static` | bearing is dented by the peak load | `rolling_bearing` | overload | C0 |
 | `<joint>.thread_pressure` | nut thread crushes | `power_screw` | overload | d, lead, length, nut |
 | `<joint>.thread_wear` | nut thread wears out | `power_screw` | wear | d, lead, length, screw, nut |
 | `<joint>.screw_buckling` | screw buckles | `power_screw` | overload | d, lead, free_length, screw |
+| `<joint>.screw_core` | screw yields in its core | `power_screw` | overload | d, lead, screw, nut |
 | `<joint>.drives_back` | load drives the screw back | `power_screw` with `must_hold = "yes"` | function | d, lead, screw, nut |
 | `<joint>.screw_overload` | screw yields | `screw` | overload | d, screw |
 | `<joint>.thread_strip` | thread strips | `screw` | overload | d, length, nut |
 | `<joint>.screw_fatigue` | screw cracks in the thread | `screw` | fatigue | d, preload, screw |
 | (never calculated) | screw works loose; screw bending | `screw` | reported only | none can help |
+| (never calculated) | screws crack from repeated sideways load | `screw` | reported only | preload, then none can help |
 | `<joint>.press_slip` | press fit slips | `press_fit` | function | d, hub_od, interference, length, shaft, hub |
 | `<joint>.hub_split` | hub splits | `press_fit` | overload | d, hub_od, interference, shaft, hub |
 | `<mesh>.a_tooth_bending`, `b_tooth_bending` | tooth breaks off or bends | gear | overload | gear sizes, a, b |
 | `<mesh>.a_tooth_fatigue`, `b_tooth_fatigue` | tooth cracks at the root | gear | fatigue | gear sizes, a, b |
 | `<mesh>.a_tooth_surface`, `b_tooth_surface` | tooth face dents | metal gear | overload | gear sizes, a, b |
 | `<mesh>.a_tooth_wear`, `b_tooth_wear` | teeth wear thin | plastic or bronze gear | wear | gear sizes, a, b |
+| `<mesh>.a_tooth_overheating`, `b_tooth_overheating` | teeth overheat | plastic gear | heat | gear sizes, a, b |
 | `<name>.surface_yield` | contact surface yields | cam contact | overload | force, r1, r2, width, a, b |
 | `<name>.pressure` | plastic surface is crushed | cam contact with a plastic | overload | force, r1, r2, width, a, b |
 | (never calculated) | contact fatigue (pitting) | cam contact | reported only | none can help |
@@ -85,6 +106,7 @@ There is no endurance limit: the Basquin line carries on falling. This is cautio
 | `<part>.fatigue` | part cracks from fatigue | `link`, `shaft` | fatigue | from, to, section, material |
 | `<part>.buckling` | link buckles | `link` in compression | overload | from, to, section, material |
 | `<part>.eye` | an eye of the link tears | `link` | overload | eye_width, edge, thickness, pin d |
+| `<part>.eye_fatigue` | an eye of the link cracks | `link` | fatigue | eye_width, edge, thickness, pin d |
 | `drive.stall` | motor stalls | drive | function | motor_torque or motor_force |
 | `drive.jam` | friction locks the mechanism | drive | function | none |
 
@@ -103,8 +125,10 @@ The checks use pin and bush loads from the solver. They treat the bush length as
 ```
 p = F / (d L) + 6 M / (d L^2)      largest value over the cycle
 reserve = p_allow / p
-p_allow = the lower of pressure_limit and Sy of the bush
+p_allow = the lowest of pressure_limit and Sy, of the bush and of the pin
 ```
+
+Both faces carry the same pressure, so the weaker surface sets the limit. If that is the pin, the failure is named "pin is crushed by the bush".
 
 This is the projected pressure at the edge, with a straight-line pressure along the pin. It is not the peak of the pressure round the bore. A cosine distribution gives 4/π = 1.27 times p, and more with clearance. The wear check does use the cosine peak.
 
@@ -147,26 +171,32 @@ Source: https://rcet.org.in/uploads/academics/rohini_66824744342.pdf . No stress
 stress at 36 points round the pin = 32 (F . n) arm / (π d^3)
 ```
 
-arm is M / F_eq from the bending check. F is taken in the frame of the part holding the pin. Each point gets the Goodman rule above with its own highest and lowest stress. One stress cycle is counted per mechanism cycle, or per turn if the joint turns more than once per cycle. The turns use the mean turning speed.
+arm is M / F_eq from the bending check. F is taken in the frame of the part holding the pin. Each point gets the Goodman rule above with its own highest and lowest stress. Stress cycles are counted at each point, and are at least the turns of the joint per cycle, from the mean turning speed.
 
 It leaves out stress concentrations (grooves, shoulders, circlips), surface finish, size effect, fretting and shear. Sf is used as given in the table. So it is optimistic for a notched or rough pin.
 
 Source: source not read, standard textbook form.
 
-### Bush wear
+### Thrust on a pin
+
+Reported as not assessed when the largest force along the pin in the nominal case is more than 0.1 N and more than 5% of the largest radial force. The pressure, wear and heat on the faces that take it are not worked out.
+
+### Bush wear and pin wear
 
 ```
 p(angle) = 4 F_eq / (π d L) * cos(angle - load direction),   over the loaded half
 sliding speed v = |turning speed| d / 2
-depth per cycle = k * max over the bore of sum( p * v * dt )
+depth per cycle = k * max over the surface of sum( p * v * dt )
 cycles = wear_limit / depth
 ```
+
+The load direction is taken in the axes of the worn part, so a load that stays put on it wears one spot.
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `wear_limit` | 0.1 d | 0.05 d to 0.15 d |
 
-All the wear of the pair is put on the bush. Pin wear is not calculated. Running-in, debris, temperature and lubricant loss are left out. k is nearly constant only in steady wear, and table values can be wrong by ten times. With clearance the contact arc is narrower and the peak higher than this.
+The bush and the pin are each checked with all the wear of the pair put on that one. The exception: if one is a polymer and the other is not, only the polymer is checked. One `wear_limit` serves both. Running-in, debris, temperature and lubricant loss are left out. k is nearly constant only in steady wear, and table values can be wrong by ten times. With clearance the contact arc is narrower and the peak higher than this.
 
 Source: Archard, https://en.wikipedia.org/wiki/Archard_equation ; wear rate scatter, https://www.igus.co.uk/plain-bearing/wiki/wear-resistance . The 4F/(πdL) peak follows from integrating the cosine distribution.
 
@@ -174,11 +204,23 @@ Source: Archard, https://en.wikipedia.org/wiki/Archard_equation ; wear rate scat
 
 ```
 power = mean over the cycle of mu / sqrt(1 + mu^2) * (|F_end1| + |F_end2|) * v
-area  = 3 π d Lh + 4 π d^2         a housing of diameter 3d and length Lh
-Lh    = L for a plastic pin; L plus the length of pin held (side, or 2 side) for a metal pin
-rise  = power / (h * area)
-reserve = (max_temp of bush - ambient) / rise
+
+bush path:  R_bush = ln 3 / (2 π k_bush L) + 1 / (h A_bush)
+            A_bush = 3 π d L + 4 π d^2       plastic pin
+            A_bush = 3 π d L + 2 π d^2       metal pin
+pin path:   R_pin  = ln 3 / (2 π k_holder H) + 1 / (h A_pin)         metal pin only
+            A_pin  = 3 π d H + 2 π d^2
+H = side, or 2 side if held at both ends
+
+R = R_bush                                   plastic pin
+R = 1 / (1/R_bush + 1/R_pin)                 metal pin, two parallel paths
+final rise = power * R
+allowed    = lowest max_temp of bush and pin - ambient
 ```
+
+The reserve and the time follow from Heat over time.
+
+Each path is conduction through a wall from diameter d to 3d, then convection from the outside of that housing. k_bush is the `conductivity` of the bush. k_holder is that of the material of the part holding the pin; if it is not known, the bush's is used and a note says so. A surface with no `max_temp` is left out of the lowest.
 
 | Assumed value | Default | Range |
 |---|---|---|
@@ -186,20 +228,24 @@ reserve = (max_temp of bush - ambient) / rise
 | `side` (metal pins) | half the bush length | exact |
 | `[duty] ambient` | 25 degC | 15 to 35 |
 
-A steady heat balance through the outside of a small housing. Heat carried further along the pin and the parts is ignored. So is the thermal time constant: a short run may never get hot. An enclosed joint runs hotter. Flash temperature at the contact is not included.
+The drop along the pin and heat carried on into the other parts are ignored. No heat is taken to leave through a plastic pin. An enclosed joint runs hotter. Flash temperature at the contact is not included.
 
-Source: source not read, standard textbook form.
+The suggestion is a longer bush, up to five times the present length, found by bisection. If that is not enough it says to use a material that conducts better, or grease.
+
+Source: source not read, standard textbook form. The housing shape is judgement.
 
 ### PV
 
 ```
 PV = mean over the cycle of (|F_end1| + |F_end2|) * v, divided by d L
-reserve = pv_limit / PV
+allowed = pv_limit of the bush,  final = PV           see Heat over time
 ```
 
-Without a `pv_limit` for the bush material this is reported as not assessed. It is a cycle mean, so it does not replace separate limits on peak pressure and speed. No speed limit is checked.
+So the reserve is pv_limit / PV, divided by the share of warm-up reached by the end of the wanted life. A bush over its limit fails after `-200 ln(1 - pv_limit / PV)` seconds.
 
-Source: source not read, standard textbook form. The limits are material data.
+Without a `pv_limit` for the bush material this is reported as not assessed. It is a cycle mean, so it does not replace separate limits on peak pressure and speed. If the peak rubbing speed of the nominal case is above the bush material's `speed_limit`, a note says so. It does not change the reserve.
+
+Source: source not read, standard textbook form. The limits are material data, and several in the table are judgement.
 
 ## Slider (`type = "slider"`)
 
@@ -209,7 +255,7 @@ Sizes: w `width` of the sliding faces, L `length` guided. Roles: `runner` (taken
 
 ```
 p = F / (w L) + 6 M / (w L^2)      for each of the two face directions
-reserve = the lower of pressure_limit and Sy of the runner, divided by the largest p
+reserve = the lower of pressure_limit and Sy of the weaker face, divided by the largest p
 ```
 
 Source: source not read, standard textbook form.
@@ -226,20 +272,20 @@ cycles = wear_limit / depth
 |---|---|---|
 | `wear_limit` | 0.2 mm | 0.1 to 0.4 mm |
 
-Only the runner is checked. Rail wear is not. With a pure moment this pressure is one third of the straight-line edge pressure of the check above, so treat wear under large moments with care.
+Only the runner is checked for wear. Rail wear is not. With a pure moment this pressure is one third of the straight-line edge pressure of the check above, so treat wear under large moments with care.
 
 Source: Archard, https://en.wikipedia.org/wiki/Archard_equation .
 
 ### Slider overheating
 
-Same method as for a pin, with:
-
 ```
 power = mean of mu * (|F_end1| + |F_end2|) * |sliding speed|
-area  = 8 w L + 6 w^2       a square sleeve of side 2w round a rail of side w
+R     = 1 / (12 k_runner L) + 1 / (h A),   A = 8 w L + 6 w^2
+final rise = power * R
+allowed    = lowest max_temp of runner and rail - ambient
 ```
 
-The limit is the `max_temp` of the runner. The defaults for `h` and ambient are as above. Source not read, standard textbook form.
+The runner is taken as a square sleeve of side 2w round a rail of side w. Its wall is w/2 thick and its mid-line is 6w round, which gives 1/(12 k L). A is its four outer faces and two ends. The reserve and time follow from Heat over time. The defaults for `h` and ambient are as for a pin. The suggestion is a longer runner, found as for a pin. Source not read, standard textbook form. The shape is judgement.
 
 ## Rolling bearing (`type = "rolling_bearing"`)
 
@@ -299,7 +345,7 @@ Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut enga
 
 Put the power screw on the joint that turns, or on the sliding joint of the nut. On a sliding joint the turns are worked out from the travel and the lead.
 
-The screw body is checked for buckling only. Its stress under axial load and torque is not checked, and nor is its thread.
+The screw body is checked for buckling and for yield of its core. Its thread is not checked.
 
 ### Nut thread pressure
 
@@ -342,6 +388,18 @@ Without `free_length` it is not assessed. The whole axial load is treated as com
 
 Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://mechanicalc.com/reference/column-buckling .
 
+### Screw core
+
+```
+core = d - 1.226869 pitch
+mu'  = mu / cos 15°
+T    = F dm/2 * (lead + π mu' dm) / (π dm - mu' lead)      raising torque
+sigma = F / (π core^2 / 4),   tau = 16 T / (π core^3)
+reserve = Sy / sqrt(sigma^2 + 3 tau^2)
+```
+
+F is the peak axial force. It needs a friction value for screw on nut. If π dm ≤ mu' lead the thread cannot be turned and the reserve is 0. Collar friction, layer strength, stress concentration and fatigue are left out. Source not read, standard textbook form (Shigley ch. 8).
+
 ### Screw drives back
 
 Only if `must_hold = "yes"` and there is an axial load.
@@ -354,14 +412,14 @@ Below 1 the load turns the screw. Collar friction is not counted. Vibration can 
 
 ## Screw (`type = "screw"`)
 
-Sizes: d, `pitch`, `length` engaged, `preload` per screw, `count`, `thread_factor`. Roles: `screw`, `nut`. Option `pull` = `positive` or `negative`: the sense of the joint axis that puts the screw in tension. Without it either sense does.
+Sizes: d, `pitch`, `length` engaged, `preload` per screw, `count`, `thread_factor`, `thread_friction`, `clamp_friction`. Roles: `screw`, `nut`. Option `pull` = `positive` or `negative`: the sense of the joint axis that puts the screw in tension. Without it either sense does.
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `pitch` | ISO coarse pitch for M1.6 to M24. Other sizes are not assessed | exact |
 | `count` | 1 | exact |
 
-Loads are shared equally between the screws. No bolt pattern, prying or clamped-part stiffness is modelled. A printed part is taken at its across-layer strength unless its build direction is known to lie along the joint axis.
+Loads are shared equally between the screws. No bolt pattern, prying or clamped-part stiffness is modelled. A printed screw or nut is taken at its across-layer strength (`layer_ratio`) unless its build direction is known to lie along the joint axis. Without a `preload` the yield and strip checks take it as zero.
 
 ```
 At = π/4 (d - 0.938194 pitch)^2
@@ -371,13 +429,27 @@ Source for At: https://roymech.org/Useful_Tables/Screws/Thread_Calcs.html . The 
 
 ### Screw yields
 
-N is external tension per screw, V shear per screw, P preload. The reserve k solves
+N is external tension per screw, V shear per screw, P preload. Tightening leaves a torsion stress tau:
 
 ```
-(P + k N)^2 + 3 (k V)^2 = (Sy At)^2
+torque = P (0.16 pitch + 0.58 mu_t (d - 0.649519 pitch))
+tau    = 16 torque / (π (d - 0.938194 pitch)^3)
+tightening stress = sqrt( (P/At)^2 + 3 tau^2 )
 ```
 
-The preload is not multiplied. The screw takes the whole external load on top of the preload, and all the shear, with no help from clamping friction. Both err on the safe side. Torsion from tightening, bending and twisting moment are left out. Source not read, standard textbook form.
+If that reaches Sy, reserve = Sy / tightening stress. Otherwise half of the torsion is taken to remain in service, and the reserve k solves
+
+```
+(P + k N)^2 + 3 (k V)^2 + 3 (tau At / 2)^2 = (Sy At)^2
+```
+
+at the worst step of the cycle.
+
+| Assumed value | Default | Range |
+|---|---|---|
+| `thread_friction` mu_t (only with a preload) | 0.14 | 0.1 to 0.2 |
+
+The preload is not multiplied. The screw takes the whole external load on top of the preload, and all the shear, with no help from clamping friction. Both err on the safe side. Bending and twisting moment are left out. A larger metric size is suggested, and also less preload if tightening passes 75% of yield. Source: the torque and the half torsion follow VDI 2230, source not read. The default friction is judgement.
 
 ### Thread strips
 
@@ -393,23 +465,38 @@ Source: NASA RP-1228, https://ntrs.nasa.gov/citations/19900009424 . The 1/3 fact
 
 ### Screw fatigue
 
-Needs `preload`. N is taken per step; mean and amplitude come from its highest and lowest values.
+Needs `preload`. N is taken per step.
 
 ```
 alternating = Kf (N_max - N_min) / (2 At)
-mean        = P / At + (N_max + N_min) / (2 At)
-reserve = (1 - (P/At)/Su) / (alternating / allowed + external mean / Su)
+external    = (N_max + N_min) / (2 At)
+mean        = P / At + external
+reserve = (1 - (P/At)/Su) / (alternating / allowed + external / Su)
+reserve = Su At / P    if P / At >= Su
+life: the Basquin line with alternating and mean
 ```
+
+N is the number of wanted stress cycles. Stress cycles are counted on the tension history, so a reversing load with no `pull` given is counted twice. A screw with reserve below 1 is given at most 0.999 of the wanted life, and one with reserve 1 or more at least the wanted life.
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `thread_factor` Kf | 3.0 | 2.2 to 3.8 |
 
-If no `pull` is given and the axial load reverses, two stress cycles are counted per mechanism cycle. Alternating shear and bending are left out. Source not read, standard textbook form (Shigley, bolted joints).
+Alternating shear, bending and the tightening torsion are left out. Source not read, standard textbook form (Shigley, bolted joints).
+
+### Repeated sideways load
+
+Looked at when the sideways force in x or in y swings, in the nominal case, by more than 5% of the largest force on the joint. Without a `preload` it is not assessed. With one, the grip per screw is `mu_c * max(P - N, 0)`. If the shear passes the grip at some step in more than 5% of samples, the joint slips and the screws' fatigue under that load is reported as not assessed. Otherwise nothing is reported.
+
+| Assumed value | Default | Range |
+|---|---|---|
+| `clamp_friction` mu_c | 0.2 | 0.1 to 0.35 |
+
+The default is judgement.
 
 ### Loosening and bending
 
-These are reported as not assessed, never calculated. Loosening is reported when the shear on the joint reverses. Bending is reported when the tilting moment exceeds 0.05 × peak axial force × d.
+These are reported as not assessed, never calculated. Loosening is reported when the shear on the joint reverses in x or y in the nominal case. Bending is reported when the tilting moment exceeds 0.05 × peak axial force × d.
 
 ## Press fit (`type = "press_fit"`)
 
@@ -438,6 +525,8 @@ reserve = capacity / demand
 
 Radial and tilting loads are left out, though they can work a fit loose. Creep of a plastic shaft is not included. The default relaxation is an engineering guess with no source.
 
+With a plastic hub on a metal shaft, a note gives the share of the interference that 30 K of warming would take away: `(100e-6 - 12e-6) * d * 30 / δ`. These are typical handbook expansion values. The reserve does not include it.
+
 ### Hub splits
 
 ```
@@ -452,9 +541,9 @@ Uses the pressure as assembled, without relaxation. A printed hub is taken at it
 
 Spur gears, external or `internal = true`. Both gears, a and b, are checked. Sizes: teeth_a, teeth_b, module m, pressure_angle α, face_width b. Roles `a`, `b` are the materials.
 
-W is the normal tooth force from the solver, Wt = W cos α. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, there are under 17 teeth, or a gear has more than one mesh. Loadings from several meshes are not combined. In particular an idler's reversed bending is not treated.
+W is the normal tooth force from the solver, Wt = W cos α with α the pressure angle you give, which is the tangential force at the standard pitch circle. The radii, contact ratios and speeds in these checks are the standard ones, not those at the real centre distance. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, there are under 17 teeth, or a gear has more than one mesh. Loadings from several meshes are not combined. In particular an idler's reversed bending is not treated.
 
-Friction between the teeth is not in the load solver. It is added to the motor's load in the stall check. The bearings do not see it. The gear may be the part that turns on the joint or, as on a shaft, a part fixed to it; `part_a` and `part_b` name it when there is a choice. The teeth meet level with that part. Standard full-depth teeth with addendum m and no profile shift are assumed.
+Friction between the teeth is not in the load solver. It is added to the motor's load in the stall check, and it heats plastic teeth. The bearings do not see it. Gear friction and wear use the table values for dry running, unless you give `friction` or `wear_rate` on the mesh. The gear may be the part that turns on the joint or, as on a shaft, a part fixed to it; `part_a` and `part_b` name it when there is a choice. The teeth meet level with that part. Standard full-depth teeth with addendum m and no profile shift are assumed.
 
 ### Tooth bending (yield)
 
@@ -474,15 +563,21 @@ Source: Shigley ch. 14, https://highered.mheducation.com/sites/dl/free/981459528
 ### Tooth root fatigue
 
 ```
-stress cycles from 0 to Kf * sigma, Goodman rule
-engagements per cycle = turns of the gear per cycle, at least 1
+peak = Kf * sigma
+one  = largest Kv W on one flank over the cycle,  two = on the other
+back = peak * min(one, two) / max(one, two)            0 if the load never reverses
+stress swings from -back to peak, Goodman rule
+wanted stress cycles = wanted mechanism cycles * engagements per cycle
+life = 0 if peak >= Su
 ```
+
+Engagements are counted from the gear's angle history. 72 positions round the gear are followed, each pass of a position through the mesh is counted, and the busiest position is used, with at least 1. A rocking gear so counts both the way out and the way back.
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `fillet_factor` Kf | 1.45 | 1.3 to 1.6 |
 
-The layer factor scales Su and Sf too. No surface, size or temperature factors. A gear that does not turn on its joint while its mate does is not assessed.
+The layer factor scales Su and Sf too. No surface, size or temperature factors. A gear that does not turn on its joint while its mate does is not assessed. An idler's two meshes are still taken one at a time.
 
 Source for Kf 1.4 to 1.5: https://mechanics.ju.se/MachineElements/gear-strength.html .
 
@@ -490,7 +585,7 @@ Source for Kf 1.4 to 1.5: https://mechanics.ju.se/MachineElements/gear-strength.
 
 ```
 r1 = z_a m sin α / 2,  r2 = z_b m sin α / 2      (r2 negative for a ring gear)
-pmax from Hertz line contact with force Kv W over width b
+pmax from Hertz line contact with the largest Kv W over width b
 reserve = (0.5 Sy / (0.30 pmax))^2
 ```
 
@@ -513,7 +608,7 @@ depth per engagement = k F Hv pb / (b l)
 cycles = wear_limit / (depth * engagements per cycle)
 ```
 
-F is the tooth force averaged over the gear's travel. rho is the flank radius of curvature at the ends of the path of contact.
+F is the tooth force on one flank, averaged over the gear's travel, for whichever flank gives more. A note appears if the peak force is over 1.2 times the mean. rho is the flank radius of curvature at the ends of the path of contact.
 
 | Assumed value | Default | Range |
 |---|---|---|
@@ -522,6 +617,23 @@ F is the tooth force averaged over the gear's travel. rho is the flank radius of
 This is the mean depth. Wear is larger near root and tip and near zero at the pitch point. All wear of the pair is counted on each gear in turn. Table rates are for dry running. Teeth that always meet the peak load wear faster.
 
 Source: the same form as the VDI 2736 wear equation quoted in https://www.ebi.ac.uk/europepmc/webservices/rest/PMC11510993/fullTextXML . The expression for Hv is source not read, standard textbook form (Niemann). VDI 2736 itself was not read.
+
+### Tooth overheating (plastic gears)
+
+```
+power = mean over the cycle of mu * Hv * |W| cos α * pitch line speed
+area  = π d^2 / 2 + π d b               two faces and the rim, d = pitch diameter
+final rise = 0.5 power / (h area)
+allowed    = max_temp - ambient
+```
+
+The reserve and time follow from Heat over time. mu is `friction` on the mesh, otherwise the dry table value for the pair. Without one it is not assessed.
+
+| Assumed value | Default | Range |
+|---|---|---|
+| `h` | 25 W/m2/K | 10 to 50 |
+
+Each gear is given half the loss, even beside a metal one. This is the average temperature of the gear. The tooth flanks run hotter. A wider face is suggested, or, if it would pass 16 modules, grease or a metal gear (give `friction` to try grease). The method and `h` are judgement. It is not the VDI 2736 calculation.
 
 ## Cam contacts (`[contact.<name>]`)
 
@@ -562,11 +674,11 @@ Always reported as not assessed: no surface fatigue data is built in.
 
 | Assumed value | Default | Range |
 |---|---|---|
-| `cycles_per_turn` (used only to state the number of contacts) | 1 | exact |
+| `cycles_per_turn`, contacts per cycle of the mechanism (used only to state the number of contacts) | 1 | exact |
 
 ## Links (`[part.<name>]`, `type = "link"`)
 
-A link is a straight prismatic bar from joint `from` to joint `to`. Section: `width` and `thickness` (thickness along the joint axis at `from`), or `d` for round. Loads are those of all joints on the part, external loads, weight and inertia, and gear tooth forces. A part with no mass has no weight or inertia. With no centre of mass it is taken at the part's origin; with no moment of inertia the effort of turning it faster or slower is left out. Internal forces and moments are found either side of every load point. A note appears if the loads do not balance to within 1%, or if the part is shorter than 5 times its size.
+A link is a straight prismatic bar from joint `from` to joint `to`. Section: `width` and `thickness` (thickness along the joint axis at `from`), or `d` for round. Loads are those of all joints on the part, external loads, weight and inertia, and gear tooth forces. Parts fixed to it pass their loads on where they are joined. A part with no mass has no weight or inertia. With no centre of mass it is taken at the part's origin; with no moment of inertia the effort of turning it faster or slower is left out. Internal forces and moments are found either side of every load point. A note appears if the loads do not balance to within 1%, or if the part is shorter than 5 times its size.
 
 **No stress concentration is applied anywhere**, including at pin holes. Holes, notches, corners and printing defects are ignored. Deflection is not checked.
 
@@ -599,9 +711,13 @@ The peak shear is added at the outer points, which is cautious. Source: beam the
 
 ### Link fatigue
 
-Goodman rule on the normal stress at each outer point (4 corners, or 36 points round). Points that see tension have Sf and Su multiplied by the layer factor. One stress cycle per mechanism cycle is counted.
+Goodman rule on the normal stress at each outer point (4 corners, or 36 points round). Sf of a metal link is multiplied by the surface factor ka, as for shafts. Points that see tension also have Sf and Su multiplied by the layer factor. Stress cycles are counted at each point.
 
-Shear and torsion are left out; a note appears if they are not small. No surface, size or notch factors. Source not read, standard textbook form.
+| Assumed value | Default | Range |
+|---|---|---|
+| `surface_factor` (metals, no `finish` given) | machined value of ka | exact |
+
+Shear and torsion are left out; a note appears if they are not small. No size or notch factors. Source not read, standard textbook form.
 
 ### Link buckling
 
@@ -625,7 +741,7 @@ Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://me
 
 ### Eye tears
 
-Needs `eye_width` w, `edge` e, `thickness` t and the pin size d at each end joint that is not fixed. Each end is checked.
+Needs `eye_width` w, `edge` e, `thickness` t and the pin size d at each end joint that is not fixed. Each end is checked. Without `eye_width` and `edge` the eyes are reported as not assessed.
 
 ```
 F = sqrt( max(pull outwards, 0)^2 + sideways^2 )     largest over the cycle
@@ -639,6 +755,20 @@ reserve = factor * Sy / max(net, sqrt(3) * tear)
 No stress concentration, hoop bending or bearing pressure in the eye. A push into the link is taken not to load the eye. d is the pin diameter or bearing bore of the joint. For a bearing pressed into the eye, the real hole is the outer diameter, so this check is optimistic there.
 
 Source: https://mechanicalc.com/theory/lug-analysis (it uses hole edge to end, and ultimate strengths).
+
+### Eye cracks
+
+```
+F(t)  = the force on the eye at each step, as above
+sigma = kt F(t) / ((w - d) t)
+Goodman rule from the lowest to the highest sigma, Sf and Su times the layer factor
+```
+
+| Assumed value | Default | Range |
+|---|---|---|
+| `eye_stress_factor` kt | 3.5 | 2.5 to 5.0 |
+
+kt is judgement. Stress cycles are counted on the size of the force. So a sideways load that reverses is not seen as a swing; a note appears when the sideways part is over 0.3 of the force. There is no surface or size factor. A wider eye is suggested.
 
 ## Shafts (`[part.<name>]`, `type = "shaft"`)
 
@@ -654,9 +784,12 @@ A straight round bar of diameter d between `from` and `to`, loaded as for a link
 
 ```
 sigma = 4 |N| / (π d^2) + 32 sqrt(M2^2 + M3^2) / (π d^3)
-tau = 16 |T| / (π d^3)
+tau = 16 |T| / (π d^3) * s
+s = max(factor / min(layer_ratio, 1), 1)        printed shafts, otherwise 1
 reserve = factor * Sy / (Kf * sqrt(sigma^2 + 3 tau^2))
 ```
+
+Torsion shears planes along and across the axis alike, so a printed shaft has its layers in shear however it was printed. s makes the torsion strength layer_ratio x Sy. It is used in fatigue too.
 
 ### Shaft fatigue
 
@@ -670,7 +803,7 @@ ka = min(a * Su[MPa]^b, 1)       metals only
 ground a=1.58 b=-0.085;  machined a=4.51 b=-0.265;  hot rolled a=57.7 b=-0.718
 ```
 
-- One stress cycle is counted for each turn of the shaft, or for each cycle of the mechanism if that is more.
+- Stress cycles at each point are the largest of: the turns of the shaft per cycle (from the joints `from` and `to`), the swings of the bending and axial stress, and the swings of the torsion stress. A swing whose range is under half that of the other (torsion taken times √3) is not counted. There is at least 1.
 - A `surface_factor` you give wins over `finish`.
 - ka is fitted to steels. A note is added for metals with E below 150 GPa.
 - No size, reliability or temperature factor. There is no surface factor for plastics.
@@ -688,7 +821,7 @@ reserve = motor effort / largest |effort| over one cycle
 Effort is torque for a turning drive, force for a sliding one. It comes from the solver and includes weight, inertia, loads and joint friction. Friction between gear teeth is added as a share of the power passed on:
 
 ```
-extra effort = mu * Hv * tooth power / drive speed      Hv as for tooth wear, mu for dry teeth
+extra effort = mu * Hv * tooth power / drive speed      Hv as for tooth wear, mu for dry teeth or `friction` on the mesh
 ```
 
 Steps where the mechanism jams are left to the jam check. A motor's speed-torque curve and heating are not modelled.
@@ -699,7 +832,7 @@ Steps where the mechanism jams are left to the jam check. A motor's speed-torque
 
 ### Friction locks the mechanism
 
-The solver finds the friction forces by iteration. The mechanism is jammed at a step if the friction grows past 10^4 times the loads without settling, or does not settle. Reserve is 0 if it jams anywhere in the cycle. No stick-slip, impact or elastic give is modelled, so a mechanism near the locking angle deserves a physical test.
+The solver finds the friction forces by iteration (see The loads behind the checks). A step is jammed if the friction reached by raising it from zero runs away before it is full, or if a joint load passes 10^4 times the largest load without friction. Reserve is 0 if it jams anywhere in the cycle. No stick-slip, impact or elastic give is modelled, so a mechanism near the locking angle deserves a physical test.
 
 ## Other assumed values that affect every check
 
@@ -714,12 +847,71 @@ The solver finds the friction forces by iteration. The mechanism is jammed at a 
 
 Where a joint load depends on stiffness, the result carries a note saying so.
 
+## The loads behind the checks
+
+The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle and finds the load at every joint and the effort at the drive, for every sample. Parts are rigid. It uses 72 steps a cycle by default, more for fast shafts, up to four times as many. A note says when a shaft turns too often for every turn to be followed.
+
+**Cycle length.** A sweep is one cycle. A continuous drive with gears runs for the turns that bring every shaft back. If that is more than 12, and more than the slowest shaft needs for one turn, only that one turn of the slowest shaft is taken. The limit is 200 turns of the drive.
+
+**Gears.** The ratio comes from the teeth. The pitch circles share the real distance between the shafts, and the tooth force acts at the operating pressure angle α_op:
+
+```
+cos α_op = cos α * made_for / apart          α_op = 0 if that is 1 or more
+made_for = m (z_a + z_b) / 2,  or m |z_b - z_a| / 2 for a ring gear
+```
+
+A note appears if the distance is off by more than 0.05 m (m the module). Shafts that are more than about 1 degree from parallel are an error: only spur gears can be solved. Parts whose design has gear teeth but that no `[gear.NAME]` uses are listed as not assessed.
+
+**Friction.** It acts at joints with an interface, a friction value and the sizes needed. A note names the joints left without.
+
+| Joint | Friction torque or force |
+|---|---|
+| plain pin | d/2 * ( mu / sqrt(1 + mu^2) * (\|F_end1\| + \|F_end2\|) + mu \|Fz\| ) |
+| slider | mu (\|F_end1\| + \|F_end2\|) |
+| rolling bearing | mu Fr d/2 |
+| power screw | \|Fz\| dm/2 * (tan(phi + λ) - tan λ) raising, (tan(phi - λ) + tan λ) lowering |
+
+Here λ = atan(lead / (π dm)), phi = atan(mu / cos 15°) and dm = d - pitch/2, the pitch diameter. Without `length`, the radial force replaces the two end forces. Friction adds to the loads that cause it, so there can be more than one balance. The one taken is the one reached as friction grows from zero. If that path runs away first, the step is jammed. Near a reversal the friction is eased to zero.
+
+**Loads that equilibrium does not fix.** Where the split between joints depends on stiffness, each joint's stiffness is varied from 1/3 to 3 times in 16 draws, besides the nominal draw with all alike. The solver reports for each joint the largest change as a share of the joint's peak load, capped at 100%. Above 2% the result carries a note.
+
+## Ranking
+
+A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.
+
+**Lead share** is judged only among the samples on the likelier side. If something fails in at least half of them, those are the samples where something fails. Otherwise they are the samples where nothing does. Failures are ordered by lead share, then by the share of all samples in which they fail, then by median reserve. Ranges are the 5th, 50th and 95th percentiles.
+
+**Confidence.** Let "sure" be the larger of the share that survives and the share in which something fails.
+
+| Level | Sure | And, if something fails in at least half |
+|---|---|---|
+| clear | at least 0.9 | lead share at least 0.7 |
+| leaning | at least 0.65 | lead share at least 0.45 |
+| too close to call | below 0.65 | lead share below 0.45 |
+
+The lower of the two levels applies. With no samples it says "nominal values only". When sure is below 0.65 the verdict says it could go either way. When the lead share is below 0.45 it names the second failure too. These levels are judgement.
+
+**Influences.** For each input, the outcomes (which failure leads, and whether any fails) of the third of samples with the lowest values are compared with the third with the highest. A difference counts only if it is larger than in 200 random shuffles.
+
+## Trial of suggested changes
+
+`trial.py` puts each suggested size into the mechanism, solves the loads again and runs every check again, all at nominal values.
+
+- A screw diameter is tried at up to three standard sizes from the suggested one upward. Other sizes are tried as suggested, then further the same way, until the reserve reaches 97% of 1.5.
+- If that overshoots 1.8, a size nearer the present one is looked for (not for screws).
+- A suggestion is dropped if it does not raise that failure's reserve by a tenth, if it lowers the weakest reserve of all failures by more than 1%, or if it cannot be solved.
+- The result says how far the reserve rose, whether that is enough on its own, and names another failure the change brings below 1.5 (and at least a tenth down).
+- Suggestions are given for the first three failures in the ranking that have one that works, looking no further than the first eight.
+- Advice without a size, such as grease, is not tried.
+
+A new size does not change a part's mass or inertia.
+
 ## What is not checked at all
 
 Nothing below appears as a failure. Most of it is not listed as "not assessed" either.
 
 **Heat and time**
-- Tooth temperature of gears, plastic ones included (VDI 2736 root and flank temperature).
+- Tooth root and flank temperature of gears by VDI 2736. Only the mean rise of a plastic gear is found.
 - Heating of rolling bearings, screws, press fits and cam contacts.
 - Loss of strength or stiffness with temperature.
 - Creep, except the single relaxation factor of a press fit in a plastic hub.
@@ -731,15 +923,16 @@ Nothing below appears as a failure. Most of it is not listed as "not assessed" e
 
 **Pins and sliders**
 - Stress concentrations on pins.
-- Wear of the pin and of the slider rail.
-- The hole or wall that holds the pin, other than by a link eye check.
-- Speed limits of bearing materials.
+- Wear and crushing of the slider rail.
+- Pressure, wear and heat on the thrust faces of a pin.
+- The hole or wall that holds the pin, other than by the link eye checks.
+- Speed limits of bearing materials, beyond the note with the PV check.
 - Layer strength of a printed pin, bush or slider.
 
 **Screws and fits**
 - Crushing under the head, head pull-through, joint separation and slip of clamped parts.
 - The screw's own thread stripping.
-- Stress in a power screw from axial load and torque, and its thread strength.
+- A power screw's thread strength, and fatigue of its core.
 - Stress in a press-fit shaft; fretting of a press fit.
 - Glue, welds, snap fits, keys and splines.
 
@@ -753,4 +946,13 @@ Nothing below appears as a failure. Most of it is not listed as "not assessed" e
 - Deflection and stiffness.
 - Any part not given as a `link` or `shaft`. Plates, brackets and frames can only be approximated as bars.
 
-These are listed in the results as not assessed: moving joints with no interface, cam joints, fixed joints with no screw or press fit, fits with no sizes, parts not checked for strength, and features of the design that could not be used.
+**Limits of the load case and the loads**
+- A load acts at a point that moves with its part. A force at a point fixed in the world, such as a cord over a pulley, has to be given as a force plus a moment.
+- The motor's own bearings cannot be described.
+- Two coaxial bearings share a little of a tilting moment, which the bearing checks then leave out.
+- There is no lubrication option for gears.
+- The eye fatigue check has no surface factor and misses a sideways load that reverses.
+- The thrust faces of pins are not assessed.
+- Many table values are judgement. They are tagged so in `materials.toml`.
+
+These are listed in the results as not assessed: moving joints with no interface, cam joints, fixed joints with no screw or press fit, fits with no sizes, parts not checked for strength, toothed parts that no gear mesh uses, and features of the design that could not be used.
