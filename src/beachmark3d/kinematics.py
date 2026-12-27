@@ -727,14 +727,15 @@ class Linkage:
                 r[k] = off if self.linear(i) else _wrap(off)
         return r, jac[:, : 6 * self.n]
 
-    def newton(self, x, target):
+    def newton(self, x, target, weight=1.0):
         """The configuration with the drive at `target`, and its residual."""
         self.target = target
         for _ in range(40):
             r, jac = self.evaluate(x)
             if np.abs(r).max(initial=0) < 1e-12:
                 break
-            dx = np.linalg.lstsq(jac, -r, rcond=1e-10)[0]
+            scale = np.broadcast_to(weight, r.shape)
+            dx = np.linalg.lstsq(jac * scale[:, None], -r * scale, rcond=1e-10)[0]
             size = np.abs(dx).max(initial=0)
             if size < 1e-13:
                 break
@@ -750,20 +751,47 @@ class Linkage:
     def assemble(self):
         x, r = self.newton(self.start, self.ref[self.driven])
         if np.abs(r).max(initial=0) > TOLERANCE:
-            size: dict[str, float] = {}
-            for k, row in enumerate(self.rows):
-                if row[0] != "gear" and self.joints[row[1]].closure:
-                    name = self.joints[row[1]].name
-                    size[name] = max(size.get(name, 0.0), abs(r[k]))
-            if not size:
-                k = int(np.argmax(np.abs(r)))
-                row = self.rows[k]
-                name = self.gears[row[1]]["name"] if row[0] == "gear" else self.joints[row[1]].name
-                size[name] = abs(r[k])
-            worst = max(size, key=size.get)
-            raise SolveError(f"the mechanism does not close: {worst} is off by {size[worst]:.3g}")
+            raise SolveError(f"the mechanism does not close: {self._unclosed(x)}")
         self.accept(x)
         return x
+
+    def _unclosed(self, x):
+        """Which joint is left apart, and by how much, with all the error put on the closures."""
+        held = [1.0 if r[0] == "gear" or self.joints[r[1]].closure else 1e3 for r in self.rows]
+        x, r = self.newton(x, self.ref[self.driven], np.array(held))
+        apart, turned = {}, {}  # closing joint -> vector in the world
+        for k, row in enumerate(self.rows):
+            if row[0] in ("T", "R") and self.joints[row[1]].closure:
+                found = apart if row[0] == "T" else turned
+                axis = self._frames(x, row[1])[0][:, row[2]]
+                found[row[1]] = found.get(row[1], 0) + r[k] * axis
+        for found, said in (
+            (apart, "two ends stay {} apart"),
+            (turned, "axes stay {} out of line"),
+        ):
+            size = {i: np.linalg.norm(v) for i, v in found.items()}
+            i = max(size, key=size.get, default=None)
+            if i is None or size[i] <= TOLERANCE:
+                continue
+            if found is turned:
+                gap = f"{math.degrees(size[i]):.3g} deg"
+            else:
+                gap = f"{size[i] * 1000:.3g} mm"
+            along = int(np.argmax(np.abs(found[i])))
+            where = f" along {'xyz'[along]}" if abs(found[i][along]) > 0.99 * size[i] else ""
+            if found is turned:
+                where = ""
+            return (
+                f"{self.joints[i].name}'s {said.format(gap)}{where}. Check the sizes and joint "
+                "frames of the loop"
+            )
+        k = int(np.argmax(np.abs(r)))
+        row = self.rows[k]
+        if row[0] == "gear":
+            return f"the teeth of {self.gears[row[1]]['name']} are out by {abs(r[k]) * 1000:.3g} mm"
+        turning = row[0] == "R" or (row[0] in ("follows", "drive") and not self.linear(row[1]))
+        gap = f"{math.degrees(abs(r[k])):.3g} deg" if turning else f"{abs(r[k]) * 1000:.3g} mm"
+        return f"{self.joints[row[1]].name} is off by {gap}"
 
     def open_loops(self) -> list[str]:
         """The closing joints that the design draws apart, and what closing them moved."""

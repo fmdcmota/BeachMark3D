@@ -919,3 +919,23 @@ def test_a_sweep_that_ends_on_a_dead_point_is_named_as_one(steps):
     title, reason = motion.unsure["drive"]
     assert title == "the load at a dead point" and "guide = 120 mm" in reason
     assert not any("number of steps" in note for note in motion.notes)
+
+
+def test_a_limit_passed_only_at_the_end_of_a_sweep_is_said():
+    # The guide is 75 mm out at the start. The first of 8 steps is already 0.04 mm in.
+    mech = slider_crank()
+    mech.drive = Drive(mech.drive.joint, "sweep", start=0.0, stop=1.5, stroke_time=1.0)
+    mech.joints["guide"].limit = (0.0, 0.07498)
+    beyond = solve(mech, Sampler(0), Library(), steps=8).beyond
+    assert "goes to 75 mm, 0% into the cycle" in beyond["guide"]
+
+
+@pytest.mark.parametrize(
+    "out, said",
+    [(0.002, "C's two ends stay 2 mm apart along z"), (-0.0005, "stay 0.5 mm apart along z")],
+)
+def test_a_loop_that_cannot_close_says_how_far_apart(out, said):
+    mech = four_bar()
+    mech.joints["C"].frame_parent = at(COUPLER, 0.0, out)
+    with pytest.raises(SolveError, match=said):
+        solve(mech, Sampler(0), Library())

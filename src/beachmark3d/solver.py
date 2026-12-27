@@ -205,21 +205,26 @@ def _check_drive_limit(mech: Mechanism) -> None:
 
 def _past_limits(motion: Motion, path: Path, mech: Mechanism) -> None:
     """Say which of the other joints the motion takes past their limits, and where."""
-    cycle, driven = path.cycle, mech.joints[mech.drive.joint]
+    driven = mech.joints[mech.drive.joint]
+    # A sweep goes furthest at its ends, which no step falls on.
+    states = [path.cycle] + ([path.ends.cycle] if path.ends else [])
+    coordinates, time, drive = (
+        np.concatenate([s[k] for s in states]) for k in ("coordinate", "time", "q")
+    )
     for i, moved in enumerate(path.link.joints):
         joint = mech.joints[moved.name]
         if joint is driven or joint.limit is None or joint.kind == "fixed":
             continue
         low, high = sorted(joint.limit)
-        coordinate = cycle["coordinate"][:, i]
+        coordinate = coordinates[:, i]
         over = np.maximum(coordinate - high, low - coordinate)
         t = int(np.argmax(over))
         if over[t] <= _slack(joint):
             continue
         motion.beyond[joint.name] = (
             f"{joint.name} goes to {_at_position(joint, coordinate[t])}, "
-            f"{motion.time[t] / motion.period:.0%} into the cycle ({driven.name} at "
-            f"{_at_position(driven, cycle['q'][t])}), but the design allows {_allowed(joint)}. "
+            f"{time[t] / motion.period:.0%} into the cycle ({driven.name} at "
+            f"{_at_position(driven, drive[t])}), but the design allows {_allowed(joint)}. "
             "The stop is not in the loads: change the drive, the linkage or the limit"
         )
 
