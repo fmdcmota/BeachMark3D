@@ -703,6 +703,7 @@ export function createApp() {
     try {
       const { motion } = await call("move", { ...design(), loadcase: app.state.loadcase, drive: asked });
       if (turn !== opened || newest !== previewed) return;
+      if (app.state.result && !app.state.stale) return; // an undo has put the tested motion back
       const first = !app.state.design.motion;
       app.state.design.motion = motion;
       app.state.standIn = !known;

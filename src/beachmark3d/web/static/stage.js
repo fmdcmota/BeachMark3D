@@ -97,12 +97,8 @@ export function mountStage({ strip, view: root, status }, app, start) {
     messages.middle(null);
     tools.wait(false);
     viewer.setDesign(design, app.solids, { keepView: changed });
-    if (result && changed && !app.state.stale) {
-      viewer.setMotion(result.motion);
-      viewer.setLoads(result.loads);
-    } else {
-      plan();
-    }
+    if (result && changed && !app.state.stale) showResult();
+    else plan();
     paint();
     outline();
   });
@@ -120,21 +116,33 @@ export function mountStage({ strip, view: root, status }, app, start) {
     plan();
     bar.update();
   });
+  /** The motion, loads and labels of the result. */
+  const showResult = () => {
+    viewer.setMotion(app.state.result.motion);
+    viewer.setLoads(app.state.result.loads);
+    viewer.setTags(tags(app));
+    markTags(root, viewer, app.state.selected, "selected");
+  };
+  let faded = false; // the colours went with the result, and come back with it
   app.on("result", (what) => {
     const { result, stale } = app.state;
-    if (what?.ran) {
-      viewer.setMotion(result.motion);
-      viewer.setLoads(result.loads);
-      viewer.setOptions({ mode: "risk", joints: false });
-      viewer.fit();
-    } else if (!result || stale) {
+    if (result && !stale) {
+      showResult();
+      if (what?.ran || (faded && viewer.options.mode === "solid")) {
+        viewer.setOptions({ mode: "risk", joints: false });
+      }
+      if (what?.ran) viewer.fit();
+      faded = false;
+    } else {
       // The parts may have been read again since the test, so they move as they are now.
       if (stale && app.state.design?.motion) viewer.setMotion(app.state.design.motion);
       plan();
+      if (viewer.options.mode === "risk") {
+        viewer.setOptions({ mode: "solid", joints: true });
+        faded = true;
+      }
+      viewer.setTags([]);
     }
-    if ((!result || stale) && viewer.options.mode === "risk") viewer.setOptions({ mode: "solid", joints: true });
-    viewer.setTags(result && !stale ? tags(app) : []);
-    markTags(root, viewer, app.state.selected, "selected");
     life.reset();
     tools.update();
     paint();
