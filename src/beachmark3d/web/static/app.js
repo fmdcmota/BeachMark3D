@@ -23,7 +23,7 @@ function header() {
   head.innerHTML = `
     <span class="mark">${MARK}</span>
     <span class="name clip"><strong class="clip"></strong><span class="quiet tiny clip"></span></span>
-    <button class="btn plain" data-do="open">${icon("open")}Open</button>
+    <button class="btn plain" data-do="open" data-tip="Open files" data-keys="Ctrl+O">${icon("open")}Open</button>
     <button class="btn plain with-design" data-menu="save" aria-haspopup="menu">${icon("save")}Save${CARET}</button>
     <span class="grow"></span>
     <button class="btn square" data-menu="view" aria-haspopup="menu" aria-label="View and theme" data-tip="View and theme">${icon("settings")}</button>
