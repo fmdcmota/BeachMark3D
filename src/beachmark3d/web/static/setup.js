@@ -23,7 +23,8 @@ export function quotePath(path) {
 }
 
 export function getPath(object, path) {
-  return splitPath(path).reduce((at, key) => (at == null ? undefined : at[key]), object);
+  // Only what an object itself holds: a part or a joint may be called "constructor".
+  return splitPath(path).reduce((at, key) => (at != null && Object.hasOwn(at, key) ? at[key] : undefined), object);
 }
 
 /** A copy of `object` with `value` at `path`; undefined removes the key. */
@@ -31,7 +32,7 @@ export function setPath(object, path, value) {
   const [key, ...rest] = splitPath(path);
   const copy = Array.isArray(object) ? [...object] : { ...object };
   if (rest.length) {
-    const child = copy[key] ?? (/^\d+$/.test(rest[0]) ? [] : {});
+    const child = Object.hasOwn(copy, key) ? copy[key] : /^\d+$/.test(rest[0]) ? [] : {};
     copy[key] = setPath(child, joinPath(rest), value);
   } else if (value === undefined) delete copy[key];
   else copy[key] = value;

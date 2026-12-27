@@ -95,7 +95,9 @@ export function mount(root, app) {
   root.classList.add("tree");
 
   const design = () => app.state.design;
-  const changes = (body) => app.state.params?.[body] ?? {};
+  // Looked up as a Map, because a part or a size may be called "constructor".
+  const held = (object, key) => (Object.hasOwn(object ?? {}, key) ? object[key] : undefined);
+  const changes = (body) => new Map(Object.entries(held(app.state.params, body) ?? {}));
   const current = (kind, name) =>
     app.state.selected?.kind === kind && app.state.selected.name === name;
 
@@ -103,13 +105,13 @@ export function mount(root, app) {
     for (const body of design()?.bodies ?? []) {
       for (const p of body.params ?? []) {
         const key = `${body.name} ${p.name}`;
-        if (!designed.has(key) && changes(body.name)[p.name] === undefined) designed.set(key, p.value);
+        if (!designed.has(key) && !changes(body.name).has(p.name)) designed.set(key, p.value);
       }
     }
   }
 
   function size(body, p) {
-    const typed = changes(body.name)[p.name];
+    const typed = changes(body.name).get(p.name);
     const before = designed.get(`${body.name} ${p.name}`) ?? p.value;
     const value = typed === undefined ? before : parseFloat(typed);
     const ranged = p.low != null && p.high != null;

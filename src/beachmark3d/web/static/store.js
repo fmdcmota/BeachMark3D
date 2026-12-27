@@ -174,11 +174,7 @@ export function createApp() {
     },
 
     setParam(body, name, text) {
-      const { params } = app.state;
-      params[body] ??= {};
-      if (text === undefined) delete params[body][name];
-      else params[body][name] = text;
-      if (!Object.keys(params[body]).length) delete params[body];
+      setSize(body, name, text);
       stale();
       changed = true;
       reopen();
@@ -239,7 +235,7 @@ export function createApp() {
       const next = structuredClone(app.state.loadcase);
       for (const { path, part, param, value } of places) {
         if (path) put(next, path, value);
-        else app.state.params[part] = { ...app.state.params[part], [param]: value };
+        else setSize(part, param, value);
       }
       app.state.loadcase = next;
       stale();
@@ -306,6 +302,15 @@ export function createApp() {
     app.emit("result", { stale: true });
   }
 
+  function setSize(body, name, text) {
+    const params = { ...app.state.params };
+    const sizes = { ...own(params, body) };
+    if (text === undefined) delete sizes[name];
+    else sizes[name] = text;
+    delete params[body];
+    app.state.params = Object.keys(sizes).length ? { ...params, [body]: sizes } : params;
+  }
+
   function design() {
     const { files, main, params } = app.state;
     return { files, main, params };
@@ -344,7 +349,7 @@ export function createApp() {
   const reopen = later(() => changed && open(), 90);
 
   const meshOf = (body, meshes = app.state.meshes) =>
-    meshes[stem(body.part ?? "")] ?? meshes[body.name.toLowerCase()];
+    own(meshes, stem(body.part ?? "")) ?? own(meshes, body.name.toLowerCase());
 
   /** Names of STL files that show no part of this design. */
   function strangers(meshes) {
@@ -443,15 +448,20 @@ export function createApp() {
   return app;
 }
 
+/** What `object` itself holds under `key`: a part may be called "constructor". */
+const own = (object, key) => (object != null && Object.hasOwn(object, key) ? object[key] : undefined);
+const give = (object, key, value) =>
+  Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
+
 function put(object, path, value) {
   const [key, ...rest] = path;
   if (!rest.length) {
-    if (value !== undefined) object[key] = value;
+    if (value !== undefined) give(object, key, value);
     else if (Array.isArray(object)) object.splice(Number(key), 1);
     else delete object[key];
     return;
   }
-  object[key] ??= /^\d+$/.test(rest[0]) ? [] : {};
+  if (own(object, key) === undefined) give(object, key, /^\d+$/.test(rest[0]) ? [] : {});
   put(object[key], rest, value);
   if (value === undefined && !Array.isArray(object) && isEmpty(object[key])) delete object[key];
 }
