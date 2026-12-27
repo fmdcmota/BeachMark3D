@@ -227,6 +227,9 @@ CONTACT_SIZES = {
 }
 
 
+MOST_FORCE = 1e9  # N, or N m for a moment; far past any machine, and the sums overflow later
+
+
 def _key(name: str) -> str:
     return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else f'"{name}"'
 
@@ -362,6 +365,12 @@ class _Reader:
                 if read is None:
                     return None
                 out = replace(out, **{side: read[0]})
+        largest = max(abs(out.nominal), abs(out.high or 0.0))
+        if dims in (units.FORCE, units.TORQUE) and largest > MOST_FORCE:
+            unit = "N" if dims == units.FORCE else "N*m"
+            why = f"is too large: the largest that can be used is {MOST_FORCE:g} {unit}"
+            self.error(where, why)
+            return None
         return self._checked(out, where, sign)
 
     def _checked(self, v: Value, where: str, sign: str) -> Value | None:

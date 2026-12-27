@@ -428,3 +428,9 @@ def test_a_spread_on_the_stroke_time_is_not_dropped(tmp_path):
     sweep = 'sweep = ["0 deg", "90 deg"]\nstroke_time = "1 s +/- 10%"'
     said = refused(tmp_path, edited('speed = "60 rpm"', sweep))
     assert "[drive].stroke_time: the motion is worked out once" in said
+
+
+@pytest.mark.parametrize("force", ['"1e300 N"', '"2e9 N"', '"30 N +/- 1e300 N"'])
+def test_a_force_past_the_largest_is_refused(tmp_path, force):
+    said = refused(tmp_path, edited('"30 N"', force))
+    assert "the largest that can be used is 1e+09 N" in said
