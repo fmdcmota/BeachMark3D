@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..kinematics import nut_lead, screw_nuts, thread_problem
 from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from ..units import parse_unit
@@ -119,6 +120,21 @@ def _tooth_friction(ctx: Context, linear: bool):
     return extra, limits, keys
 
 
+def _threads_left_out(ctx: Context) -> list[str]:
+    """Screws whose thread friction the solver could not work out, for want of their pitch."""
+    out = []
+    for name, item in ctx.mech.interfaces.items():
+        if item.kind != "power_screw" or "d" not in item.dims:
+            continue
+        given = item.dims.get("pitch")
+        for nut in screw_nuts(ctx.mech, name) or [name]:
+            _, lead = nut_lead(ctx.mech, name, item, nut)
+            sizes = (np.array([v.nominal]) if v else None for v in (item.dims["d"], lead, given))
+            if lead and thread_problem(*sizes) and name not in out:
+                out.append(name)
+    return out
+
+
 def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     mech, motion, drive = ctx.mech, ctx.motion, ctx.mech.drive
     joint = mech.joints.get(drive.joint) if drive else None
@@ -127,7 +143,18 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     limit_name = "drive.motor_force" if linear else "drive.motor_torque"
     frictions = [k for k in ctx.sampler.records if k.endswith(".friction")]
 
-    if drive is None or drive.effort is None:
+    loose = _threads_left_out(ctx)
+    if loose and drive and drive.effort:
+        missed.append(
+            NotAssessed(
+                "drive",
+                "motor stalls",
+                f"the friction in the thread of {_names(loose)} is not known without the pitch, "
+                "so the motor needs more than was found",
+                tuple(f"{name}.pitch" for name in loose),
+            )
+        )
+    elif drive is None or drive.effort is None:
         missed.append(
             NotAssessed(
                 "drive",

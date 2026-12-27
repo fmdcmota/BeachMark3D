@@ -51,7 +51,7 @@ def _case(first_after=None):
     ctx.mech.duty.ambient = ambient
     ctx.sampler.draw("elbow.wear_rate", wear)
     ctx.sampler.draw("elbow.friction", spread(0.3, 0.2, 0.5))
-    did = "Tried: the reserve goes from 0.7 to 1.4."
+    did = "With typical values the reserve goes from 0.7 to 1.4."
     fix = Suggestion("elbow.length", "increase", 6.0, 12.0, "mm", "halves the pressure", did)
     standings = [
         _standing(

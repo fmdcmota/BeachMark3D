@@ -319,7 +319,7 @@ It fails if the wear is more than 0.72 times the nominal:   ln 0.72 = -0.33
 z = -0.33 / 1.21 = -0.27          chance = 1 - Φ(-0.27) = 0.61
 ```
 
-The program, which also varies the load, friction and sizes, says 58% for wear, and 58% for overheating too. Something fails in 82% of its samples. In those, overheating at the crank pin comes first in 62% and wear at the crank pin in 27%. If the friction or the heat is lower than taken here, wear is what is left. So the answer is "most likely the crank pin, by heat", and not "certainly".
+The program, which also varies the load, friction and sizes, says 58% for wear, and 58% for overheating too. Something fails in 82% of its samples. Overheating at the crank pin comes first in 51% of all samples, and wear at the crank pin in 22%. If the friction or the heat is lower than taken here, wear is what is left. So the answer is "most likely the crank pin, by heat", and not "certainly".
 
 Two cheap measurements would settle more than any better stress calculation: the friction of this pin in this bush, and its temperature after ten minutes of running.
 

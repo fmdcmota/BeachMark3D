@@ -145,7 +145,7 @@ def test_a_long_lead_without_a_pitch_is_not_assessed(tmp_path, d, lead):
     joints = vice(NUT.format("ride", "jaw", 50, lead))
     ctx, modes, missed = run(tmp_path, joints, {"turn": thread(d=d, pitch=None)})
     assert not [m for m in modes if m.startswith("turn.")]
-    (entry,) = [n for n in missed if n.needs == ("turn.pitch",)]
+    (entry,) = [n for n in missed if n.needs == ("turn.pitch",) and n.where != "drive"]
     assert entry.title.split("; ") == list(SCREW_CHECKS)
     (note,) = [n for n in ctx.motion.notes if "pitch" in n]
     assert "thread friction at ride is left out" in note
@@ -245,3 +245,16 @@ def test_a_lead_that_the_design_contradicts_is_an_input_error(tmp_path):
         run(tmp_path, joints, {"turn": thread(lead="8 mm")})
     # Within 1% they are the same thread.
     run(tmp_path, joints, {"turn": thread(lead="3.02 mm")})
+
+
+def test_a_motor_is_not_judged_without_the_friction_of_the_thread(tmp_path):
+    joints = vice(NUT.format("ride", "jaw", 50, 25))
+    drive = dict(joint="turn", speed="60 rpm", motor_torque="5 N*m")
+    _, modes, missed = run(tmp_path, joints, {"turn": thread(pitch=None)}, drive=drive)
+    assert "drive.stall" not in modes
+    (entry,) = [n for n in missed if n.title == "motor stalls"]
+    assert entry.needs == ("turn.pitch",)
+    assert "needs more than was found" in entry.reason
+    # With the pitch the friction is known, and so is the motor's reserve.
+    _, modes, _ = run(tmp_path, joints, {"turn": thread(pitch="3 mm")}, drive=drive)
+    assert 0 < reserve(modes, "drive.stall") < 2

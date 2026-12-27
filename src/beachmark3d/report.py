@@ -970,7 +970,7 @@ def _change_section(d: dict, failures: dict) -> list[str]:
             _e(names.cap(_change(c, names.of_input(c["parameter"])))),
             _e(failures.get(c["mode"], "")),
             _e(names.cap(_words(c["why"].rstrip(".")))),
-            _e(names.cap(_words(c["result"].removeprefix("Tried: "))) or "Not tried"),
+            _e(names.cap(_words(c["result"])) or "Not tried"),
         ]
         for c in d["changes"]
     ]

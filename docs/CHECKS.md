@@ -357,7 +357,7 @@ Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut enga
 |---|---|---|
 | `pitch` | equal to the lead (single start), only for a lead of at most 0.3 d | exact |
 
-A single-start trapezoidal thread has a pitch of about 0.25 d at most, so a longer lead (such as 8 mm on a T8 screw) has several starts and the pitch cannot be guessed. Without `<joint>.pitch` the screw checks are then not assessed, and the solver leaves out the thread friction and says so in a note, so the drive effort and the motor stall reserve are without it. A given pitch that leaves no core (1.226869 pitch ≥ d), or is longer than the lead, is an input error.
+A single-start trapezoidal thread has a pitch of about 0.25 d at most, so a longer lead (such as 8 mm on a T8 screw) has several starts and the pitch cannot be guessed. Without `<joint>.pitch` the screw checks are then not assessed, and the solver leaves out the thread friction and says so in a note. The motor needs more than was found, so the stall check is not assessed either. A given pitch that leaves no core (1.226869 pitch ≥ d), or is longer than the lead, is an input error.
 
 Put the power screw on the joint that turns, or on the sliding joint of the nut. Both give the same answers. On a sliding joint the turns are worked out from the travel and the lead. A screw on a joint that only turns, with no sliding joint tied to it by `follows`, has no known axial force, and its checks are not assessed.
 
@@ -903,9 +903,11 @@ A power screw's Fz here is the thread force, one term for each nut. Here λ = at
 
 A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.
 
-**Lead share** is judged only among the samples on the likelier side. If something fails in at least half of them, those are the samples where something fails. Otherwise they are the samples where nothing does. Failures are ordered by lead share, then by the share of all samples in which they fail, then by median reserve. Ranges are the 5th, 50th and 95th percentiles.
+**Lead share** is the share of all samples in which a failure comes first, on the likelier side. If something fails in at least half of the samples, only those where something fails are counted for it. Otherwise only those where nothing does. So the shares add up to the share of samples on that side. Failures are ordered by lead share, then by the share of all samples in which they fail, then by median reserve. Ranges are the 5th, 50th and 95th percentiles.
 
 **Confidence.** Let "sure" be the larger of the share that survives and the share in which something fails.
+
+In the table, the lead share is divided by "sure": it is the share within the likelier side.
 
 | Level | Sure | And, if something fails in at least half |
 |---|---|---|

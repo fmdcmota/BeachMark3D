@@ -38,20 +38,21 @@ beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.
 The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes a few seconds, and the answer starts like this (shortened):
 
 ```
-Most likely to fail first: bearing surface overheats (crank_pin), typically after about 3.4 minutes
-(first in 62% of the samples where something fails). Something fails within the wanted 200 hours
-in 82% of samples. 2 things could not be assessed, and one of those could fail earlier.
+Slider crank press: Most likely to fail first: crank pin overheats, typically after about 3.4
+minutes (first in 51% of samples). Something fails within the wanted 200 hours in 82% of
+samples. 2 things could not be assessed, and either could fail earlier.
 Confidence: leaning
+Estimate for comparing designs, not a certification.
 
 RANKING (wanted life 200 h)
-#   part: how it fails                leads  fails  reserve (5 to 95)
-1   rod: bearing surface overheats    62%    58%    0.883 (0.367 to 3.05)
-2   rod: bush wears past its limit    27%    58%    0.731 (0.0529 to 6.03)
-3   base: bearing surface overheats   7%     32%    1.31 (0.556 to 4.69)
+#   failure                             first fails reserve (5 to 95)    time to failure
+1   Crank pin overheats                 51%   58%   0.88 (0.37 to 3)     7.14 min
+2   Crank pin bush wears past its limit 22%   58%   0.73 (0.053 to 6)    146 h
+3   Main bearing overheats              6%    32%   1.3 (0.56 to 4.7)    beyond the wanted life
 
 WHAT TO CHANGE
-  increase crank_pin.length from 8 to 19 mm: more area to cool. Tried: the reserve goes from
-    0.73 to 1.6.
+  increase crank_pin.length from 8 to 19 mm: more area to cool. With typical values the reserve
+    goes from 0.73 to 1.6.
 ```
 
 The app gives figures a little different from these, because it also weighs the parts from their shapes.
@@ -72,9 +73,9 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 ## Reading the result
 
 - **Reserve** is how many times larger the loads could be before that failure happens within the life you asked for. Below 1, it fails.
-- **Leads** (First in, or Nearest in, on the HTML page) is how often that failure came first when the uncertain inputs were varied together. It is counted among the samples in which something failed. If most samples survive, it is counted among those instead, and shows which failure is nearest.
-- **Fails** (Fails within) is how often it happened within the life you asked for.
-- **Tried** means that the change was put in and the whole mechanism worked out again. If it brings another failure close, the report says which. Changes that do not help are left out.
+- **First** is how often that failure came before every other when the uncertain inputs were varied together, as a share of all samples. If most samples survive, it is how often that failure was the nearest to happening.
+- **Fails** is how often it happened within the life you asked for.
+- **Suggested changes** were each put in and the whole mechanism worked out again, with typical values. If one brings another failure close, the report says which. Changes that do not help are left out.
 - **Could not be assessed** means nobody has checked it. It is never counted as a pass.
 - **What this rests on** starts with the inputs that would change the ranking. The HTML and JSON list every assumed number. Measure those first.
 

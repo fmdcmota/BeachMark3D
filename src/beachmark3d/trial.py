@@ -237,7 +237,7 @@ class _Trials:
         weakest = min(float(m.reserve[0]) for m in after.values())
         if got < 1.1 * old or weakest < 0.99 * min(self.before.values()):
             return None
-        result = f"Tried: the reserve goes from {_fmt(old)} to {_fmt(got)}"
+        result = f"With typical values the reserve goes from {_fmt(old)} to {_fmt(got)}"
         if got < NEAR:
             result += ", not enough on its own"
         also = self.also[fix.parameter, size]
