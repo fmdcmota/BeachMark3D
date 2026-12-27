@@ -12,7 +12,7 @@ It reads assemblies written in Partdown, the CAD language behind 3D Builds. That
 
 ## Try it
 
-You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS. The package is under 1 MB, and the only thing it needs besides is numpy.
+You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS. The package is about 1 MB, and the only thing it needs besides is numpy.
 
 ```
 git clone https://github.com/fmdcmota/BeachMark3D
