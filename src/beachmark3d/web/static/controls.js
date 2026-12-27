@@ -56,6 +56,7 @@ function tips() {
   document.body.append(tip);
   let timer = 0;
   let over = null;
+  let pressed = null; // no tip on what was just pressed, until the pointer has left it
   const hide = () => {
     clearTimeout(timer);
     over = null;
@@ -80,7 +81,13 @@ function tips() {
     over = el;
     if (el) timer = setTimeout(() => show(el), soon ? 0 : ms);
   };
-  addEventListener("pointerover", (e) => e.pointerType === "mouse" && wait(e.target.closest?.("[data-tip]"), 500));
+  addEventListener("pointerover", (e) => {
+    const el = e.target.closest?.("[data-tip]") ?? null;
+    if (e.pointerType !== "mouse" || (el && el === pressed)) return;
+    pressed = null;
+    wait(el, 500);
+  });
+  addEventListener("pointerdown", (e) => (pressed = e.target.closest?.("[data-tip]") ?? null), true);
   addEventListener("focusin", (e) => wait(e.target.matches(":focus-visible") ? e.target.closest("[data-tip]") : null, 200));
   addEventListener("focusout", hide);
   for (const event of ["pointerdown", "keydown", "wheel"]) addEventListener(event, hide, { passive: true, capture: true });

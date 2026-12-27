@@ -28,15 +28,12 @@ function header() {
     <span class="grow"></span>
     <button class="btn square" data-menu="view" aria-haspopup="menu" aria-label="View and theme" data-tip="View and theme">${icon("settings")}</button>
     <span class="bar with-design wide"></span>
-    <select class="select with-design" style="width:124px" aria-label="Samples"
+    <select class="select with-design wide" style="width:124px" aria-label="Samples"
       data-tip="How often the test is worked out, each time with other values for the uncertain inputs. More samples take longer and give steadier shares.">${DETAIL.map(
         ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
     <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="Ctrl+Enter">${icon("play")}<span></span></button>`;
   const samples = $("select", head);
-  samples.addEventListener("change", () => {
-    app.state.view.samples = Number(samples.value);
-    app.emit("view", app.state.view);
-  });
+  samples.addEventListener("change", () => setSamples(Number(samples.value)));
   head.addEventListener("click", ({ target }) => {
     const button = target.closest("button");
     if (button?.dataset.do === "open") picker.click();
@@ -79,6 +76,11 @@ const side = (name) => ({
   run: () => page.classList.toggle(`no-${name}`),
 });
 
+function setSamples(n) {
+  app.state.view.samples = n;
+  app.emit("view", app.state.view);
+}
+
 const MENUS = {
   save: () => [
     { icon: "report", text: "Report", note: ".html", disabled: !app.state.result, run: () => app.exportHtml() },
@@ -98,6 +100,10 @@ const MENUS = {
               app.emit("view", app.state.view);
             },
           },
+          { label: "Samples", narrow: true },
+          ...DETAIL.map(([n, text]) => ({
+            text, narrow: true, checked: app.state.view.samples === n, run: () => setSamples(n),
+          })),
           null,
         ]
       : []),
@@ -108,7 +114,8 @@ const MENUS = {
   ],
 };
 
-/** Open a menu under `button`. Items are {text, icon, note, run, checked, disabled, wide}, {label}, or null for a line. */
+/** Open a menu under `button`. Items are {text, icon, note, run, checked, disabled}, {label}, or null for a line, and may
+ *  be for a `wide` or a `narrow` page only. */
 function menu(button, items) {
   const box = document.createElement("div");
   box.className = "menu";
@@ -120,7 +127,8 @@ function menu(button, items) {
       continue;
     }
     if (item.label) {
-      box.append(Object.assign(document.createElement("div"), { className: "label", textContent: item.label }));
+      const className = item.narrow ? "label narrow" : "label";
+      box.append(Object.assign(document.createElement("div"), { className, textContent: item.label }));
       continue;
     }
     const row = document.createElement("button");
@@ -129,6 +137,7 @@ function menu(button, items) {
     row.lastChild.textContent = item.note ?? "";
     row.disabled = Boolean(item.disabled);
     row.classList.toggle("wide", Boolean(item.wide));
+    row.classList.toggle("narrow", Boolean(item.narrow));
     row.setAttribute("role", "checked" in item ? "menuitemcheckbox" : "menuitem");
     if ("checked" in item) row.setAttribute("aria-checked", String(item.checked));
     row.addEventListener("click", () => {

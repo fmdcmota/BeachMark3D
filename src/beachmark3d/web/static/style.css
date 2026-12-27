@@ -103,7 +103,7 @@ summary::-webkit-details-marker { display: none; }
 .left, .right { background: var(--panel); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .left { grid-area: left; }
 .right { grid-area: right; }
-.tree-pane { flex: 0 0 var(--tree, 38%); min-height: 0; display: flex; flex-direction: column; }
+.tree-pane { flex: 0 0 var(--tree, 44%); min-height: 0; display: flex; flex-direction: column; }
 .setup-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .split { position: relative; flex: none; height: 1px; background: var(--bg); touch-action: none; }
 .split::after { content: ""; position: absolute; inset: -4px 0; z-index: 2; cursor: row-resize; }
@@ -218,6 +218,7 @@ input[type="number"]::-webkit-inner-spin-button { display: none; }
 .menu button:disabled { color: color-mix(in srgb, var(--text) 45%, transparent); background: none; cursor: default; }
 .menu button[aria-checked="true"]::after { content: ""; position: absolute; right: 11px; top: 10px; width: 9px; height: 5px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
 .menu hr { height: 1px; margin: 4px 6px; border: 0; background: var(--hair); }
+.menu .narrow { display: none; }
 .menu .label { padding: 6px 10px 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 .tip { position: fixed; inset: auto; margin: 0; max-width: 280px; padding: 5px 8px; border: 0; border-radius: 5px; background: var(--ink); color: var(--ink-text); font-size: 12px; line-height: 16px; font-weight: 500; pointer-events: none; overflow: visible; }
 .tip kbd { margin-left: 8px; font: inherit; opacity: 0.65; }
@@ -254,6 +255,8 @@ body.dragging::after { content: "Drop to open"; position: fixed; inset: 12px; z-
   #app > .head { position: sticky; top: 0; z-index: 5; }
   .head .name { flex: 1; }
   .head .wide, .menu .wide { display: none; }
+  .menu button.narrow { display: flex; }
+  .menu .label.narrow { display: block; }
   #app:not(.empty) { height: auto; min-height: 100%; grid: "head" 56px "center" auto "right" auto "left" auto / minmax(0, 1fr); }
   #app.empty { grid-template-rows: 56px minmax(0, 1fr); }
   #app:not(.empty) > .center { grid-template-rows: 58vh auto; }
