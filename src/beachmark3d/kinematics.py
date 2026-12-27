@@ -88,8 +88,13 @@ def screw_lead(mech: Mechanism, name: str, iface) -> Value | None:
         return iface.dims["lead"]
     for j in screw_joints(mech, name):
         joint = mech.joints[j]
-        if joint.lead:
-            return Value(abs(joint.lead) * 2 * math.pi, "mm", Origin.DESIGN, joint.source)
+        lead = joint.lead
+        leader = mech.joints.get(joint.follows)
+        # A nut tied to the screw's turn (or the turn to the nut) gives the travel per rad.
+        if not lead and leader and (joint.kind == "prismatic") != (leader.kind == "prismatic"):
+            lead = joint.ratio if joint.kind == "prismatic" else 1 / (joint.ratio or math.inf)
+        if lead:
+            return Value(abs(lead) * 2 * math.pi, "mm", Origin.DESIGN, joint.source)
     return None
 
 

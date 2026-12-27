@@ -351,7 +351,7 @@ Source: SKF catalogue, as above; see also https://coolenbearings.com/tech/rollin
 
 ## Power screw (`type = "power_screw"`)
 
-Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut engagement, `free_length`, `end_factor`. Roles: `screw`, `nut`. Option `must_hold`. Mean diameter dm = d − pitch/2. `lead` may come from the design, and then both the solver and the checks use it.
+Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut engagement, `free_length`, `end_factor`. Roles: `screw`, `nut`. Option `must_hold`. Mean diameter dm = d − pitch/2. `lead` may come from the design (a `pitch` on the joint, or the `follows` that ties the nut's travel to the turn), and then both the solver and the checks use it.
 
 | Assumed value | Default | Range |
 |---|---|---|

@@ -160,7 +160,7 @@ def lift(where, lead_from="load case"):
     dims = {k: exact(v) for k, v in dims.items()}
     if lead_from == "load case":
         dims["lead"] = exact(0.008)
-    else:
+    elif lead_from == "screw joint":
         joints[0].lead = 0.008 / (2 * np.pi)
     mats = {"screw": "steel", "nut": "plastic"}
     screw = Interface(where, "power_screw", dims, mats, {"must_hold": "yes"})
@@ -179,7 +179,8 @@ def lift(where, lead_from="load case"):
     return Context(mech, solve(mech, Sampler(0), lib), Sampler(0), lib)
 
 
-@pytest.mark.parametrize("lead_from", ["load case", "design"])
+# "follows": the design only ties the nut's travel to the turn
+@pytest.mark.parametrize("lead_from", ["load case", "screw joint", "follows"])
 @pytest.mark.parametrize("where", ["turn", "ride"])
 def test_power_screw_on_either_joint(where, lead_from):
     ctx = lift(where, lead_from)
