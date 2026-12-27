@@ -88,7 +88,6 @@ export function selectedLoad(result, selected) {
 }
 
 // icons.js has no pause.
-const PAUSE = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5v10M12.5 5v10"/></svg>';
 
 const FRAME = `
 <div class="tm">
@@ -290,7 +289,7 @@ export function mount(root, app) {
     if (play.getAttribute("aria-label") !== label) {
       play.setAttribute("aria-label", label);
       play.title = label;
-      play.innerHTML = playing ? PAUSE : icon("play");
+      play.innerHTML = icon(playing ? "pause" : "play");
     }
     speed.value = String(app.clock.speed);
     if (isLife()) updateLife();

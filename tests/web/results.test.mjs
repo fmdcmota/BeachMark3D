@@ -9,9 +9,9 @@ import { fileURLToPath } from "node:url";
 import {
   lineStrip, logPosition, logValue, reserveAt, reserveBar, sampleCycle, stripRange, timeTicks,
 } from "../../src/beachmark3d/web/static/charts.js";
-import { duration, percent, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
+import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
-  askPath, changedSince, fieldPath, firstTime, headline, inputName, modeName, timeText,
+  askPath, changedSince, fieldPath, firstTime, headline, inputName, modeName, rowFacts, timeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeMarks, selectedLoad, stateText,
@@ -190,8 +190,12 @@ test("units and reserves are printed as a person writes them", () => {
   assert.equal(unit("W/m^2"), "W/m²");
   assert.equal(quantity(30, "N"), "30 N");
   assert.equal(quantity(20, "deg"), "20°");
+  assert.equal(quantity(0.0005, "mm3/N/m"), "5×10⁻⁴ mm³/(N·m)");
+  assert.equal(fmt(1.25e8), "1.25×10⁸");
+  assert.equal(prose("Includes 0.014 N*m at 5 degC and 20 deg, 3 um wide."), "Includes 0.014 N·m at 5 °C and 20°, 3 µm wide.");
+  assert.equal(prose("2 constructor turns of 4 mm"), "2 constructor turns of 4 mm");
   assert.equal(times(0.783), "0.78×");
-  assert.equal(times(42), "10× or more");
+  assert.equal(times(42), ">10×");
 });
 
 test("log axis ticks and scales", () => {
@@ -272,4 +276,13 @@ test("give texts that name a field", () => {
   assert.equal(askPath("rod.eye_width"), "rod.eye_width");
   assert.equal(askPath("[joint.motor] with its type and sizes"), "joint.motor");
   assert.equal(askPath("flank strength against cycles for this plastic"), null);
+});
+
+test("a row gives the time by which half the samples have failed, and only if half do", () => {
+  const report = { survive_share: 0.2 };
+  const row = (fail_share, median) => ({ lead_share: 0.6, fail_share, life: { median } });
+  assert.deepEqual(rowFacts(report, row(0.58, 0.105)), ["first in 60%", "fails in 58%", "half by 6.3 min"]);
+  assert.deepEqual(rowFacts(report, row(0.58, 0)).at(-1), "half on the first cycle");
+  assert.equal(rowFacts(report, row(0.34, 500)).length, 2);
+  assert.equal(rowFacts({ survive_share: 0.9 }, row(0.1, null))[0], "nearest in 60%");
 });

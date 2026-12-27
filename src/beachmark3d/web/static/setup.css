@@ -1,12 +1,10 @@
-/* The test setup (.su): a property sheet. The first rules are shared with the model tree (.tr). */
-.su, .tr { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.su-empty { padding: 16px 12px; }
-.su summary, .tr summary { cursor: pointer; list-style: none; }
-.su summary::-webkit-details-marker, .tr summary::-webkit-details-marker { display: none; }
-.tr summary::after, .su summary::before { content: ""; width: 5px; height: 5px; flex: none; border: solid var(--text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-.tr details[open] > summary::after, .su details[open] > summary::before { transform: rotate(45deg); }
+/* The test setup: a property sheet. */
+.su { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.su summary { cursor: pointer; list-style: none; }
+.su summary::-webkit-details-marker { display: none; }
+.su summary::before { content: ""; width: 5px; height: 5px; flex: none; border: solid var(--text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.su details[open] > summary::before { transform: rotate(45deg); }
 
-.su .pane-head .link.near { color: var(--warn); }
 .su-sheet { padding-bottom: 16px; }
 .su-sheet > * { flex: none; }
 .su-problems { display: grid; gap: 4px; justify-items: start; padding: 8px 12px; color: var(--bad); overflow-wrap: anywhere; }

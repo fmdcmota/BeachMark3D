@@ -4,7 +4,7 @@
 import { reserveAt, reserveBar, RESERVE_MAX } from "./charts.js";
 import { morph, reveal } from "./dom.js";
 import { joinPath, quotePath } from "./setup.js";
-import { cap, duration, esc, nice, percent, quantity, times } from "./text.js";
+import { cap, duration, esc, nice, percent, prose, quantity, times } from "./text.js";
 import { riskLevel, stateClass } from "./theme.js";
 
 const SHOWN = 8;
@@ -304,9 +304,9 @@ function detailHtml(app, report, row, was) {
     (report.changes.some((c) => c.mode === row.mode)
       ? `<p>${link("goto", "changes", "See what to change")}</p>`
       : "") +
-    (mode ? `<h4>How it is calculated</h4><p>${esc(mode.method)}</p>` : "") +
+    (mode ? `<h4>How it is calculated</h4><p>${esc(cap(prose(mode.method)))}</p>` : "") +
     (figures.length ? pairs(figures) : "") +
-    (mode?.limits.length ? `<h4>Limits of the method</h4>${list(mode.limits)}` : "") +
+    (mode?.limits.length ? `<h4>Limits of the method</h4>${list(mode.limits.map(prose))}` : "") +
     (used.length
       ? `<h4>Inputs</h4>` +
         (most.length
@@ -317,20 +317,23 @@ function detailHtml(app, report, row, was) {
   );
 }
 
+/** The line under a failure's name: how often it leads, how often it fails, and by when. */
+export function rowFacts(report, row) {
+  const leads = report.survive_share <= 0.5 ? "first in" : "nearest in";
+  const facts = [`${leads} ${percent(row.lead_share)}`, `fails in ${percent(row.fail_share)}`];
+  if (row.fail_share < 0.5) return facts;
+  // Not the time in the headline, which is that of the samples where it comes first.
+  const { median } = row.life;
+  return [...facts, median === 0 ? "half on the first cycle" : `half by ${duration(median)}`];
+}
+
 function rowHtml(app, report, row, diff) {
-  const wanted = report.life_wanted.value;
   const reserve = row.reserve.unlimited.median ? null : row.reserve.median;
   const value = reserve === null ? "no limit" : times(reserve);
   const was = diff?.moved.get(row.mode);
   const chosen = app.state.selected;
   const open = chosen?.kind === "mode" && chosen.name === row.mode;
-  const leads = report.survive_share <= 0.5 ? "first in" : "nearest in";
-  const facts = [
-    `${leads} ${percent(row.lead_share)}`,
-    `fails in ${percent(row.fail_share)}`,
-    // The worst case of a long life is told when the row is opened.
-    timeText(row.life, wanted).split(", ")[0],
-  ];
+  const facts = rowFacts(report, row);
   return (
     `<div class="mode${was ? " moved" : ""}" role="rowgroup" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
     `<div class="line" role="row">` +
@@ -385,8 +388,9 @@ function meaningsHtml(report, open) {
       ? ["Nearest in", "of the samples with no failure, the share in which this one is nearest to failing"]
       : ["First in", "of the samples with a failure, the share in which this one comes first"],
     ["Fails in", "share of samples in which it fails within the wanted life"],
-    ["Time", "median running time to failure"],
+    ["Half by", "running time by which half of the samples have failed in this way"],
     ["Reserve", "how many times larger the loads could be before it fails within the wanted life. Below 1 it fails"],
+    ["Time at the top", "median of only those samples in which that failure comes first"],
     ["Bar", "the line is the 5 to 95% range, the tick is the median and the upright line is 1×"],
   ];
   return fold(
@@ -414,7 +418,7 @@ function missingHtml(app, report) {
     return (
       `<li><p class="row"><strong class="grow">${esc(name)}</strong>` +
       `<span class="unknown">not assessed</span></p>` +
-      `<p class="quiet">${esc(cap(nice(n.reason)))}.</p>` +
+      `<p class="quiet">${esc(cap(nice(prose(n.reason))))}.</p>` +
       (n.needs.length ? `<p>Enter: ${n.needs.map(give).join("; ")}</p>` : "") +
       `</li>`
     );
@@ -438,7 +442,7 @@ function changesHtml(app, report) {
           `aria-label="${esc(`Apply: ${text}, and test again`)}" title="Apply and test again"` +
           `${app.state.busy ? " disabled" : ""}>Apply</button>`
         : "") +
-      `</p><p class="quiet">${esc(names.get(c.mode) ?? "")}. ${esc(cap(c.why.replace(/\.$/, "")))}. ${esc(c.result)}</p>` +
+      `</p><p class="quiet">${esc(names.get(c.mode) ?? "")}. ${esc(cap(prose(c.why).replace(/\.$/, "")))}. ${esc(prose(c.result))}</p>` +
       (!c.edits && c.manual ? `<p>${esc(c.manual)}</p>` : "") +
       `</li>`
     );
@@ -485,7 +489,7 @@ function limitsHtml(report, open) {
   return section(
     "limits",
     "Limits of the method",
-    fold("limits", open, `${limits.length} limits of the checks used here`, list(limits)),
+    fold("limits", open, `${limits.length} limits of the checks used here`, list(limits.map(prose))),
   );
 }
 
@@ -497,8 +501,8 @@ function notesHtml(report, open) {
     ...(!drive?.jams && drive?.jam_share
       ? [`Friction locks the mechanism in ${percent(drive.jam_share)} of samples.`]
       : []),
-    ...notes.map((n) => cap(nice(n))),
-    ...gaps.map((g) => `${cap(nice(g.where))}: ${nice(g.reason)}. ${g.effect}`),
+    ...notes.map((n) => cap(nice(prose(n)))),
+    ...gaps.map((g) => `${cap(nice(g.where))}: ${nice(prose(g.reason))}. ${prose(g.effect)}`),
   ];
   if (!all.length) return "";
   const body = list(all);

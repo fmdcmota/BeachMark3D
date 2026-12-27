@@ -105,6 +105,7 @@ svg.icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-w
 .btn:disabled, .tool:disabled { color: var(--text-2); border-style: dotted; cursor: default; }
 .btn.primary:disabled { background: none; border-color: var(--edge); }
 .link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; }
+.link.near { color: var(--warn); font-weight: 400; }
 .tool { height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 3px; background: none; white-space: nowrap; }
 .tool[aria-pressed="true"], .tool[aria-expanded="true"] { background: var(--selected); border-color: var(--accent); }
 .sep { flex: none; width: 1px; height: 18px; margin: 0 6px; background: var(--line); }

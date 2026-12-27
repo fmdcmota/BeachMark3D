@@ -129,6 +129,6 @@ def test_everything_unchecked_is_listed(monkeypatch):
         ("bodies", "strength of the parts themselves"),
     }
     fixed = next(m for m in missed if m.where == "fixed joints")
-    assert fixed.reason.startswith("7 ") and "weld4" in fixed.reason and "weld5" not in fixed.reason
+    assert fixed.reason.endswith("weld3, weld4 and 2 more") and len(fixed.names) == 7
     bodies = next(m for m in missed if m.where == "bodies")
-    assert bodies.reason.startswith("1 ") and "base" in bodies.reason
+    assert bodies.reason.endswith("given for base")

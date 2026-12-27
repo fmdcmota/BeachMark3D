@@ -150,7 +150,7 @@ test("a reserve cell says how near each row is to failing", () => {
     { where: "base", title: "Fatigue", reason: "no <material>" },
   ] } });
   const cell = (name, stale) => reserveCell(name, reserves, gaps, stale);
-  assert.match(cell("ram"), />10\u00d7 or more</);
+  assert.match(cell("ram"), />10\u00d7</);
   assert.doesNotMatch(cell("ram"), /fails|near|partly/);
   assert.match(cell("rod"), /class="fails">0\.72\u00d7</);
   assert.match(cell("rod"), /class="unknown small">partly</);

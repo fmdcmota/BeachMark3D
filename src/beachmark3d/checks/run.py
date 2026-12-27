@@ -210,7 +210,7 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
 
 
 def _names(names: list[str]) -> str:
-    return ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def _unchecked(mech, missed: list[NotAssessed]) -> None:
@@ -239,7 +239,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
             NotAssessed(
                 "fixed joints",
                 "strength of fixed joints",
-                f"{len(fixed)} fixed joint(s) have no screw or press fit given: {_names(fixed)}",
+                f"no screw or press fit is given for {_names(fixed)}",
                 names=tuple(fixed),
             )
         )
@@ -278,7 +278,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
             NotAssessed(
                 "bodies",
                 "strength of the parts themselves",
-                f"{len(bare)} part(s) were not checked for strength: {_names(bare)}",
+                f"no sizes to check are given for {_names(bare)}",
                 names=tuple(bare),
             )
         )

@@ -770,7 +770,7 @@ export function mount(root, app) {
         custom: new Set(), loads: null, ends: null });
     }
     if (!design() || !app.state.schema) {
-      morph(root, `${head(0)}<p class="su-empty quiet" data-key="empty">Open a mechanism to set up a test.</p>`);
+      morph(root, `${head(0)}<p class="quiet" data-key="empty">Open a mechanism to set up a test.</p>`);
       return;
     }
     const { open } = status();

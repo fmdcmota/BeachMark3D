@@ -8,11 +8,16 @@ export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A name from a design as a person would write it. */
 export const nice = (name) => String(name).replace(/_/g, " ");
 
+const RAISED = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
+
 /** Three significant figures, with thousands separated. */
 export function fmt(x) {
   if (x === null || x === undefined || !Number.isFinite(x)) return "-";
   if (x === 0) return "0";
-  if (Math.abs(x) >= 1e7 || Math.abs(x) < 1e-3) return x.toExponential(2);
+  if (Math.abs(x) >= 1e7 || Math.abs(x) < 1e-3) {
+    const [digits, power] = x.toExponential(2).split("e");
+    return `${Number(digits)}×10${[...String(Number(power))].map((c) => RAISED[c]).join("")}`;
+  }
   return Number(x.toPrecision(3)).toLocaleString("en-GB", { maximumFractionDigits: 6 });
 }
 
@@ -40,14 +45,21 @@ export function duration(hours) {
 
 const UNITS = {
   "": "", "N*m": "N·m", "N*mm": "N·mm", um: "µm", degC: "°C", deg: "°", "mm3/N/m": "mm³/(N·m)",
-  "mm2": "mm²", "mm3": "mm³", "kg/m3": "kg/m³", "g/cm3": "g/cm³", "W/m/K": "W/(m·K)", "MPa m/s": "MPa·m/s",
+  "mm2": "mm²", "mm3": "mm³", "kg/m3": "kg/m³", "g/cm3": "g/cm³", "W/m/K": "W/(m·K)", "W/m2K": "W/(m²·K)", "MPa m/s": "MPa·m/s",
 };
 
 /** A unit as it is printed. The typed form, such as N*m, stays what is stored. */
 export function unit(text) {
-  if (text in UNITS) return UNITS[text];
+  if (Object.hasOwn(UNITS, text)) return UNITS[text];
   return String(text).replace(/\*/g, "·").replace(/\^?2\b/g, "²").replace(/\^?3\b/g, "³").replace(/\bum\b/g, "µm");
 }
+
+/** A sentence from the checks, with the units in it as they are printed. */
+export const prose = (text) =>
+  String(text).replace(/(\d) ?([A-Za-z][\w*/^]*)/g, (all, digit, u) => {
+    if (!Object.hasOwn(UNITS, u)) return all;
+    return `${digit}${UNITS[u] === "°" ? "" : " "}${UNITS[u]}`;
+  });
 
 /** A number with its unit: 30 N, 0.3 N·m, 20°. */
 export function quantity(x, u = "") {
@@ -58,5 +70,5 @@ export function quantity(x, u = "") {
 /** A reserve to the two figures that an estimate earns. */
 export function times(reserve) {
   if (reserve === null || reserve === undefined) return "-";
-  return reserve >= 10 ? "10× or more" : `${Number(reserve.toPrecision(2))}×`;
+  return reserve >= 10 ? ">10×" : `${Number(reserve.toPrecision(2))}×`;
 }

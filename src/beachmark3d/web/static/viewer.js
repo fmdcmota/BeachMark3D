@@ -712,9 +712,6 @@ export class Viewer {
     }
   }
 
-  /** Joint marks are drawn in the text colour; the risk colours are on the surfaces. */
-  setJointColors() {}
-
   #listen() {
     const ray = new T.Raycaster();
     const at = new T.Vector2();
@@ -812,7 +809,7 @@ export class Viewer {
     return { target, distance };
   }
 
-  /** Fly to a part or joint, keeping the present direction of view. */
+  /** Bring a part or joint into sight. A view that shows it already is left alone. */
   focus(ref) {
     const entry = this.bodies.get(ref.name) ?? this.joints.get(ref.name);
     if (!entry) return;
@@ -825,6 +822,8 @@ export class Viewer {
     } else {
       entry.mark.getWorldPosition(centre);
     }
+    const seen = centre.clone().project(this.camera);
+    if (Math.max(Math.abs(seen.x), Math.abs(seen.y)) < 0.85) return;
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
     this.framed = null;
     // Near enough to see it, but no nearer than it needs, so that its place stays clear.

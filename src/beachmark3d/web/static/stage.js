@@ -61,7 +61,6 @@ export function mountStage({ strip, view: root, status }, app, start) {
     const places = result ? spots(app, viewer, whole ? app.clock.life : null) : [];
     viewer.setRisk(places);
     viewer.setGlow(Object.fromEntries(places.filter((p) => p.joint).map((p) => [p.joint, { value: p.value, css: rampCss(p.value) }])));
-    viewer.setJointColors(jointColors(app));
     explain();
     bar.update();
   };
@@ -270,20 +269,6 @@ function spots(app, viewer, hours) {
 
 function axisOf([x, y, z, w]) {
   return [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
-}
-
-function jointColors(app) {
-  const { result, stale } = app.state;
-  const out = {};
-  if (!result || stale) return out;
-  for (const row of result.report.ranking) {
-    const place = result.places[row.mode];
-    const name = place?.kind === "joint" ? place.name : null;
-    if (!name) continue;
-    const value = risk(row.reserve.median);
-    if (value > (out[name]?.value ?? -1)) out[name] = { value, css: rampCss(value) };
-  }
-  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.css]));
 }
 
 /** One label for each place, numbered as in the ranking, worst first. */
