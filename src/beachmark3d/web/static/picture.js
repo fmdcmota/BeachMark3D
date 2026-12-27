@@ -51,6 +51,8 @@ export function placeLabels(labels, { width, height, blocked }) {
   });
 }
 
+const kept = new WeakMap(); // label -> where it stood in the last frame, so that it stays there
+
 /** Write the labels of the model and the key over a picture, in the px of its layout. */
 export function paintNotes(ctx, viewer) {
   const { width, height } = viewer.view;
@@ -73,10 +75,15 @@ export function paintNotes(ctx, viewer) {
     const text = item.el.textContent;
     const [w, h] = [ctx.measureText(text).width + 8, 18];
     const sides = [[8, -h - 4], [-w - 8, -h - 4], [8, 4], [-w - 8, 4], [-w / 2, -h - 16], [-w / 2, 16]];
-    const found = sides.map(([dx, dy]) => ({ left: x + dx, top: y + dy, w, h })).find((box) =>
-      box.left >= 4 && box.left + w <= width - 4 && box.top >= 4 && box.top + h <= height - 4 &&
-      blocked.every((other) => !overlap(box, other)));
-    if (!found) continue;
+    const free = (side) => {
+      const box = { left: x + sides[side][0], top: y + sides[side][1], w, h };
+      return box.left >= 4 && box.left + w <= width - 4 && box.top >= 4 && box.top + h <= height - 4 &&
+        blocked.every((other) => !overlap(box, other)) && box;
+    };
+    const side = [kept.get(item.el), ...sides.keys()].find((i) => i !== undefined && free(i));
+    if (side === undefined) continue;
+    kept.set(item.el, side);
+    const found = free(side);
     blocked.push(found);
     ctx.save();
     ctx.fillStyle = colour("--text");
@@ -88,8 +95,11 @@ export function paintNotes(ctx, viewer) {
 
   const tags = seen.filter((s) => s.item.kind === "rank").map((s) => ({ ...s, ...measureTag(ctx, s.item.el) }))
     .sort((a, b) => b.callout - a.callout);
-  const boxes = placeLabels(tags.map((t) => ({ ...t, above: null })), { width, height, blocked });
-  tags.forEach((tag, i) => paintTag(ctx, tag, boxes[i], colour));
+  const boxes = placeLabels(tags.map((t) => ({ ...t, above: null, last: kept.get(t.el) })), { width, height, blocked });
+  tags.forEach((tag, i) => {
+    kept.set(tag.el, boxes[i].offset);
+    paintTag(ctx, tag, boxes[i], colour);
+  });
   viewer.legend?.paint(ctx, { width, height });
 }
 
@@ -183,9 +193,29 @@ function paintIcon(ctx, paths, left, top, ink) {
 
 const FORMATS = ["video/mp4;codecs=avc1.640033", "video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"];
 
+/** Wait for the moment `at`, and then for the screen, so that two frames never share a refresh
+ *  and lose one. A hidden page has no refresh, and goes by the clock alone. */
+async function due(at) {
+  do {
+    await new Promise((done) => {
+      const late = setTimeout(done, Math.max(50, at - performance.now()));
+      requestAnimationFrame(() => {
+        clearTimeout(late);
+        done();
+      });
+    });
+  } while (performance.now() < at - 8);
+}
+
 /** Record frames, given as image Blobs, at an even `fps`. They are ready before the recording
  *  starts, so that each is shown at its time. */
 export async function playInto(frames, { width, height, fps, progress }) {
+  // The first recording stutters while the video encoder is made ready, so one is thrown away.
+  await recordOnce(Array(12).fill(frames[0]), { width, height, fps });
+  return recordOnce(frames, { width, height, fps, progress });
+}
+
+async function recordOnce(frames, { width, height, fps, progress }) {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [width, height];
   const ctx = canvas.getContext("2d", { alpha: false });
@@ -210,8 +240,7 @@ export async function playInto(frames, { width, height, fps, progress }) {
       recorder.start();
       began = performance.now();
     }
-    const wait = began + (i * 1000) / fps - performance.now();
-    if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+    await due(began + (i * 1000) / fps);
     ctx.drawImage(bitmap, 0, 0);
     track.requestFrame();
     bitmap.close();

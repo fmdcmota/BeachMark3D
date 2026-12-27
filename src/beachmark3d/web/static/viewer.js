@@ -1488,7 +1488,7 @@ export class Viewer {
 
   /** Set the drawing up for a picture of another size. `draw` paints it on `canvas`, and
    *  `close` gives the view back. */
-  #studioFor({ width, height, transparent = false, labels = false }) {
+  #studioFor({ width, height, transparent = false, labels = false, fineness = 2 }) {
     const { renderer, camera, root } = this;
     const usual = renderer.getPixelRatio();
     const fitted = Boolean(width && height);
@@ -1500,7 +1500,7 @@ export class Viewer {
     // The picture is laid out like a view of a usual size, and drawn finer by `zoom`.
     const zoom = fitted ? Math.max(0.5, Math.min(width, height) / 760) : width / root.clientWidth;
     const most = renderer.capabilities.maxTextureSize;
-    const over = Math.max(1, Math.min(2, Math.sqrt(DRAWN_PX / (width * height)), most / Math.max(width, height)));
+    const over = Math.max(1, Math.min(fineness, Math.sqrt(DRAWN_PX / (width * height)), most / Math.max(width, height)));
     const before = { target: this.controls.target.clone(), position: camera.position.clone(), far: this.far, room: this.room };
 
     this.frame = { width: width / zoom, height: height / zoom };
@@ -1578,7 +1578,7 @@ export class Viewer {
     const start = this.phase;
     this.filming = true;
     this.tween = this.slide = null;
-    const shot = this.#studioFor({ width, height, labels });
+    const shot = this.#studioFor({ width, height, labels, fineness: 1.5 });
     // The frames are shown in the view as they are made, in their own shape.
     const screen = shot.canvas;
     screen.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--view);z-index:2";
@@ -1600,10 +1600,12 @@ export class Viewer {
         if (seat) this.#sit({ ...seat, round: seat.round + (round * i) / count });
         this.#pose((start + (cycles * i) / count) % 1);
         shot.draw();
-        frames.push(await new Promise((done) => screen.toBlob(done, "image/jpeg", 0.95)));
+        frames.push(new Promise((done) => screen.toBlob(done, "image/jpeg", 0.95)));
+        await frames[i - 3]; // a few are packed while the next is drawn
+        await new Promise((done) => setTimeout(done)); // and the page stays awake
         progress?.((0.5 * (i + 1)) / count);
       }
-      return await playInto(frames, { width, height, fps, progress });
+      return await playInto(await Promise.all(frames), { width, height, fps, progress });
     } finally {
       screen.remove();
       this.filming = false;
