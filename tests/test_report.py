@@ -189,9 +189,8 @@ def test_the_page_shows_names_and_units_as_written():
     assert "mm3/N/m" not in text and "N*m" not in text and "degC" not in text
     for out in (report.to_text(d), report.to_html(d)):
         assert "N*m" not in out and "degC" not in out
-    # The run's settings are on the page and not in the JSON.
-    assert f"Samples</th><td>{d.samples:,}</td>" in page
-    assert "samples" not in d and "seed" not in d
+    assert "Samples</th><td>none, typical values only</td>" in page
+    assert "Samples</th><td>1,500</td>" in report.to_html({**d, "samples": 1500})
 
 
 def test_a_median_off_the_axis_is_an_arrow():

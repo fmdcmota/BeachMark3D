@@ -556,8 +556,6 @@ function statusBar(root, app, viewer) {
     <span class="st-stale near" role="status"></span><span class="st-samples num"></span><span>mm</span>
     <span class="st-grid num"></span>`;
   const $ = (s) => root.querySelector(s);
-  let asked = 0;
-  let used = 0; // how many samples the shown result was made with
 
   const update = () => {
     const { busy, hovered, selected, stale, result, design, view } = app.state;
@@ -565,17 +563,11 @@ function statusBar(root, app, viewer) {
     $(".st-picked").textContent = inWords(app, hovered) || inWords(app, selected);
     $(".st-picked").title = $(".st-picked").textContent;
     $(".st-stale").textContent = stale && result ? "Results out of date" : "";
-    $(".st-samples").textContent = result && used ? `${fmt(used)} samples` : "";
+    $(".st-samples").textContent = result ? `${fmt(result.report.samples)} samples` : "";
     const step = view.grid !== false && design ? viewer()?.step : null;
     $(".st-grid").textContent = step ? `Grid ${fmt(step)} mm` : "";
   };
 
-  app.on("busy", (text) => {
-    if (text === "Testing") asked = app.state.view.samples;
-  });
-  app.on("result", (what) => {
-    if (what?.ran) used = asked;
-  });
   app.on("overlaps", (found) => {
     const notes = $(".st-notes");
     notes.replaceChildren();

@@ -292,62 +292,49 @@ def _mode(m: Mode) -> dict:
     }
 
 
-class Report(dict):
-    """The report, and the settings of the run for the title block of the page.
-
-    The settings are attributes, so they are not part of the JSON.
-    """
-
-    samples: int | None = None
-    seed: int | None = None
-
-
-def to_dict(ctx: Context, ranking: Ranking) -> Report:
+def to_dict(ctx: Context, ranking: Ranking) -> dict:
     wanted = ctx.mech.duty.life.nominal
-    out = Report(
-        {
-            "schema": 1,
-            "tool": "beachmark3d",
-            "version": __version__,
-            "design": ctx.mech.name,
-            "verdict": ranking.verdict,
-            "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
-            "confidence": ranking.confidence,
-            "disclaimer": DISCLAIMER,
-            "survive_share": _num(ranking.survive_share),
-            "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
-            "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
-            "units": {
-                "share": "fraction of samples, 0 to 1",
-                "reserve": "times the load at which it fails within the wanted life",
-            },
-            "ranking": [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)],
-            "not_assessed": [
-                {
-                    "where": n.where,
-                    "title": _plain(n.title),
-                    "reason": n.reason,
-                    "needs": list(n.needs),
-                    "names": list(n.names or (n.where,)),
-                }
-                for n in ranking.not_assessed
+    return {
+        "schema": 1,
+        "tool": "beachmark3d",
+        "version": __version__,
+        "design": ctx.mech.name,
+        "samples": ctx.sampler.n - 1,
+        "seed": ctx.sampler.seed,
+        "verdict": ranking.verdict,
+        "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
+        "confidence": ranking.confidence,
+        "disclaimer": DISCLAIMER,
+        "survive_share": _num(ranking.survive_share),
+        "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
+        "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
+        "units": {
+            "share": "fraction of samples, 0 to 1",
+            "reserve": "times the load at which it fails within the wanted life",
+        },
+        "ranking": [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)],
+        "not_assessed": [
+            {
+                "where": n.where,
+                "title": _plain(n.title),
+                "reason": n.reason,
+                "needs": list(n.needs),
+                "names": list(n.names or (n.where,)),
+            }
+            for n in ranking.not_assessed
+        ],
+        "changes": _changes(ranking.standings),
+        "inputs": _inputs(ctx, ranking),
+        "loads": {
+            "joints": _joint_loads(ctx),
+            "drive": _drive(ctx),
+            "notes": _sharing(ctx) + list(ctx.motion.notes),
+            "gaps": [
+                {"where": g.where, "reason": g.reason, "effect": g.effect} for g in ctx.mech.gaps
             ],
-            "changes": _changes(ranking.standings),
-            "inputs": _inputs(ctx, ranking),
-            "loads": {
-                "joints": _joint_loads(ctx),
-                "drive": _drive(ctx),
-                "notes": _sharing(ctx) + list(ctx.motion.notes),
-                "gaps": [
-                    {"where": g.where, "reason": g.reason, "effect": g.effect}
-                    for g in ctx.mech.gaps
-                ],
-            },
-            "modes": [_mode(s.mode) for s in ranking.standings],
-        }
-    )
-    out.samples, out.seed = ctx.sampler.n - 1, ctx.sampler.seed
-    return out
+        },
+        "modes": [_mode(s.mode) for s in ranking.standings],
+    }
 
 
 # Shared wording, so the text and HTML print the same figures.
@@ -804,11 +791,8 @@ def _title_block(d: dict) -> str:
     rows.append(pair("Loads", _e(_cap("; ".join(loads)) or "None given"), 3))
     wanted = pair("Wanted life", _e(_quantity(d["life_wanted"]["value"], d["life_wanted"]["unit"])))
     tool = pair("Made with", _e(f"{d['tool']} {d['version']}"))
-    samples, seed = getattr(d, "samples", None), getattr(d, "seed", None)
-    if samples is None:
-        rows += [wanted + tool]
-    else:
-        rows += [wanted + pair("Samples", f"{samples:,}"), tool + pair("Seed", _e(seed))]
+    count = f"{d['samples']:,}" if d["samples"] else "none, typical values only"
+    rows += [wanted + pair("Samples", count), tool + pair("Seed", _e(d["seed"]))]
     body = "".join(f"<tr>{row}</tr>" for row in rows)
     return f'<table class="title"><tbody>{body}</tbody></table>'
 
