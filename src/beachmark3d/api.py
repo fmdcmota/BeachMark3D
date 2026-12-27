@@ -209,6 +209,7 @@ def analyse_mechanism(
     library = Library.load()
     _fill_measured(mech, masses or {}, library)
     warnings = partup.fill_mass(mech, folder, library) if folder else []
+    _without_mass(mech, loadcase)
     sampler = Sampler(samples, seed)
     try:
         motion = solve(mech, sampler, library, steps)
@@ -276,6 +277,22 @@ def _other_down(ctx: Context, steps: int) -> str:
         f"Which way is down was not given and changes this: with weight along {way} instead "
         f"of -z, {then}. Give [gravity] if -z is not down."
     )
+
+
+def _without_mass(mech: Mechanism, loadcase: dict | Path) -> None:
+    """Refuse a typed centre of mass or inertia that no mass goes with: neither is used."""
+    from . import loadcase as loadcases
+
+    data = loadcase if isinstance(loadcase, dict) else loadcases.read(loadcase)
+    problems = [
+        f"[part.{name}].{key} needs a mass too: add mass to the same table"
+        for name, table in data.get("part", {}).items()
+        for key in ("com", "inertia")
+        if table.get(key) is not None and mech.bodies[name].mass is None
+    ]
+    if problems:
+        error = loadcases.LoadCaseError("the load case", problems)
+        raise InputError(str(error), error.errors)
 
 
 def _fill_measured(mech: Mechanism, masses: dict, library) -> None:

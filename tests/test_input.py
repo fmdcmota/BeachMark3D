@@ -52,3 +52,10 @@ def test_which_way_is_down_is_said_when_it_decides(tmp_path):
     found = run(tmp_path, design, SWEEP + "[gravity]\ndirection = [0, 0, -1]\n")
     assert "Which way" not in found["verdict"]
     assert found["loads"]["notes"][0] == "weight acts along [0, 0, -1] of the design, as given"
+
+
+@pytest.mark.parametrize("given", ["com = ['1 mm', '0 mm', '0 mm']", "inertia = ['1 kg*m2', '1 kg*m2', '1 kg*m2']"])
+def test_an_inertia_or_centre_without_a_mass_is_refused(tmp_path, given):
+    design = machine(tmp_path, "")
+    with pytest.raises(InputError, match=r"\[part.arm\]\.\w+ needs a mass too"):
+        run(tmp_path, design, SWEEP + f"[part.arm]\n{given}\n")
