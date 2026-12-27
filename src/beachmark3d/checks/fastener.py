@@ -768,6 +768,39 @@ def press_slip(ctx: Context, item: Interface):
     )
 
 
+def press_shaft(ctx: Context, item: Interface):
+    j = item.joint
+    d, _, delta, _, pressure, shaft, _, keys = _press(ctx, item)
+    factor, lkeys, limits = _layers(ctx, j, shaft)
+    # A solid shaft is squeezed by p from all sides, so its von Mises stress is p too.
+    reserve = _ratio(ctx.prop(shaft, "yield_strength") * factor, pressure)
+    limits.append(
+        "The shaft is taken as solid. Once it yields, the pressure and so the grip are less than "
+        "worked out."
+    )
+    return Mode(
+        f"{j}.shaft_yield",
+        j,
+        "shaft",
+        "overload",
+        "shaft yields under the fit",
+        reserve,
+        overload_cycles(reserve),
+        "Lame pressure on a solid shaft, von Mises against yield",
+        {"pressure": (pressure[0], "MPa")},
+        limits,
+        keys + lkeys + [f"{shaft.name}.yield_strength"],
+        _fix(
+            reserve,
+            f"{j}.interference",
+            delta[0],
+            delta[0] * reserve[0] / _TARGET,
+            "less interference squeezes the shaft less",
+            "decrease",
+        ),
+    )
+
+
 def press_split(ctx: Context, item: Interface):
     j = item.joint
     d, _, delta, spread, pressure, _, hub, keys = _press(ctx, item)
@@ -811,4 +844,4 @@ SCREW = [
     screw_bending,
 ]
 POWER_SCREW = [thread_pressure, thread_wear, screw_buckling, screw_backdrive, screw_core]
-PRESS_FIT = [press_slip, press_split]
+PRESS_FIT = [press_slip, press_split, press_shaft]

@@ -70,6 +70,7 @@ _CHECKS = {
     "screw_core": "screw core yielding",
     "press_slip": "press fit slipping",
     "press_split": "hub splitting",
+    "press_shaft": "shaft yielding",
     "surface_yield": "surface denting",
     "polymer_pressure": "contact pressure",
     "contact_fatigue": "surface fatigue",

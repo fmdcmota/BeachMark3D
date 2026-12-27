@@ -136,6 +136,7 @@ test("a reserve that is not a factor on the load is not called one", () => {
   assert.match(says("a.bush_wear"), /could take about 1\.6 times the load\.$/);
   assert.match(says("a.drives_back"), /has about 1\.6 times the friction it needs to hold\.$/);
   assert.match(says("a.hub_split"), /has a strength about 1\.6 times the stress from pressing it on\.$/);
+  assert.match(says("a.shaft_yield"), /has a strength about 1\.6 times the stress from pressing it on\.$/);
 });
 
 test("inputs are named in words and lead to their field in the setup", () => {

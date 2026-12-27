@@ -15,6 +15,7 @@ LEVELS = ("clear", "leaning", "too close to call")
 MARGINS = {
     "drives_back": "has {} times the friction it needs to hold",
     "hub_split": "has a strength {} times the stress from pressing it on",
+    "shaft_yield": "has a strength {} times the stress from pressing it on",
 }
 
 

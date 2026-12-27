@@ -96,6 +96,7 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 | (never calculated) | screws crack from repeated sideways load | `screw` | reported only | preload, then none can help |
 | `<joint>.press_slip` | press fit slips | `press_fit` | function | d, hub_od, interference, length, shaft, hub |
 | `<joint>.hub_split` | hub splits | `press_fit` | overload | d, hub_od, interference, shaft, hub |
+| `<joint>.shaft_yield` | shaft yields under the fit | `press_fit` | overload | d, hub_od, interference, shaft, hub |
 | `<mesh>.a_tooth_bending`, `b_tooth_bending` | tooth breaks off or bends | gear | overload | gear sizes, a, b |
 | `<mesh>.a_tooth_fatigue`, `b_tooth_fatigue` | tooth cracks at the root | gear | fatigue | gear sizes, a, b |
 | `<mesh>.a_tooth_surface`, `b_tooth_surface` | tooth face dents | metal gear | overload | gear sizes, a, b |
@@ -561,7 +562,15 @@ stress = sqrt(hoop^2 + hoop p + p^2)
 reserve = Sy(hub) / stress
 ```
 
-Uses the pressure as assembled, without relaxation. A printed hub is taken at its across-layer strength unless its layers are known to lie across the axis. The shaft is not checked.
+Uses the pressure as assembled, without relaxation. A printed hub is taken at its across-layer strength unless its layers are known to lie across the axis.
+
+### Shaft yields
+
+```
+reserve = Sy(shaft) * layer factor / p
+```
+
+A solid shaft is squeezed by p from all sides, so its von Mises stress is p. The layer factor is as for the hub. Without the yield strength of the shaft it is not assessed. Once the shaft yields, the pressure and the grip are less than the formula says.
 
 ## Gears (`[gear.<name>]`)
 
@@ -987,7 +996,7 @@ Nothing below appears as a failure. Most of it is not listed as "not assessed" e
 - Crushing under the head, head pull-through, joint separation and slip of clamped parts.
 - The screw's own thread stripping.
 - A power screw's thread strength, and fatigue of its core.
-- Stress in a press-fit shaft; fretting of a press fit.
+- Fretting of a press fit.
 - Glue, welds, snap fits, keys and splines.
 
 **Gears**

@@ -7,6 +7,7 @@ from beachmark3d.checks.fastener import (
     POWER_SCREW,
     PRESS_FIT,
     SCREW,
+    press_shaft,
     press_slip,
     press_split,
     screw_backdrive,
@@ -228,7 +229,24 @@ def test_press_fit_lame_by_hand():
     assert press_split(ctx, loose).reserve[0] == pytest.approx(split.reserve[0])
     with pytest.raises(MissingInput):
         press_slip(ctx, iface("press_fit", mats, d=0.008, hub_od=0.016, length=0.01))
-    assert len(PRESS_FIT) == 2
+    assert len(PRESS_FIT) == 3
+
+
+def test_press_fit_shaft_yields_before_the_hub():
+    lib = Library(plastic("pla", E=2300e6, nu=0.36, yield_strength=51e6), steel(E=205e9, nu=0.29))
+    size = dict(d=0.010, hub_od=0.020, length=0.015, interference=0.2e-3)
+    item = iface("press_fit", {"shaft": "pla", "hub": "steel"}, **size)
+    ctx = ctx_for(item, [0, 0, 0, 0, 0, 1], library=lib)
+    # s = 5/3; p = 0.2 / (10 x ((5/3 + 0.29)/205000 + 0.64/2300)) = 69.5 MPa, and across its
+    # layers the shaft takes 0.5 x 51 MPa.
+    mode = press_shaft(ctx, item)
+    assert mode.figures["pressure"][0] == pytest.approx(69.5e6, rel=1e-3)
+    assert mode.reserve[0] == pytest.approx(0.5 * 51 / 69.5, rel=1e-3)
+    assert mode.part == "shaft" and mode.id == "j.shaft_yield"
+    # A shaft material with no yield strength is not a pass.
+    del lib.materials["pla"].props["yield_strength"]
+    with pytest.raises(MissingInput):
+        press_shaft(ctx, item)
 
 
 def test_screw_fatigue_counts_every_load_peak():

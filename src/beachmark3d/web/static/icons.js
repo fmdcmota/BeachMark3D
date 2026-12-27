@@ -122,7 +122,7 @@ const FAILURES = {
   bush_wear: "wear", pin_wear: "wear", slider_wear: "wear", thread_wear: "wear", tooth_wear: "wear",
   overheating: "overheat", tooth_overheating: "overheat", pv: "overheat",
   fatigue: "crack", eye_fatigue: "crack", pin_fatigue: "crack", screw_fatigue: "crack", tooth_fatigue: "crack",
-  pin_shear: "break", eye: "break", hub_split: "break", tooth_bending: "break",
+  pin_shear: "break", eye: "break", hub_split: "break", shaft_yield: "bend", tooth_bending: "break",
   yield: "bend", pin_bending: "bend", screw_overload: "bend", screw_core: "bend",
   buckling: "buckle", screw_buckling: "buckle",
   bush_pressure: "crush", slider_pressure: "crush", thread_pressure: "crush", pressure: "crush",

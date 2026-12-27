@@ -66,7 +66,7 @@ function margin(row) {
   const many =
     reserve.median > RESERVE_MAX ? `more than ${RESERVE_MAX}` : `about ${reserve.median.toFixed(1)}`;
   if (mode.endsWith(".drives_back")) return `has ${many} times the friction it needs to hold`;
-  if (mode.endsWith(".hub_split")) {
+  if (mode.endsWith(".hub_split") || mode.endsWith(".shaft_yield")) {
     return `has a strength ${many} times the stress from pressing it on`;
   }
   return `could take ${many} times the load`;
@@ -369,7 +369,7 @@ function barHtml(pair, row) {
 function sentence(row, hours) {
   const { reserve, mode } = row;
   if (reserve.unlimited?.median) return "No load makes it fail.";
-  if (mode.endsWith(".drives_back") || mode.endsWith(".hub_split")) return `It ${margin(row)}.`;
+  if (/\.(drives_back|hub_split|shaft_yield)$/.test(mode)) return `It ${margin(row)}.`;
   const many = reserve.median > RESERVE_MAX ? `more than ${RESERVE_MAX}` : Number(reserve.median.toPrecision(2));
   return reserve.median < 1
     ? `It lasts ${duration(hours)} only if the loads are ${many} times as large.`
