@@ -354,15 +354,16 @@ def places(mech: Mechanism, motion: Motion, modes) -> dict:
 
 def _place(mech: Mechanism, motion: Motion, mode):
     where = mode.where
-    stall = mode.id == "drive.stall"  # a pair of gears may be called drive too
+    # A pair of gears may be called drive too.
+    motor = mode.id.startswith("drive.") and mode.id != "drive.jam"
     # A joint may share a part's name. A bar has no joint checks of that name.
     if where in mech.members and where not in mech.interfaces:
         return "body", where, where, _middle(mech, motion, where), where
-    if stall or where in mech.joints:
-        joint = mech.joints[mech.drive.joint if stall else where]
+    if motor or where in mech.joints:
+        joint = mech.joints[mech.drive.joint if motor else where]
         body = mode.part if mode.part in mech.bodies else joint.child
         at = _carried(motion, joint.child, joint.frame_child)[0][0]
-        kind = "drive" if stall else "joint"
+        kind = "drive" if motor else "joint"
         return kind, joint.name, body, at, joint.child
     if where in mech.gears:
         tooth = _tooth(mech, motion, where)

@@ -169,6 +169,17 @@ class Member:
     source: str = ""
 
 
+STATIC_FRICTION = Value(
+    1.25, "", Origin.DEFAULT, "friction at rest over friction in motion", 1.0, 1.6
+)
+CONTINUOUS_SHARE = Value(
+    0.35, "", Origin.DEFAULT, "share of the stall torque a motor can give all the time", 0.2, 0.5
+)
+WARM_UP = Value(
+    300.0, "min", Origin.DEFAULT, "warm-up time constant of a small motor", 60.0, 1200.0
+)
+
+
 @dataclass
 class Drive:
     """The motion that is imposed on one joint, and what is available to impose it.
@@ -184,6 +195,17 @@ class Drive:
     stop: float = 0.0
     stroke_time: float = 0.0
     effort: Value | None = None  # available torque N m, or force N
+    no_load: Value | None = None  # speed with nothing to push, where `effort` falls to nothing
+    travel: float | None = None  # how far a servo can turn or push, rad or m
+    servo: bool = False
+    static: Value = STATIC_FRICTION
+    share: Value = CONTINUOUS_SHARE
+    warm_up: Value = WARM_UP
+
+    @property
+    def rated(self) -> bool:
+        """Whether `effort` is known to be the torque at standstill."""
+        return self.no_load is not None or self.servo
 
     @property
     def period(self) -> float:

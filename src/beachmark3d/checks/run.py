@@ -6,12 +6,11 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..kinematics import LOCKED, nut_lead, screw_nuts, thread_problem, turn_tie
+from ..kinematics import LOCKED, screw_nuts, turn_tie
 from ..model import GROUND
-from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from ..units import parse_unit
-from .base import Context, overload_cycles
-from .gear import tooth_friction
+from ..results import MissingInput, Mode, NotAssessed
+from .base import Context
+from .motor import check_motor
 
 
 def _tables() -> dict:
@@ -41,6 +40,7 @@ def _tables() -> dict:
 BEARINGS = ("plain_pin", "rolling_bearing", "slider", "press_fit")
 
 
+TORQUE_MODES = ("drive.stall", "drive.start", "drive.heat")
 # A force or moment below this, N or N m, is rounding.
 NO_LOAD = 1e-6
 # A result with something missing is still shown if it fails in more samples than this.
@@ -81,7 +81,7 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
             elif found is not None:
                 missed.append(found)
 
-    _drive(ctx, modes, missed)
+    check_motor(ctx, modes, missed)
     _screws_held(ctx, missed)
     _chained_nuts(ctx, modes)
     _pulls(ctx, modes, missed)
@@ -145,10 +145,10 @@ def _pulls(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 if mode.where in sized or mode.where in side.bodies and mode.where in mech.members:
                     mode.partial = replace(gap, where=mode.where)
     for mode in modes:
-        if mode.id == "drive.stall" and stall:
+        if mode.id in TORQUE_MODES and stall:
             mode.partial = NotAssessed(
                 "drive",
-                "motor stalls",
+                mode.title,
                 "a belt or rack force that is not in the loads also adds friction in the "
                 "bearings, so the motor needs more than was found",
                 tuple(dict.fromkeys(stall)),
@@ -167,7 +167,8 @@ def _unsure(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             missed.append(gap)
         for mode in modes:
             member = mech.members.get(mode.where)
-            if mode.where == where:
+            # Speed and travel are known from the motion alone.
+            if mode.where == where and mode.id not in ("drive.speed", "drive.travel"):
                 mode.partial = gap
             elif member and where in (member.start, member.end):
                 mode.partial = replace(gap, where=mode.where)
@@ -280,153 +281,6 @@ def _screws_held(ctx: Context, missed: list[NotAssessed]) -> None:
                     f"the nut on {nut}, so this thrust is in no joint's load",
                 )
             )
-
-
-def _round_up(x: float) -> float:
-    """Two significant figures, never rounded down."""
-    step = 10 ** (np.floor(np.log10(x)) - 1)
-    return float(f"{np.ceil(x / step - 1e-9) * step:.12g}")
-
-
-def _tooth_friction(ctx: Context, linear: bool):
-    """Drive effort spent on friction between gear teeth, which the solver leaves out."""
-    motion, extra, limits, keys = ctx.motion, 0.0, [], []
-    rate = np.abs((motion.slip if linear else motion.spin)[ctx.mech.drive.joint])
-    for mesh in ctx.mech.gears.values():
-        try:
-            lost, key = tooth_friction(ctx, mesh)
-        except MissingInput as e:
-            limits.append(f"Friction between the teeth of {mesh.name} is left out: {e.reason}.")
-            continue
-        extra = extra + lost / np.maximum(rate, 1e-9 + 1e-3 * rate.max())
-        keys.append(key)
-    if keys:
-        share = float(np.max(extra[0]))
-        unit = "N" if linear else "N*m"
-        limits.append(
-            f"Includes {share:.2g} {unit} for friction between dry gear teeth, added after the "
-            "loads were found."
-        )
-    return extra, limits, keys
-
-
-def _threads_left_out(ctx: Context) -> list[str]:
-    """Screws whose thread friction the solver could not work out, for want of their pitch."""
-    out = []
-    for name, item in ctx.mech.interfaces.items():
-        if item.kind != "power_screw" or "d" not in item.dims:
-            continue
-        given = item.dims.get("pitch")
-        for nut in screw_nuts(ctx.mech, name) or [name]:
-            _, lead = nut_lead(ctx.mech, name, item, nut)
-            sizes = (np.array([v.nominal]) if v else None for v in (item.dims["d"], lead, given))
-            if lead and thread_problem(*sizes) and name not in out:
-                out.append(name)
-    return out
-
-
-def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
-    mech, motion, drive = ctx.mech, ctx.motion, ctx.mech.drive
-    joint = mech.joints.get(drive.joint) if drive else None
-    linear = joint is not None and joint.kind == "prismatic"
-    peaks = motion.peaks
-    jammed = peaks.jammed.any(axis=1)
-    limit_name = "drive.motor_force" if linear else "drive.motor_torque"
-    frictions = [k for k in ctx.sampler.records if k.endswith(".friction")]
-
-    loose = _threads_left_out(ctx)
-    if loose and drive and drive.effort:
-        missed.append(
-            NotAssessed(
-                "drive",
-                "motor stalls",
-                f"the friction in the thread of {_names(loose)} is not known without the pitch, "
-                "so the motor needs more than was found",
-                tuple(f"{name}.pitch" for name in loose),
-            )
-        )
-    elif drive is None or drive.effort is None:
-        missed.append(
-            NotAssessed(
-                "drive",
-                "motor stalls",
-                "the torque or force the motor can give is not given",
-                (limit_name,),
-            )
-        )
-    else:
-        have = ctx.sampler.draw("drive.effort", drive.effort)
-        lost, limits, rubbed = _tooth_friction(ctx, linear)
-        if rubbed:
-            lost = lost[:, motion.beside]
-        effort = np.where(peaks.jammed, 0.0, np.abs(peaks.effort) + lost)
-        peak = effort.max(axis=1)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            # A jam is its own failure, so it is not counted as a stall as well.
-            reserve = np.where(jammed | (peak == 0), np.inf, have / peak)
-        unit = drive.effort.unit or ("N" if linear else "N*m")
-        fixes = []
-        # A bigger motor does not free a jam, so none is suggested for one.
-        if not jammed[0] and reserve[0] < 1.5:
-            scale = parse_unit(unit)[0]
-            fixes.append(
-                Suggestion(
-                    limit_name,
-                    "increase",
-                    float(have[0] / scale),
-                    _round_up(1.5 * peak[0] / scale),
-                    unit,
-                    "gives the motor 1.5 times the peak demand",
-                )
-            )
-        modes.append(
-            Mode(
-                "drive.stall",
-                "drive",
-                "motor",
-                "function",
-                "motor stalls",
-                reserve,
-                overload_cycles(reserve),
-                "available motor effort / peak effort over one cycle (solver)",
-                figures={"peak demand": (float(peak[0]), unit), "available": (have[0], unit)},
-                limits=limits,
-                inputs=["drive.effort", *dict.fromkeys(frictions + rubbed)],
-                fixes=fixes,
-            )
-        )
-
-    if peaks.jammed.any():
-        reserve = np.where(jammed, 0.0, np.inf)
-        # The nominal case if it jams, otherwise the first sample that does.
-        sample = int(np.argmax(jammed))
-        step = int(np.argmax(peaks.jammed[sample]))
-        modes.append(
-            Mode(
-                "drive.jam",
-                "drive",
-                "mechanism",
-                "function",
-                "friction locks the mechanism",
-                reserve,
-                overload_cycles(reserve),
-                "solver: no finite drive effort balances the friction forces",
-                figures={
-                    "first jammed position": (float(peaks.drive[step]), "mm" if linear else "deg")
-                },
-                inputs=frictions,
-                fixes=[
-                    Suggestion(
-                        "friction",
-                        "decrease",
-                        None,
-                        None,
-                        "",
-                        "lubricate or change materials, or lengthen the sliding guides",
-                    )
-                ],
-            )
-        )
 
 
 def _names(names: list[str]) -> str:

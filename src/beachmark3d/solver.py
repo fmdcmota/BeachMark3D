@@ -66,6 +66,8 @@ class Path:
     rank: np.ndarray
     dead: list  # (step nearest, drive coordinate, row multipliers, motion) at each dead point
     ends: Path | None = None  # the ends of a sweep, which no step falls on
+    starts: Path | None = None  # where the motion sets off from rest, once it is wanted
+    holds: Path | None = None  # the ends of a sweep with the drive stopped there
     shifted: Path | None = None  # the same cycle half a step on, once it is wanted
 
     def of(self, mech: Mechanism) -> Path:
@@ -113,6 +115,7 @@ def solve(
     motion = _solve(mech, sampler, library, path)
     if path.ends:
         motion.ends = _solve(mech, sampler, library, path.ends)
+    _at_rest(motion, path, mech, sampler, library)
     _past_limits(motion, path, mech)
     _at_dead_points(motion, path, mech)
     if compare:  # a trial of another size needs none of what follows
@@ -125,7 +128,23 @@ def solve(
     return motion
 
 
-def _solve(mech: Mechanism, sampler: Sampler, library, path: Path) -> Motion:
+def _at_rest(motion: Motion, path: Path, mech: Mechanism, sampler: Sampler, library) -> None:
+    """The loads to break away from rest and to stand at the ends, where the motor needs them."""
+    drive = mech.drive
+    if drive.effort is None or not (drive.rated or drive.static.origin is Origin.USER):
+        return
+    path.starts = path.starts or _starts(path)
+    if path.starts:
+        motion.start = _solve(mech, sampler, library, path.starts, drive.static)
+    if drive.rated and drive.mode != "continuous":
+        path.holds = path.holds or _holds(path)
+        if path.holds:
+            motion.holds = _solve(mech, sampler, library, path.holds)
+
+
+def _solve(
+    mech: Mechanism, sampler: Sampler, library, path: Path, static: Value | None = None
+) -> Motion:
     here = path.of(mech)
     link, cycle, svd, rank = here.link, here.cycle, here.svd, here.rank
     steps, notes = len(cycle["time"]), link.notes
@@ -138,6 +157,9 @@ def _solve(mech: Mechanism, sampler: Sampler, library, path: Path) -> Motion:
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
+    if static:
+        factor = sampler.draw("drive.static_friction", static)
+        friction = [entry | {"mu": entry["mu"] * factor} for entry in friction]
     motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
     motion.path, motion.load = path, b[0]
     return motion
@@ -544,31 +566,57 @@ def _cycle(link: Linkage, steps: int, turns: int, shift: float = 0.0) -> dict:
 
 
 def _ends(path: Path) -> Path | None:
-    """Both ends of a sweep, each as the drive arrives and as it leaves.
-
-    Friction and loads against the motion need a direction there, so the drive creeps.
-    An end that is a dead point has no finite load, and is left to be named as one.
-    """
-    link, drive = path.link, path.link.mech.drive
+    """Both ends of a sweep, each as the drive arrives and as it leaves."""
+    drive = path.link.mech.drive
     if drive.mode == "continuous":
         return None
-    period, half = drive.period, (drive.stop - drive.start) / 2
-    w = 2 * np.pi / period
-    dead = [q for _, q, _, _ in path.dead]
-    states = [  # time, position, which way, acceleration, fraction of the cycle
-        (time, q, way, acc, fraction)
-        for time, q, way, acc, fraction in (
+    period = drive.period
+    return _creeping(
+        path,
+        [  # time, position, which way, acceleration (of the largest), fraction of the cycle
             (0.0, drive.start, 1, 1, 1e-9),
             (period / 2, drive.stop, 1, -1, 0.5 - 1e-9),
             (period / 2, drive.stop, -1, -1, 0.5 + 1e-9),
             (period, drive.start, -1, 1, 1 - 1e-9),
-        )
-        if not any(abs(q - d) < 1e-6 * abs(half) for d in dead)
-    ]
+        ],
+    )
+
+
+def _starts(path: Path) -> Path | None:
+    """Where the motion sets off: its start, and for a sweep the far end as well."""
+    drive = path.link.mech.drive
+    if drive.mode == "continuous":
+        designed = path.link.ref[path.link.driven]
+        return _creeping(path, [(0.0, designed, np.sign(drive.speed), 0, 1e-9)])
+    far = (drive.period / 2, drive.stop, -1, -1, 0.5 + 1e-9)
+    return _creeping(path, [(0.0, drive.start, 1, 1, 1e-9), far])
+
+
+def _holds(path: Path) -> Path | None:
+    """Both ends of a sweep standing still, approached from each side."""
+    drive = path.link.mech.drive
+    ends = ((0.0, drive.start, 1e-9), (drive.period / 2, drive.stop, 0.5))
+    return _creeping(path, [(t, q, way, 0, f) for t, q, f in ends for way in (1, -1)])
+
+
+def _creeping(path: Path, states: list[tuple]) -> Path | None:
+    """The path through `states`, with the drive barely moving.
+
+    Friction and loads against the motion need a direction there. A state at a dead point
+    has no finite load, and is left to be named as one.
+    """
+    link, drive = path.link, path.link.mech.drive
+    if drive.mode == "continuous":
+        top, rise, near = abs(drive.speed), 0.0, 1e-6
+    else:
+        half, w = (drive.stop - drive.start) / 2, 2 * np.pi / drive.period
+        top, rise, near = half * w, half * w**2, 1e-6 * abs(half)
+    dead = [q for _, q, _, _ in path.dead]
+    states = [state for state in states if not any(abs(state[1] - d) < near for d in dead)]
     if not states:
         return None
     time, q, way, acc, fraction = (np.array(x, float) for x in zip(*states, strict=True))
-    cycle = _states(link, time, period, q, CREEP * half * w * way, half * w**2 * acc, fraction)
+    cycle = _states(link, time, drive.period, q, CREEP * top * way, rise * acc, fraction)
     svd = np.linalg.svd(_tilted(link, cycle, np.ones(len(link.gears))))
     rank = (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1)
     return Path(link, cycle, svd, rank, path.dead)
@@ -633,7 +681,7 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
             out["pitch"][t, g] = point
             out["toward"][t, g] = np.cross(out["joint_rot"][t, gear["a"]][:, 2], u), u
             out["radial"][t, g] = link._between(x, gear["ga"], gear["gb"], u, point)[:size]
-    if drive.mode == "continuous":
+    if drive.mode == "continuous" and steps > 1:
         x = link.advance(x, q[0] + drive.speed * period)
         gap = [np.abs(a - out[k][0]).max() for k, a in zip(("origin", "rot"), x, strict=True)]
         if max(gap) > 1e-5:
@@ -1335,6 +1383,11 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
     _thrust_on_screws(link, cycle, s_map, lam, applied)
 
     effort = np.where(jammed, np.inf, lam[:, :, -1])
+    rubbed: dict[str, np.ndarray] = {}
+    for f, entry in enumerate(friction):
+        speed = np.einsum("tj,tj->t", cycle[entry["row"]][:, entry["act"]], cycle["v"])
+        name = link.joints[entry["source"]].name
+        rubbed[name] = rubbed.get(name, 0) + m[0, :, f] * entry["sign"] * speed
     wrench = wrench.reshape(n, steps, nj, 6)
     mech = link.mech
     pos, rot = {}, {}
@@ -1366,6 +1419,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         applied=applied,
         notes=notes,
         thread_force=_thread_forces(link, s_map, lam),
+        friction_power=rubbed,
         unheld=link.unheld,
         pulls=[
             Pull(follower, leader, rack, tuple(Side(*s) for s in sides))

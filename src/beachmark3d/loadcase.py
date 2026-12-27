@@ -227,6 +227,7 @@ CONTACT_SIZES = {
 }
 
 
+_SERVO_SPEED = re.compile(r"\s*(\d*\.?\d+)\s*s(?:ec)?\s*/\s*60\s*(?:deg|°)\s*")
 MOST_FORCE = 1e9  # N, or N m for a moment; far past any machine, and the sums overflow later
 
 
@@ -446,6 +447,7 @@ class _Reader:
             return None
         t = self.table(raw, where)
         keys = ("joint", "speed", "sweep", "stroke_time", "motor_torque", "motor_force")
+        keys += ("motor_speed", "motor_travel", "static_friction", "continuous_share", "warm_up")
         self.keys(t, keys, where)
         joints = self.mech.joints
         movable = [
@@ -496,7 +498,40 @@ class _Reader:
         if right in t:
             dims = units.TORQUE if turns else units.FORCE
             out.effort = self.load_value(t[right], f"{where}.{right}", dims, 10)
+        self._motor(t, out, turns)
         return out
+
+    def _motor(self, t: dict, out: Drive, turns: bool) -> None:
+        """What is known of the motor or servo beyond its torque."""
+        joint = self.mech.joints[out.joint]
+        out.servo = "motor_travel" in t or "servo" in f"{joint.name} {joint.child}".lower()
+        if "motor_speed" in t:
+            raw = t["motor_speed"]
+            # A servo's speed is given as the time it takes to turn 60 degrees.
+            timed = _SERVO_SPEED.fullmatch(raw) if turns and isinstance(raw, str) else None
+            if timed and float(timed[1]) > 0:
+                out.servo, raw = True, f"{10 / float(timed[1]):.10g} rpm"
+            dims = _SPEEDS[turns]
+            out.no_load = self.load_value(raw, "[drive].motor_speed", dims, 10)
+        if "motor_travel" in t:
+            dims = units.ANGLE if turns else units.LENGTH
+            travel = self.value(t["motor_travel"], "[drive].motor_travel", dims)
+            out.travel = travel.nominal if travel else None
+        if "warm_up" in t:
+            out.warm_up = self.value(t["warm_up"], "[drive].warm_up", units.TIME) or out.warm_up
+        for key, field, low, high, why in (
+            ("static_friction", "static", 1, math.inf, "must be 1 or more"),
+            ("continuous_share", "share", 0, 1, "must be above 0 and at most 1"),
+        ):
+            if key not in t:
+                continue
+            value = self.value(t[key], f"[drive].{key}", units.NONE)
+            if value is None:
+                continue
+            if low <= min(value.nominal, value.low or value.nominal) and value.nominal <= high:
+                setattr(out, field, value)
+            else:
+                self.error(f"[drive].{key}", why)
 
     def duty(self, raw) -> Duty | None:
         t = self.table({} if raw is None else raw, "[duty]")
@@ -1214,6 +1249,11 @@ def schema() -> dict:
             "stroke_time": _field("Time for one stroke", "s"),
             "motor_torque": _field("Torque the motor can give", "N*m"),
             "motor_force": _field("Force the motor can give", "N"),
+            "motor_speed": _field("Motor speed with no load", "rpm"),
+            "motor_travel": _field("Servo travel", "deg or mm"),
+            "static_friction": _field("Starting friction factor", default="1.25"),
+            "continuous_share": _field("Continuous torque share", default="0.35"),
+            "warm_up": _field("Motor warm-up time", "min", default="5 min"),
         },
         "duty": {
             "life": _field("How long it should last", "h", True),
@@ -1347,6 +1387,8 @@ def template(mech: Mechanism, draft=None) -> str:
         f'# joint = "{guess}"  # a guess: the joint the motor turns or pushes',
         *motion,
         '# motor_torque = ""  # what the motor can give, such as "0.5 N*m" (motor_force to slide)',
+        '# motor_speed = ""  # its speed with no load, such as "300 rpm" or "0.16 s/60 deg"',
+        '# motor_travel = ""  # how far a servo can turn, such as "180 deg"',
         "",
         "[duty]",
         '# life = ""  # running time wanted, such as "200 h"',

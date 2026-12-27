@@ -13,7 +13,11 @@ This is the reference for every check in `src/beachmark3d/checks`, for the loads
 | Bearing life | (life / wanted life)^(1/p), a multiple of the load |
 | Fatigue | A multiple of both mean and alternating stress |
 | Overheating, PV | Allowed value / value reached by the end of the wanted life (see Heat over time) |
-| Drive stall | Motor effort / peak effort needed |
+| Drive stall | Motor effort left at that speed / effort needed there, the least of them |
+| Motor start | Motor effort at standstill / effort to break away |
+| Motor speed | Speed with no load / largest speed asked |
+| Motor travel | Travel of the motor / travel of the motion |
+| Motor overheats | Effort allowed all the time / effort asked all the time |
 | Screw drives back | Friction slope / lead slope. Not a multiple of load |
 | Friction jam | 0 if it locks, otherwise infinite |
 | Hub split | Strength / assembly stress. The working load does not change it |
@@ -112,8 +116,35 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 | `<part>.eye_fatigue` | an eye of the link cracks | `link` | fatigue | eye_width, edge, thickness, pin d |
 | `drive.stall` | motor stalls | drive | function | motor_torque or motor_force |
 | `drive.jam` | friction locks the mechanism | drive | function | none |
+| `drive.speed` | motor too slow to follow | drive | function | motor_speed |
+| `drive.travel` | motor cannot turn that far | drive | function | motor_travel |
+| `drive.start` | motor cannot start it, or friction at rest locks it | drive | function | motor_torque and motor_speed, a servo, or static_friction |
+| `drive.heat` | motor overheats | drive | heat | motor_torque and motor_speed, or a servo (turning joints) |
 
 "Gear sizes" are teeth_a, teeth_b, module, pressure_angle and face_width. Teeth, module and pressure angle can come from the design.
+
+## Motors and servos (`[drive]`)
+
+All of these are optional. A drive is taken to be a **servo** if it has `motor_travel`, a speed written as a time for 60 degrees, or "servo" in the name of its joint or part.
+
+| Key | What it is | If left out |
+|---|---|---|
+| `motor_torque` or `motor_force` | Stall torque or force; `kg*cm` and `oz*in` are read as weights on an arm | Stall not assessed |
+| `motor_speed` | Speed with no load, `"300 rpm"` or `"0.16 s/60 deg"`, spread ±10% | Same torque taken at every speed, which flatters the motor |
+| `motor_travel` | How far a servo can turn or push | Not checked; listed as not assessed for a servo |
+| `static_friction` | Friction at rest over friction in motion | 1.25 (1.0 to 1.6) |
+| `continuous_share` | Share of the stall torque allowed all the time | 0.35 (0.2 to 0.5) |
+| `warm_up` | Time constant with which the motor warms | 5 min (1 to 20 min) |
+
+**Torque and speed.** Torque falls in a straight line, `T = T_stall (1 - w / w_no_load)`, and is compared with the need at each step at the speed there. Where the motor holds a load back, it is taken to have its stall torque. Steps faster than `w_no_load` are left to the speed check. A real servo under a heavy load slows down; the motion here does not.
+
+**Starting.** The loads are solved again where the motion sets off (the start, and the far end of a sweep), barely moving, with every friction coefficient times `static_friction`. A drive that turns on and on is taken to start where the design stands, though it could stop in a worse place.
+
+**Travel.** The motor is taken to be fitted so that its travel begins at one end of the sweep. A drive that turns on and on fails any travel.
+
+**Overheating.** The effort asked all the time is the larger of the mean over the cycle and the torque to stand still at an end of a sweep, averaged over both ways of coming to rest so that friction cancels. It assumes the motor stays powered there. The time to fail is `-warm_up ln(1 - reserve^2)`, from a cold start. This is a rough guide: heating really goes with the mean of the torque squared, so a peaky load is flattered, and only the maker's continuous torque is reliable.
+
+**Friction.** When a motor is short of torque (reserve below 1.5), the joint or gear mesh that takes most of its work as friction is named, with its share, if that is a tenth or more.
 
 ## Plain pin (`type = "plain_pin"`)
 

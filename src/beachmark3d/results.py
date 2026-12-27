@@ -123,6 +123,11 @@ class Motion:
     beyond: dict[str, str] = field(default_factory=dict)  # joint -> how it passes its limit
     # The ends of a sweep, solved by themselves: every array as above, one entry per end.
     ends: Motion | None = None
+    # Where the motion sets off from rest, with the friction of rest, and the ends of a sweep
+    # with the drive stopped there. Both only where the motor is checked against them.
+    start: Motion | None = None
+    holds: Motion | None = None
+    friction_power: dict[str, np.ndarray] = field(default_factory=dict)  # joint -> (T,) W
 
     @cached_property
     def peaks(self) -> Motion:

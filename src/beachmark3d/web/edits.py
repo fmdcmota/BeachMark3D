@@ -7,7 +7,7 @@ import re
 
 from ..api import InputError
 from ..model import Mechanism
-from ..trial import with_lead
+from ..trial import DRIVE_SETTINGS, with_lead
 
 _TABLES = {"joint": "interfaces", "gear": "gears", "contact": "contacts", "part": "members"}
 
@@ -22,7 +22,7 @@ def edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
         return {"manual": ""}
     where, _, key = change["parameter"].rpartition(".")
     value = f"{change['to']:g} {change['unit']}".strip()
-    if change["parameter"] in ("drive.motor_torque", "drive.motor_force"):
+    if change["parameter"] in DRIVE_SETTINGS:
         return {"edits": [{"path": ["drive", key], "value": value}]}
     if key == "module":
         return {"manual": "Larger teeth need the shafts moved. Change both in the design's files."}

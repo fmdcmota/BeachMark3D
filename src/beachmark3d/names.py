@@ -14,6 +14,13 @@ _WHOLE = {
     "drive.effort": "motor torque or force",
     "drive.motor_torque": "motor torque",
     "drive.motor_force": "motor force",
+    "drive.motor_speed": "motor speed with no load",
+    "drive.motor_travel": "servo travel",
+    "drive.static_friction": "starting friction factor",
+    "drive.continuous_share": "continuous torque share",
+    "drive.warm_up": "motor warm-up time",
+    "drive.speed": "speed of the drive",
+    "drive.stroke_time": "time for one stroke",
 }
 _MATERIAL = {
     "E": "stiffness",
@@ -75,7 +82,7 @@ def of_input(key: str) -> str:
 
 def of_failure(where: str, title: str, mode: str = "") -> str:
     """A failure with its place, each word said once: "Crank pin overheats"."""
-    if mode == "drive.stall":
+    if mode.startswith("drive.") and mode != "drive.jam":
         return cap(title)
     place, what = plain(where).split(), title.removeprefix("bearing surface ").split()
     copy = [place.pop()] if len(place) > 1 and place[-1].isdigit() and "[" in where else []

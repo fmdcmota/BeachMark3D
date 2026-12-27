@@ -26,7 +26,11 @@ LOOKED_AT = 8  # places in the ranking
 HELPED = 3  # failures to give changes for
 GOAL = 1.5  # reserve a change should reach
 NEAR = 0.97 * GOAL  # sizes are rounded, so a little less will do
-MOVES = ("teeth_a", "teeth_b", "module", "pressure_angle")  # gear sizes that change the motion
+# Gear sizes and drive settings that change the motion.
+MOVES = ("teeth_a", "teeth_b", "module", "pressure_angle", "speed", "stroke_time")
+DRIVE_SETTINGS = tuple(
+    f"drive.{key}" for key in ("motor_torque", "motor_force", "motor_speed", "speed", "stroke_time")
+)
 FURTHEST = 4  # times a size may grow or shrink, or a length may be of its diameter
 TOO_FAR = "no size alone is enough"
 
@@ -35,8 +39,14 @@ def _changed(mech: Mechanism, parameter: str, unit: str, size: float) -> Mechani
     """The mechanism with one size changed, or None if the size is not one it has."""
     where, _, name = parameter.rpartition(".")
     value = Value(size * parse_unit(unit)[0] if unit else size, unit, Origin.USER)
-    if parameter in ("drive.motor_torque", "drive.motor_force") and mech.drive:
-        return replace(mech, drive=replace(mech.drive, effort=value))
+    if parameter in DRIVE_SETTINGS and mech.drive:
+        if name == "speed":  # it keeps its direction
+            new = {"speed": float(np.copysign(value.nominal, mech.drive.speed))}
+        elif name == "stroke_time":
+            new = {"stroke_time": value.nominal}
+        else:
+            new = {"no_load" if name == "motor_speed" else "effort": value}
+        return replace(mech, drive=replace(mech.drive, **new))
     for group in ("interfaces", "gears", "contacts", "members"):
         items = getattr(mech, group)
         if where in items:
