@@ -251,3 +251,20 @@ def test_a_reversing_load_tires_a_screw_whichever_way_it_sits(tmp_path, pull):
     by_hand = (1 - steady / 440) / (3 * swing / allowed + swing / 440)
     assert by_hand == pytest.approx(0.91, abs=0.005)
     assert reserve(modes, "bolt.screw_fatigue") == pytest.approx(by_hand, rel=0.01)
+
+
+def test_a_screw_with_no_preload_is_not_passed(tmp_path):
+    _, modes, ranking = puller(tmp_path, preload=None, length="5 mm")
+    # Untightened, the thread holds 3650 N against 1500 N; with 2600 N preload only 0.70.
+    assert not {"bolt.thread_strip", "bolt.screw_overload"} & set(modes)
+    (gap,) = entries(ranking, "bolt", "thread strips")
+    assert gap.needs == ("bolt.preload",) and "not tightened" in gap.reason
+    _, tight, _ = puller(tmp_path, preload="2600 N", length="5 mm")
+    strip = np.pi * (5 - 0.649519 * 0.8) * 5 / 3 * 0.577 * 270
+    assert reserve(tight, "bolt.thread_strip") == pytest.approx((strip - 2600) / 1500, rel=0.01)
+
+
+def test_a_screw_that_fails_even_untightened_is_still_shown(tmp_path):
+    _, modes, _ = puller(tmp_path, preload=None, length="1 mm")
+    assert reserve(modes, "bolt.thread_strip") < 1
+    assert any("not tightened" in limit for limit in modes["bolt.thread_strip"].limits)

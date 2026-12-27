@@ -443,7 +443,7 @@ Sizes: d, `pitch`, `length` engaged, `preload` per screw, `count`, `thread_facto
 | `pitch` | ISO coarse pitch for M1.6 to M24. Other sizes are not assessed | exact |
 | `count` | 1 | exact |
 
-Loads are shared equally between the screws. No bolt pattern, prying or clamped-part stiffness is modelled. A printed screw or nut is taken at its across-layer strength (`layer_ratio`) unless its build direction is known to lie along the joint axis. Without a `preload` the yield and strip checks take it as zero.
+Loads are shared equally between the screws. No bolt pattern, prying or clamped-part stiffness is modelled. A printed screw or nut is taken at its across-layer strength (`layer_ratio`) unless its build direction is known to lie along the joint axis. Without a `preload` the yield and strip checks cannot pass a screw: they are listed as not assessed, unless the screw fails in more than 5% of samples even when taken as not tightened.
 
 ```
 At = π/4 (d - 0.938194 pitch)^2

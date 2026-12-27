@@ -127,6 +127,16 @@ def _tightening(ctx: Context, item: Interface, d, p, preload):
     return 16 * torque / (np.pi * (d - 0.938194 * p) ** 3), [f"{item.joint}.thread_friction"]
 
 
+def _untightened(item: Interface, title: str) -> NotAssessed | None:
+    """What a result worked out without a preload has to say. Such a pass means nothing."""
+    if "preload" in item.dims:
+        return None
+    reason = (
+        "needs the preload of the screw: taken as not tightened, it would seem stronger than it is"
+    )
+    return NotAssessed(item.joint, title, reason, (f"{item.joint}.preload",))
+
+
 def screw_overload(ctx: Context, item: Interface):
     j = item.joint
     d, p, count, tension, preload, at, keys = _screw(ctx, item)
@@ -186,6 +196,7 @@ def screw_overload(ctx: Context, item: Interface):
         limits,
         keys + tkeys + lkeys + [f"{mat.name}.yield_strength"],
         fixes,
+        _untightened(item, "screw yields"),
     )
 
 
@@ -221,13 +232,14 @@ def screw_strip(ctx: Context, item: Interface):
         limits,
         keys + lkeys + [f"{j}.length", f"{nut.name}.yield_strength"],
         _fix(reserve, f"{j}.length", length[0], need, "strip load rises with engaged length"),
+        _untightened(item, "thread strips"),
     )
 
 
 def screw_fatigue(ctx: Context, item: Interface):
     j = item.joint
     if "preload" not in item.dims:
-        return NotAssessed(j, "screw fatigue", "needs the preload of the screw", (f"{j}.preload",))
+        return _untightened(item, "screw fatigue")
     d, _, count, tension, preload, at, keys = _screw(ctx, item)
     mat = ctx.material(item.materials.get("screw"), j, "screw")
     factor, lkeys, limits = _layers(ctx, j, mat)
