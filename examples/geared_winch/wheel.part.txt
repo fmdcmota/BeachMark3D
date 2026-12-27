@@ -2,12 +2,16 @@ partdown 3
 part "Gear" {
   material "PLA"
   made by print
+  color "#c9ccc6"
   param teeth: count = 45 "Teeth"
   param face = 8 mm "Face width"
   param bore_d = 8 mm "Bore"
 
   sketch plan on xy(-face / 2) { outline = gear(teeth, module: 2 mm, pressure_angle: 20 deg) - circle(d: bore_d) }
   body = extrude(plan, face)
+  sketch window on xy { outline = circle(d: 20 mm, center: [25 mm, 0]) }
+  window = cut(window)
+  windows = spin(window, count: 5, about: z)
 
   frame bore = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
 }

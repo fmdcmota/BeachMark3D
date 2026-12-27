@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from fakes import exact
 
+from beachmark3d import jsonio, loadcase
 from beachmark3d.api import read_design
 from beachmark3d.loadcase import (
     CONTACT_SIZES,
@@ -325,12 +326,60 @@ def test_winch_draft_has_a_gear_table_that_works(tmp_path):
     for line in ("[gear.mesh]", '# joint_a = "motor"', '# joint_b = "bush"', '# face_width = ""'):
         assert line in draft
     assert "teeth_a" not in draft
-    filled = tomllib.loads((folder / "loadcase.toml").read_text())["gear"]["drive"]
+    filled = tomllib.loads((folder / "loadcase.toml").read_text())["gear"]["reduction"]
     block = draft[draft.index("[gear.mesh]") :]
     block = block[: block.index("\n\n")]
     for key, value in filled.items():
         block = re.sub(rf"(?m)^# {key} = .*$", f'{key} = "{value}"', block)
     text = (folder / "loadcase.toml").read_text()
-    text = text[: text.index("[gear.drive]")] + block + "\n\n" + text[text.index("[joint.bush]") :]
+    text = (
+        text[: text.index("[gear.reduction]")] + block + "\n\n" + text[text.index("[joint.bush]") :]
+    )
     mech = apply(read_design(folder / "main.asm.txt"), write(tmp_path, text))
     assert mech.gears["mesh"].joint_a == "motor" and mech.gears["mesh"].dims["teeth_b"].nominal > 0
+
+
+@pytest.mark.parametrize("name", ["slider_crank", "hinged_lid", "geared_winch"])
+def test_toml_written_reads_back_the_same(name):
+    folder = ROOT / "examples" / name
+    data = tomllib.loads((folder / "loadcase.toml").read_text(encoding="utf-8"))
+    assert tomllib.loads(loadcase.to_toml(data)) == data
+    design = folder / "main.asm.txt"
+    from_dict = loadcase.apply(read_design(design), data)
+    from_file = loadcase.apply(read_design(design), folder / "loadcase.toml")
+    assert jsonio.dump(from_dict) == jsonio.dump(from_file)
+
+
+def test_toml_of_awkward_text():
+    data = {
+        "no_external_load": True,
+        "gravity": False,
+        "load": [{"name": 'a "b"\\\n\x7f é', "direction": {"part": [1, 0, 0]}}],
+        "joint": {"bolt[0]": {"type": "screw", "d": {"value": "3 mm", "low": "2.9 mm"}}, "x.y": {}},
+    }
+    assert tomllib.loads(loadcase.to_toml(data)) == data
+
+
+def test_a_dict_is_checked_like_a_file():
+    with pytest.raises(loadcase.LoadCaseError) as refusal:
+        loadcase.apply(slider_crank(), {"drive": {"joint": "nope", "speed": "1 rpm"}})
+    assert "in the load case" in str(refusal.value)
+    assert any("unknown drive joint" in e for e in refusal.value.errors)
+
+
+def test_the_form_covers_the_reader():
+    form = loadcase.schema()
+    for group, table in (("interfaces", loadcase.INTERFACES), ("members", loadcase.MEMBERS)):
+        for kind, spec in table.items():
+            assert set(form[group][kind]["dims"]) == set(spec["sizes"])
+            assert set(form[group][kind]["options"]) == set(spec["options"])
+            assert all(f["label"] for f in form[group][kind]["dims"].values())
+    assert set(form["gears"]["dims"]) == set(loadcase.GEAR_SIZES)
+    assert set(form["contacts"]["dims"]) == set(loadcase.CONTACT_SIZES)
+    assert form["interfaces"]["plain_pin"]["dims"]["d"] == {
+        "label": "Diameter",
+        "unit": "mm",
+        "required": True,
+        "default": None,
+    }
+    assert {"name": "PLA", "family": "polymer"} in form["materials"]

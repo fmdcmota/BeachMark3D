@@ -63,7 +63,7 @@ def test_forces_and_torques(result):
     assert min(x, y) / max(x, y) == pytest.approx(np.tan(ALPHA), rel=1e-6)
 
     assert motion.effort[0] == pytest.approx(hand["motor torque"], rel=0.005)
-    assert np.abs(motion.mesh_force["drive"][0]) == pytest.approx(hand["tooth"], rel=0.005)
+    assert np.abs(motion.mesh_force["reduction"][0]) == pytest.approx(hand["tooth"], rel=0.005)
     assert radial["motor"] == pytest.approx(hand["tooth"], rel=0.005)
     # The tool lets the two bearings share a little tilting moment, so not exact statics.
     assert radial["bush"] == pytest.approx(hand["bush"], rel=0.02)
@@ -83,7 +83,7 @@ def test_stall_and_pinion_bending(result):
     assert modes["drive.stall"].reserve[0] == pytest.approx(MOTOR / needed, rel=0.005)
 
     stress = hand["tangential"] / (FACE * MODULE * Y15)  # Lewis, no speed factor for plastic
-    bending = modes["drive.a_tooth_bending"]
+    bending = modes["reduction.a_tooth_bending"]
     assert bending.figures["bending stress"][0] == pytest.approx(stress, rel=0.005)
     assert bending.reserve[0] == pytest.approx(PLA_YIELD_ACROSS / stress, rel=0.005)
 

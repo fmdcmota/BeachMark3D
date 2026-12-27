@@ -2,14 +2,41 @@ partdown 3
 part "Frame" {
   material "PLA"
   made by print
+  color "#56616d"
   param span = 60 mm "Bush to ball bearing"
   param centres = 60 mm "Motor to drum shaft"
   param overhang = 15 mm "Ball bearing to gear"
+  param bore = 8.2 mm "Bush bore"
 
-  sketch base_plan on xy(-40 mm) { outline = rect(110 mm, 90 mm, center: [-30 mm, 35 mm]) }
+  sketch base_plan on xy(-58 mm) {
+    outline = rect(122 mm, 100 mm, center: [-29 mm, 35 mm], corner: 6 mm)
+  }
   base = extrude(base_plan, 6 mm)
 
-  // Shafts lie along y, level with each other. Each frame is at the middle of its bearing.
+  // Shafts lie along y. The bush is 10 mm long, and a 608 bearing sits in the other wall.
+  sketch bush_wall on xz {
+    leg = polygon([[-25 mm, -53 mm], [25 mm, -53 mm], [12 mm, 0], [-12 mm, 0]])
+    outline = leg + circle(d: 25 mm) - circle(d: bore)
+  }
+  bush_wall = extrude(bush_wall, 10 mm, both: true)
+  sketch bearing_wall on xz(-span) {
+    leg = polygon([[-25 mm, -53 mm], [25 mm, -53 mm], [16 mm, 0], [-16 mm, 0]])
+    outline = leg + circle(d: 33 mm) - circle(d: 22 mm)
+  }
+  bearing_wall = extrude(bearing_wall, 7 mm, both: true)
+
+  // The motor hangs behind the pinion.
+  sketch bracket on xz(-(span + overhang - 11 mm)) {
+    leg = polygon([[-centres - 25 mm, -53 mm], [-centres + 25 mm, -53 mm], [-centres + 16 mm, 0], [-centres - 16 mm, 0]])
+    outline = leg + circle(d: 36 mm, center: [-centres, 0])
+  }
+  bracket = extrude(bracket, 6 mm)
+  sketch can on xz(-(span + overhang - 11 mm)) { outline = circle(d: 30 mm, center: [-centres, 0]) }
+  motor = extrude(can, 46 mm)
+  sketch nose on xz(-(span + overhang + 5 mm)) { outline = circle(d: 5 mm, center: [-centres, 0]) }
+  motor_shaft = extrude(nose, 16 mm)
+
+  // Each frame is at the middle of its bearing.
   frame bush_seat = place(origin: [0, 0, 0], z: [0, 1, 0], x: [1, 0, 0])
   frame bearing_seat = place(origin: [0, span, 0], z: [0, 1, 0], x: [1, 0, 0])
   // The motor frame is in the plane of the teeth.

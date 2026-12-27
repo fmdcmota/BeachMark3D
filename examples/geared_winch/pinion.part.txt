@@ -2,6 +2,7 @@ partdown 3
 part "Pinion" {
   material "PLA"
   made by print
+  color "#d9763a"
   param teeth: count = 15 "Teeth"
   param face = 8 mm "Face width"
   param bore_d = 5 mm "Bore"

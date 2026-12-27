@@ -2,13 +2,20 @@ partdown 3
 part "Ram" {
   material "PLA"
   made by print
+  color "#c9ccc6"
   mass 24 g
   com [0, 0, 0]
   param length = 30 mm "Guided length"
   param width = 16 mm "Guided width"
+  param pin_d = 5 mm "Wrist pin"
 
-  sketch side on yz(-15 mm) { outline = rect(width, 16 mm) }
+  sketch side on yz(-length / 2) { outline = rect(width, 16 mm, corner: 1 mm) }
   body = extrude(side, length)
+  // The rod's end sits in this slot, on a pin through the ram.
+  sketch mouth on xy { outline = rect(28 mm, width + 4 mm, center: [-6 mm, 0]) }
+  mouth = cut(mouth, depth: 8.6 mm, both: true)
+  sketch pin_hole on xy { outline = circle(d: pin_d) }
+  pin_hole = cut(pin_hole)
 
   frame guide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
   frame wrist = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])

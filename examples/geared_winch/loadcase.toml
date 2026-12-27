@@ -24,7 +24,7 @@ body = "drum"
 moment = "0.45 N*m"  # 30 N x 15 mm
 direction = [0, 1, 0]
 
-[gear.drive]
+[gear.reduction]
 joint_a = "motor"
 joint_b = "bush"
 face_width = "=pinion.face"

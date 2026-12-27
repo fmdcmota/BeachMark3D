@@ -103,6 +103,11 @@ def _engagements(ctx: Context, g) -> float:
     return count
 
 
+def _named(g) -> str:
+    """The gear as its designer calls it."""
+    return g.part.replace("_", " ")
+
+
 def _not_turning(g, title):
     if g.revs > 1e-9:
         return None
@@ -110,7 +115,7 @@ def _not_turning(g, title):
         return False
     return NotAssessed(
         g.mesh.name,
-        f"gear {g.side} ({g.part}) {title}",
+        f"{_named(g)} {title}",
         "This gear does not turn on its joint, so its tooth engagements cannot be counted.",
     )
 
@@ -179,7 +184,7 @@ def _mode(g, name, kind, title, reserve, cycles, method, figures, why) -> Mode:
         where=g.mesh.name,
         part=g.part,
         kind=kind,
-        title=f"gear {g.side} {title}",
+        title=f"{_named(g)} {title}",
         reserve=reserve,
         cycles=cycles,
         method=method,
@@ -288,7 +293,7 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
     if g.mat.kind == "polymer":
         return NotAssessed(
             mesh.name,
-            f"gear {side} ({g.part}) flank fatigue",
+            f"{_named(g)} flank fatigue",
             "No flank fatigue data for plastic teeth is built in",
             ("flank strength against cycles for this plastic, at the working temperature",),
         )
@@ -338,7 +343,7 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     if g.mat.kind != "polymer" and "bronze" not in g.mat.name.lower():
         return NotAssessed(
             mesh.name,
-            f"gear {side} ({g.part}) tooth wear",
+            f"{_named(g)} tooth wear",
             "Wear of hard metal teeth depends on their lubrication and is not worked out.",
             ("wear data for this pair",),
         )
@@ -409,7 +414,7 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
             return None
         return NotAssessed(
             mesh.name,
-            f"gear {side} ({g.part}) teeth overheat",
+            f"{_named(g)} teeth overheat",
             "The first gear does not turn on its joint, so the sliding speed is not known.",
         )
     power, friction = tooth_friction(ctx, mesh)
@@ -459,7 +464,7 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
         where=mesh.name,
         part=g.part,
         kind="heat",
-        title=f"gear {side} teeth overheat",
+        title=f"{_named(g)} teeth overheat",
         reserve=reserve,
         cycles=cycles,
         method="Temperature rise = half the mean tooth friction power / (h x gear surface)",

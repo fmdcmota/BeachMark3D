@@ -10,7 +10,9 @@ mechanism unless the whole file is good.
 
 from __future__ import annotations
 
+import copy
 import difflib
+import json
 import math
 import re
 import tomllib
@@ -20,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import units
+from .library import Library
 from .model import (
     GROUND,
     Contact,
@@ -780,14 +783,32 @@ class _Reader:
         return None if v is None else v * 9.80665
 
 
-def apply(mech: Mechanism, path) -> Mechanism:
-    """Add the load case in `path` to `mech`, and return it."""
+def read(path) -> dict:
+    """The tables of a load case file, not yet checked."""
     try:
-        data = tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
+        return tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
     except OSError as exc:
         raise LoadCaseError(path, [f"cannot read the file: {exc.strerror}"]) from exc
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise LoadCaseError(path, [f"not valid TOML: {exc}"]) from exc
+
+
+def _without_none(x):
+    """TOML has no null, so a key that holds one is a key left out."""
+    if isinstance(x, dict):
+        return {k: _without_none(v) for k, v in x.items() if v is not None}
+    return [_without_none(v) for v in x] if isinstance(x, list) else x
+
+
+def apply(mech: Mechanism, source) -> Mechanism:
+    """Add a load case to `mech`, and return it.
+
+    `source` is the path of the TOML file, or a dict with the same structure.
+    """
+    if isinstance(source, dict):
+        path, data = "the load case", _without_none(copy.deepcopy(source))
+    else:
+        path, data = source, read(source)
 
     r = _Reader(mech)
     top = ("drive", "duty", "load", "no_external_load", "gravity", "joint", "gear", "contact")
@@ -830,6 +851,268 @@ def apply(mech: Mechanism, path) -> Mechanism:
         if member:
             mech.members[name] = member
     return mech
+
+
+def drive_from(mech: Mechanism, table) -> Drive:
+    """The drive that a [drive] table describes, on its own."""
+    reader = _Reader(mech)
+    drive = reader.drive(_without_none(table))
+    if reader.errors:
+        raise LoadCaseError("the drive", reader.errors)
+    return drive
+
+
+def gear_meshes(mech: Mechanism, data: dict) -> dict[str, GearMesh]:
+    """The meshes in the [gear] tables of `data` that can be read."""
+    tables = data.get("gear")
+    found = {}
+    for name, table in tables.items() if isinstance(tables, dict) else ():
+        reader = _Reader(mech)
+        mesh = reader.gear(name, table)
+        if not reader.errors:
+            found[name] = mesh
+    return found
+
+
+def joint_sizes(mech: Mechanism, data: dict) -> dict[str, dict]:
+    """{joint: {"d": mm, "length": mm}} where the [joint] tables of `data` settle them."""
+    tables = data.get("joint")
+    out = {}
+    for name, table in tables.items() if isinstance(tables, dict) else ():
+        if name not in mech.joints or not isinstance(table, dict):
+            continue
+        found = {}
+        for key in ("d", "length"):
+            raw = table.get(key)
+            value = None if raw is None else _Reader(mech).value(raw, key, units.LENGTH)
+            found[key] = None if value is None else value.nominal * 1000
+        if any(v is not None for v in found.values()):
+            out[name] = found
+    return out
+
+
+_BARE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _text(s: str) -> str:
+    # JSON's escapes are TOML's, but TOML also refuses a bare DEL.
+    return json.dumps(s, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _name(key: str) -> str:
+    return key if _BARE.fullmatch(key) else _text(key)
+
+
+def _literal(x) -> str:
+    if isinstance(x, bool):
+        return "true" if x else "false"
+    if isinstance(x, str):
+        return _text(x)
+    if isinstance(x, int | float):
+        return repr(x)
+    if isinstance(x, list | tuple):
+        return f"[{', '.join(map(_literal, x))}]"
+    if isinstance(x, dict):
+        inner = ", ".join(f"{_name(k)} = {_literal(v)}" for k, v in x.items())
+        return f"{{{inner}}}"
+    raise ValueError(f"a load case cannot hold {x!r}")
+
+
+def _section(header: str, table: dict) -> list[str]:
+    return ["", header, *(f"{_name(k)} = {_literal(v)}" for k, v in table.items())]
+
+
+def to_toml(data: dict) -> str:
+    """A load case as TOML text that reads back to the same dict."""
+    data = _without_none(data)
+    plain, sections = [], []
+    for key, value in data.items():
+        name = _name(key)
+        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+            for entry in value:
+                sections += _section(f"[[{name}]]", entry)
+        elif not isinstance(value, dict):
+            plain.append(f"{name} = {_literal(value)}")
+        elif (
+            key in ("joint", "gear", "contact", "part")
+            and value
+            and all(isinstance(v, dict) for v in value.values())
+        ):
+            for sub, table in value.items():
+                sections += _section(f"[{name}.{_name(sub)}]", table)
+        else:
+            sections += _section(f"[{name}]", value)
+    return "\n".join(plain + sections).strip("\n") + "\n"
+
+
+# Plain names for the form. Every size and option in the tables above has one.
+LABELS = {
+    "d": "Diameter",
+    "length": "Length",
+    "clearance": "Clearance on the diameter",
+    "side": "Width of each support",
+    "gap": "Gap to each support",
+    "h": "Cooling to the air",
+    "width": "Width",
+    "C": "Dynamic load rating",
+    "C0": "Static load rating",
+    "f0": "Bearing factor f0",
+    "lead": "Travel per turn",
+    "pitch": "Thread pitch",
+    "free_length": "Unsupported length",
+    "end_factor": "How the screw ends are held (factor)",
+    "preload": "Tightening force per screw",
+    "count": "Number of screws",
+    "thread_factor": "Thread strength factor",
+    "thread_friction": "Friction in the threads",
+    "clamp_friction": "Friction between the clamped parts",
+    "hub_od": "Outside diameter of the hub",
+    "interference": "Interference (how much too big)",
+    "relaxation": "Share of the grip kept over time",
+    "friction": "Friction coefficient",
+    "wear_rate": "Wear rate",
+    "wear_limit": "Wear depth that counts as failed",
+    "teeth_a": "Teeth on gear A",
+    "teeth_b": "Teeth on gear B",
+    "module": "Gear module (tooth size)",
+    "pressure_angle": "Pressure angle",
+    "face_width": "Width of the teeth",
+    "fillet_factor": "Stress factor at the tooth root",
+    "force": "Force on the cam",
+    "r1": "Radius of the cam at the contact",
+    "r2": "Radius of the follower",
+    "cycles_per_turn": "Contacts per turn",
+    "thickness": "Thickness",
+    "eye_width": "Width across the pin hole boss",
+    "edge": "Material beyond the pin hole",
+    "k_across": "Buckling factor sideways",
+    "eye_stress_factor": "Stress factor at the pin hole",
+    "surface_factor": "Surface finish strength factor",
+    "layer_factor": "Strength across printed layers",
+    "stress_factor": "Stress factor (steps and grooves)",
+    "support": "How the pin is held",
+    "pin_fixed_to": "Part the pin is fixed in",
+    "lubrication": "Lubrication",
+    "element": "Ball or roller",
+    "must_hold": "Must hold its position unpowered",
+    "pull": "Direction that pulls on the screw",
+    "finish": "Surface finish",
+}
+# The sizes without which the main checks of a kind cannot run.
+_REQUIRED = {
+    "plain_pin": ("d", "length"),
+    "slider": ("width", "length"),
+    "rolling_bearing": ("C", "C0"),
+    "power_screw": ("d", "lead", "length", "free_length"),
+    "screw": ("d", "length"),
+    "press_fit": ("d", "hub_od", "length", "interference"),
+    "link": ("width", "thickness"),
+    "shaft": ("d",),
+    "gear": ("teeth_a", "teeth_b", "module", "pressure_angle", "face_width"),
+    "cam": ("force", "r1", "r2", "width"),
+}
+# What is taken when a value is left out, where that is one fixed thing.
+_DEFAULTS = {
+    "count": "1",
+    "end_factor": "1",
+    "k_across": "1",
+    "eye_stress_factor": "3.5",
+    "stress_factor": "1.5",
+    "finish": "machined",
+    "pull": "positive",
+    "lubrication": "none",
+}
+_UNITS = {
+    _L: "mm",
+    _F: "N",
+    _N: "",
+    units.ANGLE: "deg",
+    _WEAR_RATE: "mm3/N/m",
+    _H: "W/m2/K",
+}
+
+
+def _form(kind: str, sizes: dict, options: dict) -> dict:
+    required = _REQUIRED.get(kind, ())
+    return {
+        "dims": {
+            key: {
+                "label": LABELS[key],
+                "unit": _UNITS[dims],
+                "required": key in required,
+                "default": _DEFAULTS.get(key),
+            }
+            for key, (dims, _, _) in sizes.items()
+        },
+        "options": {
+            key: {
+                "label": LABELS[key],
+                "choices": list(choices or ("none", "grease", "oil")),
+                "default": _DEFAULTS.get(key),
+            }
+            for key, choices in options.items()
+        },
+    }
+
+
+def _field(label: str, unit: str = "", required: bool = False, default: str | None = None) -> dict:
+    return {"label": label, "unit": unit, "required": required, "default": default}
+
+
+_KIND_LABELS = {
+    "plain_pin": "Pin in a plain hole or bush",
+    "slider": "Sliding guide",
+    "rolling_bearing": "Ball or roller bearing",
+    "power_screw": "Screw and nut that moves something",
+    "screw": "Fastening screws",
+    "press_fit": "Press fit",
+    "link": "Bar between two joints",
+    "shaft": "Turning shaft",
+}
+
+
+def schema() -> dict:
+    """What a load case may hold, for building a form."""
+    library = Library.load()
+    return {
+        "interfaces": {
+            kind: {
+                "label": _KIND_LABELS[kind],
+                "joints": list(_FITS[kind][0]),
+                "roles": list(spec["roles"]),
+                **_form(kind, spec["sizes"], spec["options"]),
+            }
+            for kind, spec in INTERFACES.items()
+        },
+        "members": {
+            kind: {"label": _KIND_LABELS[kind], **_form(kind, spec["sizes"], spec["options"])}
+            for kind, spec in MEMBERS.items()
+        },
+        "gears": {"label": "Pair of meshing gears", **_form("gear", GEAR_SIZES, {})},
+        "contacts": {"label": "Cam and follower", **_form("cam", CONTACT_SIZES, {})},
+        "drive": {
+            "joint": _field("Driven joint", required=True),
+            "speed": _field("Speed", "rpm"),
+            "sweep": _field("Swings or slides from and to", "deg or mm"),
+            "stroke_time": _field("Time for one stroke", "s"),
+            "motor_torque": _field("Torque the motor can give", "N*m"),
+            "motor_force": _field("Force the motor can give", "N"),
+        },
+        "duty": {
+            "life": _field("How long it should last", "h", True),
+            "ambient": _field("Air temperature around it", "degC", default="25 degC"),
+        },
+        "load": {
+            "name": _field("Name of the load"),
+            "body": _field("Part it acts on", required=True),
+            "at": _field("Where on the part"),
+            "force": _field("Force", "N"),
+            "moment": _field("Twisting moment", "N*m"),
+            "direction": _field("Direction", required=True, default="against_motion"),
+            "schedule": _field("How it changes through the cycle"),
+        },
+        "materials": [{"name": n, "family": library.get(n).kind} for n in library.names()],
+    }
 
 
 _OTHER = {"gear": "_teeth", "contact": "_cam"}
