@@ -327,7 +327,11 @@ def thread_wear(ctx: Context, item: Interface):
         ),
     )
     force = np.abs(ctx.motion.reaction[j][..., 2])
-    turned = np.abs(ctx.motion.spin[j]) * ctx.motion.period / len(ctx.motion.time)  # rad
+    # The screw may sit on the sliding joint of the pair, where only the travel is seen.
+    spin = np.maximum(
+        np.abs(ctx.motion.spin[j]), np.abs(ctx.motion.slip[j]) * 2 * np.pi / lead[:, None]
+    )
+    turned = spin * ctx.motion.period / len(ctx.motion.time)  # rad
     helix = np.cos(np.arctan(lead / (np.pi * dm)))
     work = (force * turned).sum(axis=-1) * dm / 2 / helix  # N m per cycle
     depth = k * work / (np.pi * dm * length / 2)  # m per cycle

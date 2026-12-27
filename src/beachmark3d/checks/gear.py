@@ -267,7 +267,7 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
     g.keys.append(f"{g.mat.name}.yield_strength")
     g.limits.append("This is the onset of surface yield, not a pitting life.")
     with np.errstate(divide="ignore"):
-        reserve = (0.577 * strength / tau) ** 2
+        reserve = (0.5 * strength / tau) ** 2
     return _mode(
         g,
         "surface",
@@ -275,7 +275,7 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
         "tooth face dents",
         reserve,
         overload_cycles(reserve),
-        "Hertz at the pitch point, shear 0.30 pmax against 0.577 x yield (Shigley 14-11)",
+        "Hertz at the pitch point, shear 0.30 pmax against 0.5 x yield (Tresca)",
         {"peak contact pressure": (float(pmax[0]), "MPa"), "strength": (float(strength[0]), "MPa")},
         "A wider tooth lowers the contact pressure.",
     )

@@ -89,7 +89,7 @@ def surface_yield(ctx: Context, c: Contact):
     mats, pmax, half, width, keys, limits = _setup(ctx, c)
     strength = np.minimum(*[ctx.prop(m, "yield_strength") for m in mats])
     with np.errstate(divide="ignore"):
-        reserve = (0.577 * strength / (SHEAR * pmax)) ** 2
+        reserve = (0.5 * strength / (SHEAR * pmax)) ** 2
     keys = keys + [f"{m.name}.yield_strength" for m in mats]
     limits = limits + ["This is the onset of yield under the surface, without friction."]
     return _mode(
@@ -103,7 +103,7 @@ def surface_yield(ctx: Context, c: Contact):
         width,
         keys,
         limits,
-        f"{HERTZ}: shear 0.30 pmax against 0.577 x yield",
+        f"{HERTZ}: shear 0.30 pmax against 0.5 x yield (Tresca)",
     )
 
 

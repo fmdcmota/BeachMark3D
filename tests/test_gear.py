@@ -36,7 +36,7 @@ def test_published_steel_pair():
         assert bend.reserve[0] == pytest.approx(350e6 / stress, rel=1e-3)
         face = CHECKS[f"flank_contact_{side}"](ctx, mesh)
         assert face.figures["peak contact pressure"][0] == pytest.approx(771.5e6, rel=1e-3)
-        assert face.reserve[0] == pytest.approx((0.577 * 350 / (0.3 * 771.5)) ** 2, rel=2e-3)
+        assert face.reserve[0] == pytest.approx((0.5 * 350 / (0.3 * 771.5)) ** 2, rel=2e-3)
     assert bend.id == "m.b_tooth_bending" and bend.part == "jb_gear"
 
 

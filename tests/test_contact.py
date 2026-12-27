@@ -45,7 +45,7 @@ def test_roller_in_hollow():
     assert mode.cycles[0] == 0
     assert mode.fixes[0].to == 15.5  # 4 mm x 1.5 / 0.398 = 15.07, up to the next 0.5
     soft = surface_yield(ctx, c)
-    assert soft.reserve[0] == pytest.approx((0.577 * 40 / (0.3 * 63.40)) ** 2, rel=2e-3)
+    assert soft.reserve[0] == pytest.approx((0.5 * 40 / (0.3 * 63.40)) ** 2, rel=2e-3)
     assert isinstance(contact_fatigue(ctx, c), NotAssessed)
     assert len(CONTACT) == 3
 

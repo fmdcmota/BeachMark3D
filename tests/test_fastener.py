@@ -25,8 +25,8 @@ def iface(kind, materials, options=None, **dims):
     return Interface("j", kind, {k: exact(v) for k, v in dims.items()}, materials, options or {})
 
 
-def ctx_for(item, wrench, spin=0.0, library=None, **kw):
-    return context(steady("j", wrench, spin), library=library, interfaces=(item,), **kw)
+def ctx_for(item, wrench, spin=0.0, slip=0.0, library=None, **kw):
+    return context(steady("j", wrench, spin, slip), library=library, interfaces=(item,), **kw)
 
 
 def screw(materials=None, options=None, **dims):
@@ -126,6 +126,9 @@ def test_power_screw_pressure_wear_and_buckling():
     m = thread_wear(ctx, item)
     assert m.cycles[0] == pytest.approx(0.25e-3 / depth)
     assert m.reserve[0] == pytest.approx(m.cycles[0] / 1000)
+    # The same wear when the screw sits on the sliding joint: 2 mm of travel is one turn.
+    sliding = ctx_for(item, [0, 0, 500, 0, 0, 0], slip=0.002, life=1000.0)
+    assert thread_wear(sliding, item).cycles[0] == pytest.approx(m.cycles[0])
     assert isinstance(POWER_SCREW[2](ctx, item), NotAssessed)
     long = power(d=0.010, lead=0.002, length=0.015, free_length=0.3)
     # Core 7.546 mm, K = 1: Euler pi^2 E I / L^2.
