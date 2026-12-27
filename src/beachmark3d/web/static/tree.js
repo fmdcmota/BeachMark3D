@@ -416,6 +416,10 @@ export function mount(root, app) {
       .map((x) => x.name.length));
     root.style.setProperty("--name", Math.min(longest, 14));
     root.classList.toggle("long", longest > 14);
+    // One width for the reserves, or the columns before them shift from row to row.
+    root.style.setProperty("--res", "0px");
+    const widths = [...root.querySelectorAll(".tree-res:not(:has(.unknown))")].map((el) => Math.ceil(el.getBoundingClientRect().width));
+    root.style.setProperty("--res", `${Math.max(0, ...widths)}px`);
     for (const input of root.querySelectorAll(".range")) fillRange(input);
   }
 

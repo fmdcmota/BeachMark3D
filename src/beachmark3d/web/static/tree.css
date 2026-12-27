@@ -20,9 +20,9 @@
 .tree-row:hover, .tree-row.lit, .tree-branch:hover, .tree-notes summary:hover { background: var(--hover); }
 .tree-row.selected { background: var(--selected); }
 .tree-row.selected .tree-name { font-weight: 500; }
-.tree-main { display: grid; grid-template-columns: 16px minmax(0, min(calc(var(--name) * 0.9ch), 46%)) minmax(30px, 1fr) auto 16px; align-items: center; column-gap: 6px; min-width: 0; height: 28px; padding: 0 0 0 40px; border: 0; background: none; text-align: left; }
+.tree-main { display: grid; grid-template-columns: 16px minmax(0, min(calc(var(--name) * 0.9ch), 46%)) minmax(30px, 1fr) minmax(var(--res, 0px), auto) 16px; align-items: center; column-gap: 6px; min-width: 0; height: 28px; padding: 0 0 0 40px; border: 0; background: none; text-align: left; }
 /* Long names get most of the row; beside them a row that was not assessed gives up the second column. */
-.tree.long .tree-main { grid-template-columns: 16px minmax(0, 1fr) minmax(30px, 24%) auto 16px; }
+.tree.long .tree-main { grid-template-columns: 16px minmax(0, 1fr) minmax(30px, 24%) minmax(var(--res, 0px), auto) 16px; }
 .tree.long .tree-main:has(.unknown) { grid-template-columns: 16px minmax(0, 1fr) 0 auto 16px; }
 .tree-main:focus-visible, .tree-branch:focus-visible, .tree-notes summary:focus-visible { outline-offset: -2px; }
 
