@@ -149,7 +149,7 @@ flowchart LR
 
 ### The model, shortened
 
-```python
+```text
 class Value:      nominal: float; unit: str; origin: Origin; source: str; low: float|None; high: float|None
 class Body:       name; material; mass: Value|None; com; inertia; build_dir; frames: dict[str, Frame]
 class Joint:      name; kind; parent; child; frame_parent; frame_child; closure; follows; ratio; lead
