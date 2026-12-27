@@ -35,11 +35,12 @@ def _theta(ctx: Context, joint: str) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(spin[:-1]) * dt])
 
 
-def _seen_from(ctx: Context, joint: str, side: str, vec: np.ndarray) -> np.ndarray:
+def _seen_from(ctx: Context, joint: str, side: str, vec: np.ndarray, at=slice(None)) -> np.ndarray:
     """A radial vector (n, T, 2) in the parent's or the child's own axes."""
     if side == "parent":
         return vec
-    c, s = np.cos(_theta(ctx, joint)), np.sin(_theta(ctx, joint))
+    theta = _theta(ctx, joint)[at]  # `at` is the step for each entry of `vec`
+    c, s = np.cos(theta), np.sin(theta)
     x, y = vec[..., 0], vec[..., 1]
     return np.stack([c * x + s * y, c * y - s * x], axis=-1)
 
@@ -107,6 +108,7 @@ def _limit_pressure(ctx: Context, material) -> tuple[np.ndarray, str]:
 
 
 def bush_pressure(ctx: Context, item) -> Mode:
+    ctx = ctx.at_peaks()
     d, length, (top, low) = _pin(ctx, item)
     fixed, bush_side, _ = _side(ctx, item)
     pin, bush = _materials(ctx, item, "pin", "bush")
@@ -182,6 +184,7 @@ def pin_thrust(ctx: Context, item) -> NotAssessed | None:
 
 
 def pin_shear(ctx: Context, item) -> Mode:
+    ctx = ctx.at_peaks()
     d, length, (top, low) = _pin(ctx, item)
     fixed, _, _ = _side(ctx, item)
     (pin,) = _materials(ctx, item, "pin")
@@ -242,6 +245,7 @@ def _held(ctx: Context, item) -> np.ndarray:
 
 
 def pin_bending(ctx: Context, item) -> Mode:
+    ctx = ctx.at_peaks()
     d, length, (top, low) = _pin(ctx, item)
     fixed, _, _ = _side(ctx, item)
     (pin,) = _materials(ctx, item, "pin")
@@ -269,11 +273,11 @@ def pin_bending(ctx: Context, item) -> Mode:
 
 
 def pin_fatigue(ctx: Context, item) -> Mode:
-    d, length, (top, low) = _pin(ctx, item)
+    d, length, (top, low) = _pin(ctx.at_peaks(), item)
     fixed, _, assumed = _side(ctx, item)
     (pin,) = _materials(ctx, item, "pin")
     arm, keys, notes = _bending(ctx, item, length)
-    force = _seen_from(ctx, item.joint, fixed, _equivalent(top, low))
+    force = _seen_from(ctx, item.joint, fixed, _equivalent(top, low), ctx.motion.beside)
     points = ROUND[::2]  # 36 points round the pin
     along = force @ np.stack([np.cos(points), np.sin(points)])  # (n, T, 36)
     scale = (32 * arm / (np.pi * d**3))[:, None]
@@ -566,6 +570,7 @@ def _turning(ctx: Context, item) -> list[str]:
 
 
 def slider_pressure(ctx: Context, item) -> Mode:
+    ctx = ctx.at_peaks()
     width, length, (top, low) = _slider(ctx, item)
     runner, rail = _materials(ctx, item, "runner", "rail")
     # each face carries its own component

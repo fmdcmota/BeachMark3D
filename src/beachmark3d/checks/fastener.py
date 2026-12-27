@@ -138,6 +138,7 @@ def _untightened(item: Interface, title: str) -> NotAssessed | None:
 
 
 def screw_overload(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     j = item.joint
     d, p, count, tension, preload, at, keys = _screw(ctx, item)
     mat = ctx.material(item.materials.get("screw"), j, "screw")
@@ -201,6 +202,7 @@ def screw_overload(ctx: Context, item: Interface):
 
 
 def screw_strip(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     j = item.joint
     d, p, _, tension, preload, _, keys = _screw(ctx, item)
     length = ctx.dim(item, "length", "the engaged thread length")
@@ -237,6 +239,7 @@ def screw_strip(ctx: Context, item: Interface):
 
 
 def screw_fatigue(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     j = item.joint
     if "preload" not in item.dims:
         return _untightened(item, "screw fatigue")
@@ -307,6 +310,7 @@ def screw_fatigue(ctx: Context, item: Interface):
 
 
 def screw_loosening(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     react = ctx.motion.reaction[item.joint][0]
     tol = max(0.01 * _peak(np.hypot(react[:, 0], react[:, 1])), 1e-6)
     if not any(react[:, i].min() < -tol and react[:, i].max() > tol for i in (0, 1)):
@@ -317,6 +321,7 @@ def screw_loosening(ctx: Context, item: Interface):
 
 
 def screw_shear_fatigue(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     j = item.joint
     force = ctx.motion.reaction[j][0, :, :3]
     swing = np.ptp(force[:, :2], axis=0).max()
@@ -347,6 +352,7 @@ def screw_shear_fatigue(ctx: Context, item: Interface):
 
 
 def screw_bending(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     d = ctx.dim(item, "d", "the screw diameter")
     react = ctx.motion.reaction[item.joint]
     tilt = np.maximum(_peak(react[..., 3]), _peak(react[..., 4]))
@@ -463,6 +469,7 @@ def _worst(found: list[tuple[str, Mode]]) -> Mode | None:
 
 def thread_pressure(ctx: Context, item: Interface):
     """Nut thread crushes."""
+    ctx = ctx.at_peaks()
     j = item.joint
     nuts = _checked_here(ctx, item)
     threads = [_thread(ctx, item, n) for n in nuts]
@@ -557,6 +564,7 @@ def thread_wear(ctx: Context, item: Interface):
 
 def screw_buckling(ctx: Context, item: Interface):
     """Screw buckles."""
+    ctx = ctx.at_peaks()
     j = item.joint
     if "free_length" not in item.dims:
         reason = "the unsupported length of the screw is not given"
@@ -602,6 +610,7 @@ def screw_buckling(ctx: Context, item: Interface):
 
 def screw_core(ctx: Context, item: Interface):
     """Screw yields in its core."""
+    ctx = ctx.at_peaks()
     j = item.joint
     nuts = _nuts(ctx, item)
     threads = [_thread(ctx, item, n) for n in nuts]
@@ -650,6 +659,7 @@ def screw_core(ctx: Context, item: Interface):
 
 def screw_backdrive(ctx: Context, item: Interface):
     """Screw is driven back by the load."""
+    ctx = ctx.at_peaks()
     j = item.joint
     if item.options.get("must_hold") != "yes":
         return None
@@ -719,6 +729,7 @@ def _press(ctx: Context, item: Interface):
 
 
 def press_slip(ctx: Context, item: Interface):
+    ctx = ctx.at_peaks()
     j = item.joint
     d, _, delta, _, pressure, shaft, hub, keys = _press(ctx, item)
     length = ctx.dim(item, "length", "the length of the fit")

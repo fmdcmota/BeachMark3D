@@ -5,7 +5,8 @@ Array axes: `n` samples (entry 0 is the nominal case), then `T` steps through on
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import numpy as np
 
@@ -120,6 +121,62 @@ class Motion:
     # joint, gear mesh or "drive" -> (what, why): its peak load is not known
     unsure: dict[str, tuple[str, str]] = field(default_factory=dict)
     beyond: dict[str, str] = field(default_factory=dict)  # joint -> how it passes its limit
+    # The ends of a sweep, solved by themselves: every array as above, one entry per end.
+    ends: Motion | None = None
+
+    @cached_property
+    def peaks(self) -> Motion:
+        """The steps with the ends of a sweep in their places, to find the largest loads in.
+
+        Its steps are not equal, so nothing is averaged, summed or counted over it except
+        the swings of a load.
+        """
+        ends = self.ends
+        if ends is None:
+            return self
+        order = np.argsort(np.concatenate([self.time, ends.time]), kind="stable")
+
+        def join(a, b, axis=0):
+            return np.take(np.concatenate([a, b], axis), order, axis)
+
+        def each(name, axis=0):
+            other = getattr(ends, name)
+            return {k: join(v, other[k], axis) for k, v in getattr(self, name).items()}
+
+        applied = {
+            body: [
+                replace(
+                    a,
+                    point=join(a.point, b.point),
+                    force=join(a.force, b.force, 1),
+                    couple=join(a.couple, b.couple, 1),
+                )
+                for a, b in zip(acts, ends.applied[body], strict=True)
+            ]
+            for body, acts in self.applied.items()
+        }
+        return replace(
+            self,
+            time=join(self.time, ends.time),
+            drive=join(self.drive, ends.drive),
+            effort=join(self.effort, ends.effort, 1),
+            jammed=join(self.jammed, ends.jammed, 1),
+            applied=applied,
+            **{n: each(n) for n in ("pos", "rot", "joint_pos", "joint_rot", "spin", "slip")},
+            **{n: each(n, 1) for n in ("reaction", "mesh_force", "thread_force")},
+            ends=None,
+        )
+
+    @property
+    def beside(self) -> np.ndarray:
+        """For each entry of `peaks`, the step it is, or for an end the step next to it."""
+        steps = np.arange(len(self.time))
+        if self.ends is None:
+            return steps
+        off = np.abs(self.ends.time[:, None] - self.time[None]) % self.period
+        near = np.minimum(off, self.period - off).argmin(axis=1)
+        order = np.argsort(np.concatenate([self.time, self.ends.time]), kind="stable")
+        return np.concatenate([steps, near])[order]
 
 
 @dataclass(frozen=True)

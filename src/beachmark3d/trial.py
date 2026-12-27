@@ -220,7 +220,9 @@ class _Trials:
             self.ctx.motion.path,
             compare=False,
         )
-        forces, gears, apart = dict(motion.mesh_force), dict(mech.gears), []
+        solved = [motion, motion.ends] if motion.ends else [motion]
+        forces = [dict(m.mesh_force) for m in solved]
+        gears, apart = dict(mech.gears), []
         for gear in motion.path.link.gears:
             name = gear["name"]
             if name not in names:
@@ -229,7 +231,8 @@ class _Trials:
             za, zb = (mesh.dims[k].nominal for k in ("teeth_a", "teeth_b"))
             count = abs(zb - za) if mesh.internal else za + zb
             base = module.nominal * za / 2 * np.cos(mesh.dims["pressure_angle"].nominal)
-            forces[name] = forces[name] * (gear["ra"] * np.cos(gear["alpha"]) / base)
+            for force in forces:
+                force[name] = force[name] * (gear["ra"] * np.cos(gear["alpha"]) / base)
             gears[name] = replace(mesh, dims={**mesh.dims, "module": module})
             now = gear["ra"] * count / za * 1000
             apart.append(
@@ -243,7 +246,10 @@ class _Trials:
             "shafts and bearings were left as they are now, which is on the safe side; the "
             "added weight of the wheels is not counted.",
         ]
-        mech, motion = replace(mech, gears=gears), replace(motion, mesh_force=forces)
+        mech = replace(mech, gears=gears)
+        if motion.ends:
+            motion = replace(motion, ends=replace(motion.ends, mesh_force=forces[1]))
+        motion = replace(motion, mesh_force=forces[0])
         return self._checked(mech, motion, sampler), " ".join(said)
 
     def of(self, mode: Mode, fix: Suggestion) -> Suggestion | None:

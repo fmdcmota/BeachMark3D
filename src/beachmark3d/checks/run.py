@@ -197,7 +197,7 @@ def _silent(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     # Two nuts that push against each other do leave their screw's bearing unloaded.
     screws = {tie[0] for name in mech.joints if (tie := turn_tie(mech, name))}
     for name, item in mech.interfaces.items():
-        joint, reaction = mech.joints.get(name), ctx.motion.reaction.get(name)
+        joint, reaction = mech.joints.get(name), ctx.motion.peaks.reaction.get(name)
         if item.kind not in BEARINGS or reaction is None or name in known | screws:
             continue
         translate, rotate = LOCKED[joint.kind]
@@ -249,7 +249,7 @@ def _chained_nuts(ctx: Context, modes: list[Mode]) -> None:
 
 def _screws_held(ctx: Context, missed: list[NotAssessed]) -> None:
     """Say where the thrust of a screw goes into something that is not checked."""
-    mech, motion, title = ctx.mech, ctx.motion, "what holds the screw along its axis"
+    mech, motion, title = ctx.mech, ctx.motion.peaks, "what holds the screw along its axis"
     for name, item in mech.interfaces.items():
         joint = mech.joints.get(name)
         if item.kind != "power_screw" or joint is None or joint.kind == "prismatic":
@@ -329,7 +329,8 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     mech, motion, drive = ctx.mech, ctx.motion, ctx.mech.drive
     joint = mech.joints.get(drive.joint) if drive else None
     linear = joint is not None and joint.kind == "prismatic"
-    jammed = motion.jammed.any(axis=1)
+    peaks = motion.peaks
+    jammed = peaks.jammed.any(axis=1)
     limit_name = "drive.motor_force" if linear else "drive.motor_torque"
     frictions = [k for k in ctx.sampler.records if k.endswith(".friction")]
 
@@ -356,7 +357,9 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     else:
         have = ctx.sampler.draw("drive.effort", drive.effort)
         lost, limits, rubbed = _tooth_friction(ctx, linear)
-        effort = np.where(motion.jammed, 0.0, np.abs(motion.effort) + lost)
+        if rubbed:
+            lost = lost[:, motion.beside]
+        effort = np.where(peaks.jammed, 0.0, np.abs(peaks.effort) + lost)
         peak = effort.max(axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             # A jam is its own failure, so it is not counted as a stall as well.
@@ -393,11 +396,11 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             )
         )
 
-    if motion.jammed.any():
+    if peaks.jammed.any():
         reserve = np.where(jammed, 0.0, np.inf)
         # The nominal case if it jams, otherwise the first sample that does.
         sample = int(np.argmax(jammed))
-        step = int(np.argmax(motion.jammed[sample]))
+        step = int(np.argmax(peaks.jammed[sample]))
         modes.append(
             Mode(
                 "drive.jam",
@@ -409,7 +412,7 @@ def _drive(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 overload_cycles(reserve),
                 "solver: no finite drive effort balances the friction forces",
                 figures={
-                    "first jammed position": (float(motion.drive[step]), "mm" if linear else "deg")
+                    "first jammed position": (float(peaks.drive[step]), "mm" if linear else "deg")
                 },
                 inputs=frictions,
                 fixes=[

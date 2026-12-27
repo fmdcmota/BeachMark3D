@@ -230,7 +230,7 @@ def _peak(x: np.ndarray) -> float | None:
 
 def _joint_loads(ctx: Context) -> list[dict]:
     motion, out = ctx.motion, []
-    for name, r in motion.reaction.items():
+    for name, r in motion.peaks.reaction.items():
         radial = np.hypot(r[..., 0], r[..., 1])
         det = motion.determinate.get(name)
         shared = det is not None and not det.fixed
@@ -307,18 +307,19 @@ def _drive(ctx: Context) -> dict | None:
     joint = mech.joints.get(drive.joint)
     linear = joint is not None and joint.kind == "prismatic"
     unit, at_unit = ("N", "mm") if linear else ("N*m", "deg")
-    effort = np.abs(motion.effort[0])
+    peaks = motion.peaks
+    effort = np.abs(peaks.effort[0])
     step = int(np.argmax(np.where(np.isfinite(effort), effort, -1.0)))
     return {
         "joint": drive.joint,
         "peak": _peak(effort),
         "unit": unit,
-        "at_cycle_fraction": _num(step / len(motion.time)),
-        "at_position": _display(float(motion.drive[step]), at_unit)[0],
+        "at_cycle_fraction": _num(motion.beside[step] / len(motion.time)),
+        "at_position": _display(float(peaks.drive[step]), at_unit)[0],
         "at_position_unit": at_unit,
         "available": _display(drive.effort.nominal, unit)[0] if drive.effort else None,
-        "jams": bool(motion.jammed[0].any()),
-        "jam_share": _num(motion.jammed.any(axis=1).mean()),
+        "jams": bool(peaks.jammed[0].any()),
+        "jam_share": _num(peaks.jammed.any(axis=1).mean()),
     }
 
 

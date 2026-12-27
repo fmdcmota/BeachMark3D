@@ -47,6 +47,7 @@ LOCK = 1e4  # friction this many times the frictionless loads means it has locke
 DEAD = 1e-3  # a balance this near to singular, against its usual, is a dead point
 HANGS = 0.2  # a peak that changes by this share with the steps half a step on depends on them
 SHIFT = 0.49  # of a step: half, but not so as to land right on a round angle
+CREEP = 1e-3  # speed at an end of a sweep, of the largest: it only says which way
 BEARING_MU = Value(0.002, "", Origin.DEFAULT, "rolling bearing friction", 0.0015, 0.003)
 ROLES = {
     "plain_pin": ("pin", "bush"),
@@ -64,6 +65,7 @@ class Path:
     svd: tuple
     rank: np.ndarray
     dead: list  # (step nearest, drive coordinate, row multipliers, motion) at each dead point
+    ends: Path | None = None  # the ends of a sweep, which no step falls on
     shifted: Path | None = None  # the same cycle half a step on, once it is wanted
 
     def of(self, mech: Mechanism) -> Path:
@@ -88,7 +90,10 @@ def trace(mech: Mechanism, steps: int = 72, shift: float = 0.0) -> Path:
     # Tilting the teeth does not change which motions or self-stresses are possible.
     svd = np.linalg.svd(_tilted(link, cycle, np.ones(len(link.gears))))
     rank = (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1)
-    return Path(link, cycle, svd, rank, [] if shift else _dead_points(link, cycle, rank))
+    path = Path(link, cycle, svd, rank, [] if shift else _dead_points(link, cycle, rank))
+    if not shift:
+        path.ends = _ends(path)
+    return path
 
 
 def solve(
@@ -106,6 +111,8 @@ def solve(
     """
     path = path or trace(mech, steps)
     motion = _solve(mech, sampler, library, path)
+    if path.ends:
+        motion.ends = _solve(mech, sampler, library, path.ends)
     _past_limits(motion, path, mech)
     _at_dead_points(motion, path, mech)
     if compare:  # a trial of another size needs none of what follows
@@ -299,11 +306,18 @@ def _dead_points(link: Linkage, cycle: dict, rank: np.ndarray) -> list:
                 a, inner[0], heights[0] = inner[0], inner[1], heights[1]
                 inner[1] = a + gold * (b - a)
                 heights[1] = height(inner[1])
-        bottom = (a + b) / 2
-        if min(heights) > DEAD * np.median(value):
+        bottom, depth = (a + b) / 2, min(heights)
+        # The search comes near an end of the sweep but does not reach it.
+        for end in (drive.start, drive.stop) if drive.mode != "continuous" else ():
+            if low <= end <= high and (there := height(end)) < depth:
+                bottom, depth = end, there
+        if depth > DEAD * np.median(value):
             continue
         # Just beside it, where the direction that gives way is still a single one.
-        jac = at(bottom + 0.01 * (high - low))
+        beside = 0.01 * (high - low)
+        if drive.mode != "continuous" and bottom + beside > max(drive.start, drive.stop):
+            beside = -beside
+        jac = at(bottom + beside)
         if jac is None:
             continue
         u, _, vt = np.linalg.svd(jac)
@@ -366,8 +380,18 @@ def _at_dead_points(motion: Motion, path: Path, mech: Mechanism) -> None:
 def _between_steps(motion: Motion, other: Motion, mech: Mechanism) -> None:
     """Name the peak loads that change much with the steps half a step on."""
 
+    ends = motion.ends
+
     def peaks(m, part):
-        return {name: np.linalg.norm(w[0, :, part], axis=0).max() for name, w in m.reaction.items()}
+        out = {}
+        for name, w in m.reaction.items():
+            most = np.linalg.norm(w[0, :, part], axis=0).max()
+            if ends:
+                most = max(
+                    most, np.linalg.norm(ends.reaction[name][0, :, part], axis=0).max(initial=0)
+                )
+            out[name] = most
+        return out
 
     forces, moments = slice(0, 3), slice(3, 6)
     moved = {}
@@ -378,7 +402,8 @@ def _between_steps(motion: Motion, other: Motion, mech: Mechanism) -> None:
             b = there[name]
             if abs(a - b) > max(HANGS * max(a, b), floor):
                 moved.setdefault(name, f"{a:.3g} {unit}, or {b:.3g} {unit} half a step on")
-    a, b = (np.abs(m.effort[0][~m.jammed[0]]).max(initial=0) for m in (motion, other))
+    at_ends = np.abs(ends.effort[0][~ends.jammed[0]]).max(initial=0) if ends else 0.0
+    a, b = (max(np.abs(m.effort[0][~m.jammed[0]]).max(initial=0), at_ends) for m in (motion, other))
     if abs(a - b) > max(HANGS * max(a, b), 1e-6):
         unit = "N" if mech.joints[mech.drive.joint].kind == "prismatic" else "N m"
         moved["drive"] = f"{a:.3g} {unit}, or {b:.3g} {unit} half a step on"
@@ -514,6 +539,45 @@ def _cycle(link: Linkage, steps: int, turns: int, shift: float = 0.0) -> dict:
         q = drive.start + half * (1 - np.cos(w * time))
         qd, qdd = half * w * np.sin(w * time), half * w**2 * np.cos(w * time)
 
+    fraction = time / drive.period % 1  # of one cycle of the drive, for the schedules
+    return _states(link, time, period, q, qd, qdd, fraction)
+
+
+def _ends(path: Path) -> Path | None:
+    """Both ends of a sweep, each as the drive arrives and as it leaves.
+
+    Friction and loads against the motion need a direction there, so the drive creeps.
+    An end that is a dead point has no finite load, and is left to be named as one.
+    """
+    link, drive = path.link, path.link.mech.drive
+    if drive.mode == "continuous":
+        return None
+    period, half = drive.period, (drive.stop - drive.start) / 2
+    w = 2 * np.pi / period
+    dead = [q for _, q, _, _ in path.dead]
+    states = [  # time, position, which way, acceleration, fraction of the cycle
+        (time, q, way, acc, fraction)
+        for time, q, way, acc, fraction in (
+            (0.0, drive.start, 1, 1, 1e-9),
+            (period / 2, drive.stop, 1, -1, 0.5 - 1e-9),
+            (period / 2, drive.stop, -1, -1, 0.5 + 1e-9),
+            (period, drive.start, -1, 1, 1 - 1e-9),
+        )
+        if not any(abs(q - d) < 1e-6 * abs(half) for d in dead)
+    ]
+    if not states:
+        return None
+    time, q, way, acc, fraction = (np.array(x, float) for x in zip(*states, strict=True))
+    cycle = _states(link, time, period, q, CREEP * half * w * way, half * w**2 * acc, fraction)
+    svd = np.linalg.svd(_tilted(link, cycle, np.ones(len(link.gears))))
+    rank = (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1)
+    return Path(link, cycle, svd, rank, path.dead)
+
+
+def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
+    """The same at each given position, speed and acceleration of the drive."""
+    drive = link.mech.drive
+    steps = len(time)
     x = link.assemble()
     size = 6 * link.n
     nj, ng, nr = len(link.joints), len(link.gears), len(link.rows)
@@ -521,7 +585,7 @@ def _cycle(link: Linkage, steps: int, turns: int, shift: float = 0.0) -> dict:
         time=time,
         period=period,
         q=q,
-        fraction=time / drive.period % 1,  # of one cycle of the drive, for the schedules
+        fraction=fraction,
         refs=[],  # the angles that keep each step continuous
         jac=np.zeros((steps, nr, size)),
         v=np.zeros((steps, size)),

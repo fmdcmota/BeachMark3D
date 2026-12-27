@@ -102,6 +102,7 @@ def fatigue_life(ctx: Context, item) -> Mode | None:
 
 
 def static_load(ctx: Context, item) -> Mode:
+    ctx = ctx.at_peaks()
     radial, axial, roller, notes = _loads(ctx, item)
     c0 = ctx.dim(item, "C0", "the static load rating")
     p0 = radial if roller else np.maximum(0.6 * radial + 0.5 * axial, radial)  # ISO 76

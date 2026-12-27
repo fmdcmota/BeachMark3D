@@ -274,6 +274,7 @@ def _surface(
 
 def link_yield(ctx: Context, member: Member) -> Mode:
     """Yielding of the link."""
+    ctx = ctx.at_peaks()
     loads = section_loads(ctx, member)
     material = _material(ctx, member)
     keys = list(loads.keys)
@@ -314,6 +315,7 @@ def link_yield(ctx: Context, member: Member) -> Mode:
 
 def link_fatigue(ctx: Context, member: Member) -> Mode:
     """Fatigue of the link."""
+    ctx = ctx.at_peaks()
     loads = section_loads(ctx, member)
     material = _material(ctx, member)
     keys = list(loads.keys)
@@ -370,6 +372,7 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
 
 def link_buckling(ctx: Context, member: Member) -> Mode | None:
     """Buckling of the link."""
+    ctx = ctx.at_peaks()
     loads = section_loads(ctx, member)
     push = np.maximum(-loads.N, 0).max(axis=(1, 2))  # (n,)
     if push.max() <= 1e-9:
@@ -469,6 +472,7 @@ def _wider_than_pin(need: float, d: float) -> float:
 
 def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     """Tearing of the eyes."""
+    ctx = ctx.at_peaks()
     if not _has_eyes(member):
         return NotAssessed(
             member.body,
@@ -542,6 +546,7 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
 
 def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
     """Cracking of the eyes."""
+    ctx = ctx.at_peaks()
     if not _has_eyes(member):
         return None  # link_eye lists the gap
     loads = section_loads(ctx, member)
@@ -669,6 +674,7 @@ def _shaft_notes(member: Member, loads: Sections) -> list[str]:
 
 def shaft_yield(ctx: Context, member: Member) -> Mode:
     """Yielding of the shaft."""
+    ctx = ctx.at_peaks()
     loads = section_loads(ctx, member)
     material = _material(ctx, member)
     keys = list(loads.keys)
@@ -705,6 +711,9 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
 
 def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     """Fatigue of the shaft."""
+    # Turns are counted over the equal steps, the stresses with the ends among them.
+    spins = [np.abs(ctx.motion.spin[j]).mean() for j in (member.start, member.end)]
+    ctx = ctx.at_peaks()
     loads = section_loads(ctx, member)
     material = _material(ctx, member)
     keys = list(loads.keys)
@@ -733,7 +742,6 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     # One stress cycle for each turn, or for each swing of the stress at a point on the
     # shaft if that is more, as in a rocking shaft. A swing that is small beside that of
     # the other stress is not counted.
-    spins = [np.abs(ctx.motion.spin[j]).mean() for j in (member.start, member.end)]
     turns = max(spins) * ctx.motion.period / (2 * np.pi)
     bend = np.moveaxis(sigma, 1, 0)  # (T, n, k, p)
     twist = np.moveaxis(tau, 1, 0)[..., None]

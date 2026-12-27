@@ -8,9 +8,12 @@ import numpy as np
 import pytest
 from fakes import Library, exact
 
+from beachmark3d.checks.base import Context
+from beachmark3d.checks.run import run_checks
 from beachmark3d.model import (
     Body,
     Drive,
+    Duty,
     Frame,
     GearMesh,
     Interface,
@@ -863,3 +866,56 @@ def test_a_ramp_over_the_end_of_the_cycle_is_no_peak_that_needs_more_steps():
     )
     motion = solve(arm, Sampler(0), Library())
     assert len(motion.time) == 72
+
+
+def toggle(stop):
+    """A 30 mm crank and 90 mm rod, the slider swept from 90 mm to `stop` against 1 N m."""
+    lean = math.radians(60)
+    tip = 0.03 * np.array([math.cos(lean), math.sin(lean), 0])
+    down = -math.asin(math.sin(lean) / 3)
+    x = tip[0] + 0.09 * math.cos(down)
+    steel_pin = pin("small", 0.008)
+    steel_pin.materials["pin"] = "steel"
+    mech = mechanism(
+        [body("crank", at(rot=_turned(60))), body("rod", at(*tip, rot=_turned(math.degrees(down)))),
+         body("slider", at(x))],
+        [
+            Joint("shaft", "revolute", "world", "crank", turn=lean),
+            Joint("big", "revolute", "crank", "rod", at(0.03), at(), turn=down - lean),
+            Joint("guide", "prismatic", "world", "slider", at(rot=ALONG_X), at(rot=ALONG_X),
+                  slide=x),
+            Joint("small", "revolute", "rod", "slider", at(0.09), at(), closure=True),
+        ],
+        Drive("guide", "sweep", start=0.09, stop=stop, stroke_time=1.0),
+        loads=[Load("drum", "crank", exact(1, "N*m"), kind="moment", direction="with_world",
+                    vector=Z)],
+        interfaces={"small": steel_pin},
+        duty=Duty(exact(10 * 3600, "s"), exact(293.15, "K")),
+    )  # fmt: skip
+    return mech
+
+
+@pytest.mark.parametrize("steps", [72, 288])
+def test_the_end_of_a_sweep_counts_for_the_peak_and_for_nothing_else(steps):
+    motion = solve(toggle(0.11997), Sampler(0), Library(), steps)
+    # At 119.97 mm: cos th = (x^2 + 30^2 - 90^2) / 60x, so th = 2.219 deg, sin phi = sin th / 3,
+    # and F = T cos phi / (0.03 sin(th + phi)) = 645.7 N, 645.8 N along the rod.
+    assert np.abs(motion.peaks.effort).max() == pytest.approx(645.7, abs=0.1)
+    rod = np.linalg.norm(motion.peaks.reaction["small"][0, :, :3], axis=1)
+    assert rod.max() == pytest.approx(645.8, abs=0.1)
+    # The steps stay as they were, equal, for averages: none falls on the end.
+    assert len(motion.time) == steps and np.ptp(np.diff(motion.time)) < 1e-12
+    assert motion.drive.max() < 0.11997
+    assert not motion.unsure
+    modes, _ = run_checks(Context(toggle(0.11997), motion, Sampler(0), Library()), leave_out=False)
+    # Pin shear is checked against the load at the end: 645.8 N on 8 mm.
+    shear = next(m for m in modes if m.id == "small.pin_shear")
+    assert shear.figures["force"][0] == pytest.approx(645.8, abs=0.1)
+
+
+@pytest.mark.parametrize("steps", [72, 73])
+def test_a_sweep_that_ends_on_a_dead_point_is_named_as_one(steps):
+    motion = solve(toggle(0.12), Sampler(0), Library(), steps)
+    title, reason = motion.unsure["drive"]
+    assert title == "the load at a dead point" and "guide = 120 mm" in reason
+    assert not any("number of steps" in note for note in motion.notes)

@@ -88,6 +88,12 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         f"{mesh.name}.{n}" for n in ("teeth_a", "teeth_b", "module", "pressure_angle", "face_width")
     ]
 
+    # For the largest loads. At an end of a sweep nothing moves, so there is no speed factor.
+    ends = ctx.motion.ends
+    driven = kv * signed
+    if ends:
+        driven = np.concatenate([driven, ends.mesh_force[mesh.name]], axis=1)
+
     limits = []
     if ring == "a":
         ratios = _contact_ratios(zb, za, m, alpha, True)[::-1]
@@ -107,7 +113,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     return SimpleNamespace(
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
         alpha=alpha, width=width, d=d, turning=turning, speed=speed, revs=revs, ring=ring,
-        force=np.abs(signed), signed=signed, kv=kv, ratios=ratios, keys=keys, limits=limits,
+        force=np.abs(signed), signed=signed, driven=driven, ratios=ratios, keys=keys, limits=limits,
         part=getattr(mesh, f"part_{side}") or ctx.mech.joints[joint[side]].child,
     )  # fmt: skip
 
@@ -176,7 +182,7 @@ def _bending_stress(ctx: Context, g):
         raise MissingInput(
             "there is no tooth form factor below 12 teeth", [f"{g.mesh.name}.teeth_{g.side}"]
         )
-    tangential = np.max(g.kv * g.force, axis=1) * np.cos(g.alpha)
+    tangential = np.max(np.abs(g.driven), axis=1) * np.cos(g.alpha)
     y = form_factor(g.z)
     if g.side == g.ring:
         g.limits.append("Ring gear teeth use the factor for an outside gear, which is cautious.")
@@ -262,8 +268,8 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
     stress = kf * nominal
     # A load that reverses bends the tooth both ways: the root under the larger peak also
     # sees the smaller peak as compression. Each engagement is counted as one such swing.
-    one = np.max(np.maximum(g.kv * g.signed, 0), axis=1)
-    two = np.max(np.maximum(-g.kv * g.signed, 0), axis=1)
+    one = np.max(np.maximum(g.driven, 0), axis=1)
+    two = np.max(np.maximum(-g.driven, 0), axis=1)
     back = stress * np.minimum(one, two) / np.maximum(np.maximum(one, two), 1e-30)
     factor = _strength_factor(ctx, g)
     ultimate = ctx.prop(g.mat, "ultimate") * factor
@@ -329,7 +335,7 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
     r1, r2 = g.za * g.m * np.sin(g.alpha) / 2, g.zb * g.m * np.sin(g.alpha) / 2
     r1 = -r1 if g.ring == "a" else r1
     r2 = -r2 if g.ring == "b" else r2
-    load = np.max(g.kv * g.force, axis=1)
+    load = np.max(np.abs(g.driven), axis=1)
     E1, nu1 = ctx.prop(g.mat, "E"), ctx.prop(g.mat, "nu")
     E2, nu2 = ctx.prop(g.mate, "E"), ctx.prop(g.mate, "nu")
     pmax, _, tau = line_contact(load / g.width, r1, r2, E1, nu1, E2, nu2)

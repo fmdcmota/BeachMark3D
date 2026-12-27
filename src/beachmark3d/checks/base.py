@@ -8,7 +8,7 @@ raises `MissingInput`, which becomes a "can't assess" entry and never a pass.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import NormalDist
 
 import numpy as np
@@ -32,6 +32,10 @@ class Context:
     motion: Motion
     sampler: Sampler
     library: object  # materials library: .get(name), .pair(a, b, lubrication)
+
+    def at_peaks(self) -> Context:
+        """For a check of the largest loads alone: the ends of a sweep are among them."""
+        return replace(self, motion=self.motion.peaks)
 
     @property
     def cycles_wanted(self) -> float:
