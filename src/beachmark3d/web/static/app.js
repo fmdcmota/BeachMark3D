@@ -216,6 +216,25 @@ function menu(button, items) {
   $("button:not(:disabled)", box)?.focus({ focusVisible: false });
 }
 
+// ---------------------------------------------------------------- typed values
+
+app.askUnsaved = () => new Promise((done) => {
+  const box = document.createElement("dialog");
+  box.className = "save-dialog";
+  box.setAttribute("aria-label", "Save the setup?");
+  box.innerHTML = `<form method="dialog"><h2>Save the setup?</h2><p></p>
+    <div class="actions"><button class="btn plain" value="cancel">Cancel</button>
+      <button class="btn plain" value="discard">Discard</button>
+      <button class="btn primary" value="save">Save setup</button></div></form>`;
+  $("p", box).textContent = `What was typed for ${app.state.design.name} is not saved.`;
+  box.addEventListener("close", () => {
+    box.remove();
+    done(box.returnValue || "cancel"); // Escape gives no value
+  });
+  document.body.append(box);
+  box.showModal();
+});
+
 // ---------------------------------------------------------------- picture and film
 
 const SHAPES = { screen: null, square: [1200, 1200], wide: [1600, 900], "4K": [3840, 2160] };

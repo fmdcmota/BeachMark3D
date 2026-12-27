@@ -209,6 +209,11 @@ export function createApp() {
         if (turn !== opened) return false;
         answer.problems = [...new Set([...(problems ?? []), ...(answer.problems ?? [])])];
       }
+      if (!keep && !setup && app.unsaved()) {
+        const choice = await app.askUnsaved();
+        if (choice === "cancel" || (choice === "save" && !(await app.exportToml()))) return false;
+        if (turn !== opened) return false;
+      }
       // Parts added to an open design keep what was not saved; anything else starts afresh.
       const fresh = !keep || setup || setupText() === savedAs;
       ran += 1; // a test still running belongs to the design before
@@ -331,6 +336,10 @@ export function createApp() {
       await app.run();
     },
 
+    /** What to do with a setup that another design would replace: "save", "discard" or "cancel".
+     *  The page asks the user. */
+    askUnsaved: async () => "discard",
+
     /** Whether something was set since the design was opened or the setup saved. */
     unsaved: () => Boolean(app.state.design) && setupText() !== savedAs,
     canUndo: () => history.past.length > 0,
@@ -349,9 +358,15 @@ export function createApp() {
           loadcase, ...design(), sizes: params, measured: masses(), run: { main, name: file, samples },
         });
         const written = setupText();
-        if (await save(file, text, "application/toml")) savedAs = written;
+        if (!(await save(file, text, "application/toml"))) return false;
+        savedAs = written;
+        // Opened from Recent, the design comes back with this setup.
+        const others = Object.entries(app.state.files).filter(([n, t]) => !(/\.toml$/i.test(n) && SETUP.test(t)));
+        keepRecent({ ...Object.fromEntries(others), [main.replace(/[^/]*$/, file)]: text });
+        return true;
       } catch (error) {
         fail(error);
+        return false;
       }
     },
     /** A zip of the design files with the changed sizes written into them. */
@@ -685,8 +700,8 @@ export function createApp() {
     }
   }
 
-  function keepRecent() {
-    const { design: { name }, main, files } = app.state;
+  function keepRecent(files = app.state.files) {
+    const { design: { name }, main } = app.state;
     recent.remember(name, main, files);
   }
 
