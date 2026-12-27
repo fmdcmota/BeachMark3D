@@ -44,3 +44,10 @@ test("a load that is not fully stated is left out, or has no arrow yet", () => {
   near(plan({ at: "tip", force: "3 N" })[0].force[0], [0, 0, 0]);
   near(plan({ at: "tip", force: "3 N", direction: "against_motion" }, null)[0].force[0], [0, 0, 0]);
 });
+
+test("a load that changes through the cycle has its size at each step", () => {
+  // Steps are at 1/8, 3/8, 5/8 and 7/8 of the cycle; the load rises to half way and then stops.
+  const schedule = [[0, 0], [0.5, 1], [0.5, 0]];
+  const [{ force }] = plan({ at: "tip", force: "200 N", direction: [0, 0, -1], schedule });
+  force.forEach((f, i) => near(f, [0, 0, [-50, -150, 0, 0][i]]));
+});

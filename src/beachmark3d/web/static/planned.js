@@ -23,13 +23,24 @@ function turned([x, y, z, w], v) {
   ];
 }
 
+/** How much of a load acts at `time`, from 0 to 1 through the cycle. Straight lines between points. */
+function share(schedule, time) {
+  if (!Array.isArray(schedule) || !schedule.length) return 1;
+  const points = schedule.map((p) => p.map(Number));
+  const next = points.findIndex(([t]) => t >= time);
+  if (next < 0) return points.at(-1)[1];
+  if (next === 0) return points[0][1];
+  const [[t0, a], [t1, b]] = [points[next - 1], points[next]];
+  return a + ((b - a) * (time - t0)) / (t1 - t0 || 1);
+}
+
 /** The forces of a load case, step by step: [{name, body, at, force}], in mm and N. */
 export function plannedLoads(design, loadcase, motion) {
   const out = [];
   for (const load of loadcase.load ?? []) {
     const body = design.bodies.find((b) => b.name === load.body);
-    const size = read(load.force, NEWTONS, "N");
-    if (!body || !(Math.abs(size) > 0)) continue;
+    const full = read(load.force, NEWTONS, "N");
+    if (!body || !(Math.abs(full) > 0)) continue;
     let point = [0, 0, 0];
     if (Array.isArray(load.at)) point = load.at.map((x) => read(x, MM, "mm"));
     else if (load.at) point = body.frames.find((f) => f.name === load.at)?.pos;
@@ -42,6 +53,7 @@ export function plannedLoads(design, loadcase, motion) {
     const fastest = Math.max(...steps.map(length));
     const force = at.map((_, i) => {
       const { direction } = load;
+      const size = full * share(load.schedule, (i + 0.5) / count);
       if (direction === "against_motion") {
         // Where it turns round there is no direction, and so no force.
         return length(steps[i]) > 1e-3 * fastest ? scaled(steps[i], -size / length(steps[i])) : [0, 0, 0];
