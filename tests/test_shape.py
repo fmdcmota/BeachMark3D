@@ -591,3 +591,22 @@ def _points(node):
     elif isinstance(node, list):
         for value in node:
             yield from _points(value)
+
+
+def test_every_edge_of_a_block_is_rounded_or_bevelled(tmp_path):
+    for finish in ("fillet(body.edges, r: 2 mm)", "chamfer(edges(body), d: 2 mm)"):
+        made = shape(
+            tmp_path,
+            "sketch s on xy { r = rect(40, 20) }\nbody = extrude(s, 10)\nsoft = " + finish,
+        )
+        assert made.complete and not made.gaps, finish
+        assert inside(made.tree, (0, 0, 5)) and inside(made.tree, (19.9, 0, 5))
+        assert not inside(made.tree, (19.9, 9.9, 5)), finish  # the upright edge
+        assert not inside(made.tree, (19.9, 0, 9.9)), finish  # and one of the top
+    # With a hole already in it, which edges are meant cannot be told, and it says so.
+    made = shape(
+        tmp_path,
+        "sketch s on xy { r = rect(40, 20) - circle(d: 5) }\nbody = extrude(s, 10)\n"
+        "soft = fillet(body.edges, r: 2 mm)",
+    )
+    assert made.gaps[0].effect == "drawn with sharp edges"

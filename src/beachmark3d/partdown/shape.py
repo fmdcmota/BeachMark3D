@@ -870,6 +870,62 @@ def _extrusion(region: dict, frame: Frame3, z0: float, z1: float) -> dict:
     }
 
 
+def _eased(node: dict, size: float, rounded: bool) -> dict | None:
+    """An extruded rectangle or circle with all its edges rounded to `size` mm, or bevelled by
+    it, as the surface through outlines at rising heights. None for any other extrusion."""
+    region, height = node["region"], node["height"]
+    if node.get("twist") or node.get("scale", 1) != 1:
+        return None
+    if region["op"] == "circle":
+        centre, radius = np.array(region["at"]), region["r"]
+        room = min(radius, height / 2)
+    elif region["op"] == "polygon" and len(region["points"]) == 4:
+        points = np.array(region["points"], float)
+        sides = np.roll(points, -1, axis=0) - points
+        long = np.linalg.norm(sides, axis=1)
+        if long.min() <= 0 or np.abs(np.sum(sides * np.roll(sides, -1, axis=0), axis=1)).max() > (
+            1e-6 * long.max() ** 2
+        ):
+            return None
+        centre, half = points.mean(axis=0), long[:2] / 2
+        axes = sides[:2] / long[:2, None]
+        room = min(half.min(), height / 2)
+    else:
+        return None
+    if not 0 < size < 0.98 * room:
+        return None
+
+    def outline(inset: float) -> list:
+        if region["op"] == "circle":
+            a = np.linspace(0, 2 * math.pi, _segments(radius), endpoint=False)
+            ring = centre + (radius - inset) * np.column_stack([np.cos(a), np.sin(a)])
+            return [_clean(q) for q in ring]
+        # The corners in plan shrink with the inset, to a point on the end faces.
+        corner = max(size - inset, size / 500)
+        steps = 7 if rounded else 2
+        out = []
+        for k, (i, j) in enumerate([(1, 1), (-1, 1), (-1, -1), (1, -1)]):
+            middle = np.array([i, j]) * (half - inset - corner)
+            for a in np.linspace(0, math.pi / 2, steps) + k * math.pi / 2:
+                at = middle + corner * np.array([math.cos(a), math.sin(a)])
+                out.append(_clean(centre + at @ axes))
+        return out
+
+    turns = np.linspace(0, math.pi / 2, 7 if rounded else 2)
+    rise = 1 - np.cos(turns) if rounded else turns / (math.pi / 2)
+    inset = 1 - np.sin(turns) if rounded else 1 - turns / (math.pi / 2)
+    low = [(size * z, size * d) for z, d in zip(rise, inset, strict=True)]
+    frame = np.array(node["frame"]).reshape(3, 4)
+    sections = [
+        {
+            "loops": [outline(d)],
+            "frame": Frame3(frame[:, :3], frame[:, 3] + frame[:, 2] * z).flat(),
+        }
+        for z, d in low + [(height - z, d) for z, d in reversed(low)]
+    ]
+    return {"op": "loft", "sections": sections, "id": node["id"], "line": node["line"]}
+
+
 def _pieces(region: dict) -> list | None:
     """The pieces of a flat outline as [outline, hole, ...], or None where they join or overlap."""
     op = region["op"]
@@ -2241,8 +2297,9 @@ class _Reader:
         elif word == "import":
             self.imported(name, word, args, options, line)
         elif word in ("fillet", "chamfer"):
-            what = "rounded edges (fillet)" if word == "fillet" else "bevelled edges (chamfer)"
-            self.gap(what, line, "drawn with sharp edges", material=False)
+            if not self.eased(word, args, options):
+                what = "rounded edges (fillet)" if word == "fillet" else "bevelled edges (chamfer)"
+                self.gap(what, line, "drawn with sharp edges", material=False)
             if self.body is not None:
                 self.features[name] = Feature("add", [self.body], [], self.box, edges=True)
         else:
@@ -2252,6 +2309,30 @@ class _Reader:
                 "draft": ("tilted faces (draft)", "drawn with straight faces"),
             }
             raise Unsupported(*known.get(word, (f"{word}()", "left out of the drawing")))
+
+    def eased(self, word: str, args: list, options: dict) -> bool:
+        """Round or bevel every edge of a part that is one plain block or disc so far. Anything
+        else is left to be listed: telling which edges are meant needs a CAD kernel."""
+        match args:
+            case [("attr", ("name", of), "edges"), *rest]:
+                pass
+            case [("call", ("name", "edges"), [("name", of)], more), *rest] if not more:
+                pass
+            case _:
+                return False
+        key = "r" if word == "fillet" else "d"
+        size = options.get(key, rest[0] if len(rest) == 1 else None)
+        feature = self.features.get(of)
+        if size is None or set(options) - {key} or feature is None or self.body is None:
+            return False
+        node = feature.nodes[0]
+        if node is not self.body or node["op"] != "extrude":
+            return False
+        made = _eased(node, _mm(self.value(size, {})), word == "fillet")
+        if made is None:
+            return False
+        self.body = feature.nodes[0] = made
+        return True
 
     # ---- statements
 
