@@ -87,22 +87,41 @@ def part_file(folder: Path, name: str) -> Path:
     raise ValueError(f"the file '{name}' is not beside the design")
 
 
+def face_x(normal: np.ndarray, hint: np.ndarray | None = None) -> np.ndarray:
+    """The x direction on a face with this outward normal, for drawn faces and joint frames."""
+    if abs(normal[2]) > 0.999:
+        x = np.array([1.0, 0, 0])
+    elif np.max(np.abs(normal)) > 0.999 or hint is None:
+        x = np.cross((0, 0, 1), normal)
+    else:
+        x = hint
+    x = x - normal * (x @ normal)
+    return x / np.linalg.norm(x)
+
+
 def face_frame(part: Part, feature: str, face: str, at=None, x=None) -> Frame:
     """The frame on a cap. `at` is in sketch coordinates; z points out of the solid."""
     if feature not in part.caps:
         raise ValueError(f"the face '{feature}.{face}' needs solid geometry")
     axes, lower, upper, down = part.caps[feature]
+    u, v, normal = axes
+    # On an upright sketch top and bottom are sides, whose place depends on the outline.
+    if face in ("top", "bottom") and abs(normal[2]) < 0.999:
+        raise ValueError(f"the face '{feature}.{face}' needs solid geometry")
     # start is where the sweep begins, which is the upper cap when it runs downwards.
     high = face == "top" or face == ("start" if down else "end")
-    u, v, normal = axes
     z = normal if high else -normal
+    # A mirrored part has mirrored sketch axes: take the directions before mirroring.
+    plane = next(p for p in _PLANES.values() if np.array_equal(np.abs(p), np.abs(axes)))
+    flip = (axes * plane).sum(axis=0)
+    first = face_x(flip * z)
+    across, up = flip * first, flip * np.cross(flip * z, first)
     point = np.zeros(3) if at is None else np.asarray(at, float)
     if len(point) == 3:
         point = point - normal * (point @ normal)
     else:
-        # The second cap coordinate is reversed on the lower face.
-        point = u * point[0] + v * point[1] * (1 if high else -1)
-    return make_frame(point + normal * (upper if high else lower), z, u if x is None else x)
+        point = across * point[0] + up * point[1]
+    return make_frame(point + normal * (upper if high else lower), z, across if x is None else x)
 
 
 def read_part(
@@ -416,7 +435,7 @@ def _extrude(part: Part, sketches: dict, name: str, parser: Parser) -> None:
         lower, upper = offset - h, offset
     else:
         lower, upper = offset, offset + h
-    part.caps[name] = (axes, min(lower, upper), max(lower, upper), down or h < 0)
+    part.caps[name] = (axes, min(lower, upper), max(lower, upper), bool(down) != (h < 0))
 
 
 def _gear(part: Part, args: list, options: dict, source: str) -> None:

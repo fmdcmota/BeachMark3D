@@ -17,7 +17,7 @@ import numpy as np
 
 from ..units import ANGLE, LENGTH, NONE, Quantity
 from .expressions import Parser, evaluate, make_frame, place, si
-from .part import _PLANES, part_file, read_part
+from .part import _PLANES, face_x, part_file, read_part
 from .tokens import load, tokens
 
 CHORD = 0.02  # mm, largest gap between a curve and the straight pieces drawn for it
@@ -1170,11 +1170,7 @@ class _Reader:
             point = _corners(box)[np.argmax(_corners(box) @ normal)]
         if near is not None:
             point = near
-        if abs(normal[2]) > 0.999:
-            x = np.array([1.0, 0, 0])
-        elif np.max(np.abs(normal)) > 0.999 or x is None:
-            x = _unit(np.cross((0, 0, 1), normal))
-        x = _unit(x - normal * (x @ normal))
+        x = face_x(normal, x)
         rot = np.column_stack([x, np.cross(normal, x), normal])
         return Frame3(rot, normal * (point @ normal))
 
