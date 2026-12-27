@@ -1,34 +1,38 @@
-// How a part's surface looks: its matte colour, risk contours, cut faces and fracture faces.
+// How the 3D view looks: the surfaces of the parts, with risk contours, cut and fracture faces,
+// and what they stand in: studio light, backdrop, floor grid and contact shadow.
 
 import * as T from "./vendor/three.js";
 import { ramp } from "./theme.js";
 
 export const SPOTS = 6; // risk spots a single part can show
 
-const METALS = [
-  [/steel|iron/i, "#aab2ba"],
-  [/alumin/i, "#c3c9cf"],
-  [/bronze|brass|copper/i, "#bd9a62"],
+// Roughness and metalness, and the colour of a part that states none.
+const KINDS = [
+  ["steel", /steel|iron/i, "#acb4bf", 0.27, 1],
+  ["aluminium", /alumin/i, "#dde1e5", 0.4, 1],
+  ["brass", /brass/i, "#e2bc6e", 0.26, 1],
+  ["bronze", /bronze/i, "#bd8c55", 0.38, 1],
+  ["copper", /copper/i, "#cb825c", 0.32, 1],
+  ["rubber", /rubber|silicone|neoprene|nitrile|epdm|\btpu\b|\btpe\b/i, "#303236", 0.92, 0],
 ];
-const PLASTICS = ["#c6cacd", "#7d8b99", "#b4a993", "#6a7783", "#99aa9f", "#8d869a"];
+const PLASTICS = ["#c9cccf", "#76869a", "#bda983", "#5f7182", "#8fa899", "#8e839d"];
 
-const RAMP = [0, 0.35, 0.6, 0.8, 1].map((x) => {
-  const [r, g, b] = ramp(x);
-  return new T.Color().setRGB(r / 255, g / 255, b / 255, T.SRGBColorSpace);
-});
-
-/** The colour of a body. One stated in the design wins. */
-function colourOf(body, index) {
-  const metal = METALS.find(([pattern]) => pattern.test(body.material ?? ""));
-  return body.color ?? (metal ? metal[1] : PLASTICS[index % PLASTICS.length]);
+/** What a part looks like, from the name of its material. A colour in the design wins. */
+export function finishOf(body, index = 0) {
+  const kind = KINDS.find(([, pattern]) => pattern.test(body.material ?? ""));
+  const [name, , color, roughness, metalness] = kind ?? ["plastic", null, PLASTICS[index % PLASTICS.length], 0.52, 0];
+  return { name, color: body.color ?? color, roughness, metalness };
 }
 
-/** Edges are near black, and light on parts so dark that a black line would not show. */
+// The stops of theme.js, so that the model and the key show one scale.
+const RAMP = [0, 0.35, 0.6, 0.8, 1].map((x) => new T.Vector3(...ramp(x)).divideScalar(255));
+
+/** Edges are a darker shade of the part, and a lighter one on parts too dark for that. */
 export function edgeColor(material, dark) {
   const { color } = material.userData;
   const light = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b; // linear luminance
-  if (light < (dark ? 0.09 : 0.04)) return color.clone().lerp(new T.Color(1, 1, 1), 0.25);
-  return new T.Color(dark ? "#17191d" : "#1d2024");
+  if (light < 0.05) return color.clone().lerp(new T.Color(1, 1, 1), dark ? 0.18 : 0.12);
+  return color.clone().multiplyScalar(dark ? 0.22 : 0.3);
 }
 
 const HEAD = /* glsl */ `
@@ -39,15 +43,21 @@ uniform vec4 uTo[${SPOTS}];
 uniform vec2 uSpot[${SPOTS}]; // radius of the core, and of the ring if it is one
 uniform float uRisk;
 uniform float uHatch;
+uniform float uXray;
+uniform vec3 uNeutral;
 uniform vec3 uRamp[5];
 uniform vec3 uCrack;
 uniform float uCrackSize;
 
 vec3 rampAt(float x) {
-  vec3 c = mix(uRamp[0], uRamp[1], smoothstep(0.0, 0.35, x));
-  c = mix(c, uRamp[2], smoothstep(0.35, 0.6, x));
-  c = mix(c, uRamp[3], smoothstep(0.6, 0.8, x));
-  return mix(c, uRamp[4], smoothstep(0.8, 1.0, x));
+  vec3 c = mix(uRamp[0], uRamp[1], clamp(x / 0.35, 0.0, 1.0));
+  c = mix(c, uRamp[2], clamp((x - 0.35) / 0.25, 0.0, 1.0));
+  c = mix(c, uRamp[3], clamp((x - 0.6) / 0.2, 0.0, 1.0));
+  return mix(c, uRamp[4], clamp((x - 0.8) / 0.2, 0.0, 1.0));
+}
+
+float grain(vec3 p) {
+  return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 }
 `;
 
@@ -65,35 +75,49 @@ for (int i = 0; i < ${SPOTS}; i++) {
   heat = max(heat, uTo[i].w * near);
   seen = max(seen, near);
 }
-if (uRisk > 0.0) {
-  float grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
-  vec3 plain = mix(diffuseColor.rgb, vec3(mix(0.42, grey, 0.25)), 0.86);
-  vec3 painted = mix(plain, rampAt(heat), smoothstep(0.12, 0.42, seen));
-  diffuseColor.rgb = mix(diffuseColor.rgb, painted, uRisk);
-}
+float paint = smoothstep(0.12, 0.42, seen) * uRisk;
+diffuseColor.rgb = mix(diffuseColor.rgb, uNeutral, uRisk);
 if (uHatch > 0.0) {
   float stripe = abs(fract((gl_FragCoord.x + gl_FragCoord.y) / uHatch) - 0.5) * uHatch;
-  diffuseColor.rgb *= 0.86 * mix(0.68, 1.0, smoothstep(0.3, 1.3, stripe));
+  diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(0.3, 1.3, stripe));
 }
 if (vCut > 0.5) {
-  // Beach marks: rings that spread from where the crack began.
+  // A fresh fracture: bright grain, and beach marks that spread from where the crack began.
   float r = length(vBody - uCrack) / uCrackSize;
-  float ring = sin(46.0 * pow(r, 0.8)) * 0.5 + 0.5;
-  float smoothZone = 1.0 - smoothstep(0.62, 0.7, r);
-  vec3 tone = mix(vec3(0.2, 0.17, 0.15), vec3(0.62, 0.5, 0.4), mix(0.55, ring, smoothZone));
-  diffuseColor.rgb = mix(tone, vec3(0.75, 0.2, 0.1), 0.25 * exp(-9.0 * r));
+  float marks = sin(40.0 * pow(r, 0.8)) * 0.5 + 0.5;
+  float slow = 1.0 - smoothstep(0.62, 0.7, r);
+  float speck = grain(vBody * 5.0);
+  vec3 tone = vec3(0.64, 0.62, 0.59) * (0.88 + 0.24 * speck) * (1.0 - 0.6 * slow * smoothstep(0.3, 0.7, marks));
+  diffuseColor.rgb = mix(tone, vec3(0.6, 0.12, 0.06), 0.3 * exp(-7.0 * r));
+  paint = 0.0;
+}
+`;
+
+// Hot places are laid on after the light, so that they show the colour of the key exactly.
+const FINISH = /* glsl */ `
+if (paint > 0.0) {
+  float facing = clamp(dot(normal, normalize(vec3(-0.35, 0.6, 0.72))), 0.0, 1.0);
+  vec3 hot = rampAt(heat) * (0.78 + 0.3 * facing);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, hot, paint);
+}
+if (uXray > 0.0) {
+  float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+  gl_FragColor.a *= 0.45 + 3.2 * rim * rim;
 }
 `;
 
 export function makeMaterial(body, index) {
-  const color = colourOf(body, index);
-  const material = new T.MeshLambertMaterial({
-    color,
+  const finish = finishOf(body, index);
+  const material = new T.MeshStandardMaterial({
+    color: finish.color,
+    roughness: finish.roughness,
+    metalness: finish.metalness,
     side: T.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
+  material.clipShadows = true;
   const vectors = () => Array.from({ length: SPOTS }, () => new T.Vector4(0, 0, 0, 0));
   const uniforms = {
     uFrom: { value: vectors() },
@@ -101,6 +125,8 @@ export function makeMaterial(body, index) {
     uSpot: { value: Array.from({ length: SPOTS }, () => new T.Vector2()) },
     uRisk: { value: 0 },
     uHatch: { value: 0 },
+    uXray: { value: 0 },
+    uNeutral: { value: new T.Color("#808388") },
     uRamp: { value: RAMP },
     uCrack: { value: new T.Vector3() },
     uCrackSize: { value: 1 },
@@ -123,10 +149,23 @@ export function makeMaterial(body, index) {
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${HEAD}`)
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${SURFACE}`);
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${SURFACE}`)
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.56, uRisk);
+        if (vCut > 0.5) roughnessFactor = 0.5;`,
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
+        metalnessFactor *= 1.0 - uRisk;
+        if (vCut > 0.5) metalnessFactor = 0.2;`,
+      )
+      .replace("#include <dithering_fragment>", `#include <dithering_fragment>\n${FINISH}`);
   };
   material.customProgramCacheKey = () => "body";
-  material.userData = { uniforms, color: new T.Color(color) };
+  material.userData = { uniforms, color: new T.Color(finish.color), finish };
   return material;
 }
 
@@ -160,8 +199,309 @@ export function toGeometry(solid) {
   return g;
 }
 
-export function toEdges(solid) {
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.BufferAttribute(solid.edges, 3));
-  return g;
+/** The edge lines of a solid, `width` px wide on screen, or null when it has none. */
+export function toEdges(solid, material) {
+  if (!solid.edges.length) return null;
+  const g = new T.LineSegmentsGeometry().setPositions(solid.edges);
+  return new T.LineSegments2(g, material);
+}
+
+export function edgeMaterial() {
+  // Drawn a little towards the eye, so that the face beside an edge does not cut it into dashes.
+  return new T.LineMaterial({
+    linewidth: 1, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3,
+  });
+}
+
+// ------------------------------------------------------------------ fracture
+
+function noise(x, y, z) {
+  const hash = (i, j, k) => {
+    const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const [u, v, w] = [x - i, y - j, z - k].map((t) => t * t * (3 - 2 * t));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const face = (kk) => mix(
+    mix(hash(i, j, kk), hash(i + 1, j, kk), u),
+    mix(hash(i, j + 1, kk), hash(i + 1, j + 1, kk), u),
+    v,
+  );
+  return mix(face(k), face(k + 1), w) * 2 - 1;
+}
+
+/** A copy of a solid whose cut face is rough: split fine and moved up to `depth` mm along
+ *  `normal`. The outline stays, and both halves of a break get the same surface. */
+export function roughen(solid, normal, depth) {
+  const { positions, normals, index, cut } = solid;
+  if (!cut?.some(Boolean)) return solid;
+  const at = (i) => [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
+  const key = (p) => p.map((x) => Math.round(x * 1000)).join();
+  const faces = [];
+  const out = { positions: [], normals: [], cut: [] };
+  const push = (p, n, flag) => {
+    out.positions.push(...p);
+    out.normals.push(...n);
+    out.cut.push(flag);
+  };
+  for (let t = 0; t < index.length; t += 3) {
+    const corners = [index[t], index[t + 1], index[t + 2]];
+    if (corners.every((i) => cut[i])) faces.push(corners.map(at));
+    else for (const i of corners) push(at(i), [normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]], cut[i]);
+  }
+  // An edge of the face that only one triangle has is its outline, and must not move.
+  const used = new Map();
+  const edgeKey = (a, b) => [key(a), key(b)].sort().join(" ");
+  let longest = 0;
+  for (const f of faces) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [f[k], f[(k + 1) % 3]];
+      used.set(edgeKey(a, b), (used.get(edgeKey(a, b)) ?? 0) + 1);
+      longest = Math.max(longest, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+    }
+  }
+  const outline = new Set();
+  for (const f of faces) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [f[k], f[(k + 1) % 3]];
+      if (used.get(edgeKey(a, b)) === 1) outline.add(key(a)).add(key(b));
+    }
+  }
+  const fine = Math.max(1, Math.min(28, Math.ceil(longest / (depth * 0.9))));
+  for (const [a, b, c] of faces) {
+    const border = [[b, c], [c, a], [a, b]].map(([p, q]) => used.get(edgeKey(p, q)) === 1);
+    const point = (i, j) => {
+      const share = [(fine - i - j) / fine, i / fine, j / fine];
+      const p = [0, 1, 2].map((k) => share[0] * a[k] + share[1] * b[k] + share[2] * c[k]);
+      const held = outline.has(key(p)) || share.some((s, k) => s < 1e-9 && border[k]);
+      const scale = 1.3 / depth;
+      const rise = held ? 0 : depth * (0.7 * noise(p[0] * scale * 0.45, p[1] * scale * 0.45, p[2] * scale * 0.45)
+        + 0.3 * noise(p[0] * scale * 1.3, p[1] * scale * 1.3, p[2] * scale * 1.3));
+      return p.map((x, k) => x + normal[k] * rise);
+    };
+    const small = (p, q, r) => {
+      const [u, v] = [q.map((x, k) => x - p[k]), r.map((x, k) => x - p[k])];
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const long = Math.hypot(...n) || 1;
+      for (const corner of [p, q, r]) push(corner, n.map((x) => x / long), 1);
+    };
+    for (let i = 0; i < fine; i++) {
+      for (let j = 0; i + j < fine; j++) {
+        small(point(i, j), point(i + 1, j), point(i, j + 1));
+        if (i + j < fine - 1) small(point(i + 1, j), point(i + 1, j + 1), point(i, j + 1));
+      }
+    }
+  }
+  return {
+    ...solid,
+    positions: Float32Array.from(out.positions),
+    normals: Float32Array.from(out.normals),
+    cut: Float32Array.from(out.cut),
+    index: Uint32Array.from({ length: out.cut.length }, (_, i) => i),
+  };
+}
+
+// ------------------------------------------------------------------ the studio
+
+/** Soft light from all round, as in a photo studio, made from a few bright panels. */
+export function makeStudio(renderer) {
+  const scene = new T.Scene();
+  const dome = new T.SphereGeometry(20, 32, 16);
+  const { position } = dome.attributes;
+  const shades = [];
+  for (let i = 0; i < position.count; i++) {
+    const up = position.getZ(i) / 20;
+    // A dim horizon under a bright sky and over a lighter floor: what polished metal mirrors.
+    const v = up > 0 ? 0.16 + 0.7 * Math.sqrt(up) : 0.16 + 0.3 * Math.sqrt(-up);
+    shades.push(v, v, v * 1.02);
+  }
+  dome.setAttribute("color", new T.Float32BufferAttribute(shades, 3));
+  scene.add(new T.Mesh(dome, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
+  const panel = (strength, wide, tall, at, tint = [1, 1, 1]) => {
+    const material = new T.MeshBasicMaterial({ side: T.DoubleSide });
+    material.color.setRGB(...tint).multiplyScalar(strength);
+    const mesh = new T.Mesh(new T.PlaneGeometry(wide, tall), material);
+    mesh.position.set(...at);
+    mesh.lookAt(0, 0, 0);
+    scene.add(mesh);
+  };
+  panel(3.2, 9, 9, [1, -3, 10]); // the soft box overhead
+  panel(2.4, 3, 11, [-10, -4, 3], [1, 0.98, 0.95]);
+  panel(1.3, 2, 11, [10, 3, 2], [0.93, 0.96, 1]);
+  panel(1.6, 10, 2, [3, 10, 5]);
+  panel(0.7, 8, 3, [6, -9, -1]);
+  const generator = new T.PMREMGenerator(renderer);
+  const { texture } = generator.fromScene(scene, 0.035);
+  generator.dispose();
+  scene.traverse((o) => {
+    o.geometry?.dispose();
+    o.material?.dispose();
+  });
+  return texture;
+}
+
+/** A colour that a shader of our own writes to the screen as it stands. */
+export const raw = (css) => new T.Color().setStyle(css, T.LinearSRGBColorSpace);
+
+const FULL = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
+
+/** A quiet gradient behind everything, a little lighter behind the model. */
+export function makeBackdrop() {
+  const mesh = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        top: { value: new T.Color() }, bottom: { value: new T.Color() }, glow: { value: new T.Color() },
+        centre: { value: new T.Vector2(0.5, 0.5) }, aspect: { value: 1 },
+      },
+      vertexShader: FULL,
+      fragmentShader: `varying vec2 vUv; uniform vec3 top; uniform vec3 bottom; uniform vec3 glow;
+        uniform vec2 centre; uniform float aspect;
+        void main() {
+          vec3 colour = mix(bottom, top, smoothstep(0.0, 1.0, vUv.y));
+          vec2 d = (vUv - centre) * vec2(aspect, 1.0) / max(aspect, 1.0);
+          colour = mix(colour, glow, 0.85 * exp(-5.5 * dot(d, d)));
+          float speck = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          gl_FragColor = vec4(colour + (speck - 0.5) / 255.0, 1.0);
+        }`,
+    }),
+  );
+  mesh.renderOrder = -10;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/** Thin lines on the floor, every tenth a little stronger, gone towards the edge and where
+ *  they would crowd. */
+export function makeGrid() {
+  const grid = new T.Mesh(
+    new T.PlaneGeometry(1, 1),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        step: { value: 10 }, centre: { value: new T.Vector2() }, radius: { value: 100 },
+        colour: { value: new T.Color() }, minor: { value: 0.1 }, major: { value: 0.2 },
+      },
+      vertexShader: `varying vec2 vAt;
+        void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xy;
+          gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `varying vec2 vAt; uniform float step; uniform vec2 centre; uniform float radius;
+        uniform vec3 colour; uniform float minor; uniform float major;
+        // Cover of a line one pixel wide at each whole number, gone when they are a few pixels apart.
+        float lines(float x) {
+          float w = max(fwidth(x), 1e-6);
+          float d = abs(fract(x - 0.5) - 0.5) / w;
+          return clamp(1.1 - d, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.34, w));
+        }
+        void main() {
+          float fade = 1.0 - smoothstep(0.25, 1.0, length(vAt - centre) / radius);
+          float fine = max(lines(vAt.x / step), lines(vAt.y / step));
+          float tenth = max(lines(vAt.x / step / 10.0), lines(vAt.y / step / 10.0));
+          gl_FragColor = vec4(colour, max(fine * minor, tenth * major) * fade);
+        }`,
+    }),
+  );
+  grid.renderOrder = -3;
+  return grid;
+}
+
+const SIDE = 256; // px of the contact shadow's picture
+
+/** The soft dark patch where parts come close to the floor: their shapes seen from below,
+ *  darker the lower they are, blurred and laid on the floor. */
+export class ContactShadow {
+  constructor() {
+    const target = () => new T.WebGLRenderTarget(SIDE, SIDE, { depthBuffer: true });
+    this.targets = [target(), target()];
+    this.camera = new T.OrthographicCamera();
+    this.camera.layers.set(2);
+    this.height = new T.ShaderMaterial({
+      side: T.DoubleSide,
+      uniforms: { floor: { value: 0 }, reach: { value: 1 } },
+      vertexShader: `varying float vUp; uniform float floor; uniform float reach;
+        void main() { vec4 w = modelMatrix * vec4(position, 1.0);
+          vUp = clamp((w.z - floor) / reach, 0.0, 1.0);
+          gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `varying float vUp;
+        void main() { float a = 1.0 - vUp; gl_FragColor = vec4(0.0, 0.0, 0.0, a * a); }`,
+    });
+    this.blur = new T.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      blending: T.NoBlending,
+      uniforms: { map: { value: null }, step: { value: new T.Vector2() } },
+      vertexShader: FULL,
+      fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform vec2 step;
+        void main() {
+          float sum = 0.0;
+          float total = 0.0;
+          for (int i = -6; i <= 6; i++) {
+            float w = exp(-float(i * i) / 16.0);
+            sum += w * texture2D(map, vUv + step * float(i)).a;
+            total += w;
+          }
+          gl_FragColor = vec4(0.0, 0.0, 0.0, sum / total);
+        }`,
+    });
+    this.quad = new T.Scene();
+    this.quad.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.blur));
+    this.flat = new T.OrthographicCamera();
+    this.mesh = new T.Mesh(
+      new T.PlaneGeometry(1, 1),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { map: { value: this.targets[0].texture }, strength: { value: 0.5 } },
+        vertexShader: `varying vec2 vUv;
+          void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        // The camera below sees the floor mirrored.
+        fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform float strength;
+          void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, texture2D(map, vec2(1.0 - vUv.x, vUv.y)).a * strength); }`,
+      }),
+    );
+    this.mesh.renderOrder = -2;
+  }
+
+  /** Draw the patch anew for the parts of `scene` (those on layer 2), over `box` at height `floor`. */
+  update(renderer, scene, box, floor, size) {
+    const wide = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) + size * 0.4;
+    const reach = size * 0.16;
+    const { camera } = this;
+    const [x, y] = [(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2];
+    Object.assign(camera, { left: -wide / 2, right: wide / 2, top: wide / 2, bottom: -wide / 2, near: 0, far: reach * 2 });
+    camera.position.set(x, y, floor - reach * 0.01);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(x, y, floor + reach);
+    camera.updateProjectionMatrix();
+    this.mesh.position.set(x, y, floor + size * 0.0008);
+    this.mesh.scale.set(wide, wide, 1);
+    this.height.uniforms.floor.value = floor;
+    this.height.uniforms.reach.value = reach;
+
+    const [a, b] = this.targets;
+    const colour = renderer.getClearColor(new T.Color());
+    const alpha = renderer.getClearAlpha();
+    renderer.setClearColor("black", 0);
+    scene.overrideMaterial = this.height;
+    renderer.setRenderTarget(a);
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    const pass = (from, to, dx, dy) => {
+      this.blur.uniforms.map.value = from.texture;
+      this.blur.uniforms.step.value.set(dx / SIDE, dy / SIDE);
+      renderer.setRenderTarget(to);
+      renderer.render(this.quad, this.flat);
+    };
+    const spread = (size * 0.0045 * SIDE) / wide; // px of the patch between taps
+    for (const s of [spread, spread * 0.45]) {
+      pass(a, b, s, 0);
+      pass(b, a, 0, s);
+    }
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(colour, alpha);
+  }
 }

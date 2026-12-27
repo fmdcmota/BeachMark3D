@@ -66,3 +66,17 @@ export function setTheme(name) {
     // Private windows may refuse storage. The choice then lasts for this page.
   }
 }
+
+/** The 3D view itself: the ground it stands on, the grid, and the ink drawn over the model. */
+export const STAGE = {
+  dark: {
+    top: "#27292e", bottom: "#151619", glow: "#3b3f47",
+    grid: "#dfe2e8", minor: 0.075, major: 0.15,
+    ink: "#efede8", rim: "#1b1c1f", neutral: "#7f8288", shadow: 0.32, contact: 0.62,
+  },
+  light: {
+    top: "#e4e1dd", bottom: "#d2cfca", glow: "#f6f4f1",
+    grid: "#38342e", minor: 0.09, major: 0.19,
+    ink: "#1e1d1b", rim: "#f1efec", neutral: "#b2b4b8", shadow: 0.17, contact: 0.36,
+  },
+};
