@@ -336,3 +336,13 @@ def test_two_frames_of_one_name_in_a_part(tmp_path):
     (tmp_path / "main.asm").write_text(text, encoding="utf-8")
     with pytest.raises(PartdownError, match="two frames are called 'f' .lines 3 and 4"):
         read(tmp_path / "main.asm")
+
+
+def test_a_misspelt_size_of_a_sub_assembly_is_said(tmp_path):
+    lever = 'partdown 3\nassembly "L" {\n param reach = 100 mm\n}\n'
+    (tmp_path / "lever.asm").write_text(lever, encoding="utf-8")
+    text = 'partdown 3\nassembly "A" {\n use lever = assembly("lever.asm", raech: 300 mm)\n}\n'
+    (tmp_path / "main.asm").write_text(text, encoding="utf-8")
+    (gap,) = read(tmp_path / "main.asm").gaps
+    assert (gap.where, gap.effect) == ("lever", "override ignored")
+    assert gap.reason == "no such parameter 'raech' (did you mean 'reach'?)"

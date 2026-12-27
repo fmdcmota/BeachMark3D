@@ -6,6 +6,7 @@ sketch on a principal plane, where its plane follows from the numbers alone.
 
 from __future__ import annotations
 
+import difflib
 import math
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -142,6 +143,12 @@ def once(taken: dict, name: str, word: str, file: str, line: int) -> None:
     raise Refused(
         f"{file}:{line}: {both} called '{name}' (lines {at} and {line}); give each its own name"
     )
+
+
+def unknown_param(name: str, declared) -> str:
+    close = difflib.get_close_matches(name, list(declared), n=1)
+    hint = f" (did you mean '{close[0]}'?)" if close else ""
+    return f"no such parameter '{name}'{hint}"
 
 
 def read_part(
@@ -287,9 +294,8 @@ def _read_part(
         if old is not None and word not in part.caps:
             _forget(part, word, " ".join(text.split()), path.stem, source)
     for name in sorted(unused):
-        part.gaps.append(
-            Gap(f"{path.stem} {name}", "no such parameter", "override ignored", path.name)
-        )
+        why = unknown_param(name, part.declared)
+        part.gaps.append(Gap(f"{path.stem} {name}", why, "override ignored", path.name))
     if len(gears) == 1:
         _gear(part, *gears[0])
     return part

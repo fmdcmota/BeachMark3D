@@ -41,6 +41,7 @@ from .part import (
     once,
     part_file,
     read_part,
+    unknown_param,
 )
 from .shape import part_shape
 from .tokens import PartdownError, Refused, follow, load, tokens
@@ -194,6 +195,9 @@ class Reader:
                 raise ValueError("this file is not an assembly")
             scope.nested[name] = Scope(prefix=full + ".")
             declared = [t[1][1] for t in (tokens(s) for _, s in statements) if _is_param(t)]
+            for key in options.keys() - set(declared):
+                self.gap(full, unknown_param(key, declared), "override ignored", source)
+                del values[key]
             for key, given in changes.items():
                 _known(name, key, declared)
                 values[key] = _new_value(f"{name}.{key}", given), source
