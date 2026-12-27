@@ -172,7 +172,7 @@ class _Trials:
             if travel:
                 path = None
         sampler = Sampler(0)
-        motion = solve(mech, sampler, self.ctx.library, self.steps, path)
+        motion = solve(mech, sampler, self.ctx.library, self.steps, path, compare=False)
         said += [f"Note: {n}." for n in motion.notes if n not in self.ctx.motion.notes]
         return self._checked(mech, motion, sampler), " ".join(said)
 
@@ -212,7 +212,14 @@ class _Trials:
         module = mech.gears[where].dims["module"]
         names = _meshes_with(mech, where)
         sampler = Sampler(0)
-        motion = solve(self.ctx.mech, sampler, self.ctx.library, self.steps, self.ctx.motion.path)
+        motion = solve(
+            self.ctx.mech,
+            sampler,
+            self.ctx.library,
+            self.steps,
+            self.ctx.motion.path,
+            compare=False,
+        )
         forces, gears, apart = dict(motion.mesh_force), dict(mech.gears), []
         for gear in motion.path.link.gears:
             name = gear["name"]

@@ -85,6 +85,7 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
     _screws_held(ctx, missed)
     _chained_nuts(ctx, modes)
     _pulls(ctx, modes, missed)
+    _unsure(ctx, modes, missed)
     _silent(ctx, modes, missed)
     _unchecked(mech, missed)
 
@@ -152,6 +153,22 @@ def _pulls(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 "bearings, so the motor needs more than was found",
                 tuple(dict.fromkeys(stall)),
             )
+
+
+def _unsure(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
+    """A load that statics or the steps cannot give is not one to pass a part on."""
+    mech = ctx.mech
+    for where, (title, reason) in ctx.motion.unsure.items():
+        if where not in mech.interfaces and where not in mech.gears and where != "drive":
+            continue
+        gap = NotAssessed(where, title, reason, loads_missing=True)
+        missed.append(gap)
+        for mode in modes:
+            member = mech.members.get(mode.where)
+            if mode.where == where:
+                mode.partial = gap
+            elif member and where in (member.start, member.end):
+                mode.partial = replace(gap, where=mode.where)
 
 
 def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:

@@ -44,6 +44,9 @@ LENGTH = 0.01  # m, engaged length of a joint that gives none
 PLAIN = 30  # plain steps tried on the friction before following it up from zero
 STILL = 1e-9  # m/s or rad/s: slower than this is rounding, not motion
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
+DEAD = 1e-3  # a balance this near to singular, against its usual, is a dead point
+HANGS = 0.2  # a peak that changes by this share with the steps half a step on depends on them
+SHIFT = 0.49  # of a step: half, but not so as to land right on a round angle
 BEARING_MU = Value(0.002, "", Origin.DEFAULT, "rolling bearing friction", 0.0015, 0.003)
 ROLES = {
     "plain_pin": ("pin", "bush"),
@@ -60,6 +63,8 @@ class Path:
     cycle: dict
     svd: tuple
     rank: np.ndarray
+    dead: list  # (step nearest, drive coordinate, row multipliers, motion) at each dead point
+    shifted: Path | None = None  # the same cycle half a step on, once it is wanted
 
     def of(self, mech: Mechanism) -> Path:
         """The same motion for a mechanism that differs only in what does not move it."""
@@ -68,38 +73,228 @@ class Path:
         return replace(self, link=link)
 
 
-def trace(mech: Mechanism, steps: int = 72) -> Path:
-    """One full cycle, until every part is back where it began."""
+def trace(mech: Mechanism, steps: int = 72, shift: float = 0.0) -> Path:
+    """One full cycle, until every part is back where it began.
+
+    `shift` moves the steps on by that share of a step, to see what hangs on where they fall.
+    """
     link = Linkage(mech)
     link.survey(link.assemble())
     turns = _turns(link)
-    cycle = _cycle(link, _steps(link, steps, turns), turns)
+    cycle = _cycle(link, _steps(link, steps, turns), turns, shift)
     # Tilting the teeth does not change which motions or self-stresses are possible.
     svd = np.linalg.svd(_tilted(link, cycle, np.ones(len(link.gears))))
-    return Path(link, cycle, svd, (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1))
+    rank = (svd[1] > 1e-9 * svd[1][:, :1]).sum(axis=1)
+    return Path(link, cycle, svd, rank, [] if shift else _dead_points(link, cycle, rank))
 
 
 def solve(
-    mech: Mechanism, sampler: Sampler, library, steps: int = 72, path: Path | None = None
+    mech: Mechanism,
+    sampler: Sampler,
+    library,
+    steps: int = 72,
+    path: Path | None = None,
+    compare: bool = True,
 ) -> Motion:
     """The motion through one cycle, with the loads for every sample.
 
     `path` is the motion of the same mechanism with other loads or sizes, if it is known.
+    `compare` also solves half a step on, at nominal values, and says which peaks moved.
     """
     path = path or trace(mech, steps)
+    motion = _solve(mech, sampler, library, path)
+    _at_dead_points(motion, path, mech)
+    if compare:
+        path.shifted = path.shifted or trace(mech, steps, SHIFT)
+        # The schedules are read as before: their peaks are on the steps already.
+        path.shifted.cycle["fraction"] = path.cycle["fraction"]
+        path.shifted.dead = path.dead
+        _between_steps(motion, _solve(mech, Sampler(0), library, path.shifted), mech)
+    return motion
+
+
+def _solve(mech: Mechanism, sampler: Sampler, library, path: Path) -> Motion:
     here = path.of(mech)
     link, cycle, svd, rank = here.link, here.cycle, here.svd, here.rank
     steps, notes = len(cycle["time"]), link.notes
     vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
-    _check_driven(link, cycle, vectors, svd[2], rank)
+    # At a dead point a step may fall where a motion is free. It is reported as that.
+    usual = np.full(steps, rank.max()) if path.dead else rank
+    _check_driven(link, cycle, vectors, svd[2], usual)
     _check_directions(link, cycle)
     b = np.zeros((sampler.n, steps, 6 * link.n))
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
     motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
-    motion.path = path
+    motion.path, motion.load = path, b[0]
     return motion
+
+
+def _balance(link: Linkage, jac: np.ndarray, size: float) -> np.ndarray:
+    """`jac` (..., rows, 6G) with lengths in units of `size`, so that all entries compare."""
+    turning = [
+        row[0] == "R" or row[0] in ("follows", "drive") and not link.linear(row[1])
+        for row in link.rows
+    ]
+    by_row = np.where(turning, size, 1.0)
+    by_column = np.tile([1.0, 1.0, 1.0, size, size, size], link.n)
+    return jac * by_row[:, None] / by_column
+
+
+def _dead_points(link: Linkage, cycle: dict, rank: np.ndarray) -> list:
+    """Where the balance of forces becomes singular between or at the steps.
+
+    There the loads that would be needed grow without limit. The smallest singular value is
+    followed down from each step where it dips, moving the drive between the neighbours.
+    """
+    steps, usual = len(cycle["time"]), int(rank.max(initial=0))
+    if not usual:
+        return []
+    pivots = cycle["joint_pos"][0]
+    size = max(float(np.sqrt(((pivots - pivots.mean(axis=0)) ** 2).sum(axis=1).mean())), 0.01)
+
+    def least(jac):
+        return np.linalg.svd(_balance(link, jac, size), compute_uv=False)[..., usual - 1]
+
+    value = least(cycle["jac"])
+    dips = (value <= np.roll(value, 1)) & (value < np.roll(value, -1)) & (value < 0.5 * value.max())
+    q, drive = cycle["q"], link.mech.drive
+    kept = dict(link.ref), [g["ref"] for g in link.gears]
+    out = []
+    for k in sorted(np.flatnonzero(dips), key=lambda k: q[k] % (2 * math.pi)):
+        near = q[[k - 1, k, (k + 1) % steps]]
+        if drive.mode == "continuous":
+            low, high = q[k] - (step := drive.speed * cycle["period"] / steps), q[k] + step
+            low, high = min(low, high), max(low, high)
+        else:
+            low, high = near.min(), near.max()
+            # Next to an end of the sweep, the dead point may be at the end itself.
+            ends = sorted((drive.start, drive.stop))
+            low = ends[0] if q[k] == low else low
+            high = ends[1] if q[k] == high else high
+
+        def at(target, k=k):
+            link.ref, refs = dict(cycle["refs"][k][0]), cycle["refs"][k][1]
+            for gear, ref in zip(link.gears, refs, strict=True):
+                gear["ref"] = ref
+            try:
+                x = link.advance((cycle["origin"][k].copy(), cycle["rot"][k].copy()), target)
+            except SolveError:
+                return None
+            link.target = target
+            return link.evaluate(x)[1]
+
+        def height(target):
+            jac = at(target)
+            return np.inf if jac is None else float(least(jac))
+
+        a, b, gold = low, high, (math.sqrt(5) - 1) / 2
+        inner = [b - gold * (b - a), a + gold * (b - a)]
+        heights = [height(x) for x in inner]
+        for _ in range(22):
+            if heights[0] < heights[1]:
+                b, inner[1], heights[1] = inner[1], inner[0], heights[0]
+                inner[0] = b - gold * (b - a)
+                heights[0] = height(inner[0])
+            else:
+                a, inner[0], heights[0] = inner[0], inner[1], heights[1]
+                inner[1] = a + gold * (b - a)
+                heights[1] = height(inner[1])
+        bottom = (a + b) / 2
+        if min(heights) > DEAD * np.median(value):
+            continue
+        # Just beside it, where the direction that gives way is still a single one.
+        jac = at(bottom + 0.01 * (high - low))
+        if jac is None:
+            continue
+        u, _, vt = np.linalg.svd(jac)
+        out.append((int(k), float(bottom), u[:, usual - 1], vt[usual - 1]))
+    link.ref = kept[0]
+    for gear, ref in zip(link.gears, kept[1], strict=True):
+        gear["ref"] = ref
+    return out
+
+
+def _where(mech: Mechanism, q: float) -> str:
+    drive = mech.drive
+    if mech.joints[drive.joint].kind == "prismatic":
+        return f"{q * 1000:.4g} mm"
+    degrees = math.degrees(q) % 360 if drive.mode == "continuous" else math.degrees(q)
+    degrees = 0.0 if abs(degrees - 360) < 0.05 or abs(degrees) < 0.05 else degrees
+    return f"{degrees:.4g} deg"
+
+
+def _at_dead_points(motion: Motion, path: Path, mech: Mechanism) -> None:
+    """Name the loads that grow without limit at a dead point."""
+    link, found = path.link, {}
+    s_map = _wrench_map(link)
+    length = np.array([_length(link, i) for i in range(len(link.joints))])
+    for k, q, rows, moves in path.dead:
+        push = motion.load[k]
+        if abs(moves @ push) <= 1e-6 * np.linalg.norm(push):
+            continue  # nothing pushes the way that gives, so the loads stay finite
+        wrench = (s_map @ rows).reshape(-1, 6)
+        wrench[:, 3:] /= length[:, None]
+        carried = np.linalg.norm(wrench, axis=1)
+        names = [j.name for i, j in enumerate(link.joints) if carried[i] > 0.01 * carried.max()]
+        names += [
+            gear["name"]
+            for g, gear in enumerate(link.gears)
+            if abs(rows[link.rows.index(("gear", g))]) > 0.01
+        ]
+        names += ["drive"] if abs(rows[-1]) > 0.01 else []
+        for name in names:
+            found.setdefault(name, []).append(_where(mech, q))
+    if not found:
+        return
+    for name, places in found.items():
+        places.sort(key=lambda place: float(place.split()[0]))
+        motion.unsure[name] = (
+            "the load at a dead point",
+            f"the linkage passes a dead point at {mech.drive.joint} = "
+            f"{' and '.join(dict.fromkeys(places))}, where statics cannot give this load: it "
+            "grows without limit. A real machine gets over it by inertia or a second linkage "
+            "out of step. Results here that pass are left out",
+        )
+    places = sorted({p for some in found.values() for p in some}, key=lambda p: float(p.split()[0]))
+    motion.notes.append(
+        f"the linkage passes a dead point at {mech.drive.joint} = {' and '.join(places)}: the "
+        f"loads on {', '.join(found)} grow without limit there, and the figures for them only "
+        "show how near a step came"
+    )
+
+
+def _between_steps(motion: Motion, other: Motion, mech: Mechanism) -> None:
+    """Name the peak loads that change much with the steps half a step on."""
+
+    def peaks(m, part):
+        return {name: np.linalg.norm(w[0, :, part], axis=0).max() for name, w in m.reaction.items()}
+
+    forces, moments = slice(0, 3), slice(3, 6)
+    moved = {}
+    for part, unit in ((forces, "N"), (moments, "N m")):
+        here, there = peaks(motion, part), peaks(other, part)
+        floor = 1e-3 * max([*here.values(), *there.values(), 1e-3])
+        for name, a in here.items():
+            b = there[name]
+            if abs(a - b) > max(HANGS * max(a, b), floor):
+                moved.setdefault(name, f"{a:.3g} {unit}, or {b:.3g} {unit} half a step on")
+    a, b = (np.abs(m.effort[0][~m.jammed[0]]).max(initial=0) for m in (motion, other))
+    if abs(a - b) > max(HANGS * max(a, b), 1e-6):
+        unit = "N" if mech.joints[mech.drive.joint].kind == "prismatic" else "N m"
+        moved["drive"] = f"{a:.3g} {unit}, or {b:.3g} {unit} half a step on"
+    moved = {name: said for name, said in moved.items() if name not in motion.unsure}
+    for name, said in moved.items():
+        motion.unsure[name] = (
+            "the load between the steps",
+            f"the peak depends on where the steps fall ({said}), so results here that pass "
+            "are left out. Run with more steps",
+        )
+    if moved:
+        motion.notes.append(
+            f"the peak load on {', '.join(moved)} depends on the number of steps. Run with more"
+        )
 
 
 def _smooth(v):
@@ -196,14 +391,14 @@ def _missed(mech: Mechanism, steps: int, turns: int) -> list[str]:
     return out
 
 
-def _cycle(link: Linkage, steps: int, turns: int) -> dict:
+def _cycle(link: Linkage, steps: int, turns: int, shift: float = 0.0) -> dict:
     """Configuration, Jacobians, velocity and acceleration at every step."""
     drive = link.mech.drive
     designed = link.ref[link.driven]
     # The middle of each step. Many mechanisms stop and reverse exactly at the start or half way,
     # where friction and loads against the motion have no direction.
     period = turns * drive.period
-    time = (np.arange(steps) + 0.5) * period / steps
+    time = (np.arange(steps) + 0.5 + shift) * period / steps
     if drive.mode == "continuous":
         if drive.speed == 0:
             raise SolveError("the drive speed is zero")
@@ -223,6 +418,8 @@ def _cycle(link: Linkage, steps: int, turns: int) -> dict:
         time=time,
         period=period,
         q=q,
+        fraction=time / drive.period % 1,  # of one cycle of the drive, for the schedules
+        refs=[],  # the angles that keep each step continuous
         jac=np.zeros((steps, nr, size)),
         v=np.zeros((steps, size)),
         a=np.zeros((steps, size)),
@@ -251,6 +448,7 @@ def _cycle(link: Linkage, steps: int, turns: int) -> dict:
         a = np.linalg.lstsq(jac, c - jdot_v / (2 * h), rcond=1e-9)[0]
         out["jac"][t], out["v"][t], out["a"][t] = jac, v, a
         out["origin"][t], out["rot"][t] = x
+        out["refs"].append((dict(link.ref), [g["ref"] for g in link.gears]))
         for i in range(nj):
             ep, _, _, pb = link._frames(x, i)
             out["joint_pos"][t, i], out["joint_rot"][t, i] = pb, ep
@@ -352,7 +550,6 @@ def _loads(link, cycle, sampler, notes):
             "faster or slower is left out"
         )
 
-    fraction = cycle["time"] / mech.drive.period % 1  # of one cycle of the drive
     for load in mech.loads:
         g = link.group[load.body]
         pos, vel = _point(link, cycle, load.body, load.point)
@@ -369,7 +566,7 @@ def _loads(link, cycle, sampler, notes):
         scale = np.ones(steps)
         if load.schedule:
             at, value = zip(*load.schedule, strict=True)
-            scale = np.interp(fraction, at, value)
+            scale = np.interp(cycle["fraction"], at, value)
         if g == link.n:
             continue
         vector = np.zeros((steps, 6 * link.n))

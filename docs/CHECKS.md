@@ -894,6 +894,10 @@ The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle 
 
 **Schedules.** The steps are all equally long. There are as many as it takes for each peak and dip of each `schedule` to be applied at a step (within 2% of its largest value) and for the mean over the steps to be within 5% of the schedule's own, so that a short peak is neither missed nor given too long. A note gives the number. A schedule that needs more than 1000 steps (or four times those asked for, if that is more) stops the run.
 
+**Dead points.** Where the links of a linkage come into one line, the balance of forces is singular and the load that would be needed grows without limit. It is found from the smallest singular value of the constraint matrix (lengths taken in units of the mechanism's size), followed down between the steps to where it dips: below 0.001 of its usual value it is a dead point. A joint, gear or drive whose load grows there is listed as not assessed, with the drive position, and results on it that pass are left out. A dead point that nothing pushes against is not reported.
+
+**Dependence on the steps.** The loads are solved a second time, at nominal values, with the steps moved on by about half a step (0.49, so as not to land on a round angle). Where the peak force or moment on a joint, or the peak effort, changes by more than a fifth, it is listed as not assessed for that reason, as above. A schedule is read the same in both.
+
 **Cycle length.** A sweep is one cycle. A continuous drive with gears runs for the turns that bring every shaft back. If that is more than 12, and more than the slowest shaft needs for one turn, only that one turn of the slowest shaft is taken. The limit is 200 turns of the drive.
 
 **Speed.** The motion is worked out once for all samples, so `speed` and `stroke_time` take one value and a spread on them is refused. Inertia forces go with the square of the speed, so one factor on the loads cannot stand for it. Run the lowest and highest speed as two cases.

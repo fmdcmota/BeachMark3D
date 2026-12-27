@@ -658,3 +658,66 @@ def test_a_schedule_too_sharp_to_follow_stops_with_a_message():
     )
     with pytest.raises(SolveError, match="load 'push' is too sharp"):
         solve(arm, Sampler(0), Library())
+
+
+def linkage(second=0.03):
+    """Two cranks of 30 mm joined by a 100 mm coupler, with 3 N m on the second crank."""
+    lean = math.radians(60)
+    r = np.array([[math.cos(lean), -math.sin(lean), 0], [math.sin(lean), math.cos(lean), 0], Z])
+    tip = 0.03 * r[:, 0]
+    # where the coupler and the second crank meet, when that crank is not parallel to the first
+    pivot = np.array([0.1, 0, 0])
+    gap = pivot - tip
+    d = np.linalg.norm(gap)
+    along = (0.1**2 - second**2 + d**2) / (2 * d)
+    side = np.cross(Z, gap / d) * math.sqrt(0.1**2 - along**2)
+    end = tip + along * gap / d + side
+
+    def turned(v):
+        x = v / np.linalg.norm(v)
+        return np.column_stack([x, np.cross(Z, x), Z])
+
+    coupler, rocker = turned(end - tip), turned(end - pivot)
+    mech = mechanism(
+        [body("crank", at(rot=r)), body("coupler", at(*tip, rot=coupler)),
+         body("rocker", at(*pivot, rot=rocker))],
+        [
+            Joint("main", "revolute", "world", "crank", turn=lean),
+            Joint("pin_a", "revolute", "crank", "coupler", at(0.03), at()),
+            Joint("rock", "revolute", "world", "rocker", at(*pivot, rot=rocker), at()),
+            Joint("pin_b", "revolute", "coupler", "rocker", at(0.1), at(second), closure=True),
+        ],
+        Drive("main", speed=2 * np.pi),
+        loads=[Load("work", "rocker", exact(3, "N*m"), kind="moment")],
+    )  # fmt: skip
+    return mech
+
+
+@pytest.mark.parametrize("steps", [72, 100])
+def test_a_dead_point_between_the_steps_is_found_and_named(steps):
+    motion = solve(linkage(), Sampler(0), Library(), steps)
+    # The coupler turns the second crank: F = 3 / (0.03 sin angle), at the step nearest 0.
+    angle = (60 + 360 * (np.arange(steps) + 0.5) / steps) % 180
+    near = math.radians(np.minimum(angle, 180 - angle).min())
+    force = np.linalg.norm(motion.reaction["pin_a"][0, :, :3], axis=1).max()
+    assert force == pytest.approx(3 / (0.03 * math.sin(near)), rel=1e-3)
+    title, reason = motion.unsure["pin_a"]
+    assert title == "the load at a dead point"
+    assert "main = 0 deg and 180 deg" in reason
+
+
+def test_a_slider_crank_at_its_dead_centres_raises_no_alarm():
+    mech = slider_crank(loads=[against("slider", F)], interfaces=[pin("B", 0.008)])
+    motion = solve(mech, Sampler(0), Library())
+    assert not motion.unsure
+    assert not any("dead point" in note or "number of steps" in note for note in motion.notes)
+
+
+def test_a_peak_that_moves_with_the_steps_is_said():
+    # 0.02 mm off a parallel linkage: no dead point, but the second crank now turns back in
+    # a small fraction of a step. Parallel, the drive needs the 3 N m of the load; there, more.
+    motion = solve(linkage(0.03002), Sampler(0), Library())
+    title, reason = motion.unsure["drive"]
+    assert title == "the load between the steps"
+    assert "(3 N m, or " in reason and "half a step on" in reason
+    assert not motion.path.dead
