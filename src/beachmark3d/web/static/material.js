@@ -1,4 +1,4 @@
-// How a part's surface looks: its material, printed layers, risk contours and fracture faces.
+// How a part's surface looks: its matte colour, risk contours, cut faces and fracture faces.
 
 import * as T from "./vendor/three.js";
 import { ramp } from "./theme.js";
@@ -6,38 +6,39 @@ import { ramp } from "./theme.js";
 export const SPOTS = 6; // risk spots a single part can show
 
 const METALS = [
-  [/steel|iron/i, "#b4bbc2", 0.32],
-  [/alumin/i, "#ccd2d7", 0.38],
-  [/bronze|brass|copper/i, "#c99f5a", 0.34],
+  [/steel|iron/i, "#aab2ba"],
+  [/alumin/i, "#c3c9cf"],
+  [/bronze|brass|copper/i, "#bd9a62"],
 ];
-const RUBBER = /tpu|rubber|silicone/i;
-const PLASTICS = ["#cfd3d6", "#7d8b99", "#b9ad97", "#56636f", "#9fb0a5", "#8c8397"];
+const PLASTICS = ["#c6cacd", "#7d8b99", "#b4a993", "#6a7783", "#99aa9f", "#8d869a"];
 
 const RAMP = [0, 0.35, 0.6, 0.8, 1].map((x) => {
   const [r, g, b] = ramp(x);
   return new T.Color().setRGB(r / 255, g / 255, b / 255, T.SRGBColorSpace);
 });
 
-/** Colour, metalness and roughness for a body. A colour stated in the design wins. */
-function look(body, index) {
-  const name = body.material ?? "";
-  const metal = METALS.find(([pattern]) => pattern.test(name));
-  if (metal) return { color: body.color ?? metal[1], metalness: 0.92, roughness: metal[2] };
-  const roughness = RUBBER.test(name) ? 0.86 : 0.52;
-  return { color: body.color ?? PLASTICS[index % PLASTICS.length], metalness: 0, roughness };
+/** The colour of a body. One stated in the design wins. */
+function colourOf(body, index) {
+  const metal = METALS.find(([pattern]) => pattern.test(body.material ?? ""));
+  return body.color ?? (metal ? metal[1] : PLASTICS[index % PLASTICS.length]);
+}
+
+/** Edges are near black, and light on parts so dark that a black line would not show. */
+export function edgeColor(material, dark) {
+  const { color } = material.userData;
+  const light = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b; // linear luminance
+  if (light < (dark ? 0.09 : 0.04)) return color.clone().lerp(new T.Color(1, 1, 1), 0.25);
+  return new T.Color(dark ? "#17191d" : "#1d2024");
 }
 
 const HEAD = /* glsl */ `
 varying vec3 vBody;
-varying vec3 vBuild;
 varying float vCut;
 uniform vec4 uFrom[${SPOTS}];
 uniform vec4 uTo[${SPOTS}];
 uniform vec2 uSpot[${SPOTS}]; // radius of the core, and of the ring if it is one
 uniform float uRisk;
 uniform float uHatch;
-uniform float uLayer;
-uniform vec3 uBuild;
 uniform vec3 uRamp[5];
 uniform vec3 uCrack;
 uniform float uCrackSize;
@@ -47,13 +48,6 @@ vec3 rampAt(float x) {
   c = mix(c, uRamp[2], smoothstep(0.35, 0.6, x));
   c = mix(c, uRamp[3], smoothstep(0.6, 0.8, x));
   return mix(c, uRamp[4], smoothstep(0.8, 1.0, x));
-}
-
-// Steps with edges one pixel wide, like the contours of a stress plot.
-float banded(float x, float n) {
-  float b = x * n;
-  float w = max(fwidth(b), 1e-4);
-  return (floor(b) + smoothstep(1.0 - 1.5 * w, 1.0, fract(b))) / n;
 }
 `;
 
@@ -74,13 +68,12 @@ for (int i = 0; i < ${SPOTS}; i++) {
 if (uRisk > 0.0) {
   float grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
   vec3 plain = mix(diffuseColor.rgb, vec3(mix(0.42, grey, 0.25)), 0.86);
-  float level = banded(heat, 10.0);
-  vec3 painted = mix(plain, rampAt(level), smoothstep(0.12, 0.42, seen));
+  vec3 painted = mix(plain, rampAt(heat), smoothstep(0.12, 0.42, seen));
   diffuseColor.rgb = mix(diffuseColor.rgb, painted, uRisk);
 }
 if (uHatch > 0.0) {
   float stripe = abs(fract((gl_FragCoord.x + gl_FragCoord.y) / uHatch) - 0.5) * uHatch;
-  diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.4, 1.4, stripe));
+  diffuseColor.rgb *= 0.86 * mix(0.68, 1.0, smoothstep(0.3, 1.3, stripe));
 }
 if (vCut > 0.5) {
   // Beach marks: rings that spread from where the crack began.
@@ -92,23 +85,10 @@ if (vCut > 0.5) {
 }
 `;
 
-const LAYERS = /* glsl */ `
-if (uLayer > 0.0) {
-  float turn = dot(vBody, uBuild) / uLayer;
-  float fine = 1.0 - smoothstep(0.12, 0.45, fwidth(turn));
-  normal = normalize(normal + vBuild * cos(6.28318 * turn) * 0.2 * fine);
-}
-`;
-
 export function makeMaterial(body, index) {
-  const { color, metalness, roughness } = look(body, index);
-  const printed = metalness === 0 && !/bought|mill|turn|cut/i.test(body.made_by ?? "");
-  const material = new T.MeshPhysicalMaterial({
+  const color = colourOf(body, index);
+  const material = new T.MeshLambertMaterial({
     color,
-    metalness,
-    roughness,
-    clearcoat: printed ? 0.12 : 0,
-    clearcoatRoughness: 0.6,
     side: T.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: 1,
@@ -121,8 +101,6 @@ export function makeMaterial(body, index) {
     uSpot: { value: Array.from({ length: SPOTS }, () => new T.Vector2()) },
     uRisk: { value: 0 },
     uHatch: { value: 0 },
-    uLayer: { value: printed ? 0.24 : 0 },
-    uBuild: { value: new T.Vector3(...(body.build_dir ?? [0, 0, 1])).normalize() },
     uRamp: { value: RAMP },
     uCrack: { value: new T.Vector3() },
     uCrackSize: { value: 1 },
@@ -134,22 +112,18 @@ export function makeMaterial(body, index) {
         "#include <common>",
         `#include <common>
         attribute float cut;
-        uniform vec3 uBuild;
         varying vec3 vBody;
-        varying vec3 vBuild;
         varying float vCut;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         vBody = position;
-        vCut = cut;
-        vBuild = normalize(normalMatrix * uBuild);`,
+        vCut = cut;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${HEAD}`)
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${SURFACE}`)
-      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${LAYERS}`);
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${SURFACE}`);
   };
   material.customProgramCacheKey = () => "body";
   material.userData = { uniforms, color: new T.Color(color) };

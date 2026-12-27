@@ -10,8 +10,6 @@ const RAMP = [
   [1.0, [222, 45, 38]],
 ];
 
-export const FORCE = { load: "#ff9a3c", joint: "#45c4f0", drive: "#b58cff", mesh: "#8fd16a" };
-
 export function ramp(x) {
   const t = Math.min(1, Math.max(0, x));
   for (let i = 1; i < RAMP.length; i++) {

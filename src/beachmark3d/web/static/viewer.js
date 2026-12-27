@@ -1,9 +1,10 @@
 // The 3D view: parts, motion, forces, risk and broken parts. It knows nothing of the panels.
 
 import * as T from "./vendor/three.js";
-import { Arrow, Labels, Turn, jointMark } from "./marks.js";
-import { makeMaterial, setSpots, toEdges, toGeometry } from "./material.js";
-import { FORCE, getTheme } from "./theme.js";
+import { Labels, Pen, arc, jointSymbol } from "./marks.js";
+import { edgeColor, makeMaterial, setSpots, toEdges, toGeometry } from "./material.js";
+import { quantity } from "./text.js";
+import { getTheme } from "./theme.js";
 
 const VIEWS = {
   iso: [1, -1.25, 0.85],
@@ -12,18 +13,17 @@ const VIEWS = {
   top: [0, -0.001, 1],
 };
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+const FILL = 0.82; // how much of the view the whole design takes
 
 export class Viewer {
   constructor(root) {
     this.root = root;
-    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
-    this.renderer.toneMapping = T.NeutralToneMapping;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = T.PCFShadowMap;
+    this.renderer = new T.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.localClippingEnabled = true;
     this.canvas = this.renderer.domElement;
     this.canvas.setAttribute("aria-label", "3D view of the mechanism");
     root.prepend(this.canvas);
+    this.#makeInk();
 
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(32, 1, 0.5, 5000);
@@ -33,22 +33,15 @@ export class Viewer {
     this.controls.dampingFactor = 0.12;
     this.controls.addEventListener("change", () => this.invalidate());
     this.controls.addEventListener("start", () => (this.tween = this.framed = null));
-
-    const maker = new T.PMREMGenerator(this.renderer);
-    this.scene.environment = maker.fromScene(new T.RoomEnvironment(), 0.04).texture;
-    this.scene.environmentRotation.set(Math.PI / 2, 0, 0);
-    this.key = new T.DirectionalLight("#fff6ea", 1.75);
-    this.key.castShadow = true;
-    this.key.shadow.mapSize.set(2048, 2048);
-    this.key.shadow.radius = 4;
-    this.rim = new T.DirectionalLight("#bcd4ff", 0.7);
-    this.scene.add(this.key, this.key.target, this.rim);
+    this.#light();
+    this.#makeOutline();
 
     this.world = new T.Group(); // everything that belongs to the design
     this.marks = new T.Group(); // everything drawn over it
     this.scene.add(this.world, this.marks);
-    this.floor = this.#makeFloor();
-    this.scene.add(this.floor.grid, this.floor.shadow);
+    this.grid = makeGrid();
+    this.scene.add(this.grid);
+    this.step = 10; // mm between the lines of the grid
 
     const overlay = document.createElement("div");
     overlay.className = "labels";
@@ -77,6 +70,60 @@ export class Viewer {
     this.handlers[name] = fn;
   }
 
+  /** Even light that turns with the camera, so that no side of a part is ever in the dark.
+   *  A surface that faces the camera gets its own colour, as the legend shows it. */
+  #light() {
+    const lamp = (strength, x, y, z) => {
+      const light = new T.DirectionalLight("white", strength * Math.PI);
+      light.position.set(x, y, z);
+      light.target = this.camera;
+      this.camera.add(light);
+    };
+    lamp(0.6, -0.5, 0.65, 0.57);
+    lamp(0.24, 0.7, 0, 0.7);
+    this.scene.add(this.camera, new T.AmbientLight("white", 0.49 * Math.PI));
+  }
+
+  /** The canvas over the model that the forces and joints are painted on. */
+  #makeInk() {
+    this.ink = document.createElement("canvas");
+    this.ink.setAttribute("aria-hidden", "true");
+    this.ink.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none";
+    this.canvas.after(this.ink);
+    this.pen = new Pen(this.ink.getContext("2d"));
+    new MutationObserver(() => (this.ink.hidden = this.canvas.hidden))
+      .observe(this.canvas, { attributeFilter: ["hidden"] });
+  }
+
+  /** To outline a part: draw its shape aside, then colour the pixels just outside the shape. */
+  #makeOutline() {
+    const mask = new T.WebGLRenderTarget(1, 1, { samples: 4 });
+    const rim = new T.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        mask: { value: mask.texture }, pixel: { value: new T.Vector2() },
+        width: { value: 2 }, colour: { value: new T.Color() },
+      },
+      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `varying vec2 vUv; uniform sampler2D mask; uniform vec2 pixel;
+        uniform float width; uniform vec3 colour;
+        void main() {
+          float near = 0.0;
+          for (int i = 0; i < 16; i++) {
+            float a = float(i) * 0.3926991;
+            near = max(near, texture2D(mask, vUv + vec2(cos(a), sin(a)) * pixel * width).r);
+          }
+          gl_FragColor = vec4(colour, near * (1.0 - texture2D(mask, vUv).r));
+        }`,
+    });
+    const scene = new T.Scene();
+    scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), rim));
+    const flat = new T.MeshBasicMaterial({ color: "white", side: T.DoubleSide });
+    this.outline = { mask, rim, scene, flat, camera: new T.OrthographicCamera() };
+  }
+
   // ---------------------------------------------------------------- the design
 
   /** Show a design. `solids` maps body names to solids; missing ones are left out. */
@@ -99,13 +146,11 @@ export class Viewer {
     this.#measure();
     for (const joint of design.joints) {
       if (joint.kind === "fixed") continue;
-      const mark = jointMark(joint.kind, this.size * 0.045);
-      mark.userData.ref = { kind: "joint", name: joint.name };
+      const mark = new T.Object3D(); // where the joint is now
       const rest = poseOf(joint);
       const patch = this.#patch(joint);
-      this.marks.add(mark);
       if (patch) this.marks.add(patch);
-      this.joints.set(joint.name, { joint, mark, patch, rest });
+      this.joints.set(joint.name, { joint, mark, patch, rest, symbol: jointSymbol(joint.kind) });
     }
     this.setMotion(design.motion ?? null);
     this.setOptions({});
@@ -132,11 +177,10 @@ export class Viewer {
     entry.cap = null;
     entry.solid = solid;
     entry.mesh = new T.Mesh(toGeometry(solid), entry.material);
-    entry.mesh.castShadow = entry.mesh.receiveShadow = true;
     entry.mesh.userData.ref = { kind: "body", name: entry.body.name };
     entry.lines = new T.LineSegments(
       toEdges(solid),
-      new T.LineBasicMaterial({ color: "#0b0d0f", transparent: true, opacity: 0.55 }),
+      new T.LineBasicMaterial({ transparent: true }),
     );
     entry.group.add(entry.mesh, entry.lines);
   }
@@ -157,7 +201,7 @@ export class Viewer {
     this.labels.clear();
     this.bodies.clear();
     this.joints.clear();
-    this.loads = this.arrows = this.turn = this.paths = null;
+    this.loads = this.arrows = this.turn = this.paths = this.selected = this.hovered = null;
     this.broken = null;
   }
 
@@ -184,68 +228,66 @@ export class Viewer {
     box.getCenter(this.centre);
     this.size = Math.max(box.getSize(new T.Vector3()).length(), 1);
     const s = this.size;
-    this.key.position.copy(this.centre).add(new T.Vector3(0.5, -0.75, 1.35).multiplyScalar(s * 1.4));
-    this.key.target.position.copy(this.centre);
-    this.rim.position.copy(this.centre).add(new T.Vector3(-1, 1, 0.4).multiplyScalar(s));
-    const cam = this.key.shadow.camera;
-    cam.left = cam.bottom = -s * 0.8;
-    cam.right = cam.top = s * 0.8;
-    cam.near = s * 0.3;
-    cam.far = s * 4;
-    cam.updateProjectionMatrix();
-    this.key.shadow.normalBias = s * 0.0012;
     this.camera.near = s / 200;
     this.camera.far = s * 30;
     this.controls.minDistance = s * 0.08;
     this.controls.maxDistance = s * 8;
-    const z = box.min.z - s * 0.012;
-    this.floor.shadow.position.set(this.centre.x, this.centre.y, z);
-    this.floor.grid.position.set(this.centre.x, this.centre.y, z - s * 0.001);
-    for (const m of [this.floor.shadow, this.floor.grid]) m.scale.setScalar(s * 8);
-    const step = 10 ** Math.floor(Math.log10(s / 4));
-    this.floor.grid.material.uniforms.step.value = step;
-    this.floor.grid.material.uniforms.reach.value = s * 2.2;
+    this.#outer(motion);
+    this.#layGrid();
   }
 
-  #makeFloor() {
-    const plane = new T.PlaneGeometry(1, 1);
-    const shadow = new T.Mesh(plane, new T.ShadowMaterial({ opacity: 0.3 }));
-    shadow.receiveShadow = true;
-    const grid = new T.Mesh(
-      plane,
-      new T.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        side: T.DoubleSide,
-        uniforms: {
-          step: { value: 10 }, reach: { value: 200 }, ink: { value: new T.Color("#8f98a3") },
-          strength: { value: 0.2 },
-        },
-        vertexShader: `varying vec3 vAt; varying vec2 vOut;
-          void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xyz;
-            vOut = (modelMatrix * vec4(position.xy, 0.0, 0.0)).xy;
-            gl_Position = projectionMatrix * viewMatrix * w; }`,
-        fragmentShader: `varying vec3 vAt; varying vec2 vOut; uniform float step; uniform float reach;
-          uniform vec3 ink; uniform float strength;
-          float lines(vec2 p) { vec2 w = max(fwidth(p), 1e-5); vec2 d = abs(fract(p - 0.5) - 0.5) / w;
-            return (1.0 - min(min(d.x, d.y), 1.0)) * (1.0 - smoothstep(0.2, 0.6, max(w.x, w.y))); }
-          void main() { float fade = 1.0 - smoothstep(0.25, 1.0, length(vOut) / reach);
-            float a = max(lines(vAt.xy / step) * 0.45, lines(vAt.xy / (step * 10.0)));
-            gl_FragColor = vec4(ink, a * fade * strength); }`,
-      }),
-    );
-    grid.renderOrder = -2;
-    shadow.renderOrder = -1;
-    return { shadow, grid };
+  /** The outermost points of the design over its motion: what a view of all of it must hold. */
+  #outer(motion) {
+    this.points = [];
+    for (const [name, entry] of this.bodies) {
+      if (!entry.mesh) continue;
+      entry.outer ??= outermost(entry.solid.positions);
+      const track = motion?.bodies[name];
+      const step = Math.ceil((track?.pos.length ?? 1) / 12);
+      const poses = track ? track.pos.map((pos, i) => ({ pos, quat: track.quat[i] })) : [entry.rest];
+      for (const pose of poses.filter((_, i) => i % step === 0)) {
+        const matrix = matrixOf(pose);
+        for (const p of entry.outer) this.points.push(p.clone().applyMatrix4(matrix));
+      }
+    }
+    for (const joint of this.design.joints) {
+      for (const pos of motion?.joints[joint.name]?.pos ?? [joint.pos]) this.points.push(new T.Vector3(...pos));
+    }
+    if (this.points.length < 2) {
+      for (let i = 0; i < 8; i++) this.points.push(corner(this.box, i, new T.Vector3()));
+    }
   }
 
+  /** A sheet of squares under the design, a little larger than it, edged on a line. */
+  #layGrid() {
+    const { min, max } = this.box;
+    const span = Math.max(max.x - min.x, max.y - min.y, this.size * 0.4);
+    this.step = round(span / 16);
+    const margin = span * 0.1;
+    const { low, high } = this.grid.material.uniforms;
+    low.value.set(min.x - margin, min.y - margin).divideScalar(this.step).floor().multiplyScalar(this.step);
+    high.value.set(max.x + margin, max.y + margin).divideScalar(this.step).ceil().multiplyScalar(this.step);
+    this.grid.material.uniforms.step.value = this.step;
+    this.grid.position.set((low.value.x + high.value.x) / 2, (low.value.y + high.value.y) / 2, min.z - this.size * 0.002);
+    this.grid.scale.set(high.value.x - low.value.x + this.step, high.value.y - low.value.y + this.step, 1);
+  }
+
+  /** Take the colours of the page: the view, the text on it and the colour of selection. */
   setTheme() {
-    const light = getTheme() === "light";
-    this.floor.grid.material.uniforms.ink.value.set(light ? "#3c4650" : "#9aa5b1");
-    this.floor.grid.material.uniforms.strength.value = light ? 0.24 : 0.2;
-    this.floor.shadow.material.opacity = light ? 0.2 : 0.42;
-    this.scene.environmentIntensity = light ? 0.66 : 0.4;
-    this.renderer.toneMappingExposure = light ? 1.05 : 1.0;
+    const styles = getComputedStyle(this.root);
+    const colour = (name) => styles.getPropertyValue(name).trim();
+    this.colours = { view: colour("--view"), text: colour("--text"), accent: colour("--accent"), quiet: colour("--text-2") };
+    const { view, text, accent } = this.colours;
+    this.renderer.setClearColor(view);
+    this.pen.rim = view;
+    // These shaders write colours as they stand, so they take them unconverted.
+    const raw = (css) => new T.Color().setStyle(css, T.LinearSRGBColorSpace);
+    const { minor, major } = this.grid.material.uniforms;
+    minor.value.copy(raw(view)).lerp(raw(text), 0.1);
+    major.value.copy(raw(view)).lerp(raw(text), 0.21);
+    this.outline.rim.uniforms.colour.value.copy(raw(accent));
+    this.paths?.children.forEach((line) => line.material.color.set(this.colours.quiet));
+    this.#highlight();
     this.invalidate();
   }
 
@@ -257,23 +299,20 @@ export class Viewer {
     for (const { mesh, lines, material } of this.bodies.values()) {
       material.userData.uniforms.uRisk.value = o.mode === "risk" ? 1 : 0;
       material.transparent = xray;
-      material.opacity = xray ? 0.16 : 1;
+      material.opacity = xray ? 0.14 : 1;
       material.depthWrite = !xray;
+      material.side = xray ? T.FrontSide : T.DoubleSide;
       material.clippingPlanes = o.section ? [this.clip] : null;
-      material.clipShadows = Boolean(o.section);
       material.needsUpdate = true;
       if (!mesh) continue;
-      mesh.castShadow = !xray;
       lines.material.clippingPlanes = material.clippingPlanes;
     }
     if (o.section) this.#cutAt(o.section);
     for (const entry of this.bodies.values()) this.#capped(entry, Boolean(o.section) && !xray);
-    for (const { mark } of this.joints.values()) mark.visible = o.joints;
     this.#highlight();
     this.#glow();
-    if (this.forces) this.forces.visible = o.forces;
     if (this.paths) this.paths.visible = o.paths;
-    this.floor.grid.visible = o.grid;
+    this.grid.visible = o.grid;
     this.setPhase(this.phase);
   }
 
@@ -320,7 +359,7 @@ export class Viewer {
         polygonOffset: false,
       });
       const { uniforms } = material.userData;
-      Object.assign(uniforms, entry.material.userData.uniforms, { uHatch: { value: 9 }, uLayer: { value: 0 } });
+      Object.assign(uniforms, entry.material.userData.uniforms, { uHatch: { value: 7 } });
       const shape = new T.BufferGeometry();
       for (const name of ["position", "normal"]) shape.setAttribute(name, new T.BufferAttribute(new Float32Array(12), 3));
       shape.setAttribute("cut", new T.BufferAttribute(new Float32Array(4), 1));
@@ -425,7 +464,7 @@ export class Viewer {
         if (reach < this.size * 0.01) continue;
         const line = new T.LineLoop(
           new T.BufferGeometry().setFromPoints(points),
-          new T.LineBasicMaterial({ color: "#62a8ff", transparent: true, opacity: 0.75, depthTest: false }),
+          new T.LineBasicMaterial({ color: this.colours.quiet, transparent: true, depthTest: false }),
         );
         line.name = name;
         line.renderOrder = 15;
@@ -448,16 +487,11 @@ export class Viewer {
   }
 
   setLoads(loads) {
-    if (this.forces) {
-      free(this.forces);
-      this.marks.remove(this.forces);
-    }
     this.loads = loads;
-    this.forces = null;
+    this.arrows = [];
+    this.turn = null;
     this.labels.clear("force");
     if (!loads) return this.invalidate();
-    this.forces = new T.Group();
-    this.arrows = [];
     let most = 0;
     const seek = (rows) => rows.forEach((f) => (most = Math.max(most, Math.hypot(...f))));
     for (const load of loads.applied) if (load.force) seek(load.force);
@@ -465,13 +499,11 @@ export class Viewer {
     this.most = most || 1;
     const add = (kind, name, at, force, into, body) => {
       if (!force || !force.some((f) => Math.hypot(...f) > 0.01 * this.most)) return;
-      const arrow = new Arrow(FORCE[kind]);
-      this.forces.add(arrow);
       const el = document.createElement("div");
       el.className = "tag force";
-      el.style.color = FORCE[kind];
-      const entry = { kind, name, arrow, at, force, into, body, end: new T.Vector3(), el };
-      entry.label = this.labels.add("force", el, (v) => v.copy(entry.end), { lift: [8, 0] });
+      const entry = { kind, name, at, force, into, body, start: new T.Vector3(), tip: new T.Vector3(), el };
+      const far = into ? entry.start : entry.tip;
+      entry.label = this.labels.add("force", el, (v) => v.copy(far), { lift: [8, 0] });
       this.arrows.push(entry);
     };
     for (const load of loads.applied) add("load", load.name, load.at, load.force, true, load.body);
@@ -482,14 +514,9 @@ export class Viewer {
     const drive = this.motion?.drive;
     const kind = this.joints.get(drive?.joint)?.joint.kind;
     if (drive && loads.effort && kind !== "prismatic") {
-      this.turn = new Turn(FORCE.drive, this.size * 0.11);
-      this.turn.userData.most = Math.max(...loads.effort.map(Math.abs), loads.available ?? 0) || 1;
-      this.forces.add(this.turn);
-    } else {
-      this.turn = null;
+      const most = Math.max(...loads.effort.map(Math.abs), loads.available ?? 0) || 1;
+      this.turn = { most, frame: new T.Object3D() };
     }
-    this.forces.visible = this.options.forces;
-    this.marks.add(this.forces);
     this.setPhase(this.phase);
   }
 
@@ -520,48 +547,122 @@ export class Viewer {
       patch?.quaternion.copy(mark.quaternion);
     }
     if (this.options.section) this.#layCaps();
-    this.#drawForces();
+    this.#placeForces();
     this.invalidate();
   }
 
-  #drawForces() {
-    if (!this.loads || !this.forces?.visible) {
-      for (const a of this.arrows ?? []) a.label.shown = false;
-      return;
-    }
-    const [at, force] = [new T.Vector3(), new T.Vector3()];
+  /** Where each arrow starts and ends now, and what its label says. */
+  #placeForces() {
     const whole = this.options.explode === 0;
-    for (const a of this.arrows) {
+    const on = this.loads && this.options.forces && whole;
+    const [at, force] = [new T.Vector3(), new T.Vector3()];
+    for (const a of this.arrows ?? []) {
+      a.label.shown = a.shown = false;
+      if (!on) continue;
       sample(a.at, this.phase, at);
       sample(a.force, this.phase, force);
       const size = force.length();
       const share = size / this.most;
-      const near = this.#nearness();
-      const length = this.size * 0.3 * share ** 0.75 * near;
-      a.arrow.point(at, force.normalize(), whole ? length : 0, this.size * 0.0042 * near, a.into);
+      if (share <= 0.01) continue;
+      // In mm along the model, and never so short on screen that its head cannot be seen.
+      const length = Math.max(this.size * 0.3 * share ** 0.75 * this.#nearness(), 16 * this.#pixel(at));
+      force.normalize().multiplyScalar(length);
+      a.start.copy(at);
+      a.tip.copy(at);
+      if (a.into) a.start.sub(force);
+      else a.tip.add(force);
+      a.shown = true;
       const picked = this.selected && [a.name, a.body].includes(this.selected.name);
-      const quiet = this.selected && !picked;
-      a.arrow.shaft.material.opacity = a.arrow.tip.material.opacity = quiet ? 0.25 : 0.95;
-      a.end.copy(at).addScaledVector(force, a.into ? -length : length);
-      a.label.shown = whole && share > 0.05 && (a.kind === "load" || picked);
-      const text = `${size >= 100 ? size.toFixed(0) : size.toPrecision(size < 1 ? 1 : 3)} N`;
+      a.quiet = Boolean(this.selected) && !picked;
+      a.label.shown = share > 0.05 && (a.kind === "load" || Boolean(picked));
+      const text = quantity(Number(size.toPrecision(3)), "N");
       if (a.label.shown && a.el.textContent !== text) a.el.textContent = text;
     }
-    if (this.turn) {
-      const { drive } = this.motion;
-      const track = this.motion.joints[drive.joint];
-      between(track, 0, this.turn);
-      sample(track.pos, this.phase, this.turn.position);
-      this.turn.scale.setScalar(this.#nearness());
-      this.turn.set(sampleNumber(this.loads.effort, this.phase) / this.turn.userData.most);
-      if (!whole) this.turn.visible = false;
-    }
+  }
+
+  /** How many mm one pixel covers at a point of the model. */
+  #pixel(at) {
+    const depth = at.distanceTo(this.camera.position);
+    return (2 * depth * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))) / (this.root.clientHeight || 600);
   }
 
   /** Below 1 when the camera has come closer, so that arrows keep their size on screen. */
   #nearness() {
     const now = this.camera.position.distanceTo(this.controls.target);
     return Math.min(1, Math.max(0.2, now / (this.far || now)));
+  }
+
+  /** A world point on the screen, in px of the view, or null when it is behind the camera. */
+  #onScreen(point) {
+    const v = P.copy(point).project(this.camera);
+    if (v.z >= 1) return null;
+    return [((v.x + 1) / 2) * this.root.clientWidth, ((1 - v.y) / 2) * this.root.clientHeight];
+  }
+
+  /** Paint the joints, the forces and the torque of the drive over the model. */
+  #paintMarks() {
+    const { pen, colours } = this;
+    const { ctx } = pen;
+    const ratio = this.renderer.getPixelRatio();
+    const [width, height] = [this.root.clientWidth, this.root.clientHeight];
+    if (this.ink.width !== Math.round(width * ratio) || this.ink.height !== Math.round(height * ratio)) {
+      this.ink.width = Math.round(width * ratio);
+      this.ink.height = Math.round(height * ratio);
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (this.options.joints) this.#paintJoints();
+    pen.ink = colours.text;
+    if (this.loads && this.options.forces && this.options.explode === 0) {
+      for (const a of this.arrows) {
+        const [from, to] = [a.shown && this.#onScreen(a.start), a.shown && this.#onScreen(a.tip)];
+        if (!from || !to) continue;
+        ctx.globalAlpha = a.quiet ? 0.3 : 1;
+        pen.arrow(from, to, { open: a.kind === "joint" });
+      }
+      ctx.globalAlpha = 1;
+      this.#paintTorque();
+    }
+  }
+
+  #paintJoints() {
+    const { pen, colours } = this;
+    const is = (ref, name) => ref?.kind === "joint" && ref.name === name;
+    const point = new T.Vector3();
+    for (const [name, { mark, symbol }] of this.joints) {
+      const [picked, near] = [is(this.selected, name), is(this.hovered, name)];
+      const width = picked ? 3 : near ? 2 : 1.1;
+      pen.ink = picked ? colours.accent : colours.text;
+      const size = 9 * this.#pixel(mark.position);
+      const screen = (v) => this.#onScreen(point.copy(v).multiplyScalar(size).applyQuaternion(mark.quaternion).add(mark.position));
+      for (const line of symbol.lines) {
+        const points = line.map(screen);
+        if (points.every(Boolean)) pen.line(points, width);
+      }
+      for (const head of symbol.heads) {
+        const [from, to] = head.map(screen);
+        if (from && to && Math.hypot(to[0] - from[0], to[1] - from[1]) > 8) pen.head(from, to, 7, { width });
+      }
+    }
+  }
+
+  #paintTorque() {
+    if (!this.turn) return;
+    const { drive } = this.motion;
+    const track = this.motion.joints[drive.joint];
+    const shape = arc(sampleNumber(this.loads.effort, this.phase) / this.turn.most);
+    if (!shape) return;
+    const { frame } = this.turn;
+    between(track, 0, frame);
+    const centre = sample(track.pos, this.phase, new T.Vector3());
+    const radius = this.size * 0.11 * this.#nearness();
+    const points = shape.map((v) => this.#onScreen(v.multiplyScalar(radius).applyQuaternion(frame.quaternion).add(centre)));
+    if (!points.every(Boolean)) return;
+    this.pen.line(points, 2);
+    // The head runs on along the arc from a point a few pixels back.
+    const tip = points.at(-1);
+    const back = points.findLast((p) => Math.hypot(p[0] - tip[0], p[1] - tip[1]) > 6) ?? points[0];
+    this.pen.head(back, tip, 11);
   }
 
   // ---------------------------------------------------------------- labels on the model
@@ -584,7 +685,7 @@ export class Viewer {
   select(ref) {
     this.selected = ref;
     this.#highlight();
-    this.#drawForces();
+    this.#placeForces();
     this.invalidate();
   }
 
@@ -595,35 +696,24 @@ export class Viewer {
     this.invalidate();
   }
 
+  /** Light the edges of the picked and pointed-at parts. The surface keeps its colour,
+   *  because every hue on it belongs to the risk scale. */
   #highlight() {
-    const is = (ref, kind, name) => ref?.kind === kind && ref.name === name;
+    const is = (ref, name) => ref?.kind === "body" && ref.name === name;
+    const dark = getTheme() === "dark";
+    const xray = this.options.mode === "xray";
     for (const [name, { material, lines }] of this.bodies) {
-      const [picked, near] = [is(this.selected, "body", name), is(this.hovered, "body", name)];
-      material.emissive.set(picked ? "#1c5fb8" : near ? "#8fb8e8" : "#000000");
-      // A tint would change what the risk colours say, so there only the edges are lit.
-      const tint = this.options.mode === "solid" ? 1 : 0;
-      material.emissiveIntensity = tint * (picked ? 0.5 : near ? 0.12 : 0);
       if (!lines) continue;
-      const xray = this.options.mode === "xray";
-      const plain = xray ? (getTheme() === "light" ? "#3a4652" : "#93a1b0") : "#0b0d0f";
-      lines.material.color.set(picked || near ? "#4f9bff" : plain);
-      lines.material.opacity = picked ? 1 : near || xray ? 0.8 : 0.55;
-    }
-    for (const [name, { mark, color }] of this.joints) {
-      const active = is(this.selected, "joint", name) || is(this.hovered, "joint", name);
-      const scale = active ? 1.35 : 1;
-      mark.scale.setScalar(scale);
-      for (const child of mark.children) {
-        if (child !== mark.userData.target) child.material.color.set(active ? "#62a8ff" : (color ?? "#dfe5ea"));
-      }
+      const lit = is(this.selected, name) || is(this.hovered, name);
+      if (lit) lines.material.color.set(this.colours.accent);
+      else if (xray) lines.material.color.set(this.colours.text);
+      else lines.material.color.copy(edgeColor(material, dark));
+      lines.material.opacity = lit ? 1 : xray ? 0.45 : 0.9;
     }
   }
 
-  setJointColors(colors) {
-    for (const [name, entry] of this.joints) entry.color = colors[name];
-    this.#highlight();
-    this.invalidate();
-  }
+  /** Joint marks are drawn in the text colour; the risk colours are on the surfaces. */
+  setJointColors() {}
 
   #listen() {
     const ray = new T.Raycaster();
@@ -634,9 +724,13 @@ export class Viewer {
       at.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
       ray.setFromCamera(at, this.camera);
       if (this.options.joints) {
-        const targets = [...this.joints.values()].map((j) => j.mark.userData.target);
-        const hit = ray.intersectObjects(targets, false)[0];
-        if (hit) return hit.object.parent.userData.ref;
+        let [best, found] = [12, null]; // px
+        for (const [name, { mark }] of this.joints) {
+          const spot = this.#onScreen(mark.position);
+          const off = spot ? Math.hypot(spot[0] - (event.clientX - box.left), spot[1] - (event.clientY - box.top)) : best;
+          if (off < best) [best, found] = [off, name];
+        }
+        if (found) return { kind: "joint", name: found };
       }
       const meshes = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible).map((b) => b.mesh);
       const hit = ray.intersectObjects(meshes, false).find((h) => {
@@ -686,26 +780,36 @@ export class Viewer {
   look(name, ease = true) {
     const direction = new T.Vector3(...VIEWS[name]).normalize();
     this.framed = name;
-    this.far = this.#fitting(direction);
-    this.#fly(this.centre, direction, this.far, ease);
+    const { target, distance } = this.#fitting(direction);
+    this.far = distance;
+    this.#fly(target, direction, distance, ease);
+    this.#placeForces();
   }
 
-  /** How far away the whole design just fits, seen along `direction`. */
+  /** What to aim at, and from how far, so that the whole design fills the view along `direction`. */
   #fitting(direction) {
-    const out = direction.clone().normalize();
-    const right = new T.Vector3().crossVectors(this.camera.up, out).normalize();
-    const up = new T.Vector3().crossVectors(out, right);
+    const right = new T.Vector3().crossVectors(this.camera.up, direction).normalize();
+    const up = new T.Vector3().crossVectors(direction, right);
     const tall = Math.tan(T.MathUtils.degToRad(this.camera.fov / 2));
     const wide = tall * this.camera.aspect;
+    const target = this.centre.clone();
+    let distance = this.size * 2;
     const v = new T.Vector3();
-    let far = 0;
-    for (let i = 0; i < 8; i++) {
-      v.set(this.box[i & 1 ? "max" : "min"].x, this.box[i & 2 ? "max" : "min"].y, this.box[i & 4 ? "max" : "min"].z);
-      v.sub(this.centre);
-      const reach = Math.max(Math.abs(v.dot(right)) / wide, Math.abs(v.dot(up)) / tall);
-      far = Math.max(far, v.dot(out) + reach * 1.16);
+    // Perspective shifts the outline as the camera moves, so close in on the answer.
+    for (let pass = 0; pass < 6; pass++) {
+      let [left, rightmost, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const p of this.points) {
+        v.copy(p).sub(target);
+        const depth = Math.max(distance - v.dot(direction), this.size * 0.05);
+        const [x, y] = [v.dot(right) / (depth * wide), v.dot(up) / (depth * tall)];
+        [left, rightmost] = [Math.min(left, x), Math.max(rightmost, x)];
+        [low, high] = [Math.min(low, y), Math.max(high, y)];
+      }
+      target.addScaledVector(right, ((left + rightmost) / 2) * distance * wide);
+      target.addScaledVector(up, ((low + high) / 2) * distance * tall);
+      distance *= Math.max(rightmost - left, high - low) / (2 * FILL);
     }
-    return far;
+    return { target, distance };
   }
 
   /** Fly to a part or joint, keeping the present direction of view. */
@@ -766,7 +870,7 @@ export class Viewer {
 
   #step(now) {
     if (!this.tween) return;
-    const t = Math.min(1, (now - this.tween.began) / 420);
+    const t = Math.min(1, (now - this.tween.began) / 200);
     const k = 1 - (1 - t) ** 3;
     const { from, to } = this.tween;
     this.controls.target.lerpVectors(from[0], to[0], k);
@@ -786,7 +890,6 @@ export class Viewer {
     uCrack.value.set(...crack);
     const pieces = halves.map((solid, side) => {
       const mesh = new T.Mesh(toGeometry(solid), entry.material);
-      mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.ref = entry.mesh.userData.ref;
       const lines = new T.LineSegments(toEdges(solid), entry.lines.material);
       mesh.add(lines);
@@ -840,20 +943,58 @@ export class Viewer {
       this.waiting = false;
       this.#step(now);
       this.controls.update();
-      const near = this.#nearness();
-      if (near !== this.near) {
-        this.near = near;
-        this.#drawForces();
-      }
       this.draw();
     });
   }
 
   draw() {
-    this.camera.updateProjectionMatrix();
-    this.renderer.render(this.scene, this.camera);
+    this.#render();
     const { clientWidth, clientHeight } = this.root;
     this.labels.update(this.camera, clientWidth, clientHeight, this.#top(clientHeight));
+  }
+
+  /** The model, then the outlines round it, then the marks on the canvas above. */
+  #render() {
+    const { renderer, camera } = this;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    for (const { cap } of this.bodies.values()) {
+      if (cap) cap.material.userData.uniforms.uHatch.value = 6 * renderer.getPixelRatio();
+    }
+    this.#placeForces(); // their size on screen follows the camera
+    renderer.render(this.scene, camera);
+    const same = this.selected?.name === this.hovered?.name;
+    if (!same) this.#renderOutline(this.hovered, 1);
+    this.#renderOutline(this.selected, 2);
+    this.#paintMarks();
+  }
+
+  #renderOutline(ref, width) {
+    const entry = ref?.kind === "body" && this.bodies.get(ref.name);
+    if (!entry?.mesh || !entry.group.visible) return;
+    const meshes = this.broken?.entry === entry ? this.broken.pieces : [entry.mesh];
+    const { renderer, camera, scene, outline } = this;
+    const size = renderer.getDrawingBufferSize(new T.Vector2());
+    outline.mask.setSize(size.x, size.y);
+    outline.rim.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
+    outline.rim.uniforms.width.value = width * renderer.getPixelRatio();
+    outline.flat.clippingPlanes = this.options.section ? [this.clip] : null;
+
+    for (const mesh of meshes) mesh.layers.enable(1);
+    camera.layers.set(1);
+    scene.overrideMaterial = outline.flat;
+    renderer.setClearColor("black");
+    renderer.setRenderTarget(outline.mask);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(this.colours.view);
+    scene.overrideMaterial = null;
+    camera.layers.set(0);
+    for (const mesh of meshes) mesh.layers.disable(1);
+
+    renderer.autoClear = false;
+    renderer.render(outline.scene, outline.camera);
+    renderer.autoClear = true;
   }
 
   /** The highest pixel that the design reaches. */
@@ -861,17 +1002,91 @@ export class Viewer {
     if (!this.box) return 0;
     let y = -1;
     for (let i = 0; i < 8; i++) {
-      P.set(this.box[i & 1 ? "max" : "min"].x, this.box[i & 2 ? "max" : "min"].y, this.box[i & 4 ? "max" : "min"].z);
-      y = Math.max(y, P.project(this.camera).y);
+      y = Math.max(y, corner(this.box, i, P).project(this.camera).y);
     }
     return ((1 - y) / 2) * height;
   }
 
-  /** A picture of the view as a PNG data address. */
+  /** A picture of the view, 1600 px wide or more, as a PNG data address. */
   picture() {
-    this.renderer.render(this.scene, this.camera);
-    return this.canvas.toDataURL("image/png");
+    const usual = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(Math.max(usual, 1600 / this.root.clientWidth));
+    this.#render();
+    const whole = document.createElement("canvas");
+    [whole.width, whole.height] = [this.canvas.width, this.canvas.height];
+    const ctx = whole.getContext("2d");
+    ctx.drawImage(this.canvas, 0, 0);
+    ctx.drawImage(this.ink, 0, 0, whole.width, whole.height);
+    this.renderer.setPixelRatio(usual);
+    this.draw();
+    return whole.toDataURL("image/png");
   }
+}
+
+/** A sheet of thin lines, every tenth a little stronger, that fade where they would crowd. */
+function makeGrid() {
+  const grid = new T.Mesh(
+    new T.PlaneGeometry(1, 1),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        step: { value: 10 }, low: { value: new T.Vector2() }, high: { value: new T.Vector2() },
+        minor: { value: new T.Color() }, major: { value: new T.Color() },
+      },
+      vertexShader: `varying vec2 vAt;
+        void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xy;
+          gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `varying vec2 vAt; uniform float step; uniform vec2 low; uniform vec2 high;
+        uniform vec3 minor; uniform vec3 major;
+        // Cover of a line one pixel wide at each whole number, gone when they are a few pixels apart.
+        float lines(float x) {
+          float w = max(fwidth(x), 1e-6);
+          float d = abs(fract(x - 0.5) - 0.5) / w;
+          return clamp(1.25 - d, 0.0, 1.0) * (1.0 - smoothstep(0.12, 0.3, w));
+        }
+        float edge(float x, float a, float b) {
+          float w = max(fwidth(x), 1e-6);
+          return clamp(1.25 - min(abs(x - a), abs(x - b)) / w, 0.0, 1.0);
+        }
+        void main() {
+          vec2 w = fwidth(vAt);
+          if (any(lessThan(vAt, low - w)) || any(greaterThan(vAt, high + w))) discard;
+          float fine = max(lines(vAt.x / step), lines(vAt.y / step));
+          float tenth = max(lines(vAt.x / step / 10.0), lines(vAt.y / step / 10.0));
+          tenth = max(tenth, max(edge(vAt.x, low.x, high.x), edge(vAt.y, low.y, high.y)));
+          gl_FragColor = vec4(mix(minor, major, tenth), max(fine, tenth));
+        }`,
+    }),
+  );
+  grid.renderOrder = -2;
+  return grid;
+}
+
+/** The next of 1, 2, 5, 10, 20, 50 and so on at or above `x`. */
+function round(x) {
+  const ten = 10 ** Math.floor(Math.log10(x));
+  return [1, 2, 5, 10].find((n) => n * ten >= x * 0.999) * ten;
+}
+
+function corner({ min, max }, i, out) {
+  return out.set((i & 1 ? max : min).x, (i & 2 ? max : min).y, (i & 4 ? max : min).z);
+}
+
+/** The vertices that reach furthest in 26 directions: enough to frame a shape by. */
+function outermost(positions) {
+  const found = new Set();
+  const range = [-1, 0, 1];
+  for (const a of range) for (const b of range) for (const c of range) {
+    if (!a && !b && !c) continue;
+    let [best, at] = [-Infinity, 0];
+    for (let i = 0; i < positions.length; i += 3) {
+      const far = a * positions[i] + b * positions[i + 1] + c * positions[i + 2];
+      if (far > best) [best, at] = [far, i];
+    }
+    found.add(at);
+  }
+  return [...found].map((i) => new T.Vector3().fromArray(positions, i));
 }
 
 /** Give back the memory of everything under `object`, except materials that live on. */

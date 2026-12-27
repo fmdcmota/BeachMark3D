@@ -1,117 +1,86 @@
 // Marks drawn over the parts: force arrows, the drive's torque arc, joint symbols and labels.
+// The marks are painted flat, at one width on screen, and stay visible over any part.
 
 import * as T from "./vendor/three.js";
 
-const Z = new T.Vector3(0, 0, 1);
-const SHAFT = new T.CylinderGeometry(1, 1, 1, 14).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-const HEAD = new T.ConeGeometry(1, 1, 18).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+/** Lines and arrow heads on a 2D canvas, each with a thin rim in the colour behind the model. */
+export class Pen {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.ink = this.rim = "";
+  }
 
-function ink(color, opacity = 1) {
-  return new T.MeshBasicMaterial({
-    color, opacity, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+  /** A line through points of the screen, [[x, y], ...]. */
+  line(points, width = 1.5, ink = this.ink) {
+    const { ctx } = this;
+    ctx.beginPath();
+    for (const [x, y] of points) ctx.lineTo(x, y);
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const [colour, wide] of [[this.rim, width + 2.5], [ink, width]]) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = wide;
+      ctx.stroke();
+    }
+  }
+
+  /** A head at `to`, pointing away from `from`: solid, or open as two strokes. */
+  head(from, to, size, { open = false, width = 1.5, ink = this.ink } = {}) {
+    const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+    const long = Math.hypot(dx, dy) || 1;
+    const [ux, uy] = [dx / long, dy / long];
+    const half = size * (open ? 0.55 : 0.4);
+    const wing = (side) => [to[0] - ux * size - uy * half * side, to[1] - uy * size + ux * half * side];
+    if (open) return this.line([wing(1), to, wing(-1)], width, ink);
+    const { ctx } = this;
+    ctx.beginPath();
+    for (const [x, y] of [to, wing(1), wing(-1)]) ctx.lineTo(x, y);
+    ctx.closePath();
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = this.rim;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.fill();
+  }
+
+  /** A straight arrow. Its head never takes more than half of it. */
+  arrow(from, to, { open = false, width = 2 } = {}) {
+    const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (long < 4) return;
+    const size = Math.min(11, long * 0.5);
+    // A solid head hides the end of the shaft, so the shaft stops inside it.
+    const k = open ? 0 : (size * 0.7) / long;
+    this.line([from, [to[0] + (from[0] - to[0]) * k, to[1] + (from[1] - to[1]) * k]], width);
+    this.head(from, to, size, { open, width });
+  }
+}
+
+const circle = (radius, turn, steps) =>
+  Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (turn * i) / steps;
+    return new T.Vector3(radius * Math.cos(a), radius * Math.sin(a), 0);
   });
+
+/** The points of a torque arc about z, `share` of the full arc from -1 to 1, in units of the radius. */
+export function arc(share) {
+  const size = Math.min(1, Math.abs(share));
+  if (size <= 0.02) return null;
+  return circle(1, 5 * size * Math.sign(share), Math.ceil(48 * size));
 }
 
-/** An arrow from a point, whose length and direction change every frame. */
-export class Arrow extends T.Group {
-  constructor(color) {
-    super();
-    this.shaft = new T.Mesh(SHAFT, ink(color, 0.92));
-    this.tip = new T.Mesh(HEAD, ink(color, 0.92));
-    this.add(this.shaft, this.tip);
-    this.renderOrder = 20;
-    this.shaft.renderOrder = this.tip.renderOrder = 20;
-  }
-
-  /** `length` and `thick` in mm. `into` ends the arrow at the point instead of starting there. */
-  point(at, direction, length, thick, into = false) {
-    this.visible = length > thick;
-    if (!this.visible) return;
-    const head = Math.min(thick * 7, length * 0.55);
-    this.quaternion.setFromUnitVectors(Z, direction);
-    this.position.copy(at);
-    if (into) this.position.addScaledVector(direction, -length);
-    this.shaft.scale.set(thick, thick, length - head);
-    this.tip.scale.set(thick * 2.7, thick * 2.7, head);
-    this.tip.position.z = length - head;
-  }
-}
-
-/** A curved arrow about a joint's axis, as long as the torque is large. */
-export class Turn extends T.Group {
-  constructor(color, radius) {
-    super();
-    const steps = 96;
-    this.steps = steps;
-    this.radius = radius;
-    this.ring = new T.Mesh(arcGeometry(radius, radius * 0.035, 5, steps), ink(color, 0.92));
-    this.tip = new T.Mesh(HEAD, ink(color, 0.92));
-    this.tip.scale.set(radius * 0.11, radius * 0.11, radius * 0.27);
-    this.add(this.ring, this.tip);
-    this.ring.renderOrder = this.tip.renderOrder = 20;
-  }
-
-  /** `share` of the full arc, from -1 to 1. */
-  set(share) {
-    const size = Math.min(1, Math.abs(share));
-    this.visible = size > 0.02;
-    const end = 5 * size;
-    this.scale.set(1, share < 0 ? -1 : 1, 1);
-    this.ring.geometry.setDrawRange(0, Math.ceil(this.steps * size) * 6 * 8);
-    this.tip.position.set(this.radius * Math.cos(end), this.radius * Math.sin(end), 0);
-    this.tip.quaternion.setFromUnitVectors(Z, new T.Vector3(-Math.sin(end), Math.cos(end), 0));
-  }
-}
-
-/** Part of a torus, with its indices running along the arc so that it can be cut short. */
-function arcGeometry(radius, tube, arc, steps, sides = 8) {
-  const points = [];
-  const index = [];
-  for (let i = 0; i <= steps; i++) {
-    const a = (arc * i) / steps;
-    for (let j = 0; j < sides; j++) {
-      const b = (2 * Math.PI * j) / sides;
-      const r = radius + tube * Math.cos(b);
-      points.push(r * Math.cos(a), r * Math.sin(a), tube * Math.sin(b));
-      if (i === steps) continue;
-      const [p, q] = [i * sides + j, i * sides + ((j + 1) % sides)];
-      index.push(p, q, p + sides, q, q + sides, p + sides);
-    }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
-  g.setIndex(index);
-  return g;
-}
-
-/** The symbol of a joint: a ring that turns, an arrow pair that slides, or a dot. */
-export function jointMark(kind, size) {
-  const group = new T.Group();
-  const add = (geometry, opacity = 0.9) => {
-    const mesh = new T.Mesh(geometry, ink("#ffffff", opacity));
-    mesh.renderOrder = 18;
-    group.add(mesh);
-    return mesh;
-  };
+/** The symbol of a joint about z, in units of its size: lines, and arrow heads as [from, to]. */
+export function jointSymbol(kind) {
+  const axis = (half) => [new T.Vector3(0, 0, -half), new T.Vector3(0, 0, half)];
   if (kind === "revolute" || kind === "cylindrical" || kind === "pin_slot") {
-    add(new T.TorusGeometry(size, size * 0.055, 8, 56));
-    add(new T.CylinderGeometry(size * 0.03, size * 0.03, size * 3.4, 8).rotateX(Math.PI / 2), 0.75);
-  } else if (kind === "prismatic") {
-    add(new T.CylinderGeometry(size * 0.05, size * 0.05, size * 2, 8).rotateX(Math.PI / 2));
-    for (const way of [1, -1]) {
-      const tip = add(new T.ConeGeometry(size * 0.2, size * 0.5, 16).rotateX((way * Math.PI) / 2));
-      tip.position.z = way * size * 1.2;
-    }
-  } else if (kind === "ball") {
-    add(new T.SphereGeometry(size * 0.35, 20, 14), 0.8);
-  } else {
-    add(new T.BoxGeometry(size * 0.35, size * 0.35, size * 0.35), 0.6);
+    return { lines: [circle(1, 2 * Math.PI, 40), axis(2.6)], heads: [] };
   }
-  const target = new T.Mesh(new T.SphereGeometry(size * 1.15, 10, 8), ink("#ffffff", 0));
-  target.visible = false; // seen by the picker only
-  group.add(target);
-  group.userData.target = target;
-  return group;
+  if (kind === "prismatic") {
+    const [a, b] = axis(2.2);
+    return { lines: [[a, b]], heads: [[a, b], [b, a]] };
+  }
+  if (kind === "ball") return { lines: [circle(0.6, 2 * Math.PI, 24)], heads: [] };
+  const square = [[1, 1], [-1, 1], [-1, -1], [1, -1], [1, 1]];
+  return { lines: [square.map(([x, y]) => new T.Vector3(x * 0.4, y * 0.4, 0))], heads: [] };
 }
 
 /** HTML labels that stay beside points of the model. */
@@ -156,14 +125,15 @@ export class Labels {
       if (!seen) continue;
       const x = ((point.x + 1) / 2) * width;
       const y = ((1 - point.y) / 2) * height;
-      if (item.look !== item.el.className) {
-        item.look = item.el.className;
+      const look = `${item.el.className} ${item.el.textContent}`;
+      if (item.look !== look) {
+        item.look = look;
         item.width = item.el.offsetWidth;
       }
       const w = item.width;
       const h = 26;
       let [left, top] = [x + item.lift[0], y + item.lift[1] - h / 2];
-      if (item.clear) [left, top] = [x - w / 2, Math.max(64, Math.min(ceiling - h - 14, y - 60))];
+      if (item.clear) [left, top] = [x - w / 2, Math.max(4, Math.min(ceiling - h - 14, y - 60))];
       left = Math.min(Math.max(left, 6), width - w - 6);
       if (item.line) {
         // Push down past labels that are already there.
