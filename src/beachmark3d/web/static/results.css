@@ -78,8 +78,9 @@
 /* The name ends before the line at 1x, which runs down through the rows. */
 .table .name { grid-area: 1 / 3 / 2 / 5; margin-right: calc(var(--scale) / 2 + 4px); min-width: 0; }
 .reserve { grid-area: 1 / 4; justify-self: end; white-space: nowrap; font-weight: 500; }
+/* In a narrow panel the two shares stand one over the other, clear of the bar. */
 .shares { grid-area: 2 / 3; align-self: start; }
-.shares { white-space: nowrap; }
+.shares span { white-space: nowrap; }
 .open { grid-area: 1 / 5 / 3 / 6; color: var(--text-2); }
 .open .icon { transform: rotate(-90deg); transition: transform 0.15s; }
 .line[aria-expanded="true"] .open .icon { transform: none; }
