@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 
+from ..api import InputError
 from ..model import Mechanism
 from ..trial import with_lead
 
@@ -51,5 +53,102 @@ def edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
 
 def _can_change(mech: Mechanism, part: str, param: str) -> bool:
     """Only a part that the main assembly uses itself can have its sizes changed."""
-    body = mech.bodies.get(part)
+    body = mech.bodies.get(part) or mech.bodies.get(f"{part}[0]")  # copies share their sizes
     return bool(body) and "." not in part and param in body.param_info
+
+
+# Putting changed sizes into the source of a design
+
+_NUMBER = r"-?\s*(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?"
+_UNIT = r"(?:kg/m3|g/mm3|g/cm3|mm|cm|deg|rad|kg|g|m|inch|MPa|GPa)(?!\w)"
+_LITERAL = re.compile(rf"\s*({_NUMBER}(?:\s*{_UNIT})?)")
+_VALUE = re.compile(rf"{_NUMBER}(?:\s*{_UNIT})?")
+_TEXT_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*')
+
+
+def _bare(text: str) -> str:
+    """`text` with comments and the insides of strings blanked, and every place kept."""
+
+    def blank(m):
+        found = m[0]
+        return " " * len(found) if found.startswith("//") else f'"{"_" * (len(found) - 2)}"'
+
+    return _TEXT_OR_COMMENT.sub(blank, text)
+
+
+def _one(pattern: str, bare: str, start: int = 0, end: int | None = None):
+    found = list(re.compile(pattern).finditer(bare, start, len(bare) if end is None else end))
+    return found[0] if len(found) == 1 else None
+
+
+def _closing(bare: str, opened: int) -> int:
+    """Where the bracket that was opened just before `opened` closes."""
+    depth = 1
+    for i in range(opened, len(bare)):
+        depth += (bare[i] in "([{") - (bare[i] in ")]}")
+        if not depth:
+            return i
+    return len(bare)
+
+
+def _literal(bare: str, at: int, after: str) -> tuple[int, int] | None:
+    """The span of the plain number at `at`, if `after` follows it, so it is all of the value."""
+    found = _LITERAL.match(bare, at)
+    if not found or not re.compile(after).match(bare, found.end()):
+        return None
+    return found.span(1)
+
+
+def _part_file(files: dict[str, str], main: str, named: str) -> str | None:
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(main), named.replace("\\", "/")))
+    by_case = {name.casefold(): name for name in files}
+    return next(
+        (by_case[n.casefold()] for n in (path, f"{path}.txt") if n.casefold() in by_case), None
+    )
+
+
+def place(files: dict[str, str], main: str, params: dict) -> dict[str, str]:
+    """The files with each changed size written where the design states it, and nothing
+    else touched. `params` is {use: {name: text}}. Raises InputError with every value that
+    has no such place."""
+    assembly = _bare(files[main])
+    spans: dict[tuple[str, int, int], str] = {}  # (file, from, to) -> new text
+    problems = []
+    for use, changes in params.items():
+        opened = _one(rf"\buse\s+{re.escape(use)}\s*=\s*part\s*\(", assembly)
+        end = _closing(assembly, opened.end()) if opened else 0
+        quoted = opened and re.compile(r'\s*"_*"').match(assembly, opened.end())
+        part = None
+        if quoted:
+            first = assembly.index('"', opened.end())
+            part = _part_file(files, main, files[main][first + 1 : quoted.end() - 1])
+        for name, value in changes.items():
+            where = f"{use}.{name}"
+            if not part:
+                problems.append(f"{where}: the line that uses {use} was not found in {main}")
+                continue
+            if not _VALUE.fullmatch(value.strip()):
+                problems.append(f"{where}: '{value}' cannot be written into a part file")
+                continue
+            word = re.escape(name)
+            passed = _one(rf"(?<![\w.]){word}\s*:", assembly, opened.end(), end)
+            if passed:  # the assembly gives this size, over what the part says
+                file, span = main, _literal(assembly, passed.end(), r"\s*[,)]")
+            else:
+                file = part
+                bare = _bare(files[part])
+                stated = _one(rf"\bparam\s+{word}\s*(?::\s*\w+\s*)?=", bare)
+                after = r'[ \t\r]*(?:$|\n|in\b|"|\})'
+                span = stated and _literal(bare, stated.end(), after)
+            if not span:
+                problems.append(
+                    f"{where}: in {file} it is not a plain number, so change it there by hand"
+                )
+            elif spans.setdefault((file, *span), value.strip()) != value.strip():
+                problems.append(f"{where}: {file} states one value for parts that now differ")
+    if problems:
+        raise InputError("Some new values cannot be put into the files", problems)
+    out = dict(files)
+    for (file, start, stop), value in sorted(spans.items(), reverse=True):
+        out[file] = out[file][:start] + value + out[file][stop:]
+    return out

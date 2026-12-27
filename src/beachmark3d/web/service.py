@@ -21,13 +21,21 @@ from pathlib import Path
 
 from .. import loadcase as loadcases
 from .. import measure, partdown, report
-from ..api import InputError, analyse_mechanism, read_design
+from ..api import (
+    InputError,
+    SizeError,
+    analyse_mechanism,
+    check_sizes,
+    read_design,
+    size_params,
+    sized,
+)
 from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
 from ..sampling import NameClash
 from . import scene
-from .edits import edits
+from .edits import edits, place
 
 SAMPLES = Path(__file__).parent / "samples"
 _TITLES = {
@@ -53,7 +61,7 @@ _ASSEMBLY = re.compile(r"\.asm(\.txt)?$", re.IGNORECASE)
 _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
 _RESERVED |= {f"{p}{i}" for p in ("COM", "LPT") for i in "0123456789¹²³"}
 _LOADCASE_KEYS = frozenset(
-    "drive duty load no_external_load gravity joint gear contact part".split()
+    "drive duty load no_external_load gravity joint gear contact part size measured".split()
 )
 
 
@@ -83,14 +91,6 @@ def handle(action: str, payload: dict) -> dict:
             f"Something went wrong inside BeachMark3D ({type(error).__name__}). "
             "The details are in the window that runs it."
         )
-
-
-class SizeError(InputError):
-    """A size that no part can have. `field` says which one."""
-
-    def __init__(self, message: str, part: str, param: str):
-        super().__init__(message)
-        self.field = {"part": part, "param": param}
 
 
 def _refusal(message: str, problems: list[str] | None = None) -> dict:
@@ -220,30 +220,8 @@ def _design(payload: dict, shapes: bool = False):
     params = _params(payload)
     with _folder(files) as folder:
         mech = _read(folder, main, params, shapes)
-        _check_sizes(mech, folder, main, params)
+        check_sizes(mech, params, lambda: partdown.read(folder / main, shapes=False))
         yield mech, folder, main, mains
-
-
-def _check_sizes(mech: Mechanism, folder: Path, main: str, params: dict) -> None:
-    """Refuse a changed size at or below zero where the design has one above it. Angles,
-    and sizes whose stated range reaches down to the value, are left alone."""
-    low = []
-    for use, changes in params.items():
-        body = mech.bodies.get(use)
-        for name in changes if body else ():
-            value = body.params.get(name)
-            if value is None or value.unit == "deg" or value.nominal > 0:
-                continue
-            label, least, _ = body.param_info.get(name, ("", None, None))
-            if least is None or least > 0 or value.nominal < least:
-                low.append((use, name, label or name))
-    if not low:
-        return
-    designed = partdown.read(folder / main, shapes=False).bodies
-    for use, name, label in low:
-        value = designed[use].params.get(name)
-        if value is not None and value.nominal > 0:
-            raise SizeError(f"{label} of {use.replace('_', ' ')} must be above zero", use, name)
 
 
 # The draft load case
@@ -279,6 +257,26 @@ def _given_loadcase(folder: Path, main: str) -> tuple[Path | None, str]:
     )
 
 
+def _file_sizes(folder: Path, main: str) -> tuple[dict, list[str]]:
+    """The sizes that the load case file changes, or why they cannot be used."""
+    given, _ = _given_loadcase(folder, main)
+    if not given:
+        return {}, []
+    try:
+        table = loadcases.read(given).get("size")
+    except loadcases.LoadCaseError:
+        return {}, []  # the draft says so
+    if table is None or table == {}:
+        return {}, []
+    try:
+        if not _ASSEMBLY.search(main):
+            raise InputError(f"[size]: the parameters of {main} cannot be changed")
+        return size_params(sized(folder / main, table), table), []
+    except InputError as error:
+        name = given.relative_to(folder).as_posix()
+        return {}, [f"{name}: the sizes were not used: {why}" for why in error.problems or [error]]
+
+
 def _draft(mech: Mechanism, folder: Path, main: str) -> tuple[dict, list, list, list[str]]:
     """The load case to start from, notes on where it comes from, what to ask, and what
     was wrong with the load case files given."""
@@ -286,7 +284,12 @@ def _draft(mech: Mechanism, folder: Path, main: str) -> tuple[dict, list, list, 
     problems = [problem] if problem else []
     if given:
         try:
-            return scene.clean(loadcases.read(given)), [], [], []
+            table = loadcases.read(given)
+            # The sizes are kept with the design (see `_file_sizes`), and the app weighs
+            # the drawn parts itself.
+            table.pop("size", None)
+            table.pop("measured", None)
+            return scene.clean(table), [], [], []
         except loadcases.LoadCaseError as error:
             name = given.relative_to(folder).as_posix()
             problems = [f"{name} was not used: {why}" for why in error.errors]
@@ -346,6 +349,11 @@ def _open(payload: dict) -> dict:
         sizes = loadcases.joint_sizes(mech, draft)
         for joint in design["joints"]:
             joint["measured"] = sizes.get(joint["name"])
+        # Asked for when files are opened; after that the app says which sizes it wants.
+        asked = {}
+        if payload.get("sizes"):
+            asked["sizes"], unused = _file_sizes(folder, main)
+            problems = problems + unused
     return scene.clean(
         {
             "design": design,
@@ -354,6 +362,7 @@ def _open(payload: dict) -> dict:
             "asks": asks,
             "schema": loadcases.schema(),
             "problems": problems,
+            **asked,
         }
     )
 
@@ -423,10 +432,72 @@ def _toml(payload: dict) -> dict:
     loadcase = payload.get("loadcase")
     if not isinstance(loadcase, dict):
         raise InputError("there is no load case to write")
+    sizes = _params({"params": payload.get("sizes")})
+    measured = payload.get("measured") or {}
+    data = {**loadcase, **({"size": sizes} if sizes else {})}
+    data |= {"measured": measured} if measured else {}
     try:
-        return {"text": loadcases.to_toml(loadcase)}
+        text = loadcases.to_toml(data)
     except ValueError as error:
         raise InputError(str(error)) from error
+    return {"text": _heading(payload.get("run"), bool(measured)) + text}
+
+
+def _heading(run, measured: bool) -> str:
+    """Comment lines that say how to run a saved setup outside the app."""
+    if not isinstance(run, dict):
+        return ""
+    design, setup = (re.sub(r"[\x00-\x1f\x7f]", " ", str(run.get(k, ""))) for k in ("main", "name"))
+    lines = [
+        "The same test from the command line, in the folder of the design:",
+        f'  beachmark run "{design}" "{setup}" --samples {int(run.get("samples", 1000))}',
+    ]
+    if measured:
+        lines.append("[measured] is what the drawn parts weigh at these sizes. Take it out if you")
+        lines.append("change a size by hand.")
+    return "".join(f"# {line}\n" for line in lines) + "\n"
+
+
+def _changed_parts(payload: dict) -> dict:
+    """A zip of the design files with the changed sizes written into their source."""
+    files = _files(payload)
+    main, _ = _main(files, payload.get("main"))
+    params = _params(payload)
+    if not params:
+        raise InputError("no sizes of the parts have been changed")
+    if not _ASSEMBLY.search(main):
+        raise InputError(f"the parameters of {main} cannot be changed")
+    new = place(files, main, params)
+    # The files are only handed out if, read on their own, they give the same design.
+    with _folder(files) as before, _folder(new) as after:
+        want = _drawn(_read(before, main, params, True), main)
+        got = _drawn(_read(after, main, {}, True), main)
+    if want != got:
+        other = {b["name"] for b in want["bodies"] if b not in got["bodies"]}
+        why = f" ({', '.join(sorted(other))} would come out differently)" if other else ""
+        raise InputError(
+            "The new values cannot be put into the files without changing something else"
+            f"{why}. Change them by hand."
+        )
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in new.items():
+            # A setup that changes sizes would change them a second time.
+            if not (name.lower().endswith(".toml") and _sets_sizes(text)):
+                archive.writestr(name, text.encode("utf-8"))
+    return {"data": base64.b64encode(held.getvalue()).decode("ascii")}
+
+
+def _drawn(mech: Mechanism, main: str) -> dict:
+    design = scene.clean(scene.design(mech, main, [main], Library.load()))
+    return {"bodies": design["bodies"], "joints": design["joints"]}
+
+
+def _sets_sizes(text: str) -> bool:
+    try:
+        return "size" in tomllib.loads(text.removeprefix("\ufeff"))
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return False
 
 
 def folder_files(design: Path) -> tuple[dict[str, str], str]:
@@ -446,7 +517,8 @@ def folder_files(design: Path) -> tuple[dict[str, str], str]:
     for path in found:
         try:
             if path.stat().st_size <= 2 * 1024 * 1024:
-                files[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8-sig")
+                # Line ends are kept, so that changed parts differ only in their values.
+                files[path.relative_to(root).as_posix()] = path.read_bytes().decode("utf-8-sig")
         except (OSError, UnicodeError) as error:
             if path == design:
                 raise InputError(f"cannot read {design.name}: {error}") from error
@@ -509,4 +581,5 @@ _ACTIONS = {
     "move": _move,
     "run": _run,
     "toml": _toml,
+    "changed_parts": _changed_parts,
 }

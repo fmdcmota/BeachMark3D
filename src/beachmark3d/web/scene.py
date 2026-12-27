@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 from pathlib import PurePosixPath
 
 import numpy as np
 
 from .. import solver, units
 from ..kinematics import Linkage
-from ..model import GROUND, Frame, Mechanism
+from ..model import GROUND, Frame, Interface, Mechanism
 from ..results import Motion
 
 MM = 1000.0
@@ -187,6 +188,17 @@ def _joint(mech: Mechanism, joint) -> dict:
 
 def kinematics(mech: Mechanism, steps: int = 72) -> tuple[Motion, int]:
     """One cycle of motion without loads, and the turns of the drive that it takes."""
+    # A gear that is held still has a fixed joint that only its mesh names. It must not be
+    # merged into the base, or the mesh goes with it and the other gears turn wrongly.
+    held = {
+        name
+        for mesh in mech.gears.values()
+        for name in (mesh.joint_a, mesh.joint_b)
+        if name in mech.joints and mech.joints[name].kind == "fixed" and name not in mech.interfaces
+    }
+    if held:
+        kept = {name: Interface(name, "screw", {}, {}, {}, "preview") for name in held}
+        mech = replace(mech, interfaces=mech.interfaces | kept)
     link = Linkage(mech)
     link.survey(link.assemble())
     turns = solver._turns(link)

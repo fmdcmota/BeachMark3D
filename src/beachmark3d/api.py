@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
 
 from .checks.base import Context
-from .model import Mechanism, Origin, Value
+from .model import GROUND, Mechanism, Origin, Value
 from .results import Ranking
 from .sampling import NameClash, Sampler
 
@@ -21,10 +22,19 @@ class InputError(Exception):
         self.problems = problems or []
 
 
-def read_design(path: str | Path, shapes: bool = False) -> Mechanism:
+class SizeError(InputError):
+    """A size that no part can have. `field` says which one."""
+
+    def __init__(self, message: str, part: str, param: str):
+        super().__init__(message)
+        self.field = {"part": part, "param": param}
+
+
+def read_design(path: str | Path, shapes: bool = False, params: dict | None = None) -> Mechanism:
     """Read a Partdown assembly, or a mechanism in the neutral JSON format.
 
-    `shapes` also reads what each part of an assembly looks like.
+    `shapes` also reads what each part of an assembly looks like. `params` changes parameters
+    of the parts that an assembly uses, as for `partdown.read`.
     """
     from . import jsonio, partdown
 
@@ -32,6 +42,8 @@ def read_design(path: str | Path, shapes: bool = False) -> Mechanism:
     if not path.is_file():
         raise InputError(f"there is no file {path}")
     if path.suffix == ".json":
+        if params:
+            raise InputError(f"the parameters of {path.name} cannot be changed")
         try:
             return jsonio.load(json.loads(path.read_text(encoding="utf-8")))
         except (ValueError, KeyError, TypeError) as error:
@@ -39,22 +51,94 @@ def read_design(path: str | Path, shapes: bool = False) -> Mechanism:
     if ".asm" not in path.name:
         raise InputError(f"{path.name} is not an assembly. Give the .asm.txt file, or a .json file")
     try:
-        return partdown.read(path, shapes=shapes)
+        return partdown.read(path, params=params, shapes=shapes)
     except partdown.PartdownError as error:
         raise InputError(str(error)) from error
+
+
+def size_params(mech: Mechanism, table) -> dict:
+    """The `params` that a [size] table asks for, or every mistake in it at once."""
+    from .loadcase import LoadCaseError, _Reader
+
+    reader = _Reader(mech)
+    # A copy such as bolt[1] is changed through the use that made it.
+    uses = {re.sub(r"\[\d+\]$", "", name): body for name, body in mech.bodies.items()}
+    uses = {name: body for name, body in uses.items() if "." not in name and name != GROUND}
+    out: dict = {}
+    for given, sizes in reader.table(table, "[size]").items():
+        part = re.sub(r"\[\d+\]$", "", given)
+        where = f"[size.{given}]"
+        sizes = reader.table(sizes, where)
+        if not reader.known(part, uses, where, "part"):
+            continue
+        for name, value in sizes.items():
+            if not reader.known(name, uses[part].param_info, where, f"size of {part}"):
+                continue
+            if isinstance(value, bool) or not isinstance(value, str | int | float):
+                reader.error(f"{where}.{name}", "must be a quantity such as '5 mm'")
+            else:
+                out.setdefault(part, {})[name] = str(value)
+    if reader.errors:
+        error = LoadCaseError("[size]", reader.errors)
+        raise InputError(str(error), error.errors)
+    return out
+
+
+def check_sizes(mech: Mechanism, params: dict, designed) -> None:
+    """Refuse a changed size at or below zero where the design has one above it. Angles,
+    and sizes whose stated range reaches down to the value, are left alone. `designed()`
+    reads the design without the changes."""
+    low = []
+    for use, changes in params.items():
+        body = mech.bodies.get(use) or mech.bodies.get(f"{use}[0]")
+        for name in changes if body else ():
+            value = body.params.get(name)
+            if value is None or value.unit == "deg" or value.nominal > 0:
+                continue
+            label, least, _ = body.param_info.get(name, ("", None, None))
+            if least is None or least > 0 or value.nominal < least:
+                low.append((use, body.name, name, label or name))
+    if not low:
+        return
+    bodies = designed().bodies
+    for use, body, name, label in low:
+        value = bodies[body].params.get(name)
+        if value is not None and value.nominal > 0:
+            raise SizeError(f"{label} of {use.replace('_', ' ')} must be above zero", use, name)
+
+
+def sized(path: str | Path, table, shapes: bool = False) -> Mechanism:
+    """The design with the sizes of a [size] table put in, before anything is taken from it."""
+    mech = read_design(path, shapes)
+    if table is None or table == {}:
+        return mech
+    params = size_params(mech, table)
+    changed = read_design(path, shapes, params)
+    check_sizes(changed, params, lambda: mech)
+    return changed
 
 
 def analyse(
     design: str | Path, loadcase: str | Path, *, samples: int = 1000, steps: int = 72, seed: int = 1
 ) -> tuple[Context, Ranking]:
     """Find the loads through one cycle, check every interface, and rank the failures."""
+    from .loadcase import LoadCaseError, read
+
+    try:
+        data = read(Path(loadcase))
+    except LoadCaseError as error:
+        raise InputError(str(error), error.errors) from error
+    measured = data.get("measured", {})
+    if not isinstance(measured, dict):
+        raise InputError("[measured]: must be a table")
     return analyse_mechanism(
-        read_design(design),
+        sized(design, data.get("size")),
         Path(loadcase),
         samples=samples,
         steps=steps,
         seed=seed,
         folder=Path(design).parent,
+        masses=measured,
     )
 
 

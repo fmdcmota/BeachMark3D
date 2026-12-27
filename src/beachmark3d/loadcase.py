@@ -4,6 +4,11 @@ The tables `INTERFACES`, `MEMBERS`, `GEAR_SIZES` and `CONTACT_SIZES` below list 
 size and option a joint, part, gear or contact accepts. All of them are optional here;
 a check that needs a missing one says so.
 
+Two more tables say which design the rest belongs to. `[size.<part>]` changes parameters of
+a part, as `thick = "10 mm"`, before anything is read from the design (see `api.sized`).
+`[measured.<part>]` holds the volume, centre of mass and inertia of a drawn shape, which
+the app writes so that the command line weighs the parts as the app did.
+
 Every problem in the file is collected and reported at once. Nothing is added to the
 mechanism unless the whole file is good.
 """
@@ -296,10 +301,15 @@ class _Reader:
     def _param(self, ref: str, where: str, dims) -> Value | None:
         bodies = self.mech.bodies
         body = next((b for b in bodies if ref.startswith(b + ".")), None)
+        written = body
+        if body is None:  # copies share their parameters, so `planet` stands for `planet[0]`
+            first = (b for b in bodies if b.endswith("[0]") and ref.startswith(b[:-3] + "."))
+            body = next(first, None)
+            written = body and body[:-3]
         if body is None:
             self.known(ref.split(".")[0], bodies, where, "body in a '=body.param' reference")
             return None
-        name = ref[len(body) + 1 :]
+        name = ref[len(written) + 1 :]
         params = bodies[body].params
         if not self.known(name, params, where, f"parameter of {body}"):
             return None
@@ -864,7 +874,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
 
     r = _Reader(mech)
     top = ("drive", "duty", "load", "no_external_load", "gravity", "joint", "gear", "contact")
-    r.keys(data, [*top, "part"], "top level")
+    r.keys(data, [*top, "part", "size", "measured"], "top level")
     if isinstance(data.get("joint"), dict):
         r.checked = set(data["joint"])
     drive = r.drive(data.get("drive"))
@@ -990,7 +1000,7 @@ def to_toml(data: dict) -> str:
         elif not isinstance(value, dict):
             plain.append(f"{name} = {_literal(value)}")
         elif (
-            key in ("joint", "gear", "contact", "part")
+            key in ("joint", "gear", "contact", "part", "size", "measured")
             and value
             and all(isinstance(v, dict) for v in value.values())
         ):
