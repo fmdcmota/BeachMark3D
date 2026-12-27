@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import tomllib
 from pathlib import Path
 
@@ -475,3 +476,21 @@ def test_bar_with_a_window_is_asked():
     draft = suggest(mech)
     assert "width" not in draft.loadcase["part"]["rod"]
     assert any(a["path"] == "part.rod.width" for a in draft.asks)
+
+
+@pytest.mark.parametrize("sample", ["slider_crank", "geared_winch", "hinged_lid"])
+def test_a_drafted_file_holds_what_was_found(sample):
+    mech = read(EXAMPLES / sample / "main.asm.txt", shapes=True)
+    draft = suggest(mech)
+    text = loadcase.template(mech, draft)
+    held = tomllib.loads(text)
+    for note in draft.notes:
+        *tables, key = note["path"].split(".")
+        table, value = held, draft.loadcase
+        for name in tables:
+            table, value = table.get(name, {}), value[name]
+        if note["from"] == "guess":
+            assert key not in table, note["path"]
+            assert re.search(rf"(?m)^# {key} = .+# a guess: {re.escape(note['why'])}$", text)
+        else:
+            assert table[key] == value[key], note["path"]

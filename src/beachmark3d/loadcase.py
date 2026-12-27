@@ -1169,8 +1169,34 @@ def _gear_blanks(mech: Mechanism, guess: str) -> list[str]:
     return lines + ["# internal = false  # true if the gear at joint_b is a ring gear"]
 
 
-def template(mech: Mechanism) -> str:
-    """Text of a load case for `mech`, with blanks to fill in."""
+def _filled(lines: list[str], draft) -> list[str]:
+    """The template with what a `measure.Draft` found. Guesses stay behind a '#'."""
+    notes = {tuple(n["path"].split(".")): n for n in draft.notes}
+    out, table = [], ()
+    for line in lines:
+        if line.startswith("["):
+            group = tomllib.loads(line)
+            table = (next(iter(group)),)
+            inner = next(iter(group[table[0]]), None)
+            table += (inner,) if inner else ()
+        blank = re.match(r"# (\w+) = ", line)
+        note = notes.get((*table, blank[1])) if blank else None
+        if note:
+            value = draft.loadcase
+            for key in (*table, blank[1]):
+                value = value[key]
+            line = f"{blank[1]} = {_literal(value)}  # "
+            guess = note["from"] == "guess"
+            line = f"# {line}a guess: {note['why']}" if guess else line + note["why"]
+        out.append(line)
+    return out
+
+
+def template(mech: Mechanism, draft=None) -> str:
+    """Text of a load case for `mech`, with blanks to fill in.
+
+    `draft`, from `measure.suggest`, fills in what the shapes of the parts settle.
+    """
     moving = {n: j for n, j in mech.joints.items() if j.kind != "fixed"}
     turning = [n for n, j in moving.items() if j.kind == "revolute" and not j.closure]
     guess = (turning or list(moving) or ["joint name"])[0]
@@ -1226,6 +1252,13 @@ def template(mech: Mechanism) -> str:
             material = body.material if body else None
             lines.append(f'# {role} = "{material or ""}"  # material of the {role}')
     lines += _gear_blanks(mech, guess)
+    known = draft.loadcase.get("part", {}) if draft else {}
+    for name, part in known.items():
+        ends = [f'# {key} = ""' for key in ("type", "from", "to") if key in part]
+        lines += ["", f"[part.{_key(name)}]", *ends, *_blanks(MEMBERS[part["type"]])]
+        lines.append('# layers = "z"  # printing direction of the part: x, y or z')
+    if draft:
+        lines = _filled(lines, draft)
     lines += ["", "# A part that could bend, buckle or break can be checked as a straight bar."]
     for kind, spec in MEMBERS.items():
         lines += [

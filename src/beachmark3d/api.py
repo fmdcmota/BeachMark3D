@@ -21,8 +21,11 @@ class InputError(Exception):
         self.problems = problems or []
 
 
-def read_design(path: str | Path) -> Mechanism:
-    """Read a Partdown assembly, or a mechanism in the neutral JSON format."""
+def read_design(path: str | Path, shapes: bool = False) -> Mechanism:
+    """Read a Partdown assembly, or a mechanism in the neutral JSON format.
+
+    `shapes` also reads what each part of an assembly looks like.
+    """
     from . import jsonio, partdown
 
     path = Path(path)
@@ -36,7 +39,7 @@ def read_design(path: str | Path) -> Mechanism:
     if ".asm" not in path.name:
         raise InputError(f"{path.name} is not an assembly. Give the .asm.txt file, or a .json file")
     try:
-        return partdown.read(path)
+        return partdown.read(path, shapes=shapes)
     except partdown.PartdownError as error:
         raise InputError(str(error)) from error
 

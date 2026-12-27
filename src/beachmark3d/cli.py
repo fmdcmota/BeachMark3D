@@ -19,17 +19,23 @@ def _quoted(path) -> str:
 
 def _init(args) -> int:
     from .loadcase import template
+    from .measure import suggest
 
     out = Path(args.output or Path(args.design).parent / "loadcase.toml")
     if out.exists() and not args.force:
         raise InputError(f"{out} exists already. Use --force to replace it")
-    text = template(read_design(args.design))
+    mech = read_design(args.design, shapes=True)
+    draft = suggest(mech)
+    text = template(mech, draft)
     try:
         out.write_text(text, encoding="utf-8", newline="\n")
     except OSError as error:
         raise InputError(f"cannot write {out}: {error.strerror}") from error
     command = f"beachmark run {_quoted(args.design)} {_quoted(out)}"
-    print(f"Wrote {out}. Fill in the blanks, then run:\n  {command}")
+    found = sum(n["from"] != "guess" for n in draft.notes)
+    guessed = len(draft.notes) - found
+    print(f"Wrote {out}. The design gave {found} answers, and {guessed} more are guesses to check.")
+    print(f"Fill in the blanks, then run:\n  {command}")
     return 0
 
 
