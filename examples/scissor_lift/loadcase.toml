@@ -1,0 +1,142 @@
+# The lift carries 3 kg of parts from its lowest to its highest position and back.
+
+[drive]
+joint = "screw_thread"
+sweep = ["0 deg", "-734 deg"]  # 2.0 turns, low to high
+stroke_time = "8 s"
+motor_torque = "1.0 N*m"  # a small gear motor on the wheel end
+
+[duty]
+life = "100 h"
+
+[[load]]
+name = "parts on the deck"
+body = "platform"
+at = "load"
+force = "30 N"
+direction = [0, 0, -1]
+
+[joint.screw_thread]
+type = "power_screw"
+d = "=screw.d"
+pitch = "2 mm"
+length = "=nut.length"
+free_length = "164 mm"
+screw = "mild steel"
+nut = "PLA"
+must_hold = "yes"
+wear_limit = "0.4 mm"
+
+[joint.nut_guide]
+type = "slider"
+width = "16 mm"
+length = "=nut.length"
+runner = "PLA"
+rail = "mild steel"
+wear_limit = "0.4 mm"
+
+[joint.deck_slide]
+type = "slider"
+width = "12 mm"
+length = "8 mm"
+runner = "PLA"
+rail = "PLA"
+wear_limit = "0.4 mm"
+
+# Each of these joints is the two pins of a pair, one each side, so their bushes are 12 mm long together.
+
+[joint.pivot]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "1 mm"
+support = "double"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.drive_pin]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "7.4 mm"
+support = "double"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.knee_left]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "1 mm"
+support = "double"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.knee_right]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "1 mm"
+support = "double"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.middle_low]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "1 mm"
+support = "double"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.middle_high]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "1 mm"
+support = "double"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.deck_pivot]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "8 mm"
+support = "double"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
+[joint.bar_end]
+type = "plain_pin"
+d = "5 mm"
+length = "12 mm"
+side = "6 mm"
+gap = "0.4 mm"
+support = "double"
+pin_fixed_to = "child"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.3 mm"

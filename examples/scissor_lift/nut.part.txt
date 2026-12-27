@@ -1,0 +1,31 @@
+// Nut crosshead: it runs on the screw and drives the two outer arms.
+partdown 3
+part "Nut crosshead" {
+  material "PLA"
+  made by print
+  color "#e8702a"
+  mass 24 g
+  com [0, 0, 0]
+  param bore = 8.4 mm "Thread bore"
+  param length = 18 mm "Engaged length"
+  sketch side on yz(-length / 2) { outline = rect(40 mm, 16 mm, corner: 4 mm) - circle(d: bore) }
+  body = extrude(side, length)
+  sketch boss_back_s on xz(-22.6 mm) { outline = circle(d: 12 mm, center: [0, 0]) }
+  boss_back = extrude(boss_back_s, 2.6 mm)
+  sketch pin_back_s on xz(-37.6 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_back = extrude(pin_back_s, 15 mm)
+  sketch head_back_s on xz(-37.6 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_back = extrude(head_back_s, 1.4 mm)
+  sketch spacer_back_s on xz(-29.8 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  spacer_back = extrude(spacer_back_s, 0.8 mm)
+  sketch boss_front_s on xz(20 mm) { outline = circle(d: 12 mm, center: [0, 0]) }
+  boss_front = extrude(boss_front_s, 2.6 mm)
+  sketch pin_front_s on xz(22.6 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_front = extrude(pin_front_s, 15 mm)
+  sketch head_front_s on xz(36.2 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_front = extrude(head_front_s, 1.4 mm)
+  sketch spacer_front_s on xz(29 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  spacer_front = extrude(spacer_front_s, 0.8 mm)
+  frame guide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pins = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}

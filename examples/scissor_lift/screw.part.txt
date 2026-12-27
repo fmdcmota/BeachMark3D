@@ -1,0 +1,19 @@
+// Lead screw, Tr8 x 8, with a knurled wheel on the right where the motor couples on.
+partdown 3
+part "Lead screw" {
+  material "mild steel"
+  bought
+  color "#c3ccd6"
+  mass 75 g
+  com [70 mm, 0, 0]
+  param d = 8 mm "Thread diameter"
+  sketch shaft_s on yz(-22 mm) { outline = circle(d: d) }
+  shaft = extrude(shaft_s, 202 mm)
+  sketch collar_left_s on yz(-9.6 mm) { outline = circle(d: 13 mm) - circle(d: d) }
+  collar_left = extrude(collar_left_s, 3.6 mm)
+  sketch collar_right_s on yz(142 mm) { outline = circle(d: 13 mm) - circle(d: d) }
+  collar_right = extrude(collar_right_s, 3.6 mm)
+  sketch wheel_s on yz(169 mm) { outline = circle(d: 26 mm) - spin(circle(d: 4 mm, center: [13 mm, 0]), count: 12) - circle(d: d) }
+  wheel = extrude(wheel_s, 10 mm)
+  frame shaft = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

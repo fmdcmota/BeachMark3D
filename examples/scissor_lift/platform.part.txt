@@ -1,0 +1,49 @@
+// Platform: a deck with two slotted cheeks, pivoted on the left and sliding on the right.
+partdown 3
+part "Platform" {
+  material "PLA"
+  made by print
+  color "#93a4b5"
+  mass 70 g
+  com [60 mm, 0, 15 mm]
+  param slot_h = 6.4 mm "Slot for the cross bar"
+  sketch cheek_back_s on xz(-22 mm) {
+    wall = polygon([[-9 mm, -5 mm], [6 mm, -9 mm], [128 mm, -9 mm], [142 mm, 15 mm], [-12 mm, 15 mm]], corner: 5 mm)
+    groove = slot(from: [98.44 mm, 0], to: [122.76 mm, 0], width: slot_h)
+    window = slot(from: [18 mm, 3 mm], to: [84.44 mm, 3 mm], width: 9 mm)
+    outline = wall - groove - window
+  }
+  cheek_back = extrude(cheek_back_s, 6 mm)
+  sketch pin_back_s on xz(-37.6 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_back = extrude(pin_back_s, 15.6 mm)
+  sketch head_back_s on xz(-37.6 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_back = extrude(head_back_s, 1.4 mm)
+  sketch spacer_back_s on xz(-22.8 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  spacer_back = extrude(spacer_back_s, 0.8 mm)
+  sketch cheek_front_s on xz(16 mm) {
+    wall = polygon([[-9 mm, -5 mm], [6 mm, -9 mm], [128 mm, -9 mm], [142 mm, 15 mm], [-12 mm, 15 mm]], corner: 5 mm)
+    groove = slot(from: [98.44 mm, 0], to: [122.76 mm, 0], width: slot_h)
+    window = slot(from: [18 mm, 3 mm], to: [84.44 mm, 3 mm], width: 9 mm)
+    outline = wall - groove - window
+  }
+  cheek_front = extrude(cheek_front_s, 6 mm)
+  sketch pin_front_s on xz(22 mm) { outline = circle(d: 5 mm, center: [0, 0]) }
+  pin_front = extrude(pin_front_s, 15.6 mm)
+  sketch head_front_s on xz(36.2 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  head_front = extrude(head_front_s, 1.4 mm)
+  sketch spacer_front_s on xz(22 mm) { outline = circle(d: 9 mm, center: [0, 0]) }
+  spacer_front = extrude(spacer_front_s, 0.8 mm)
+  sketch deck_s on xy(14 mm) {
+    top = rect(168 mm, 92 mm, center: [63 mm, 0], corner: 12 mm)
+    slots = repeat(slot(from: [-13 mm, 0], to: [13 mm, 0], width: 7 mm), at: [[20 mm, 30 mm], [20 mm, -30 mm], [106 mm, 30 mm], [106 mm, -30 mm], [63 mm, 0]])
+    outline = top - slots
+  }
+  deck = extrude(deck_s, 5 mm)
+  sketch rim_s on xy(19 mm) {
+    outline = rect(168 mm, 92 mm, center: [63 mm, 0], corner: 12 mm) - rect(160 mm, 84 mm, center: [63 mm, 0], corner: 9 mm)
+  }
+  rim = extrude(rim_s, 3 mm)
+  frame pivot = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame rail = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame load = place(origin: [63 mm, 0, 19 mm])
+}
