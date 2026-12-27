@@ -7,6 +7,7 @@ raises `MissingInput`, which becomes a "can't assess" entry and never a pass.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from statistics import NormalDist
 
@@ -130,6 +131,25 @@ def overload_cycles(reserve: np.ndarray) -> np.ndarray:
     return np.where(reserve < 1, 0.0, np.inf)
 
 
+def peak_rise(final: np.ndarray, period: float) -> np.ndarray:
+    """The highest point reached, (n,), where heat input over one cycle is `final` (n, T).
+
+    It is followed with the time constant of the warm-up, in a cycle that has come to
+    repeat. A short cycle gives the mean; a long one can cool between its loads.
+    """
+    tau = WARM_UP / 3
+    keep = math.exp(-period / final.shape[1] / tau)
+
+    def follow(x):
+        for q in final.T:
+            x = keep * x + (1 - keep) * q
+            yield x
+
+    end = list(follow(np.zeros(len(final))))[-1]  # one cycle from cold
+    start = end / -math.expm1(-period / tau)  # of a cycle that repeats
+    return np.max(list(follow(start)), axis=0)
+
+
 def heating(ctx: Context, allowed, final) -> tuple[np.ndarray, np.ndarray]:
     """Reserve and cycles for something that warms up towards `final`, against `allowed`.
 
@@ -137,6 +157,7 @@ def heating(ctx: Context, allowed, final) -> tuple[np.ndarray, np.ndarray]:
     """
     with np.errstate(divide="ignore", invalid="ignore"):
         share = np.where(final > 0, allowed / final, np.inf)
+        share = np.where(allowed > 0, share, 0.0)  # already at its limit, with no heat added
         reserve = share / -np.expm1(-3 * ctx.mech.duty.life.nominal / WARM_UP)
         time = np.where(share < 1, -WARM_UP / 3 * np.log1p(-np.minimum(share, 1)), np.inf)
     return reserve, time / ctx.motion.period

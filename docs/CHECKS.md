@@ -63,6 +63,8 @@ time to failure = -200 ln(1 - share)  s        never, if share >= 1
 
 A short wanted life can end before the part is hot.
 
+For pins, sliders and PV, "final" is not the cycle mean. The friction power of each step is passed through the same 200 s time constant, in a cycle that has come to repeat, and the highest point is taken. For a cycle far shorter than 200 s that is the mean. A longer cycle heats under its load and cools between, so the peak is higher. The warm-up share is then applied to that peak, which is rough where the wanted life is not much longer than one cycle. A plastic gear still uses the cycle mean, so it reads low if its cycle is long. Something already at or above its limit in the surrounding air has a reserve of 0, with or without friction.
+
 ## All checks
 
 "Id" is how the result is named. "Inputs" are what you must give, in addition to the materials named. Sizes that have defaults are not listed here.
@@ -214,7 +216,7 @@ Source: Archard, https://en.wikipedia.org/wiki/Archard_equation ; wear rate scat
 ### Overheating
 
 ```
-power = mean over the cycle of mu / sqrt(1 + (mu c)^2) * (|F_end1| + |F_end2|) * v
+power = mu / sqrt(1 + (mu c)^2) * (|F_end1| + |F_end2|) * v, at each step
 c     = the share of v that goes round the pin: 1 on a joint that only turns, 0 in a slot
 
 bush path:  R_bush = ln 3 / (2 π k_bush L) + 1 / (h A_bush)
@@ -226,7 +228,7 @@ H = side, or 2 side if held at both ends
 
 R = R_bush                                   plastic pin
 R = 1 / (1/R_bush + 1/R_pin)                 metal pin, two parallel paths
-final rise = power * R
+final rise = peak of the power over a repeating cycle (see Heat over time) * R
 allowed    = lowest max_temp of bush and pin - ambient
 ```
 
@@ -249,13 +251,13 @@ Source: source not read, standard textbook form. The housing shape is judgement.
 ### PV
 
 ```
-PV = mean over the cycle of (|F_end1| + |F_end2|) * v, divided by d L
+PV = (|F_end1| + |F_end2|) * v / (d L) at each step, peak over a repeating cycle
 allowed = pv_limit of the bush,  final = PV           see Heat over time
 ```
 
 So the reserve is pv_limit / PV, divided by the share of warm-up reached by the end of the wanted life. A bush over its limit fails after `-200 ln(1 - pv_limit / PV)` seconds.
 
-Without a `pv_limit` for the bush material this is reported as not assessed. It is a cycle mean, so it does not replace separate limits on peak pressure and speed. If the peak rubbing speed of the nominal case is above the bush material's `speed_limit`, a note says so. It does not change the reserve.
+Without a `pv_limit` for the bush material this is reported as not assessed. It is a heating average, so it does not replace separate limits on peak pressure and speed. If the peak rubbing speed of the nominal case is above the bush material's `speed_limit`, a note says so. It does not change the reserve.
 
 Source: source not read, standard textbook form. The limits are material data, and several in the table are judgement.
 
@@ -291,9 +293,9 @@ Source: Archard, https://en.wikipedia.org/wiki/Archard_equation .
 ### Slider overheating
 
 ```
-power = mean of mu * (|F_end1| + |F_end2|) * |sliding speed|
+power = mu * (|F_end1| + |F_end2|) * |sliding speed|, at each step
 R     = 1 / (12 k_runner L) + 1 / (h A),   A = 8 w L + 6 w^2
-final rise = power * R
+final rise = peak of the power over a repeating cycle (see Heat over time) * R
 allowed    = lowest max_temp of runner and rail - ambient
 ```
 

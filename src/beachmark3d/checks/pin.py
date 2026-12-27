@@ -18,6 +18,7 @@ from .base import (
     goodman,
     heating,
     overload_cycles,
+    peak_rise,
     stress_cycles,
 )
 
@@ -378,7 +379,8 @@ def pin_wear(ctx: Context, item) -> Mode | None:
 def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materials):
     """Reserve, cycles and figures for friction power leaving through a thermal resistance.
 
-    `resistance(h)` is in K/W, (n,). The lowest service temperature of `materials` counts.
+    `power` is (n, T) over one cycle and `resistance(h)` is in K/W, (n,). The lowest service
+    temperature of `materials` counts.
     """
     h = ctx.optional(
         item,
@@ -391,10 +393,10 @@ def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materi
         materials[0].name: materials[0]
     }
     hot = np.min([ctx.prop(m, "max_temp") for m in rated.values()], axis=0)
-    rise = power * resistance(h)
+    rise = peak_rise(power, ctx.motion.period) * resistance(h)
     reserve, cycles = heating(ctx, np.maximum(hot - ambient, 0), rise)
     figures = {
-        "friction power": (power[0], "W"),
+        "friction power": (power[0].mean(), "W"),
         "temperature rise": (rise[0], "K rise"),
         "highest service temperature": (hot[0], "degC"),
     }
@@ -402,7 +404,9 @@ def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materi
         "Heat is taken to leave through the outside of a small housing into open air. "
         "An enclosed joint runs hotter.",
     ]
-    if reserve[0] < 1:
+    if ambient[0] >= hot[0]:
+        notes.append("The air around it is already as hot as the highest service temperature.")
+    elif reserve[0] < 1:
         notes.append(f"It takes about {WARM_UP / 60:.0f} minutes of running to get fully hot.")
     return Mode(
         f"{item.joint}.overheating",
@@ -412,8 +416,8 @@ def _temperature(ctx: Context, item, power: np.ndarray, resistance, part, materi
         "bearing surface overheats",
         reserve,
         cycles,
-        "Temperature rise = mean friction power x thermal resistance, "
-        "conduction through the plastic or bush wall and then convection",
+        "Temperature rise = friction power x thermal resistance, at the highest point of a "
+        "repeating cycle; conduction through the plastic or bush wall and then convection",
         figures,
         notes,
         [*(f"{name}.max_temp" for name in rated), f"{item.joint}.h", "duty.ambient"],
@@ -454,7 +458,7 @@ def overheating(ctx: Context, item) -> Mode:
     mu, friction = ctx.friction(item, pin.name, bush.name)
     force, speed, share = _rubbing(ctx, item.joint, d, top, low)
     # The solver's friction: the force acts on the friction circle, as far as it goes round.
-    power = mu * (force / np.sqrt(1 + (mu[:, None] * share) ** 2) * speed).mean(axis=1)
+    power = mu[:, None] * (force / np.sqrt(1 + (mu[:, None] * share) ** 2) * speed)
     # Housing: a cylinder of diameter 3d. Each path is conduction through its wall,
     # ln(3)/(2 pi k L), then convection from the curved face 3 pi d L and from end
     # rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each.
@@ -507,7 +511,7 @@ def pv(ctx: Context, item) -> Mode:
     d, length, (top, low) = _pin(ctx, item)
     _, bush_side, _ = _side(ctx, item)
     force, speed, _ = _rubbing(ctx, item.joint, d, top, low)
-    value = (force * speed).mean(axis=1) / (d * length)
+    value = peak_rise(force * speed, ctx.motion.period) / (d * length)
     notes = []
     rated, peak = bush.props.get("speed_limit"), speed[0].max()
     if rated and peak > rated.nominal:
@@ -525,7 +529,8 @@ def pv(ctx: Context, item) -> Mode:
         "bush is past its pressure x speed rating",
         reserve,
         cycles,
-        "Cycle mean of F/(dL) x sliding speed against the material's PV limit",
+        "F/(dL) x sliding speed, followed as heat over a repeating cycle, against the "
+        "material's PV limit",
         {"PV": (value[0], "MPa m/s")},
         notes,
         _keys(item, "d", "length") + [f"{bush.name}.pv_limit"],
@@ -632,7 +637,7 @@ def slider_heat(ctx: Context, item) -> Mode:
     runner, rail = _materials(ctx, item, "runner", "rail")
     mu, friction = ctx.friction(item, rail.name, runner.name)
     normal = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
-    power = mu * (normal * np.abs(ctx.motion.slip[item.joint])).mean(axis=1)
+    power = mu[:, None] * (normal * np.abs(ctx.motion.slip[item.joint]))
     # runner: a square sleeve of side 2w and length L round a rail of side w. Four
     # outer faces 8 w L, plus two ends of (2w)^2 - w^2 = 3 w^2 each.
     # The wall is w/2 thick and its mid-line is a square of side 1.5 w, 6 w round:

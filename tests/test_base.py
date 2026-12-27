@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from fakes import context, spread, steady
 
-from beachmark3d.checks.base import goodman, heating, stress_cycles
+from beachmark3d.checks.base import goodman, heating, peak_rise, stress_cycles
 from beachmark3d.sampling import NameClash, Sampler
 
 
@@ -54,3 +54,18 @@ def test_two_inputs_cannot_share_a_name():
     assert sampler.draw("arm.width", spread(1.0, 0.9, 1.1)) is first
     with pytest.raises(NameClash, match=r"arm\.width"):
         sampler.draw("arm.width", spread(2.0, 1.9, 2.1))
+
+
+def test_a_plastic_already_too_hot_fails_at_once_without_any_heat():
+    ctx = context(steady("j", [0] * 6), life=1e6)
+    reserve, cycles = heating(ctx, np.array([0.0]), np.array([0.0]))
+    assert reserve[0] == 0 and cycles[0] == 0
+
+
+def test_peak_rise_over_a_cycle():
+    # On for half of each cycle, off for the other half, time constant 200 s. In a cycle that
+    # repeats the top is (1 - e^-(P/400)) / (1 - e^-(P/200)) = 1 / (1 + e^-(P/400)).
+    power = np.concatenate([np.full(36, 10.0), np.zeros(36)])[None]
+    for period, top in ((1.0, 5.006), (400.0, 7.311), (1e5, 10.0)):
+        assert peak_rise(power, period)[0] == pytest.approx(top, rel=1e-3)
+    assert peak_rise(np.full((2, 72), 3.0), 600.0) == pytest.approx([3.0, 3.0])
