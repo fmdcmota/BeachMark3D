@@ -40,6 +40,42 @@ def run(folder, design, loadcase):
     return report.to_dict(ctx, ranking)
 
 
+def pulled_bar(folder):
+    """A printed bar 80 mm long that hangs from a pin and holds a hook."""
+    upright = PLACE.format("a", "0, 0, 0")
+    for name, body in (
+        ("base", upright),
+        ("rod", ' material "PLA"\n' + upright + PLACE.format("b", "0, 0, 80 mm")),
+        ("hook", upright),
+    ):
+        (folder / f"{name}.part").write_text(f'{HEADER}part "{name}" {{\n{body}}}\n', "utf-8")
+    lines = [f' use {n} = part("{n}.part")' for n in ("base", "rod", "hook")]
+    lines.append(" joint top = revolute(base.a, rod.a, same_way: true, free: true)")
+    lines.append(" joint low = revolute(rod.b, hook.a, same_way: true)")
+    text = "\n".join([HEADER + 'assembly "Hanger" {', *lines, "}"])
+    (folder / "main.asm").write_text(text, encoding="utf-8")
+    return folder / "main.asm"
+
+
+PULL = """
+[drive]
+joint = "top"
+speed = "1 rpm"
+[duty]
+life = "10 h"
+[[load]]
+name = "pull"
+body = "hook"
+at = "a"
+force = "800 N"
+direction = [0, 0, 1]
+[part.rod]
+type = "link"
+from = "top"
+to = "low"
+"""
+
+
 def test_which_way_is_down_is_said_when_it_decides(tmp_path):
     # 2 kg at 100 mm is 1.96 N m on a level shaft, more than the motor has; along -z it is none.
     design = machine(tmp_path, " mass 2 kg\n com [100 mm, 0, 0]")
@@ -59,3 +95,12 @@ def test_an_inertia_or_centre_without_a_mass_is_refused(tmp_path, given):
     design = machine(tmp_path, "")
     with pytest.raises(InputError, match=r"\[part.arm\]\.\w+ needs a mass too"):
         run(tmp_path, design, SWEEP + f"[part.arm]\n{given}\n")
+
+
+@pytest.mark.parametrize("layers", ["", 'layers = "z"'])
+def test_a_typed_layer_factor_is_used(tmp_path, layers):
+    design = pulled_bar(tmp_path)
+    link = f'd = "10 mm"\nlayer_factor = 0.15\n{layers}\n'
+    found = run(tmp_path, design, PULL + link)
+    mode = next(m for m in found["modes"] if m["mode"] == "rod.yield")
+    assert mode["figures"]["layer factor"]["value"] == pytest.approx(0.15)

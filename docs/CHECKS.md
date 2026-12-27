@@ -720,7 +720,7 @@ A link is a straight prismatic bar from joint `from` to joint `to`. Section: `wi
 For a printed part:
 
 - With a build direction (`layers`, or from the design): factor = min(1, layer_ratio / cos^2 θ), where θ is between the build direction and the line from `from` to `to`.
-- Without one: an assumed factor.
+- Without one: an assumed factor.\n- A `layer_factor` you give replaces layer_ratio, or the assumed factor.
 
 | Assumed value | Default | Range |
 |---|---|---|

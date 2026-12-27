@@ -181,8 +181,12 @@ def _layers(ctx: Context, member: Member, material, start_end: Sections, keys: l
             "the weakest and the strongest way of printing it; giving `layers` removes this"
         )
         return ctx.optional(member, "layer_factor", default(np.sqrt(low), "", why, low, 1.0))
-    ratio = ctx.prop(material, "layer_ratio")
-    keys.append(f"{material.name}.layer_ratio")
+    if "layer_factor" in member.dims:  # tested on this printer, so it replaces the table's
+        keys.append(f"{member.body}.layer_factor")
+        ratio = ctx.dim(member, "layer_factor", "")
+    else:
+        ratio = ctx.prop(material, "layer_ratio")
+        keys.append(f"{material.name}.layer_ratio")
     rot = ctx.motion.rot[member.body]
     joint_pos = ctx.motion.joint_pos
     axis = rot[0].T @ (joint_pos[member.end][0] - joint_pos[member.start][0])
@@ -615,7 +619,9 @@ def _shaft_factor(ctx: Context, member: Member, keys: list[str]) -> np.ndarray:
     return ctx.optional(member, "stress_factor", default(1.5, "", why, 1.0, 2.5))
 
 
-def _shear_scale(ctx: Context, material, factor: np.ndarray, keys: list[str]) -> np.ndarray:
+def _shear_scale(
+    ctx: Context, member: Member, material, factor: np.ndarray, keys: list[str]
+) -> np.ndarray:
     """What to multiply a shaft's torsion stress by, when its strength is scaled by `factor`.
 
     Torsion shears planes along and across the axis alike, so a printed shaft has its
@@ -623,7 +629,11 @@ def _shear_scale(ctx: Context, material, factor: np.ndarray, keys: list[str]) ->
     """
     if not material.printed:
         return np.ones_like(factor)
-    ratio = np.minimum(_strength(ctx, material, "layer_ratio", keys), 1.0)
+    if "layer_factor" in member.dims:
+        ratio = _size(ctx, member, "layer_factor", keys)
+    else:
+        ratio = _strength(ctx, material, "layer_ratio", keys)
+    ratio = np.minimum(ratio, 1.0)
     return np.maximum(factor / ratio, 1.0)
 
 
@@ -668,7 +678,7 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
     kf = _shaft_factor(ctx, member, keys)[:, None, None]
     bending = 32 * np.hypot(loads.M2, loads.M3) / (np.pi * d**3)
     sigma = 4 * np.abs(loads.N) / (np.pi * d**2) + bending
-    scale = _shear_scale(ctx, material, factor, keys)
+    scale = _shear_scale(ctx, member, material, factor, keys)
     tau = 16 * np.abs(loads.T) / (np.pi * d**3) * scale[:, None, None]
     stress = kf * np.sqrt(sigma**2 + 3 * tau**2)
     with np.errstate(divide="ignore"):
@@ -704,7 +714,7 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     slope = _strength(ctx, material, "fatigue_slope", keys)[:, None, None]
     ultimate = _strength(ctx, material, "ultimate", keys)
     factor = _layers(ctx, member, material, loads, keys)
-    scale = _shear_scale(ctx, material, factor, keys)
+    scale = _shear_scale(ctx, member, material, factor, keys)
     tau = 16 * loads.T / (np.pi * d**3) * scale[:, None, None]
     kf = _shaft_factor(ctx, member, keys)[:, None, None]
     surface, finish_notes = _surface(ctx, member, material, ultimate, keys)
