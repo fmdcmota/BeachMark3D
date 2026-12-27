@@ -248,3 +248,19 @@ def test_teeth_are_counted_relative_to_the_line_of_centres():
     for name, side, wanted in (("inner", "a", 80), ("inner", "b", 160), ("outer", "b", 40)):
         mode = CHECKS[f"bending_fatigue_{side}"](ctx, mech.gears[name])
         assert per_minute(ctx, mode) == pytest.approx(wanted, rel=0.02)
+
+
+def test_the_ring_can_be_either_gear():
+    mech, lib = planetary(), Library(steel(), plastic())
+    outer = mech.gears["outer"]
+    swapped = outer.dims | {"teeth_a": outer.dims["teeth_b"], "teeth_b": outer.dims["teeth_a"]}
+    mech.gears["other"] = GearMesh("other", "hold", "pin", swapped, outer.materials, True)
+    motion = solve(planetary(), Sampler(0), lib)
+    motion.mesh_force["other"] = motion.mesh_force["outer"]
+    ctx = Context(mech, motion, Sampler(0), lib)
+    for name, check in CHECKS.items():
+        kind, side = name.rsplit("_", 1)
+        one = check(ctx, outer)
+        two = CHECKS[f"{kind}_{'b' if side == 'a' else 'a'}"](ctx, mech.gears["other"])
+        if isinstance(one, Mode):
+            assert two.reserve[0] == pytest.approx(one.reserve[0])

@@ -565,7 +565,7 @@ Uses the pressure as assembled, without relaxation. A printed hub is taken at it
 
 ## Gears (`[gear.<name>]`)
 
-Spur gears, external or `internal = true`. Both gears, a and b, are checked. Sizes: teeth_a, teeth_b, module m, pressure_angle α, face_width b. Roles `a`, `b` are the materials.
+Spur gears, external or `internal = true`. With `internal`, either gear may be the ring: it is the one with more teeth. Both gears, a and b, are checked. Sizes: teeth_a, teeth_b, module m, pressure_angle α, face_width b. Roles `a`, `b` are the materials.
 
 W is the normal tooth force from the solver, Wt = W cos α with α the pressure angle you give, which is the tangential force at the standard pitch circle. The radii, contact ratios and speeds in these checks are the standard ones, not those at the real centre distance. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, there are under 17 teeth, or a gear has more than one mesh. Loadings from several meshes are not combined. In particular an idler's reversed bending is not treated.
 
@@ -610,7 +610,7 @@ Source for Kf 1.4 to 1.5: https://mechanics.ju.se/MachineElements/gear-strength.
 ### Tooth face dents (metal gears)
 
 ```
-r1 = z_a m sin α / 2,  r2 = z_b m sin α / 2      (r2 negative for a ring gear)
+r1 = z_a m sin α / 2,  r2 = z_b m sin α / 2      (the ring gear's radius is negative)
 pmax from Hertz line contact with the largest Kv W over width b
 reserve = (0.5 Sy / (0.30 pmax))^2
 ```
@@ -893,7 +893,7 @@ The solver (`solver.py`, `kinematics.py`) takes the mechanism through one cycle 
 
 ```
 cos α_op = cos α * made_for / apart          α_op = 0 if that is 1 or more
-made_for = m (z_a + z_b) / 2,  or m |z_b - z_a| / 2 for a ring gear
+made_for = m (z_a + z_b) / 2,  or m |z_b - z_a| / 2 with a ring gear
 ```
 
 A note appears if the distance is off by more than 0.05 m (m the module). Shafts that are more than about 1 degree from parallel are an error: only spur gears can be solved. Parts whose design has gear teeth but that no `[gear.NAME]` uses are listed as not assessed.

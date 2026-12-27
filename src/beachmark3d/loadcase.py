@@ -1263,7 +1263,7 @@ def _gear_blanks(mech: Mechanism, guess: str) -> list[str]:
     from_parts = {"teeth_a", "teeth_b", "module", "pressure_angle"} - missing
     sizes = {k: v for k, v in GEAR_SIZES.items() if k not in from_parts}
     lines += _blanks({"sizes": sizes, "options": {}}) + materials
-    return lines + ["# internal = false  # true if the gear at joint_b is a ring gear"]
+    return lines + ["# internal = false  # true if one of the two is a ring gear"]
 
 
 def _filled(lines: list[str], draft) -> list[str]:

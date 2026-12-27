@@ -66,8 +66,14 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     width = ctx.dim(mesh, "face_width", "the face width")
     joint = {"a": mesh.joint_a, "b": mesh.joint_b}
     other = "b" if side == "a" else "a"
-    if mesh.internal and np.any(zb <= za):
-        raise MissingInput("a ring gear needs more teeth than its pinion", [f"{mesh.name}.teeth_b"])
+    ring = None  # the side of the ring gear, which has the more teeth
+    if mesh.internal:
+        if np.any(za == zb):
+            raise MissingInput(
+                "a ring gear and its pinion cannot have the same number of teeth",
+                [f"{mesh.name}.teeth_a", f"{mesh.name}.teeth_b"],
+            )
+        ring = "a" if za[0] > zb[0] else "b"
     z = za if side == "a" else zb
     d = z * m
     turning = _turning(ctx, mesh, joint[side])
@@ -83,7 +89,10 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     ]
 
     limits = []
-    ratios = _contact_ratios(za, zb, m, alpha, mesh.internal)
+    if ring == "a":
+        ratios = _contact_ratios(zb, za, m, alpha, True)[::-1]
+    else:
+        ratios = _contact_ratios(za, zb, m, alpha, mesh.internal)
     total = ratios[0][0] + ratios[1][0]
     if total < 1.2:
         limits.append(f"The contact ratio is only {total:.2f}, so the teeth may run roughly.")
@@ -97,19 +106,24 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
 
     return SimpleNamespace(
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
-        alpha=alpha, width=width, d=d, turning=turning, speed=speed, revs=revs,
+        alpha=alpha, width=width, d=d, turning=turning, speed=speed, revs=revs, ring=ring,
         force=np.abs(signed), signed=signed, kv=kv, ratios=ratios, keys=keys, limits=limits,
         part=getattr(mesh, f"part_{side}") or ctx.mech.joints[joint[side]].child,
     )  # fmt: skip
 
 
 def _contact_ratios(za, zb, m, alpha, internal):
-    """Addendum contact ratios of gear a and gear b, standard teeth of addendum m."""
+    """Addendum contact ratios of gear a and gear b, standard teeth of addendum m.
+
+    With `internal`, gear b is the ring.
+    """
 
     def tip_tan(z, outward):
         cos = z * np.cos(alpha) / (z + 2 * outward)
         if np.any(cos > 1):
-            raise MissingInput("the ring gear tips reach inside its base circle", ["teeth_b"])
+            raise MissingInput(
+                "the ring gear tips reach inside its base circle", ["ring gear teeth"]
+            )
         return np.tan(np.arccos(cos))
 
     a = za * (tip_tan(za, 1) - np.tan(alpha)) / (2 * np.pi)
@@ -164,7 +178,7 @@ def _bending_stress(ctx: Context, g):
         )
     tangential = np.max(g.kv * g.force, axis=1) * np.cos(g.alpha)
     y = form_factor(g.z)
-    if g.mesh.internal and g.side == "b":
+    if g.side == g.ring:
         g.limits.append("Ring gear teeth use the factor for an outside gear, which is cautious.")
     if g.mat.kind == "polymer" and g.revs > 0:
         g.limits.append("No speed factor is applied: none is proven for plastic gears.")
@@ -278,10 +292,11 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
     )
 
 
-def _loss_factor(za, zb, e1, e2, internal: bool):
+def _loss_factor(g, e1, e2):
     """Work lost to sliding over work passed on, for a friction coefficient of 1."""
-    sign = -1 if internal else 1
-    return np.pi * (1 / za + sign / zb) * (1 - e1 - e2 + e1**2 + e2**2)
+    za = -g.za if g.ring == "a" else g.za
+    zb = -g.zb if g.ring == "b" else g.zb
+    return np.pi * np.abs(1 / za + 1 / zb) * (1 - e1 - e2 + e1**2 + e2**2)
 
 
 def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
@@ -298,7 +313,7 @@ def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
             )
         key, value = f"{pair.key}.friction", pair.mu
     mu = ctx.sampler.draw(key, value)
-    lost = mu * _loss_factor(g.za, g.zb, *g.ratios, mesh.internal)
+    lost = mu * _loss_factor(g, *g.ratios)
     return lost[:, None] * g.force * np.cos(g.alpha)[:, None] * g.speed, key
 
 
@@ -312,8 +327,8 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
             ("flank strength against cycles for this plastic, at the working temperature",),
         )
     r1, r2 = g.za * g.m * np.sin(g.alpha) / 2, g.zb * g.m * np.sin(g.alpha) / 2
-    if mesh.internal:
-        r2 = -r2
+    r1 = -r1 if g.ring == "a" else r1
+    r2 = -r2 if g.ring == "b" else r2
     load = np.max(g.kv * g.force, axis=1)
     E1, nu1 = ctx.prop(g.mat, "E"), ctx.prop(g.mat, "nu")
     E2, nu2 = ctx.prop(g.mate, "E"), ctx.prop(g.mate, "nu")
@@ -371,12 +386,13 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     e1, e2 = g.ratios
     if not (1 <= e1[0] + e2[0] < 2 and 0 <= e1[0] <= 1 and 0 <= e2[0] <= 1):
         g.limits.append("The contact ratios are unusual, so the wear sharing formula is rough.")
-    hv = _loss_factor(g.za, g.zb, e1, e2, mesh.internal)
+    hv = _loss_factor(g, e1, e2)
     pb = np.pi * g.m * np.cos(g.alpha)
     rho = g.d * np.sin(g.alpha) / 2
     own, mate = (e1, e2) if side == "a" else (e2, e1)
-    if mesh.internal:  # the same ends for the pinion and the ring
-        start, end = rho - e2 * pb, rho + e1 * pb
+    if g.ring:  # the same ends for the pinion and the ring
+        pinion, outer = (e2, e1) if g.ring == "a" else (e1, e2)
+        start, end = rho - outer * pb, rho + pinion * pb
     else:
         start, end = rho - mate * pb, rho + own * pb
     active = (end**2 - np.maximum(start, 0) ** 2) / (g.d * np.cos(g.alpha))
