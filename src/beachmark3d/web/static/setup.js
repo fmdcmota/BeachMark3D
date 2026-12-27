@@ -679,9 +679,6 @@ export function mount(root, app) {
     set("drive.joint", name || undefined);
   }
 
-  // The stage holds the question it asked, and its own Stop button is the way to drop it.
-  const stopPick = () => document.querySelector("[data-pick] button")?.click();
-
   function direct(i, choose) {
     ui.custom.delete(i);
     editLoad(i, ({ direction, ...load }) => {
@@ -693,8 +690,8 @@ export function mount(root, app) {
 
   const clicks = {
     next,
+    // Asked a second time, the stage drops the question and calls the first `done`.
     pick: () => {
-      if (ui.pick) return stopPick();
       ui.pick = true;
       app.emit("pick", {
         want: "joint",
@@ -936,7 +933,6 @@ export function mount(root, app) {
   });
   app.on("design", (change) => {
     if (change?.fresh) {
-      if (ui.pick) stopPick();
       ui.design = null;
       ui.before = null;
       ui.fresh = true;
