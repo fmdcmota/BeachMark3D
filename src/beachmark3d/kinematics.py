@@ -8,7 +8,6 @@ that has no interface move as one group. Ground is the last group.
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 import numpy as np
 
@@ -78,6 +77,10 @@ class Linkage:
                 b = root[b]
             return b
 
+        for j in mech.joints.values():
+            for end in (j.parent, j.child):
+                if end not in root:
+                    raise SolveError(f"joint {j.name} is on {end}, which is not a part")
         for j in merged:
             a, b = find(j.parent), find(j.child)
             if a != b:
@@ -122,8 +125,8 @@ class Linkage:
         self.ref = {i: self.joints[i].turn for i in range(len(self.joints))}
         self.ref = {i: self._coordinate(self.start, i) for i in range(len(self.joints))}
         self.gears = self._gears()
-        self.geared = self._ratios()
-        self.stride = self._stride()
+        self.stride = 0.1  # rad or 2 mm, until `survey` knows how fast the parts turn
+        self.rates: dict[int, float] = {}
         self.rows = self._rows()
         self.const = [0.0] * len(self.rows)
         self.target = self.ref[self.driven]
@@ -134,10 +137,6 @@ class Linkage:
 
     def linear(self, i: int) -> bool:
         return self.joints[i].kind == "prismatic"
-
-    def _meshes(self):
-        """The gear meshes that can be solved."""
-        return [m for m in self.mech.gears.values() if m.name in {g["name"] for g in self.gears}]
 
     def _gears(self):
         out = []
@@ -152,21 +151,48 @@ class Linkage:
                 continue
             teeth_a, teeth_b, module, alpha = (mesh.dims[n].nominal for n in need)
             a, b = self.index[mesh.joint_a], self.index[mesh.joint_b]
-            level = self._level(mesh, a, b)
-            ga, gb = self.ends[a][1], self.ends[b][1]
+            # The part with the teeth may be pressed onto the one that the joint carries.
+            part_a = mesh.part_a or self.joints[a].child
+            part_b = mesh.part_b or self.joints[b].child
+            z = self._frames(self.start, a)[0][:, 2]
+            if abs(z @ self._frames(self.start, b)[0][:, 2]) < 0.9998:  # 1 degree
+                raise SolveError(
+                    f"gear mesh {mesh.name}: the two shafts are not parallel. "
+                    "Only spur gears can be solved"
+                )
+            between = self._frames(self.start, b)[3] - self._frames(self.start, a)[3]
+            apart = float(np.linalg.norm(between - z * (z @ between)))
+            count = abs(teeth_b - teeth_a) if mesh.internal else teeth_a + teeth_b
+            made_for = module * count / 2
+            if apart < 1e-9 or count == 0:
+                raise SolveError(f"gear mesh {mesh.name}: both gears turn about the same axis")
+            if abs(apart - made_for) > 0.05 * module:
+                self.notes.append(
+                    f"gear mesh {mesh.name}: the shafts are {apart * 1000:.4g} mm apart, but these "
+                    f"teeth are made for {made_for * 1000:.4g} mm"
+                )
+            # The teeth set the ratio, so the pitch circles share the real distance between
+            # the shafts, and the pressure angle changes to suit (the base circles stay).
+            lean = math.cos(alpha) * made_for / apart
             gear = dict(
                 name=mesh.name,
                 a=a,
                 b=b,
-                ga=ga,
-                gb=gb,
-                ra=module * teeth_a / 2,
-                rb=module * teeth_b / 2,
-                alpha=alpha,
-                level=level,
+                ga=self.group[part_a],
+                gb=self.group[part_b],
+                part_a=part_a,
+                part_b=part_b,
+                ra=apart * teeth_a / count,
+                rb=apart * teeth_b / count,
+                alpha=math.acos(lean) if lean < 1 else 0.0,
+                level=self._level(mesh, a, b),
                 sign=-1.0 if mesh.internal else 1.0,
+                # Which way the pitch point lies from a, seen towards b, and which way the
+                # tooth force pushes a along that line. A ring gear is pushed outwards.
+                way=-1.0 if mesh.internal and teeth_b > teeth_a else 1.0,
+                push=1.0 if mesh.internal and teeth_a > teeth_b else -1.0,
             )
-            z = self._frames(self.start, a)[0][:, 2]
+            ga, gb = gear["ga"], gear["gb"]
             u = np.cross(z, _EYE[np.argmin(np.abs(z))])
             gear["z"], gear["u"] = z, u / np.linalg.norm(u)
             gear["rot_a"], gear["rot_b"] = self.start[1][ga].copy(), self.start[1][gb].copy()
@@ -182,10 +208,12 @@ class Linkage:
         for part, joint in ((mesh.part_a, a), (mesh.part_b, b)):
             body = self.joints[joint].child
             if part and part != body:
-                on = self.mech.fixed_to(body)[part]
-                g = self.group[body]
-                frame = on.frame_parent if on.parent == body else on.frame_child
-                hub = (self.within[body] @ frame).origin
+                on = self.mech.fixed_to(part, through_fits=True).get(body)
+                if on is None:
+                    raise SolveError(f"gear mesh {mesh.name}: {part} is not fixed to {body}")
+                g = self.group[part]
+                frame = on.frame_parent if on.parent == part else on.frame_child
+                hub = (self.within[part] @ frame).origin
                 at[part] = axis @ (self.start[0][g] + self.start[1][g] @ hub - origin)
         if len(at) == 2 and abs(np.ptp(list(at.values()))) > 1e-3:
             self.notes.append(
@@ -193,33 +221,6 @@ class Linkage:
                 f"the teeth are taken to meet at {list(at)[0]}"
             )
         return next(iter(at.values()), 0.0)
-
-    def _ratios(self) -> dict[int, Fraction]:
-        """Turns of each joint geared to the drive, for one turn of the drive."""
-        pairs = []
-        for gear, mesh in zip(self.gears, self._meshes(), strict=True):
-            sizes = [round(mesh.dims[n].nominal) for n in ("teeth_a", "teeth_b")]
-            pairs.append((gear["a"], gear["b"], Fraction(*sizes)))
-        for i, j in enumerate(self.joints):
-            if j.follows in self.index and j.ratio and not self.linear(i):
-                pairs.append((self.index[j.follows], i, Fraction(j.ratio).limit_denominator(1000)))
-        out = {self.driven: Fraction(1)}
-        for _ in self.joints:
-            for a, b, ratio in pairs:
-                if a in out and b not in out:
-                    out[b] = out[a] * abs(ratio)
-                elif b in out and a not in out:
-                    out[a] = out[b] / abs(ratio)
-        return out
-
-    def _stride(self) -> float:
-        """Largest step of the drive that moves no linkage by more than 0.1 rad or 2 mm."""
-        if self.linear(self.driven):
-            return 0.002
-        shaft = self.ends[self.driven][1]
-        alone = sum(shaft in ends[:2] for ends in self.ends) == 1
-        others = [r for i, r in self.geared.items() if i != self.driven]
-        return float(min(0.5, 0.1 / max(others))) if alone and others else 0.1
 
     def _frames(self, x, i):
         """Parent joint axes and origin, child joint axes and origin, in the world."""
@@ -243,7 +244,7 @@ class Linkage:
         """Gear a's centre, level with the teeth, and the way from it to the pitch point."""
         ca = self._frames(x, gear["a"])[3]
         cb = self._frames(x, gear["b"])[3]
-        u = gear["sign"] * (cb - ca)
+        u = gear["way"] * (cb - ca)
         z = self._frames(x, gear["a"])[0][:, 2]
         u -= z * (z @ u)
         return ca + gear["level"] * z, u / math.sqrt(u @ u)
@@ -392,6 +393,45 @@ class Linkage:
             raise SolveError(f"the mechanism does not close: {worst} is off by {size[worst]:.3g}")
         self.accept(x)
         return x
+
+    def survey(self, x):
+        """Find the joints that turn at a fixed ratio to the drive, as gears make them.
+
+        Their speeds, for a drive speed of 1, are the same wherever the mechanism is. The
+        speeds in a linkage are not.
+        """
+        ref, gear_refs = dict(self.ref), [g["ref"] for g in self.gears]
+        turning = [i for i, j in enumerate(self.joints) if j.kind in ("revolute", "cylindrical")]
+
+        def speeds(x):
+            c = np.zeros(len(self.rows))
+            c[-1] = 1
+            v = np.linalg.lstsq(self.evaluate(x)[1], c, rcond=1e-9)[0]
+            return {i: self.turn(i, self._frames(x, i)[0][:, 2])[: len(v)] @ v for i in turning}
+
+        first = speeds(x)
+        fastest = max([1.0, *(abs(w) for w in first.values())])
+        small = 0.002 if self.linear(self.driven) else 0.1 / fastest
+        self.stride, steady = small, set(turning)
+        here = self.ref[self.driven]
+        for step in (0.37 * small, -0.61 * small):
+            try:
+                other = speeds(self.advance(x, here + step))
+            except SolveError:  # at the end of its travel
+                continue
+            finally:
+                self.ref = dict(ref)
+                for gear, old in zip(self.gears, gear_refs, strict=True):
+                    gear["ref"] = old
+            steady = {i for i in steady if abs(other[i] - first[i]) < 1e-7 * fastest}
+        self.rates = {i: float(first[i]) for i in steady if abs(first[i]) > 1e-9}
+        if self.linear(self.driven):
+            return
+        quick = max([abs(w) for i, w in self.rates.items() if i != self.driven], default=0.0)
+        shaft = self.ends[self.driven][1]
+        alone = sum(shaft in ends[:2] for ends in self.ends) == 1 and quick
+        # No linkage may move by more than 0.1 rad in one step.
+        self.stride = float(min(0.5, 0.1 / quick)) if alone else 0.1 / max(1.0, quick)
 
     def advance(self, x, target):
         """Follow the drive from where it is to `target`, halving the step when stuck."""

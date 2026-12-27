@@ -27,7 +27,8 @@ class Determinacy:
 
     Where it does not, the split between joints depends on their stiffness, which is
     unknown, so the solver varies it between samples. `spread` is how far that moves the
-    load on this joint, as a share of its peak load. It is often far too small to matter.
+    load on this joint, as a share of its peak load, 1 at most. It is often far too small
+    to matter.
     """
 
     radial: bool = True
@@ -43,6 +44,10 @@ class Determinacy:
     @property
     def matters(self) -> bool:
         return self.spread > 0.02
+
+    @property
+    def moves(self) -> str:
+        return "as much as all of it" if self.spread > 0.995 else f"up to {self.spread:.0%}"
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,7 @@ class Suggestion:
     to: float | None
     unit: str
     why: str
+    result: str = ""  # what happened when it was tried on the whole mechanism
 
 
 @dataclass
@@ -137,7 +143,9 @@ class Standing:
     """Where one failure mode comes in the ranking. Shares are of the samples."""
 
     mode: Mode
-    lead_share: float  # it fails first or, if nothing fails, has the lowest reserve
+    # Among the samples where something fails, it fails first. Where most samples last, among
+    # those that do, it has the lowest reserve.
+    lead_share: float
     fail_share: float  # it fails within the wanted life
     reserve: Range
     life: Range  # running time until it fails, s; may be inf

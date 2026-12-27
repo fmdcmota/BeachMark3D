@@ -398,3 +398,180 @@ def test_a_geared_crank_is_followed_for_its_whole_turn():
     assert never.period == pytest.approx(4 * plain.period)  # the crank turns just over once
     assert any("not quite back" in n for n in never.notes)
     assert np.abs(never.effort).max() == pytest.approx(top * 15 / 47, rel=5e-3)
+
+
+def lift(mu, h=0.06, x=0.1, guide=0.02, load=10.0):
+    """A carriage on a vertical rail, lifted at `h` from the rail with a load hung at `x`."""
+    bodies = [body("rod", at(h)), body("car")]
+    joints = [
+        Joint("act", "prismatic", "world", "rod", at(h)),
+        Joint("rail", "prismatic", "world", "car"),
+        Joint("link", "ball", "rod", "car", at(), at(h), closure=True),
+    ]
+    rail = Interface("rail", "slider", {"length": exact(guide, "m"), "friction": exact(mu)})
+    hung = Load(
+        "hung", "car", exact(load, "N"), np.array([x, 0, 0]), direction="with_world", vector=-Z
+    )
+    drive = Drive("act", "sweep", start=0.0, stop=0.05, stroke_time=1.0)
+    return mechanism(bodies, joints, drive, loads=[hung], interfaces={"rail": rail})
+
+
+@pytest.mark.parametrize(("mu", "lifting"), [(0.1, 12.5), (0.3, 14.2857), (0.4, 14.7059)])
+def test_friction_that_relieves_its_own_load(mu, lifting):
+    # The guide's two end forces are (10 x 0.1 - T x 0.06)/0.02 each, so the friction is
+    # f = 2 mu (1 - 0.06 T)/0.02 and T = 10 + f. Both ways: T = 10 (1 + 10 mu)/(1 + 6 mu).
+    # Friction above mu = 1/6 has a second balance, 25 N at mu = 0.3, that is never reached.
+    assert lifting == pytest.approx(10 * (1 + 10 * mu) / (1 + 6 * mu), rel=1e-5)
+    motion = solve(lift(mu), Sampler(0), Library())
+    assert motion.effort[0, 18] == pytest.approx(lifting, rel=1e-3)
+    # On the way down f = 2 mu (1 - 0.06 (10 - f))/0.02, which has no answer from mu = 1/6 on.
+    assert motion.jammed[0, 54] == (mu > 1 / 6)
+
+
+def screw_and_nut(drive, mu, d, lead, pitch=None, loads=()):
+    ratio = lead / (2 * math.pi)
+    bodies = [body("screw"), body("nut", at(z=0.05))]
+    joints = [
+        Joint("turn", "revolute", "world", "screw"),
+        Joint("slide", "prismatic", "world", "nut", slide=0.05, follows="turn", ratio=ratio),
+    ]
+    dims = {"d": exact(d, "m"), "lead": exact(lead, "m"), "friction": exact(mu)}
+    if pitch:
+        dims["pitch"] = exact(pitch, "m")
+    screw = Interface("turn", "power_screw", dims)
+    return mechanism(bodies, joints, drive, loads=list(loads), interfaces={"turn": screw})
+
+
+def test_a_pushed_nut_turns_its_screw_against_friction():
+    # d 20, lead 4: dm = 18 mm, lead angle atan(4/(18 pi)) = 4.046 deg. mu 0.05 on a 30 deg
+    # thread: atan(0.05/cos 15) = 2.963 deg. Turning the screw against 0.05 N m takes
+    # 0.05/(0.009 tan 1.083 deg) = 293.9 N; without friction it would be 78.5 N.
+    drag = Load("drag", "screw", exact(0.05, "N*m"), kind="moment", vector=-Z)
+    drag.direction = "with_world"
+    drive = Drive("slide", "sweep", start=0.05, stop=0.06, stroke_time=1.0)
+    motion = solve(screw_and_nut(drive, 0.05, 0.02, 0.004, loads=[drag]), Sampler(0), Library())
+    assert motion.effort[0, 18] == pytest.approx(293.9, rel=2e-3)
+    # With mu 0.15 the friction angle, 8.8 deg, is the larger, so no push can turn it.
+    motion = solve(screw_and_nut(drive, 0.15, 0.02, 0.004, loads=[drag]), Sampler(0), Library())
+    assert motion.jammed[0, 18]
+
+
+def test_thread_friction_acts_at_the_pitch_diameter():
+    # T8 x 8, pitch 2: dm = 7 mm, lead angle 19.99 deg, friction angle atan(0.15/cos 15) =
+    # 8.83 deg. Raising 100 N takes 100 x 0.0035 tan 28.82 deg = 0.1926 N m.
+    weight = against("nut", 100.0, vector=-Z, direction="with_world")
+    motion = solve(
+        screw_and_nut(Drive("turn", speed=5.0), 0.15, 0.008, 0.008, 0.002, [weight]),
+        Sampler(0),
+        Library(),
+    )
+    assert motion.effort[0, 5] == pytest.approx(0.1926, rel=1e-3)
+
+
+def gear_pair(za, zb, apart, internal=False, turned=0.0):
+    bodies = [body("small"), body("large", at(apart))]
+    joints = [
+        Joint("a", "revolute", "world", "small"),
+        Joint("b", "revolute", "world", "large", at(apart, rot=turned or None)),
+    ]
+    sizes = {
+        "teeth_a": exact(za),
+        "teeth_b": exact(zb),
+        "module": exact(0.001, "m"),
+        "pressure_angle": exact(math.radians(20)),
+    }
+    mesh = GearMesh("teeth", "a", "b", sizes, internal=internal)
+    turn = Load("turn", "large", exact(1.0, "N*m"), kind="moment", vector=Z)
+    turn.direction = "with_world"
+    return mechanism(bodies, joints, Drive("a", speed=3.0), gears={"teeth": mesh}, loads=[turn])
+
+
+def test_teeth_set_the_ratio_wherever_the_shafts_are():
+    # 15 and 45 teeth of module 1 are made for 30 mm. The base circles do not change with the
+    # distance, so the normal force stays 1/(0.0225 cos 20) = 47.30 N.
+    for apart in (0.030, 0.0305):
+        motion = solve(gear_pair(15, 45, apart), Sampler(0), Library())
+        assert np.abs(motion.effort) == pytest.approx(1 / 3, rel=1e-9)
+        assert motion.spin["b"] == pytest.approx(-1.0, rel=1e-9)
+        assert np.abs(motion.mesh_force["teeth"]) == pytest.approx(47.30, rel=1e-3)
+    assert any("30.5 mm apart" in n and "30 mm" in n for n in motion.notes)
+
+
+def test_a_ring_gear_can_be_either_gear():
+    inner = solve(gear_pair(15, 45, 0.015, internal=True), Sampler(0), Library())
+    ring = solve(gear_pair(45, 15, 0.015, internal=True), Sampler(0), Library())
+    assert np.abs(inner.effort) == pytest.approx(1 / 3, rel=1e-9)
+    assert np.abs(ring.effort) == pytest.approx(3.0, rel=1e-9)
+    # The teeth push the two shafts apart by tan 20 of the driving force, 1/0.0225 and
+    # 1/0.0075 N: the small gear towards the ring's centre and the ring away from it.
+    for motion, driving, small, centre in ((inner, 44.44, "a", 1), (ring, 133.3, "b", -1)):
+        push = -motion.reaction[small][0, 0, 0]
+        assert push == pytest.approx(centre * driving * math.tan(math.radians(20)), rel=1e-3)
+
+
+def test_shafts_that_no_spur_gear_can_join():
+    crossed = gear_pair(20, 20, 0.02)
+    crossed.joints["b"].frame_parent = at(0.02, rot=ALONG_X)
+    crossed.bodies["large"].placement = at(0.02, rot=ALONG_X)
+    with pytest.raises(SolveError, match="not parallel"):
+        solve(crossed, Sampler(0), Library())
+    with pytest.raises(SolveError, match="same axis"):
+        solve(gear_pair(20, 20, 0.0), Sampler(0), Library())
+
+
+def test_a_crank_that_turns_faster_than_its_drive_is_followed():
+    # At 72 turns of the crank for one of the motor, 72 even steps would all fall at one angle.
+    plain = np.abs(solve(slider_crank(loads=[against("slider", F)]), Sampler(0), Library()).effort)
+    for wheel, pinion in ((90, 15), (864, 12)):
+        fast = solve(geared_slider_crank(wheel, pinion), Sampler(0), Library())
+        up = wheel / pinion
+        assert np.abs(fast.effort).max() == pytest.approx(up * plain.max(), rel=2e-3)
+        assert np.abs(fast.effort).mean() == pytest.approx(up * plain.mean(), rel=5e-3)
+    assert any("turns 72 times" in n for n in fast.notes)
+
+
+def test_a_wheel_on_a_hub_or_pressed_on_its_shaft():
+    # The wheel sits 40 mm up its shaft, on a hub or not, so the 50 N of driving force tilts
+    # the shaft's joint by 50 x 0.04 = 2 N m. Pressed on, the fit carries the torque.
+    def train(*fixed):
+        mech = gear_pair(20, 20, 0.02)
+        for name, below, up in fixed:
+            z = up + (mech.bodies[below].placement.origin[2] if below != "large" else 0.0)
+            mech.bodies[name] = body(name, at(0.02, z=z))
+            mech.joints[f"{name}_on"] = Joint(f"{name}_on", "fixed", below, name, at(z=up))
+        mech.gears["teeth"].part_b = fixed[-1][0]
+        return mech
+
+    direct = train(("wheel", "large", 0.04))
+    hub = train(("hub", "large", 0.01), ("wheel", "hub", 0.03))
+    pressed = train(("wheel", "large", 0.04))
+    pressed.interfaces["wheel_on"] = Interface("wheel_on", "press_fit", {})
+    for mech in (direct, hub, pressed):
+        for load in mech.loads:
+            load.size = exact(0.5, "N*m")
+        motion = solve(mech, Sampler(0), Library())
+        assert abs(motion.reaction["b"][0, 0, 3]) == pytest.approx(2.0, rel=1e-6)
+    assert np.abs(motion.reaction["wheel_on"][0, :, 5]) == pytest.approx(0.5, rel=1e-6)
+
+
+def test_a_middle_bearing_that_carries_nothing_when_all_are_alike():
+    def shaft(*others):
+        bodies = [*(body(n, at(1.0)) for n in others), body("shaft")]
+        joints = [Joint(f"{n}_turn", "revolute", "world", n, at(1.0)) for n in others]
+        joints += [
+            Joint(n, "ball", "world", "shaft", at(z=z), at(z=z), closure=z > 0)
+            for n, z in (("left", 0.0), ("middle", 0.1), ("right", 0.2))
+        ]
+        couple = Load("couple", "shaft", exact(2.0, "N*m"), kind="moment", vector=X)
+        couple.direction = "with_world"
+        return mechanism(bodies, joints, Drive("left", speed=1.0), loads=[couple])
+
+    motion = solve(shaft(), Sampler(40), Library())
+    # 2 N m over 0.2 m: 10 N at each end and none in the middle, until one end is softer.
+    assert np.linalg.norm(motion.reaction["left"][0, 0, :3]) == pytest.approx(10.0)
+    assert np.linalg.norm(motion.reaction["middle"][0, 0, :3]) < 1e-9
+    assert np.linalg.norm(motion.reaction["middle"][1:, 0, :3], axis=1).max() > 1
+    assert motion.determinate["middle"].matters
+    # A part that has nothing to do with the shaft does not change its samples.
+    more = solve(shaft("fan"), Sampler(40), Library())
+    np.testing.assert_allclose(more.reaction["middle"], motion.reaction["middle"], atol=1e-9)

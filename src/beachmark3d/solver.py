@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import zlib
+from fractions import Fraction
 
 import numpy as np
 
@@ -23,7 +24,10 @@ __all__ = ["SolveError", "solve"]
 
 DRAWS = 16  # stiffness draws besides the nominal equal one
 MOST_TURNS = 200  # of the drive, in one cycle of a geared mechanism
+PER_TURN = 24  # steps for each turn of the fastest shaft, where that is not too many
+MOST_STEPS = 4  # times the steps asked for
 LENGTH = 0.01  # m, engaged length of a joint that gives none
+PLAIN = 30  # plain steps tried on the friction before following it up from zero
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
 BEARING_MU = Value(0.002, "", Origin.DEFAULT, "rolling bearing friction", 0.0015, 0.003)
 ROLES = {
@@ -36,11 +40,9 @@ ROLES = {
 def solve(mech: Mechanism, sampler: Sampler, library, steps: int = 72) -> Motion:
     """One full cycle, until every part is back where it began, with the loads for every sample."""
     link = Linkage(mech)
+    link.survey(link.assemble())
     turns = _turns(link)
-    if turns > 1:
-        steps = min(max(steps, 24 * turns), 8 * steps)
-        while math.gcd(steps, turns) > 1:  # so that each turn is seen at different angles
-            steps += 1
+    steps = _steps(link, steps, turns)
     cycle = _cycle(link, steps, turns)
     notes = link.notes
     vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
@@ -70,14 +72,39 @@ def _turns(link: Linkage) -> int:
 
     Where the gears need a great many, it is enough that the slowest shaft turns once.
     """
-    if link.mech.drive.mode != "continuous" or len(link.geared) < 2:
+    ratios = [Fraction(abs(r)).limit_denominator(100_000) for r in link.rates.values()]
+    if link.mech.drive.mode != "continuous" or len(ratios) < 2:
         return 1
-    back = math.lcm(*(r.denominator for r in link.geared.values()))
-    whole = math.ceil(1 / min(abs(r) for r in link.geared.values()))
+    back = math.lcm(*(r.denominator for r in ratios))
+    whole = math.ceil(1 / min(ratios))
     turns = min(back if back <= max(whole, 12) else whole, MOST_TURNS)
     if turns > 1:
         link.notes.append(f"one cycle is {turns} turns of the drive")
     return turns
+
+
+def _steps(link: Linkage, steps: int, turns: int) -> int:
+    """Enough steps to follow the fastest shaft, at a different angle on each of its turns.
+
+    With no common factor between the steps and the turns of a shaft, the steps fall at
+    evenly spaced angles of it, however fast it is.
+    """
+    drive = link.mech.drive
+    sweep = drive.mode != "continuous"
+    travel = 2 * abs(drive.stop - drive.start) if sweep else 2 * math.pi * turns
+    spins = [abs(r) * travel / (2 * math.pi) for r in link.rates.values()]
+    fastest = max(spins, default=0.0)
+    most = MOST_STEPS * steps
+    steps = min(max(steps, math.ceil(PER_TURN * fastest)), most)
+    if fastest > most / 8:  # fewer than eight steps a turn
+        link.notes.append(
+            f"the fastest shaft turns {fastest:.0f} times in one cycle, too often to follow "
+            "each turn; loads are right, but stress cycles on parts it moves may be undercounted"
+        )
+    whole = [round(s) for s in spins if s > 0.5 and abs(s - round(s)) < 1e-6]
+    while not sweep and any(math.gcd(steps, s) > 1 for s in whole):
+        steps += 1
+    return steps
 
 
 def _cycle(link: Linkage, steps: int, turns: int) -> dict:
@@ -191,7 +218,7 @@ def _loads(link, cycle, sampler, notes):
         g = link.group[name]
         if name == GROUND or g == link.n:
             continue
-        if body.mass is None:
+        if body.mass is None or body.mass.nominal <= 0:
             massless.append(name)
             continue
         if body.com is None:
@@ -220,7 +247,7 @@ def _loads(link, cycle, sampler, notes):
         coefficients.append(np.repeat(scale[:, None], steps, axis=1))
         act(name, "weight and inertia", f"{name}.mass", pos, -force, -couple, coefficients[-1])
     if massless:
-        notes.append(f"no mass for {', '.join(massless)}: their weight and inertia are left out")
+        notes.append(f"no mass for {', '.join(massless)}, so no weight or inertia there")
     if centreless:
         notes.append(
             f"no centre of mass for {', '.join(centreless)}: it is taken at the part's origin"
@@ -302,6 +329,12 @@ def _check_driven(link, cycle, vectors, vt, rank):
     if harmed:
         left = [n for n in link.notes if n.startswith("gear mesh") and "left out" in n]
         why = "".join(f". The {n}" for n in left)
+        toothed = link.mech.unmeshed_gears()
+        if toothed:
+            why += (
+                f". {', '.join(toothed)} have gear teeth, but no [gear.NAME] table in the load "
+                "case says which gears run together"
+            )
         raise SolveError(f"nothing drives or holds {names(harmed)}, and loads act on it{why}")
     if loose:
         link.notes.append(f"{names(loose)} can move freely; no load or inertia depends on it")
@@ -348,6 +381,9 @@ def _frictions(link, cycle, sampler, library, notes):
             notes.append(f"joint {name}: no {missing}, so no friction there")
             continue
         entry |= sizes
+        if iface.kind == "power_screw":
+            pitch = dim("pitch")  # the lead itself for a single-start thread
+            entry["mean"] = sizes["d"] - (sizes["lead"] if pitch is None else pitch) / 2
         if iface.kind in ("plain_pin", "slider"):
             entry["length"] = dim("length")
             if entry["length"] is None:
@@ -379,7 +415,7 @@ def _magnitude(f, wrench, sample, step):
     if f["kind"] == "rolling_bearing":
         return mu * radial * f["d"][sample] / 2
     if f["kind"] == "power_screw":
-        dm = f["d"][sample] - f["lead"][sample] / 2
+        dm = f["mean"][sample]
         lead_angle = np.arctan(f["lead"][sample] / (np.pi * dm))
         phi = np.arctan(mu / math.cos(math.radians(15)))
         # Raising unless the joint is seen to move the way the load pushes.
@@ -405,8 +441,11 @@ def _friction_forces(friction, w0, a, key):
     """Solve m = g(m) at every point. Returns m (P, nf) and which points have locked.
 
     w0 (P, nf, 6) is each source joint's wrench without friction and a[key] (P, nf, 6,
-    nf) its change per unit of friction. Fixed-point steps, then Newton's method, with a
-    plain step where Newton would give a negative magnitude.
+    nf) its change per unit of friction.
+
+    There can be more than one balance. The one that happens is the one reached as the
+    friction rises from zero, so where plain steps do not settle at once, m = s g(m) is
+    followed from s = 0 to s = 1. If that path runs away before s = 1, it has locked.
     """
     points, nf = w0.shape[:2]
     sample, step = key[0], key[1]
@@ -420,43 +459,73 @@ def _friction_forces(friction, w0, a, key):
 
     everything = np.arange(points)
     m = np.zeros((points, nf))
+    locked = np.zeros(points, bool)
     first = g(m, everything)
     steps = step.max() + 1
     ref = np.repeat(first.reshape(-1, steps, nf).max(axis=(1, 2)), steps) + 1e-30
-    locked = np.zeros(points, bool)
     active = everything[first.max(axis=1) > 0]
     value = first[active]
-    for attempt in range(100):
-        now = m[active]
-        rest = value - now
-        done = np.abs(rest).max(axis=1) <= 1e-10 * ref[active]
-        lost = ~np.isfinite(value).all(axis=1) | (value.max(axis=1) > LOCK * ref[active])
-        locked[active[lost]] = True
-        keep = ~done & ~lost
-        active, now, value, rest = active[keep], now[keep], value[keep], rest[keep]
-        if not len(active):
-            break
-        new = value
-        # Plain steps are cheap and settle mild friction. Newton finishes the rest.
-        if attempt >= 12:
-            h = 1e-7 * ref[active]
-            slope = np.empty((len(active), nf, nf))
-            for j in range(nf):
-                bumped = now.copy()
-                bumped[:, j] += h
-                slope[:, :, j] = (g(bumped, active) - value) / h[:, None]
-            system = np.eye(nf) - slope
-            usable = np.abs(np.linalg.det(system)) > 1e-9
-            system[~usable] = np.eye(nf)
-            stepped = now + np.linalg.solve(system, rest[:, :, None])[:, :, 0]
-            usable &= (stepped >= 0).all(axis=1)
-            new = np.where(usable[:, None], stepped, value)
-        m[active] = new
-        value = g(new, active)
-    else:
-        locked[active] = True
-    m[locked] = 0.0
+    with np.errstate(over="ignore", invalid="ignore"):
+        for _ in range(PLAIN):  # cheap, and enough for mild friction
+            settled = np.abs(value - m[active]).max(axis=1) <= 1e-10 * ref[active]
+            m[active] = value
+            active, value = active[~settled], value[~settled]
+            if not len(active):
+                break
+            value = g(value, active)
+    if len(active):
+        m[active], locked[active] = _follow(g, active, ref[active], nf)
+        m[locked] = 0.0
     return m, locked
+
+
+def _follow(g, points, ref, nf):
+    """Follow m = s g(m) from s = 0 to 1 at each of `points`: m, and which have locked."""
+    m = np.zeros((len(points), nf))
+    s, step = np.zeros(len(points)), np.ones(len(points))
+    locked = np.zeros(len(points), bool)
+    left = np.arange(len(points))
+    while len(left):
+        goal = np.minimum(s[left] + step[left], 1.0)
+        new, good = _newton(g, points[left], m[left], goal, ref[left])
+        m[left[good]], s[left[good]] = new[good], goal[good]
+        step[left] *= np.where(good, 2.0, 0.25)
+        locked[left] = step[left] < 1e-3
+        left = left[~locked[left] & (s[left] < 1)]
+    return m, locked
+
+
+def _newton(g, points, m, s, ref):
+    """The root of m = s g(m) near `m`, and whether it is on the branch that m = 0 starts.
+
+    The determinant of I - s g' is 1 at s = 0. It passes through zero where the path runs
+    away or turns back, so a root where it is negative belongs to another branch.
+    """
+    nf = m.shape[1]
+    good = np.zeros(len(points), bool)
+    left = np.arange(len(points))
+    for _ in range(10):
+        at, now, most = points[left], m[left], LOCK * ref[left, None]
+        value = g(now, at)
+        rest = s[left, None] * value - now
+        size = ref[left] + now.max(axis=1)
+        slope = np.empty((len(left), nf, nf))
+        for j in range(nf):
+            bumped = now.copy()
+            bumped[:, j] += 1e-7 * size
+            slope[:, :, j] = (g(bumped, at) - value) / (1e-7 * size)[:, None]
+        system = np.eye(nf) - s[left, None, None] * slope
+        det = np.linalg.det(system)
+        found = np.abs(rest).max(axis=1) <= 1e-9 * size
+        good[left] = found & (det > 0)
+        go = ~found
+        if not go.any():
+            break
+        system[np.abs(det) < 1e-12] = np.eye(nf)
+        step = np.linalg.solve(system[go], rest[go][:, :, None])[:, :, 0]
+        left = left[go]
+        m[left] = np.clip(now[go] + step, 0.0, most[go])
+    return m, good
 
 
 def _wrench_map(link):
@@ -480,6 +549,32 @@ def _wrench_map(link):
     return s
 
 
+def _seen(link, s_map, friction, own):
+    """What each friction's load depends on: the row multipliers, and other friction.
+
+    It is the whole load of the joint, except that a screw thread rubs under the force the
+    thread itself passes on. The nut's guide may carry the drive as well.
+    """
+    nf = len(friction)
+    seen = np.zeros((6 * nf, len(link.rows)))
+    own_seen = np.zeros((own.shape[0], 6 * nf, nf))
+    for f, entry in enumerate(friction):
+        here, there = slice(6 * f, 6 * f + 6), slice(6 * entry["source"], 6 * entry["source"] + 6)
+        pair = {entry["act"], entry["source"]}
+        thread = [
+            k
+            for k, row in enumerate(link.rows)
+            if entry["kind"] == "power_screw"
+            and (row == ("lead", entry["source"]) or row[0] == "follows" and set(row[1:]) == pair)
+        ]
+        if thread:
+            seen[6 * f + 2, thread] = s_map[6 * entry["source"] + 2, thread]
+        else:
+            seen[here] = s_map[there]
+            own_seen[:, here] = own[:, there]
+    return seen, own_seen
+
+
 def _length(link, i):
     """Nominal engaged length of joint `i`."""
     iface = link.mech.interfaces.get(link.joints[i].name)
@@ -489,9 +584,11 @@ def _length(link, i):
 
 def _weights(link, sampler):
     """sqrt of each row's stiffness, (draws, rows). Draw 0 has all joints alike."""
-    rng = np.random.default_rng([sampler.seed, zlib.crc32(b"solver.stiffness")])
-    k = 3.0 ** rng.uniform(-1, 1, (DRAWS + 1, len(link.joints) + len(link.gears)))
-    k[0] = 1
+    names = [f"joint {j.name}" for j in link.joints] + [f"gear {g['name']}" for g in link.gears]
+    k = np.ones((DRAWS + 1, len(names)))
+    for c, name in enumerate(names):  # a stream each, so that adding a joint changes no other
+        rng = np.random.default_rng([sampler.seed, zlib.crc32(f"stiffness {name}".encode())])
+        k[1:, c] = 3.0 ** rng.uniform(-1, 1, DRAWS)
     out = np.zeros((DRAWS + 1, len(link.rows)))
     for r, row in enumerate(link.rows):
         kind = row[0]
@@ -533,7 +630,9 @@ def _determinacy(link, s_map, u, rank, p, b):
     wrench[..., 3:] /= np.array([_length(link, i) for i in range(nj)])[:, None]
     peak = np.linalg.norm(wrench[0], axis=-1).max(axis=0)
     off = np.linalg.norm(wrench - wrench[0], axis=-1).max(axis=(0, 1))
-    spread = np.divide(off, peak, out=np.zeros(nj), where=peak > 1e-12)
+    # A joint that carries nothing when all are alike can still carry load when they are not.
+    off[off < 1e-9 * peak.max(initial=0)] = 0
+    spread = off / np.maximum(np.maximum(peak, off), 1e-30)
     return {
         j.name: Determinacy(*(bool(x <= 1e-6) for x in worst[i]), float(spread[i]))
         for i, j in enumerate(link.joints)
@@ -555,7 +654,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         i = entry["act"]
         onto[:, :, f] = cycle[entry["row"]][:, i] * entry["sign"][:, None]
         own[:, 6 * i + (2 if entry["row"] == "slip" else 5), f] = -entry["sign"]
-    pick = [6 * f["source"] + c for f in friction for c in range(6)]
+    seen, own_seen = _seen(link, s_map, friction, own)
     gear_rows = cycle["gear_rows"]
     cache: dict[tuple, tuple] = {}
     # Projector on the free motions, which makes J^T J invertible for the pseudo-inverse.
@@ -598,8 +697,8 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
             sample = np.repeat(np.arange(n), steps)
             step = np.tile(np.arange(steps), n)
             at = which.ravel() * draws * steps + draw[sample] * steps + step
-            a = grow[:, :, :, pick].reshape(-1, nf, 6, nf)
-            w0 = wrench[:, :, pick].reshape(n * steps, nf, 6)
+            a = (seen @ change + own_seen).reshape(-1, nf, 6, nf)
+            w0 = (lam @ seen.T).reshape(n * steps, nf, 6)
             m, jammed = _friction_forces(friction, w0, a, (sample, step, at))
             m, jammed = m.reshape(n, steps, nf), jammed.reshape(n, steps)
             pick_at = which, draw[:, None], np.arange(steps)
@@ -611,7 +710,8 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
             lam = lam + np.einsum("ntrf,ntf->ntr", change[pick_at], m)
             wrench = np.where(jammed[:, :, None], wrench, total)
         tooth = lam[:, :, gear_rows]
-        wanted = np.where(np.abs(tooth) > 1e-12, -np.sign(tooth), sigma)
+        push = np.array([g["push"] for g in link.gears])
+        wanted = np.where(np.abs(tooth) > 1e-12, push * np.sign(tooth), sigma)
         if attempt == 3 or np.array_equal(wanted, sigma):
             break
         sigma = wanted
@@ -620,8 +720,10 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
         cos, sin = math.cos(gear["alpha"]), math.sin(gear["alpha"])
         force = lam[:, :, gear_rows[i], None] * (cos * along + sin * sigma[:, :, i, None] * centres)
-        for joint, way in ((gear["a"], force), (gear["b"], -force)):
-            applied.setdefault(link.joints[joint].child, []).append(
+        for joint, part, way in ((gear["a"], "part_a", force), (gear["b"], "part_b", -force)):
+            shaft = link.joints[joint].child
+            pressed = link.group[gear[part]] != link.group[shaft]
+            applied.setdefault(gear[part] if pressed else shaft, []).append(
                 Applied(gear["name"], (), cycle["pitch"][:, i], way, np.zeros_like(way))
             )
 

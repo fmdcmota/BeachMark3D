@@ -238,18 +238,20 @@ class Mechanism:
     source: str = ""
     schema: int = SCHEMA_VERSION
 
-    def fixed_to(self, body: str) -> dict[str, Joint]:
+    def fixed_to(self, body: str, through_fits: bool = False) -> dict[str, Joint]:
         """Bodies that move as one with `body`, and the joint on `body` that leads to each.
 
-        A fixed joint with an interface to check, such as a press fit, is not counted:
-        its load is worked out like that of any other joint.
+        A fixed joint with an interface to check, such as a press fit, is not counted
+        unless `through_fits`: its load is worked out like that of any other joint.
         """
         found: dict[str, Joint] = {}
         queue = [(body, None)]
         while queue:
             here, first = queue.pop(0)
             for joint in self.joints.values():
-                if joint.kind != "fixed" or joint.closure or joint.name in self.interfaces:
+                if joint.kind != "fixed" or joint.closure:
+                    continue
+                if joint.name in self.interfaces and not through_fits:
                     continue
                 if here not in (joint.parent, joint.child):
                     continue
@@ -259,3 +261,12 @@ class Mechanism:
                 found[other] = first or joint
                 queue.append((other, found[other]))
         return found
+
+    def unmeshed_gears(self) -> list[str]:
+        """Parts whose design has gear teeth that no gear mesh uses."""
+        used = {
+            part or getattr(self.joints.get(joint), "child", "")
+            for g in self.gears.values()
+            for part, joint in ((g.part_a, g.joint_a), (g.part_b, g.joint_b))
+        }
+        return [n for n, b in self.bodies.items() if "gear.teeth" in b.params and n not in used]
