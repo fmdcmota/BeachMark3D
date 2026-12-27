@@ -219,3 +219,14 @@ test("each row takes its worst reserve", () => {
   // (25 - 8) / 200 = 0.085, rounded up to 0.1.
   assert.equal(niceStep(8, 25), 0.1);
 });
+
+test("a reserve without limit stays unlimited, and any limit beats it", () => {
+  const row = (mode, where, median, unlimited) =>
+    ({ mode, where, part: "rod", reserve: { median, unlimited: { median: unlimited } } });
+  const out = worstReserves({ report: { ranking: [
+    row("a.x", "a", null, true), row("a.y", "a", null, true),
+    row("b.x", "b", null, true), row("b.y", "b", 40, false),
+  ] } });
+  assert.equal(out.joint.get("a"), Infinity);
+  assert.equal(out.joint.get("b"), 40);
+});
