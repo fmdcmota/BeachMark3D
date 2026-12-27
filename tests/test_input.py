@@ -1,5 +1,7 @@
 """What is typed is used or refused, and what is assumed is said."""
 
+from pathlib import Path
+
 import pytest
 
 from beachmark3d import report
@@ -147,3 +149,14 @@ def test_the_report_says_what_was_tested(tmp_path):
     assert found["test"]["drive"]["said"] == (
         "hub sweeps from 0° to 90° and back, 10 s each way, starting and stopping smoothly"
     )
+
+
+def test_the_first_failure_has_one_time(tmp_path):
+    crank = Path(__file__).parents[1] / "examples" / "slider_crank"
+    ctx, ranking = analyse(
+        crank / "main.asm.txt", crank / "loadcase.toml", samples=100, steps=24
+    )
+    found = report.to_dict(ctx, ranking)
+    life = found["ranking"][0]["life"]
+    assert life["median"] == found["first_after"]["median"] < life["overall"]
+    assert "Time to failure: the median" in report.to_text(found).replace("\n", " ")

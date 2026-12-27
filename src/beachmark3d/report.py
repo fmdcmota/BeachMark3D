@@ -23,6 +23,10 @@ LEGEND = (
     "First: {leads}. Fails: share of samples in which it fails within the wanted life. Reserve: "
     "how many times larger the loads could be before it does."
 )
+TIMES = (
+    "Time to failure: the median over all samples, also those in which it never happens. The "
+    "failure that the first sentence gives a time for has that time here too."
+)
 LEADS = {
     True: "share of samples in which it fails first",
     False: "share of samples in which nothing fails and it is nearest to failing",
@@ -139,6 +143,18 @@ def _row(rank: int, s: Standing, wanted: float) -> dict:
         "reserve": _range(s.reserve, "", "unlimited"),
         "life": life,
     }
+
+
+def _rows(ranking: Ranking, wanted: float) -> list[dict]:
+    """The ranking, where the failure that the verdict times has that one time in its row too."""
+    rows = [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)]
+    if rows and ranking.first_after and math.isfinite(ranking.first_after[1]):
+        life = rows[0]["life"]
+        life["overall"] = life["median"]  # the median over all samples
+        life["median"] = _display(ranking.first_after[1], "h")[0]
+        life["never"]["median"] = False
+        life["beyond_wanted"] = bool(ranking.first_after[1] > wanted)
+    return rows
 
 
 def _changes(standings: list[Standing]) -> list[dict]:
@@ -416,7 +432,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "gravity": {"note": _down(ctx.mech), "changes_answer": bool(ranking.down)},
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
-        "legend": LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5]),
+        "legend": f"{LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5])} {TIMES}",
         "test": {
             "drive": _tested_drive(ctx.mech),
             "loads": [_tested_load(load) for load in ctx.mech.loads],
@@ -426,7 +442,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
             "share": "fraction of samples, 0 to 1",
             "reserve": "times the load at which it fails within the wanted life",
         },
-        "ranking": [_row(i, s, wanted) for i, s in enumerate(ranking.standings, 1)],
+        "ranking": _rows(ranking, wanted),
         "not_assessed": [
             {
                 "where": n.where,
@@ -1033,7 +1049,7 @@ def _ranking(d: dict) -> list[str]:
         _p(
             f"Sorted by {order}. {first} Fails within: share in which it fails "
             f"within {wanted}. Reserve: how many times larger the loads could be before it does, "
-            f"as the median and the 5 to 95% range.{arrow}",
+            f"as the median and the 5 to 95% range. {TIMES}{arrow}",
             "quiet lead",
         )
     )

@@ -962,7 +962,7 @@ In the table, the lead share is divided by "sure": it is the share within the li
 
 The lower of the two levels applies. With no samples it says "nominal values only". When sure is below 0.65 the verdict says it could go either way. When the lead share is below 0.45 it names the second failure too. These levels are judgement.
 
-**Time.** The time in the verdict is the median over the samples in which the failure it names comes first, so samples in which it never happens do not enter it. The JSON gives it as `first_after`, with its 5th and 95th percentiles. A row of the ranking keeps the median over all samples.
+**Time.** The time in the verdict is the median over the samples in which the failure it names comes first, so samples in which it never happens do not enter it. The JSON gives it as `first_after`, with its 5th and 95th percentiles. Every report gives that failure's row the same time, and keeps the median over all samples as `life.overall` in the JSON. The other rows give the median over all samples.
 
 **Influences.** For each input, the outcomes (which failure leads, and whether any fails) of the third of samples with the lowest values are compared with the third with the highest. A difference counts only if it is larger than in 200 random shuffles.
 
