@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import NamedTuple
+
 import numpy as np
 
-from ..kinematics import screw_lead, thread_joint
+from ..kinematics import CORE_PITCHES, nut_lead, own_nuts, screw_nuts, thread_problem
 from ..model import Interface
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from .base import Context, default, goodman, overload_cycles, stress_cycles
@@ -331,116 +334,199 @@ def screw_bending(ctx: Context, item: Interface):
     )
 
 
-def _thread(ctx: Context, item: Interface):
-    """Lead, pitch, mean diameter of a power screw, and their sampler keys."""
-    j = item.joint
-    d = ctx.dim(item, "d", "the screw diameter")
-    value = screw_lead(ctx.mech, j, item)
-    if value is None:
-        raise MissingInput("the lead of the screw is not given", [f"{j}.lead"])
-    lead = ctx.sampler.draw(f"{j}.lead", value)
-    single = default(lead[0], "mm", "single-start thread assumed, so pitch equals lead")
-    pitch = ctx.optional(item, "pitch", single)
-    return d, lead, pitch, d - pitch / 2, [f"{j}.d", f"{j}.lead", f"{j}.pitch"]
+class _Thread(NamedTuple):
+    """The thread at one nut of a power screw. All sizes are samples, (n,)."""
+
+    nut: str
+    lead: np.ndarray
+    pitch: np.ndarray
+    dm: np.ndarray  # mean diameter
+    core: np.ndarray  # core diameter
+    keys: list[str]
 
 
-def _axial(ctx: Context, item: Interface) -> np.ndarray:
-    """Axial force through the thread, (n, T)."""
-    joint = thread_joint(ctx.mech, item.joint)
-    if joint is None:
+def _nuts(ctx: Context, item: Interface) -> list[str]:
+    """Every nut on the screw, by the joint it slides on."""
+    nuts = screw_nuts(ctx.mech, item.joint)
+    if not nuts:
         raise MissingInput(
             "the axial force on the screw is not known, because no sliding joint is tied to "
             "this turning one. Tie the nut's travel to it in the design (follows), or put the "
             "power screw on the nut's sliding joint",
             [f"{item.joint}.follows"],
         )
-    return ctx.motion.reaction[joint][..., 2]
+    return nuts
+
+
+def _checked_here(ctx: Context, item: Interface) -> list[str]:
+    """The nuts whose own threads this power screw stands for."""
+    _nuts(ctx, item)
+    claimed = {n for n, i in ctx.mech.interfaces.items() if i.kind == "power_screw"}
+    return own_nuts(ctx.mech, item.joint, claimed)
+
+
+def _thread(ctx: Context, item: Interface, nut: str) -> _Thread:
+    j = item.joint
+    d = ctx.dim(item, "d", "the screw diameter")
+    key, value = nut_lead(ctx.mech, j, item, nut)
+    if value is None:
+        raise MissingInput("the lead of the screw is not given", [f"{j}.lead"])
+    lead = ctx.sampler.draw(key, value)
+    where = f"{j}.pitch"
+    pitch = ctx.sampler.draw(where, item.dims["pitch"]) if "pitch" in item.dims else None
+    problem = thread_problem(d, lead, pitch)
+    if problem:
+        raise MissingInput(problem, [where])
+    if pitch is None:
+        if key != f"{j}.lead":  # a nut with a lead of its own has a pitch of its own
+            where = f"{where}.{nut}"
+        single = default(lead[0], "mm", "single-start thread assumed, so pitch equals lead")
+        pitch = ctx.sampler.draw(where, single)
+    keys = [f"{j}.d", key, where]
+    return _Thread(nut, lead, pitch, d - pitch / 2, d - CORE_PITCHES * pitch, keys)
+
+
+def _force(ctx: Context, nut: str) -> np.ndarray:
+    """Axial force through the thread at one nut, (n, T)."""
+    found = ctx.motion.thread_force.get(nut)
+    # A motion put together by hand has only the joint reactions.
+    return ctx.motion.reaction[nut][..., 2] if found is None else found
+
+
+def _section_force(ctx: Context, nuts: list[str]) -> np.ndarray:
+    """The largest axial force that any length of the screw can carry, (n, T).
+
+    Where the screw is held along its axis is not known. A length of it then carries at
+    most all the nut forces that point one way, so two equal and opposite nuts give one
+    nut's force, and two that pull the same way give both. Nuts whose joint axes cannot
+    be compared are all added.
+    """
+    forces = [_force(ctx, n) for n in nuts]
+    if len(nuts) == 1:
+        return np.abs(forces[0])
+    joints = [ctx.mech.joints[n] for n in nuts]
+    # The signs compare only if the nuts are all at the same end of their joints.
+    if len({j.parent for j in joints}) > 1 and len({j.child for j in joints}) > 1:
+        return sum(np.abs(f) for f in forces)
+    axes = [ctx.motion.joint_rot[n][:, :, 2] for n in nuts]
+    forces = [f * np.sign((a * axes[0]).sum(axis=1)) for f, a in zip(forces, axes, strict=True)]
+    one_way = sum(np.maximum(f, 0) for f in forces)
+    other_way = sum(np.maximum(-f, 0) for f in forces)
+    return np.maximum(one_way, other_way)
+
+
+def _worst(found: list[tuple[str, Mode]]) -> Mode | None:
+    """One failure for a screw with several nuts: in every sample, the worst of them."""
+    if not found:
+        return None
+    nut, mode = min(found, key=lambda f: f[1].reserve[0])
+    if len(found) == 1:
+        return mode
+    note = (
+        f"The screw has nuts on {', '.join(n for n, _ in found)}. The reserve is that of the "
+        f"worst one, and the figures are for {nut}."
+    )
+    return replace(
+        mode,
+        reserve=np.min([m.reserve for _, m in found], axis=0),
+        cycles=np.min([m.cycles for _, m in found], axis=0),
+        inputs=list(dict.fromkeys(k for _, m in found for k in m.inputs)),
+        limits=[*mode.limits, note],
+    )
 
 
 def thread_pressure(ctx: Context, item: Interface):
     """Nut thread crushes."""
     j = item.joint
-    _, _, _, dm, keys = _thread(ctx, item)
+    nuts = _checked_here(ctx, item)
+    threads = [_thread(ctx, item, n) for n in nuts]
     length = ctx.dim(item, "length", "the engaged length of the nut")
     nut = ctx.material(item.materials.get("nut"), j, "nut")
     name = "pressure_limit" if "pressure_limit" in nut.props else "yield_strength"
     limit = ctx.prop(nut, name)
-    pressure = _peak(_axial(ctx, item)) / (np.pi * dm * length / 2)
-    reserve = _ratio(limit, pressure)
-    return Mode(
-        f"{j}.thread_pressure",
-        j,
-        "nut",
-        "overload",
-        "nut thread crushes",
-        reserve,
-        overload_cycles(reserve),
-        f"mean flank pressure 2F/(pi dm L), thread depth half the pitch, against {name}",
-        {"pressure": (pressure[0], "MPa")},
-        ["The load is taken as shared evenly by all turns; the first turn carries more."],
-        keys + [f"{j}.length", f"{nut.name}.{name}"],
-        _fix(
+    found = []
+    for t in threads:
+        pressure = _peak(_force(ctx, t.nut)) / (np.pi * t.dm * length / 2)
+        reserve = _ratio(limit, pressure)
+        mode = Mode(
+            f"{j}.thread_pressure",
+            j,
+            "nut",
+            "overload",
+            "nut thread crushes",
             reserve,
-            f"{j}.length",
-            length[0],
-            length[0] * _TARGET / max(reserve[0], 1e-9),
-            "pressure falls with engaged length",
-        ),
-    )
+            overload_cycles(reserve),
+            f"mean flank pressure 2F/(pi dm L), thread depth half the pitch, against {name}",
+            {"pressure": (pressure[0], "MPa")},
+            ["The load is taken as shared evenly by all turns; the first turn carries more."],
+            t.keys + [f"{j}.length", f"{nut.name}.{name}"],
+            _fix(
+                reserve,
+                f"{j}.length",
+                length[0],
+                length[0] * _TARGET / max(reserve[0], 1e-9),
+                "pressure falls with engaged length",
+            ),
+        )
+        found.append((t.nut, mode))
+    return _worst(found)
 
 
 def thread_wear(ctx: Context, item: Interface):
     """Nut thread wears out."""
     j = item.joint
-    _, lead, pitch, dm, keys = _thread(ctx, item)
+    nuts = _checked_here(ctx, item)
+    threads = [_thread(ctx, item, n) for n in nuts]
     length = ctx.dim(item, "length", "the engaged length of the nut")
     screw = ctx.material(item.materials.get("screw"), j, "screw")
     nut = ctx.material(item.materials.get("nut"), j, "nut")
     k, rate = ctx.wear_rate(item, screw.name, nut.name)
+    finest = min(t.pitch[0] for t in threads)  # the smallest tooth of any nut
     allow = ctx.optional(
         item,
         "wear_limit",
         default(
-            pitch[0] / 8,
+            finest / 8,
             "mm",
             "nut worn out when a quarter of the thread tooth is gone",
-            pitch[0] / 16,
-            pitch[0] / 4,
+            finest / 16,
+            finest / 4,
         ),
     )
-    force = np.abs(_axial(ctx, item))
-    # The screw may sit on the sliding joint of the pair, where only the travel is seen.
-    spin = np.maximum(
-        np.abs(ctx.motion.spin[j]), np.abs(ctx.motion.slip[j]) * 2 * np.pi / lead[:, None]
-    )
-    turned = spin * ctx.motion.period / len(ctx.motion.time)  # rad
-    helix = np.cos(np.arctan(lead / (np.pi * dm)))
-    work = (force * turned).sum(axis=-1) * dm / 2 / helix  # N m per cycle
-    depth = k * work / (np.pi * dm * length / 2)  # m per cycle
-    cycles = _ratio(allow, depth)
-    reserve = cycles / ctx.cycles_wanted
-    return Mode(
-        f"{j}.thread_wear",
-        j,
-        "nut",
-        "wear",
-        "nut thread wears out",
-        reserve,
-        cycles,
-        "Archard wear on the mean flank pressure and helix sliding distance",
-        {"depth per cycle": (depth[0], "um"), "wear limit": (allow[0], "mm")},
-        [
-            "All the wear is put on the nut, and wear rates from tables can be wrong tenfold.",
-        ],
-        keys + [f"{j}.length", rate, f"{j}.wear_limit"],
-        _fix(
+    found = []
+    for t in threads:
+        force = np.abs(_force(ctx, t.nut))
+        # The screw may sit on the sliding joint of the pair, where only the travel is seen.
+        travelled = np.abs(ctx.motion.slip[t.nut]) * 2 * np.pi / t.lead[:, None]
+        spin = np.maximum(np.abs(ctx.motion.spin[j]), travelled)
+        turned = spin * ctx.motion.period / len(ctx.motion.time)  # rad
+        helix = np.cos(np.arctan(t.lead / (np.pi * t.dm)))
+        work = (force * turned).sum(axis=-1) * t.dm / 2 / helix  # N m per cycle
+        depth = k * work / (np.pi * t.dm * length / 2)  # m per cycle
+        cycles = _ratio(allow, depth)
+        reserve = cycles / ctx.cycles_wanted
+        mode = Mode(
+            f"{j}.thread_wear",
+            j,
+            "nut",
+            "wear",
+            "nut thread wears out",
             reserve,
-            f"{j}.length",
-            length[0],
-            length[0] * _TARGET / max(reserve[0], 1e-9),
-            "wear depth falls with engaged length",
-        ),
-    )
+            cycles,
+            "Archard wear on the mean flank pressure and helix sliding distance",
+            {"depth per cycle": (depth[0], "um"), "wear limit": (allow[0], "mm")},
+            ["All the wear is put on the nut, and wear rates from tables can be wrong tenfold."],
+            t.keys + [f"{j}.length", rate, f"{j}.wear_limit"],
+            _fix(
+                reserve,
+                f"{j}.length",
+                length[0],
+                length[0] * _TARGET / max(reserve[0], 1e-9),
+                "wear depth falls with engaged length",
+            ),
+        )
+        found.append((t.nut, mode))
+    return _worst(found)
 
 
 def screw_buckling(ctx: Context, item: Interface):
@@ -449,19 +535,20 @@ def screw_buckling(ctx: Context, item: Interface):
     if "free_length" not in item.dims:
         reason = "the unsupported length of the screw is not given"
         return NotAssessed(j, "screw buckles", reason, (f"{j}.free_length",))
-    _, _, pitch, _, keys = _thread(ctx, item)
+    nuts = _nuts(ctx, item)
+    threads = [_thread(ctx, item, n) for n in nuts]
     d = ctx.dim(item, "d", "the screw diameter")
     free = ctx.dim(item, "free_length", "the unsupported length")
     k = ctx.optional(item, "end_factor", default(1.0, "", "both screw ends pinned"))
     mat = ctx.material(item.materials.get("screw"), j, "screw")
     e = ctx.prop(mat, "E")
     sy = ctx.prop(mat, "yield_strength")
-    core = d - 1.226869 * pitch  # ISO minor diameter
+    core = np.min([t.core for t in threads], axis=0)
     slender = k * free / (core / 4)
     euler = np.pi**2 * e / slender**2
     johnson = sy - (sy * slender / (2 * np.pi)) ** 2 / e
     critical = np.where(slender >= np.sqrt(2 * np.pi**2 * e / sy), euler, johnson)
-    load = _peak(_axial(ctx, item))
+    load = _peak(_section_force(ctx, nuts))
     reserve = _ratio(critical * np.pi / 4 * core**2, load)
     return Mode(
         f"{j}.screw_buckling",
@@ -474,7 +561,7 @@ def screw_buckling(ctx: Context, item: Interface):
         "Euler or Johnson column on the core diameter",
         {"critical stress": (critical[0], "MPa")},
         ["The whole axial load is treated as compression, whichever way it acts."],
-        keys
+        list(dict.fromkeys(k for t in threads for k in t.keys))
         + [f"{j}.free_length", f"{j}.end_factor", f"{mat.name}.E"]
         + [f"{mat.name}.yield_strength"],
         _fix(
@@ -490,21 +577,27 @@ def screw_buckling(ctx: Context, item: Interface):
 def screw_core(ctx: Context, item: Interface):
     """Screw yields in its core."""
     j = item.joint
-    d, lead, pitch, dm, keys = _thread(ctx, item)
+    nuts = _nuts(ctx, item)
+    threads = [_thread(ctx, item, n) for n in nuts]
+    d = ctx.dim(item, "d", "the screw diameter")
     screw = ctx.material(item.materials.get("screw"), j, "screw")
     nut = ctx.material(item.materials.get("nut"), j, "nut")
     mu, friction = ctx.friction(item, screw.name, nut.name)
     sy = ctx.prop(screw, "yield_strength")
-    core = d - 1.226869 * pitch  # ISO minor diameter
-    load = _peak(_axial(ctx, item))
+    core = np.min([t.core for t in threads], axis=0)
     flank = mu / _COS_FLANK
-    room = np.pi * dm - flank * lead
-    # A thread this steep and rough cannot be turned at all.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        torque = np.where(room > 0, load * dm / 2 * (lead + np.pi * flank * dm) / room, np.inf)
-        sigma = load / (np.pi / 4 * core**2)
-        tau = 16 * torque / (np.pi * core**3)
-    stress = np.hypot(sigma, np.sqrt(3) * tau)
+    # Between the drive and the first nut the screw carries the torque of all of them.
+    torque = 0.0
+    for t in threads:
+        load = np.abs(_force(ctx, t.nut))
+        room = np.pi * t.dm - flank * t.lead
+        # A thread this steep and rough cannot be turned at all.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            arm = t.dm / 2 * (t.lead + np.pi * flank * t.dm) / room
+            torque = torque + np.where((room > 0)[:, None], load * arm[:, None], np.inf)
+    sigma = _section_force(ctx, nuts) / (np.pi / 4 * core**2)[:, None]
+    tau = 16 * torque / (np.pi * core**3)[:, None]
+    stress = np.hypot(sigma, np.sqrt(3) * tau).max(axis=-1)
     reserve = _ratio(sy, stress)
     return Mode(
         f"{j}.screw_core",
@@ -515,9 +608,10 @@ def screw_core(ctx: Context, item: Interface):
         reserve,
         overload_cycles(reserve),
         "von Mises of compression and raising torque on the core diameter (Shigley ch.8)",
-        {"stress": (stress[0], "MPa"), "torque": (torque[0], "N m")},
+        {"stress": (stress[0], "MPa"), "torque": (torque[0].max(), "N m")},
         ["Collar friction is not counted in the torque."],
-        keys + [friction, f"{screw.name}.yield_strength"],
+        list(dict.fromkeys(k for t in threads for k in t.keys))
+        + [friction, f"{screw.name}.yield_strength"],
         _fix(
             reserve,
             f"{j}.d",
@@ -533,37 +627,50 @@ def screw_backdrive(ctx: Context, item: Interface):
     j = item.joint
     if item.options.get("must_hold") != "yes":
         return None
-    if _peak(_axial(ctx, item)[0]) == 0:
+    # A thread with no force in it, such as one beside the actuator, has nothing to hold.
+    loaded = [n for n in _checked_here(ctx, item) if _peak(_force(ctx, n)[0]) > 1e-6]
+    if not loaded:
         return None
-    _, lead, _, dm, keys = _thread(ctx, item)
+    threads = [_thread(ctx, item, n) for n in loaded]
     screw = ctx.material(item.materials.get("screw"), j, "screw")
     nut = ctx.material(item.materials.get("nut"), j, "nut")
     mu, friction = ctx.friction(item, screw.name, nut.name)
-    reserve = mu / _COS_FLANK / (lead / (np.pi * dm))
-    return Mode(
-        f"{j}.drives_back",
-        j,
-        "screw",
-        "function",
-        "load drives the screw back",
-        reserve,
-        overload_cycles(reserve),
-        "self-locking when mu/cos(15 deg) exceeds lead/(pi dm); thread friction only",
-        {"thread friction": (mu[0] / _COS_FLANK, ""), "lead slope": (lead[0] / np.pi / dm[0], "")},
-        [
-            "Collar friction is not counted, and vibration can turn a screw that holds at rest. "
-            "The reserve is a ratio of friction, not of load."
-        ],
-        keys + [friction],
-        _fix(
+    one_lead = len({float(t.lead[0]) for t in threads}) == 1
+    found = []
+    for t in threads:
+        lead, dm = t.lead, t.dm
+        reserve = mu / _COS_FLANK / (lead / (np.pi * dm))
+        fix = _fix(
             reserve,
             f"{j}.lead",
             lead[0],
             lead[0] * reserve[0] / _TARGET,
             "a finer lead holds better",
             "decrease",
-        ),
-    )
+        )
+        mode = Mode(
+            f"{j}.drives_back",
+            j,
+            "screw",
+            "function",
+            "load drives the screw back",
+            reserve,
+            overload_cycles(reserve),
+            "self-locking when mu/cos(15 deg) exceeds lead/(pi dm); thread friction only",
+            {
+                "thread friction": (mu[0] / _COS_FLANK, ""),
+                "lead slope": (lead[0] / np.pi / dm[0], ""),
+            },
+            [
+                "Collar friction is not counted, and vibration can turn a screw that holds at "
+                "rest. The reserve is a ratio of friction, not of load."
+            ],
+            t.keys + [friction],
+            # One new lead in the load case cannot stand for two different threads.
+            fix if one_lead else [],
+        )
+        found.append((t.nut, mode))
+    return _worst(found)
 
 
 def _press(ctx: Context, item: Interface):

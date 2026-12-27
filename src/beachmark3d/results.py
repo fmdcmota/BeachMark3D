@@ -90,6 +90,9 @@ class Motion:
     applied: dict[str, list[Applied]] = field(default_factory=dict)  # by body
     notes: list[str] = field(default_factory=list)
     path: object = field(default=None, repr=False)  # solver.Path, to solve again with other loads
+    # nut joint -> (n, T) the force along its axis through the screw thread, N. Unlike the
+    # joint's own Fz it leaves out the guide friction and a drive on the sliding joint.
+    thread_force: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

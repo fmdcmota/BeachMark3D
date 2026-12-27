@@ -14,6 +14,7 @@ import numpy as np
 from .checks.base import Context
 from .checks.fastener import COARSE
 from .checks.run import run_checks
+from .kinematics import own_nuts, screw_hub, screw_lead
 from .model import Mechanism, Origin, Value
 from .results import Mode, Standing, Suggestion
 from .sampling import NameClash, Sampler
@@ -47,12 +48,15 @@ def with_lead(mech: Mechanism, where: str, factor: float) -> tuple[Mechanism, fl
     The travel is in m per turn. It is 0 where no motion of the mechanism follows the thread.
     """
     joints, travel = dict(mech.joints), 0.0
+    # The screw's turn and the nuts that this thread stands for.
+    claimed = {n for n, i in mech.interfaces.items() if getattr(i, "kind", "") == "power_screw"}
+    family = {where, screw_hub(mech, where), *own_nuts(mech, where, claimed)}
     for name, joint in mech.joints.items():
-        if name == where and joint.lead:
+        if name in family and joint.lead:
             travel = abs(joint.lead) * 2 * np.pi
             joints[name] = replace(joint, lead=joint.lead * factor)
         leader = mech.joints.get(joint.follows)
-        if leader is None or where not in (name, joint.follows):
+        if leader is None or not {name, joint.follows} <= family:
             continue
         slides, leads = joint.kind == "prismatic", leader.kind == "prismatic"
         if slides != leads:  # one turns and the other slides, as a screw and its nut do
@@ -75,6 +79,16 @@ def _meshes_with(mech: Mechanism, first: str) -> list[str]:
             return found
         found += more
         seen = seen.union(*(wheels(mech.gears[n]) for n in more))
+
+
+def _same_shafts(mech: Mechanism, changed: list[str]) -> list[str]:
+    """A sentence for every other mesh that runs between the shafts of a changed one."""
+    shafts = [{mech.gears[n].joint_a, mech.gears[n].joint_b} for n in changed]
+    return [
+        f"{name} is on the same shafts, so its gears need the same distance."
+        for name, mesh in mech.gears.items()
+        if name not in changed and {mesh.joint_a, mesh.joint_b} in shafts
+    ]
 
 
 def _away(size: float, now: float) -> float:
@@ -130,12 +144,10 @@ class _Trials:
     def _other_lead(self, mech: Mechanism, where: str) -> tuple[Mechanism, float, list[str]]:
         """`mech` with the travel that goes with its new lead at `where`."""
         new = mech.interfaces[where].dims["lead"].nominal
-        given = self.ctx.mech.interfaces[where].dims
-        joint = self.ctx.mech.joints.get(where)
-        if "lead" in given:
-            old = given["lead"].nominal
-        else:
-            old = abs(joint.lead) * 2 * np.pi
+        thread = self.ctx.mech.interfaces[where]
+        given = thread.dims
+        # As the checks know it: from the load case, the joint's pitch or the nut's tie.
+        old = screw_lead(self.ctx.mech, where, thread).nominal
         mech, travel = with_lead(mech, where, new / old)
         said = []
         if travel:
@@ -178,10 +190,12 @@ class _Trials:
                 f"The shafts of {name} must then be {module.nominal * count * 500:.4g} mm "
                 f"apart, not {now:.4g} mm."
             )
-        said = apart + [
+        said = [
+            *apart,
+            *_same_shafts(mech, names),
             "This was tried with the smaller tooth force of the larger wheels. The loads on "
             "shafts and bearings were left as they are now, which is on the safe side; the "
-            "added weight of the wheels is not counted."
+            "added weight of the wheels is not counted.",
         ]
         mech, motion = replace(mech, gears=gears), replace(motion, mesh_force=forces)
         return self._checked(mech, motion, sampler), " ".join(said)

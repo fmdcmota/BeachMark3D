@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import units
+from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
 from .model import (
     GROUND,
@@ -595,6 +596,44 @@ class _Reader:
                         "in the design",
                     )
 
+    def screws(self, interfaces: dict) -> None:
+        """Threads that cannot be cut, and leads that the design contradicts."""
+        threads = {n: i for n, i in interfaces.items() if i and i.kind == "power_screw"}
+        for name, item in interfaces.items():
+            if item and item.kind in ("screw", "power_screw"):
+                self.pitch(name, item)
+        for name, item in threads.items():
+            lead = item.dims.get("lead")
+            if lead is None:
+                continue
+            for nut in own_nuts(self.mech, name, threads):
+                tied = design_lead(self.mech, nut)
+                if tied and abs(lead.nominal - tied[0]) > 0.01 * tied[0]:
+                    self.error(
+                        f"[joint.{name}].lead",
+                        f"is {lead.nominal * 1000:.4g} mm, but the design moves {nut} "
+                        f"{tied[0] * 1000:.4g} mm a turn; change one of them",
+                    )
+
+    def pitch(self, name: str, item: Interface) -> None:
+        pitch, d = item.dims.get("pitch"), item.dims.get("d")
+        where = f"[joint.{name}].pitch"
+        if pitch is None:
+            return
+        mm = f"{pitch.nominal * 1000:.4g} mm"
+        if d is not None and CORE_PITCHES * pitch.nominal >= d.nominal:
+            wide = f"{d.nominal * 1000:.4g} mm"
+            self.error(where, f"is {mm}, which leaves no core in a screw of {wide}; check both")
+        if item.kind != "power_screw":
+            return
+        lead = screw_lead(self.mech, name, item)
+        if lead is not None and pitch.nominal > 1.01 * lead.nominal:
+            self.error(
+                where,
+                f"is {mm}, but a thread cannot advance less than that in a turn, and the lead "
+                f"is {lead.nominal * 1000:.4g} mm; change one of them",
+            )
+
     def schedule(self, raw, where: str) -> list[tuple[float, float]] | None:
         try:
             pairs = [(float(a), float(b)) for a, b in raw]
@@ -836,6 +875,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     contacts = {n: r.contact(n, t) for n, t in tables("contact")}
     parts = {n: r.part(n, t) for n, t in tables("part")}
     r.clashes(data)
+    r.screws(interfaces)
     if r.errors:
         raise LoadCaseError(path, r.errors)
 

@@ -17,7 +17,16 @@ import numpy as np
 
 from .checks.base import SLIDING, end_forces
 from .checks.base import friction as friction_of
-from .kinematics import Linkage, SolveError, move, screw_joints, screw_lead, thread_joint
+from .kinematics import (
+    Linkage,
+    SolveError,
+    move,
+    nut_lead,
+    own_nuts,
+    screw_hub,
+    screw_nuts,
+    thread_problem,
+)
 from .model import GROUND, Mechanism, Origin, Value
 from .results import Applied, Determinacy, MissingInput, Motion
 from .sampling import Sampler
@@ -406,37 +415,21 @@ def _frictions(link, cycle, sampler, library, notes):
             except MissingInput as error:
                 notes.append(f"joint {name}: {error.reason}, so no friction there")
                 continue
-        entry = dict(kind=iface.kind, source=i, act=i, mu=mu)
-        need = {"plain_pin": ("d",), "rolling_bearing": ("d",), "power_screw": ("d",)}
-        sizes = {key: dim(key) for key in need.get(iface.kind, ())}
         if iface.kind == "power_screw":
-            lead = screw_lead(mech, name, iface)
-            sizes["lead"] = None if lead is None else sampler.draw(f"{name}.lead", lead)
+            out += _screw_friction(link, sampler, iface, mu, spin, slip, notes)
+            continue
+        entry = dict(kind=iface.kind, source=i, act=i, mu=mu)
+        need = {"plain_pin": ("d",), "rolling_bearing": ("d",)}
+        sizes = {key: dim(key) for key in need.get(iface.kind, ())}
         if any(v is None for v in sizes.values()):
             missing = ", ".join(k for k, v in sizes.items() if v is None)
             notes.append(f"joint {name}: no {missing}, so no friction there")
             continue
         entry |= sizes
-        if iface.kind == "power_screw":
-            pitch = dim("pitch")  # the lead itself for a single-start thread
-            entry["mean"] = sizes["d"] - (sizes["lead"] if pitch is None else pitch) / 2
         if iface.kind in ("plain_pin", "slider"):
             entry["length"] = dim("length")
             if entry["length"] is None:
                 notes.append(f"joint {name}: no length, so tilting adds no friction")
-        if iface.kind == "power_screw":
-            pair = [link.index[j] for j in screw_joints(mech, name) if j in link.index]
-            entry["act"] = next((k for k in pair if not link.linear(k)), None)
-            axial = thread_joint(mech, name)
-            entry["source"] = link.index.get(axial, i)
-            if axial is None:
-                notes.append(
-                    f"joint {name}: no sliding joint is tied to the screw, so thread friction "
-                    "comes only from the axial load on this joint"
-                )
-            if entry["act"] is None:
-                notes.append(f"joint {name}: no turning joint for the screw, so no friction there")
-                continue
         entry["travel"] = slip[:, entry["source"]]
         entry["slot"] = iface.kind == "slider" and joint.kind == "pin_slot"
         if (
@@ -450,6 +443,99 @@ def _frictions(link, cycle, sampler, library, notes):
         entry["sign"] = _smooth(velocity[:, entry["act"]])
         entry["row"] = "slip" if iface.kind == "slider" else "spin"
         out.append(entry)
+    return out
+
+
+def _screws(mech):
+    """Joints that have a power screw."""
+    return {n for n, i in mech.interfaces.items() if i.kind == "power_screw" and n in mech.joints}
+
+
+def _screw_friction(link, sampler, iface, mu, spin, slip, notes):
+    """One friction entry for each nut of a screw: rubbed by its force, felt at the turn."""
+    mech, name = link.mech, iface.joint
+    if "d" not in iface.dims:
+        notes.append(f"joint {name}: no d, so no friction there")
+        return []
+    d = sampler.draw(f"{name}.d", iface.dims["d"])
+    hub = screw_hub(mech, name)
+    if hub not in link.index:
+        notes.append(f"joint {name}: no turning joint for the screw, so no friction there")
+        return []
+    nuts = own_nuts(mech, name, _screws(mech))
+    if not screw_nuts(mech, name):
+        notes.append(
+            f"joint {name}: no sliding joint is tied to the screw, so thread friction "
+            "comes only from the axial load on this joint"
+        )
+        nuts = [name]
+    elif len(nuts) > 1:
+        notes.append(f"joint {name}: {', '.join(nuts)} are all taken as nuts on this screw")
+    act, out = link.index[hub], []
+    for nut in nuts:
+        source = link.index.get(nut)
+        key, value = nut_lead(mech, name, iface, nut)
+        if value is None or source is None:
+            notes.append(f"joint {name}: no lead, so no friction there")
+            continue
+        lead = sampler.draw(key, value)
+        given = iface.dims.get("pitch")
+        pitch = None if given is None else sampler.draw(f"{name}.pitch", given)
+        problem = thread_problem(d, lead, pitch)
+        if problem:
+            notes.append(
+                f"joint {name}: {problem}, so the thread friction at {nut} is left out of the "
+                "drive effort and of every load. Give the pitch"
+            )
+            continue
+        out.append(
+            dict(
+                kind=iface.kind,
+                source=source,
+                act=act,
+                mu=mu,
+                d=d,
+                lead=lead,
+                mean=d - (lead if pitch is None else pitch) / 2,
+                travel=slip[:, source],
+                slot=False,
+                sign=_smooth(spin[:, act]),
+                row="spin",
+            )
+        )
+    return out
+
+
+def _thread_rows(link, nut, hub):
+    """The rows that are the thread between joint `nut` and the joint `hub` that turns it."""
+    return [
+        k
+        for k, row in enumerate(link.rows)
+        if row == ("lead", nut) or row[0] == "follows" and set(row[1:]) == {nut, hub}
+    ]
+
+
+def _thread_forces(link, s_map, lam):
+    """Force along each nut's axis that goes through its thread, (n, T).
+
+    The nut's sliding joint also carries its guide friction, and the drive if it is there,
+    so only the thread's own rows are read. Without such a row the drive on that joint
+    stands for the screw, and failing that the whole force along the joint is taken.
+    """
+    mech, out = link.mech, {}
+    for name in _screws(mech):
+        hub = link.index.get(screw_hub(mech, name))
+        for nut in screw_nuts(mech, name):
+            i = link.index.get(nut)
+            if i is None:
+                continue
+            along = s_map[6 * i + 2]
+            drive = [len(link.rows) - 1]
+            for rows in (_thread_rows(link, i, hub), drive, range(len(link.rows))):
+                rows = [k for k in rows if along[k]]
+                if rows:
+                    break
+            out[nut] = lam[:, :, rows] @ along[rows]
     return out
 
 
@@ -639,13 +725,9 @@ def _seen(link, s_map, friction, own):
     own_seen = np.zeros((own.shape[0], 6 * nf, nf))
     for f, entry in enumerate(friction):
         here, there = slice(6 * f, 6 * f + 6), slice(6 * entry["source"], 6 * entry["source"] + 6)
-        pair = {entry["act"], entry["source"]}
-        thread = [
-            k
-            for k, row in enumerate(link.rows)
-            if entry["kind"] == "power_screw"
-            and (row == ("lead", entry["source"]) or row[0] == "follows" and set(row[1:]) == pair)
-        ]
+        thread = []
+        if entry["kind"] == "power_screw":
+            thread = _thread_rows(link, entry["source"], entry["act"])
         if thread:
             seen[6 * f + 2, thread] = s_map[6 * entry["source"] + 2, thread]
         else:
@@ -837,4 +919,5 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         determinate=_determinacy(link, s_map, svd[0], rank, inverse(tuple(sigma[0, 0]))[0], b[0]),
         applied=applied,
         notes=notes,
+        thread_force=_thread_forces(link, s_map, lam),
     )

@@ -1,5 +1,6 @@
 """Suggested changes are tried on the whole mechanism before they are given."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -27,7 +28,7 @@ from beachmark3d.ranking import rank
 from beachmark3d.results import Mode, Standing, Suggestion
 from beachmark3d.sampling import Sampler
 from beachmark3d.solver import solve
-from beachmark3d.trial import _away, _meshes_with, _Trials, try_changes
+from beachmark3d.trial import _away, _meshes_with, _same_shafts, _Trials, try_changes
 
 SAMPLE = Path(__file__).parent.parent / "examples" / "slider_crank"
 
@@ -243,3 +244,12 @@ def test_a_change_that_would_clash_with_another_of_that_name_is_dropped():
     ctx, ranking, trials = worked(mech)
     thicker = Suggestion("rod.d", "increase", 5.0, 8.0, "mm", "a thicker pin")
     assert trials.with_size(thicker, 8.0) is None
+
+
+def test_a_mesh_beside_the_changed_one_on_the_same_shafts_is_named():
+    mech = gears()
+    mech.gears["mesh_1"] = replace(mech.gears["mesh"], name="mesh_1", part_a="low", part_b="big")
+    assert _same_shafts(mech, ["mesh"]) == [
+        "mesh_1 is on the same shafts, so its gears need the same distance."
+    ]
+    assert _same_shafts(mech, ["mesh", "mesh_1"]) == []

@@ -351,13 +351,21 @@ Source: SKF catalogue, as above; see also https://coolenbearings.com/tech/rollin
 
 ## Power screw (`type = "power_screw"`)
 
-Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut engagement, `free_length`, `end_factor`. Roles: `screw`, `nut`. Option `must_hold`. Mean diameter dm = d − pitch/2. `lead` may come from the design (a `pitch` on the joint, or the `follows` that ties the nut's travel to the turn), and then both the solver and the checks use it.
+Sizes: d outside diameter, `lead` travel per turn, `pitch`, `length` of nut engagement, `free_length`, `end_factor`. Roles: `screw`, `nut`. Option `must_hold`. Mean diameter dm = d − pitch/2, core diameter d − 1.226869 pitch. `lead` may come from the design (a `pitch` on the joint, or the `follows` that ties the nut's travel to the turn), and then both the solver and the checks use it. A `lead` in the load case that differs by more than 1% from the design's is an input error.
 
 | Assumed value | Default | Range |
 |---|---|---|
-| `pitch` | equal to the lead (single start) | exact |
+| `pitch` | equal to the lead (single start), only for a lead of at most 0.3 d | exact |
 
-Put the power screw on the joint that turns, or on the sliding joint of the nut. Both give the same answers. On a sliding joint the turns are worked out from the travel and the lead. The axial force is read from the nut's sliding joint. A screw on a joint that only turns, with no sliding joint tied to it by `follows`, has no known axial force, and its checks are not assessed.
+A single-start trapezoidal thread has a pitch of about 0.25 d at most, so a longer lead (such as 8 mm on a T8 screw) has several starts and the pitch cannot be guessed. Without `<joint>.pitch` the screw checks are then not assessed, and the solver leaves out the thread friction and says so in a note, so the drive effort and the motor stall reserve are without it. A given pitch that leaves no core (1.226869 pitch ≥ d), or is longer than the lead, is an input error.
+
+Put the power screw on the joint that turns, or on the sliding joint of the nut. Both give the same answers. On a sliding joint the turns are worked out from the travel and the lead. A screw on a joint that only turns, with no sliding joint tied to it by `follows`, has no known axial force, and its checks are not assessed.
+
+**Thread force.** The force F is that in the thread itself: the force of the constraint that ties the nut's travel to the turn (`thread_force` in the solver's result), for each nut. It is not the sliding joint's Fz, which also holds the guide friction and, if the drive is on that joint, the actuator. So guide friction adds to the thread load, and a nut moved by an actuator leaves the thread nearly unloaded. Without such a constraint, the drive on the joint stands for the screw, and failing that Fz is taken.
+
+**Several nuts.** Every sliding joint tied to the screw's turn is a nut on it (a self-centring vice has two), each with friction from its own force and lead. A nut joint that has a power screw of its own is worked out there and not counted again. Nut pressure, nut wear and drives back are those of the worst nut. A nut that follows another nut, not the turn, is not seen as a nut.
+
+For buckling and the core, where the screw is held along its axis is not known. A length of screw then carries at most all the nut forces that point one way, F = max(sum of those one way, sum of those the other way): between two equal and opposite nuts the screw carries one nut's force, and beyond them none or that. The nut forces are all added if their joint axes cannot be compared. The torque is the sum of the raising torques of all nuts, which the length between the drive and the first nut carries.
 
 The screw body is checked for buckling and for yield of its core. Its thread is not checked.
 
@@ -391,7 +399,7 @@ core = d - 1.226869 pitch
 slenderness s = K Lf / (core / 4)
 Euler   sigma = π^2 E / s^2                      if s >= sqrt(2 π^2 E / Sy)
 Johnson sigma = Sy - (Sy s / (2 π))^2 / E        otherwise
-reserve = sigma * π core^2 / 4 / peak |F|
+reserve = sigma * π core^2 / 4 / peak F
 ```
 
 | Assumed value | Default | Range |
@@ -408,11 +416,11 @@ Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://me
 core = d - 1.226869 pitch
 mu'  = mu / cos 15°
 T    = F dm/2 * (lead + π mu' dm) / (π dm - mu' lead)      raising torque
-sigma = F / (π core^2 / 4),   tau = 16 T / (π core^3)
+sigma = F / (π core^2 / 4),   tau = 16 T / (π core^3),   T summed over the nuts
 reserve = Sy / sqrt(sigma^2 + 3 tau^2)
 ```
 
-F is the peak axial force. It needs a friction value for screw on nut. If π dm ≤ mu' lead the thread cannot be turned and the reserve is 0. Collar friction, layer strength, stress concentration and fatigue are left out. Source not read, standard textbook form (Shigley ch. 8).
+F is the axial force in the screw and T is worked out from each nut's thread force, step by step; the reserve is at the worst step. It needs a friction value for screw on nut. If π dm ≤ mu' lead the thread cannot be turned and the reserve is 0. Collar friction, layer strength, stress concentration and fatigue are left out. Source not read, standard textbook form (Shigley ch. 8).
 
 ### Screw drives back
 
@@ -887,7 +895,7 @@ A note appears if the distance is off by more than 0.05 m (m the module). Shafts
 | rolling bearing | mu Fr d/2 |
 | power screw | \|Fz\| dm/2 * (tan(phi + λ) - tan λ) raising, (tan(phi - λ) + tan λ) lowering |
 
-Here λ = atan(lead / (π dm)), phi = atan(mu / cos 15°) and dm = d - pitch/2, the pitch diameter. Without `length`, the radial force replaces the two end forces. Friction adds to the loads that cause it, so there can be more than one balance. The one taken is the one reached as friction grows from zero. If that path runs away first, the step is jammed. Near a reversal the friction is eased to zero.
+A power screw's Fz here is the thread force, one term for each nut. Here λ = atan(lead / (π dm)), phi = atan(mu / cos 15°) and dm = d - pitch/2, the pitch diameter. Without `length`, the radial force replaces the two end forces. Friction adds to the loads that cause it, so there can be more than one balance. The one taken is the one reached as friction grows from zero. If that path runs away first, the step is jammed. Near a reversal the friction is eased to zero.
 
 **Loads that equilibrium does not fix.** Where the split between joints depends on stiffness, each joint's stiffness is varied from 1/3 to 3 times in 16 draws, besides the nominal draw with all alike. The solver reports for each joint the largest change as a share of the joint's peak load, capped at 100%. Above 2% the result carries a note.
 
@@ -922,7 +930,7 @@ The lower of the two levels applies. With no samples it says "nominal values onl
 - Suggestions are given for the first three failures in the ranking that have one that works, looking no further than the first eight.
 - Advice without a size, such as grease, is not tried.
 - A new module makes the wheels larger, so the shafts must be further apart, and the result says how far. The design's shafts are not moved: the tooth force is scaled to the new base circle and the other loads are left as they were. Meshes that share a wheel get the new module together.
-- A new screw lead also changes how far the nut travels in a turn, with the drive left as it is. A lead finer than the pitch is tried as a single-start thread.
+- A new screw lead also changes how far the nut travels in a turn, with the drive left as it is. A lead finer than the pitch is tried as a single-start thread. A new module names any other mesh between the same two shafts, which needs the same distance.
 
 A new size does not change a part's mass or inertia.
 

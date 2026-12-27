@@ -66,35 +66,94 @@ def screw_joints(mech: Mechanism, name: str) -> list[str]:
     return [name, *(t for t in tied if t in mech.joints)]
 
 
-def thread_joint(mech: Mechanism, name: str) -> str | None:
-    """The joint that passes on the axial force of the screw on joint `name`, if one does.
+# The core of a screw is its diameter less this many pitches (ISO minor diameter).
+CORE_PITCHES = 1.226869
+# The longest pitch taken for granted, as a share of d. A single-start trapezoidal thread
+# has about 0.25; a longer lead than this has several starts, and its pitch must be given.
+LONGEST_PITCH = 0.3
 
-    A joint that only turns passes none of the nut's load. It is the joint the nut slides on.
+
+def screw_hub(mech: Mechanism, name: str) -> str | None:
+    """The joint that turns the screw of the power screw on joint `name`."""
+    turning = (j for j in screw_joints(mech, name) if mech.joints[j].kind != "prismatic")
+    return next(turning, None)
+
+
+def screw_nuts(mech: Mechanism, name: str) -> list[str]:
+    """The joints that pass on the axial force of the screw on joint `name`, one for each nut.
+
+    A joint that only turns passes none of a nut's load. Every sliding joint tied to the
+    screw's turn is a nut on it.
     """
     own = mech.joints[name]
-    if own.kind == "prismatic" or (own.kind == "cylindrical" and own.lead is not None):
-        return name
-    joints = screw_joints(mech, name)
-    for kind in ("prismatic", "cylindrical"):
-        for j in joints:
-            if mech.joints[j].kind == kind:
-                return j
+    if own.kind == "cylindrical" and own.lead is not None:
+        return [name]
+    nuts = [name] if own.kind == "prismatic" else []
+    hub = screw_hub(mech, name)
+    if hub:
+        nuts += [j for j in screw_joints(mech, hub) if mech.joints[j].kind == "prismatic"]
+    if not nuts:
+        nuts = [j for j in screw_joints(mech, name) if mech.joints[j].kind == "cylindrical"]
+    return list(dict.fromkeys(nuts))
+
+
+def own_nuts(mech: Mechanism, name: str, claimed) -> list[str]:
+    """The nuts that the power screw on joint `name` stands for.
+
+    `claimed` are the joints with a power screw of their own. A nut among them is worked
+    out there, so that its friction is not counted twice.
+    """
+    return [n for n in screw_nuts(mech, name) if n == name or n not in claimed]
+
+
+def design_lead(mech: Mechanism, name: str) -> tuple[float, str] | None:
+    """Travel per turn that the design gives joint `name`, m, and where it says so."""
+    joint = mech.joints[name]
+    if joint.lead:
+        return abs(joint.lead) * 2 * math.pi, joint.source
+    for other in (mech.joints[j] for j in screw_joints(mech, name)[1:]):
+        # A nut tied to the screw's turn (or the turn to the nut) gives the travel per rad.
+        if (joint.kind == "prismatic") != (other.kind == "prismatic"):
+            follower = joint if joint.follows == other.name else other
+            ratio = follower.ratio
+            lead = ratio if follower.kind == "prismatic" else 1 / (ratio or math.inf)
+            return abs(lead) * 2 * math.pi, follower.source
     return None
 
 
-def screw_lead(mech: Mechanism, name: str, iface) -> Value | None:
-    """Travel per turn of the screw: as given, or else as the design has it."""
+def screw_lead(mech: Mechanism, name: str, iface, nut: str | None = None) -> Value | None:
+    """Travel per turn of the screw at `nut`: as given, or else as the design has it."""
     if "lead" in iface.dims:
         return iface.dims["lead"]
-    for j in screw_joints(mech, name):
-        joint = mech.joints[j]
-        lead = joint.lead
-        leader = mech.joints.get(joint.follows)
-        # A nut tied to the screw's turn (or the turn to the nut) gives the travel per rad.
-        if not lead and leader and (joint.kind == "prismatic") != (leader.kind == "prismatic"):
-            lead = joint.ratio if joint.kind == "prismatic" else 1 / (joint.ratio or math.inf)
-        if lead:
-            return Value(abs(lead) * 2 * math.pi, "mm", Origin.DESIGN, joint.source)
+    first = [nut] if nut else []
+    for j in [*first, *screw_nuts(mech, name), *screw_joints(mech, name)]:
+        found = design_lead(mech, j)
+        if found and found[0]:
+            return Value(found[0], "mm", Origin.DESIGN, found[1])
+    return None
+
+
+def nut_lead(mech: Mechanism, name: str, iface, nut: str) -> tuple[str, Value | None]:
+    """The lead at one nut of the screw on joint `name`, and the sampler key for it."""
+    lead, usual = screw_lead(mech, name, iface, nut), screw_lead(mech, name, iface)
+    same = lead is None or lead.nominal == usual.nominal
+    return (f"{name}.lead" if same else f"{name}.lead.{nut}"), lead
+
+
+def thread_problem(d, lead, pitch=None) -> str | None:
+    """Why the diameters of a power screw cannot be worked out, or None if they can.
+
+    `d`, `lead` and `pitch` are samples, nominal first. Without a pitch the thread is
+    taken to have one start, which only a short enough lead allows.
+    """
+    mm = f"{d[0] * 1000:.4g} mm"
+    if pitch is None and lead[0] > LONGEST_PITCH * d[0] * (1 + 1e-9):
+        return (
+            f"the pitch is not given, and a lead of {lead[0] * 1000:.4g} mm is too long for a "
+            f"single-start thread on a {mm} screw (over {LONGEST_PITCH} d)"
+        )
+    if np.any(CORE_PITCHES * (lead if pitch is None else pitch) >= d):
+        return f"the pitch leaves no core in a screw of {mm}"
     return None
 
 
