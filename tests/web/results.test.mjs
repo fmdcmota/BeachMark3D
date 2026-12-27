@@ -12,7 +12,7 @@ import {
 import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
   askPath, changedSince, deciding, editedSizes, fieldPath, firstTime, headline, inputName, modeName,
-  newOverlaps, rowFacts, timeText, tried,
+  merged, newOverlaps, rowFacts, settle, timeText, tried, collisionText, changeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
@@ -54,14 +54,15 @@ test("headline of a mechanism that is likely to fail", () => {
   assert.equal(h.lead, "Crank pin overheats first");
   assert.match(h.then, /^typically after about [\d.]+ min$/);
   assert.match(h.facts.map((f) => `${f.strong ?? ""} ${f.text}`.trim()).join("; "),
-    /^\d+% fail within 200 h; 2 not assessed; next: crank pin bush wears$/);
+    /^\d+% fail within 200 h; 2 not assessed; Next Crank pin bush wears$/);
 });
 
 test("headline of mechanisms that are likely to last is never a plain pass", () => {
   for (const [name, life] of [["geared_winch", "50 h"], ["hinged_lid", "200 h"]]) {
     const h = headline(reports[name]);
-    assert.equal(h.title, `Nothing assessed is likely to fail within ${life}`);
-    assert.match(h.detail, /^Nearest its limit: Motor stalls, which could take about [\d.]+ times/);
+    assert.equal(h.title, `No failure likely within ${life}`);
+    assert.match(h.then, /\d not assessed$/);
+    assert.match(h.detail, /^Nearest its limit: motor stalls, which could take about [\d.]+ times/);
     // Things were left unchecked, so it must not read as all clear.
     assert.notEqual(h.tone, "ok");
     assert.match(h.missing, /could not be assessed/);
@@ -78,6 +79,27 @@ const row = (mode, over = {}) => ({
 const made = (ranking, survive, confidence = "leaning") => ({
   close: ranking[0]?.lead_share < 0.45, ranking, survive_share: survive, confidence, not_assessed: [], disclaimer: "d",
   life_wanted: { value: 200 },
+});
+
+test("a share that still fails is said on the second line", () => {
+  const calm = { ...made([row("a.bush_wear")], 0.82), not_assessed: [{}, {}] };
+  assert.equal(headline(calm).then, "18% still fail, 2 not assessed");
+  assert.equal(headline({ ...calm, survive_share: 0.96 }).then, "2 not assessed");
+});
+
+test("the leading failure has one time, that of the samples where it comes first", () => {
+  const report = settle(JSON.parse(JSON.stringify(reports.slider_crank)));
+  const [top, second] = report.ranking;
+  const first = report.first_after.median;
+  assert.equal(top.life.median, first);
+  assert.ok(top.life.overall > first);
+  assert.equal(second.life.overall, undefined);
+  // The axis and the share of limit used agree with it.
+  near(damageAt(top, first, 200), 1);
+  near(lifeBar(top, 600).median, logPosition(first, 1 / 3600, 600));
+  assert.equal(duration(first), headline(report).then.replace(/^.*about /, ""));
+  // Asked again, nothing changes.
+  assert.equal(settle(report).ranking[0].life.median, first);
 });
 
 test("headline says when it is open", () => {
@@ -230,20 +252,12 @@ test("failures expected on the axis are those that are likely and come before it
   assert.deepEqual(lifeMarks(report).map((r) => r.rank), [1]);
 });
 
-test("the life view follows what is nearest its limit at the time, and the selected failure", () => {
-  const worn = (mode, rank, median) =>
-    row(mode, { rank, life: { low: median / 2, median, high: median * 2, never: {} } });
-  const report = made([
-    ...[100, 90, 80, 70, 60].map((median, i) => worn(`w${i}.bush_wear`, i + 1, median)),
-    worn("late.bush_wear", 6, 500),
-    row("drive.stall", { rank: 7, kind: "function", life: { median: null, never: { low: true, median: true } } }),
-  ], 0.2);
-  const ranks = (hours, selected) => lifeRows(report, hours, selected).map((r) => r.rank);
-  // At the start no wear has begun: the motor's load, then the first to come, listed by time.
-  assert.deepEqual(ranks(0, null), [5, 4, 3, 2, 7]);
-  assert.deepEqual(ranks(0, { kind: "mode", name: "late.bush_wear" }), [5, 4, 3, 2, 6, 7]);
-  // Once all five are past their limit, they stay ahead of the motor.
-  assert.deepEqual(ranks(200, null), [5, 4, 3, 2, 1]);
+test("the life view shows the first of the list of failures, and the selected one", () => {
+  const ranking = [1, 2, 3, 4, 5, 6, 7].map((rank) => row(`w${rank}.bush_wear`, { rank }));
+  const ranks = (selected) => lifeRows(made(ranking, 0.2), selected).map((r) => r.rank);
+  assert.deepEqual(ranks(null), [1, 2, 3, 4, 5]);
+  assert.deepEqual(ranks({ kind: "mode", name: "w7.bush_wear" }), [1, 2, 3, 4, 5, 7]);
+  assert.deepEqual(ranks({ kind: "mode", name: "w2.bush_wear" }), [1, 2, 3, 4, 5]);
 });
 
 test("a life bar runs from the 5 to the 95 percent life, and is left out when nothing comes", () => {
@@ -306,8 +320,21 @@ test("a tried change gives the reserves before and after, and keeps what else wa
   assert.deepEqual(tried("Tried: the reserve goes from 0.4 to 0.9, not enough on its own. Rod bends."),
     { from: 0.4, to: 0.9, rest: "Not enough on its own. Rod bends." });
   assert.equal(tried("Not tried"), null);
-  assert.equal(editedSizes([{ part: "rod", param: "thick" }]), "Sets thick of the rod");
-  assert.equal(editedSizes([{ path: ["joint", "a", "d"] }]), "");
+  const app = { state: { design: { bodies: [{ name: "rod", params: [{ name: "thick", label: "Thickness" }] }] } } };
+  assert.equal(editedSizes(app, [{ part: "rod", param: "thick" }]), "Sets the rod's thickness");
+  assert.equal(editedSizes(app, [{ path: ["joint", "a", "d"] }]), "");
+  // The wording of the trial as it is written today is read too.
+  assert.deepEqual(tried("With typical values the reserve goes from 0.73 to 1.6."), { from: 0.73, to: 1.6, rest: "" });
+});
+
+test("suggestions that set one input to nearly the same value are one, and the larger step wins", () => {
+  const change = (parameter, to, mode) => ({ parameter, change: "increase", from: 8, to, unit: "mm", mode });
+  const groups = merged([change("pin.length", 17, "a"), change("pin.length", 19, "b"), change("pin.length", 40, "c"),
+    change("pin.d", 19, "d")]);
+  assert.deepEqual(groups.map((g) => [g.apply.to, g.all.length]), [[19, 2], [40, 1], [19, 1]]);
+  assert.equal(changeText({ names: { "pin.length": "Crank pin, length" } }, change("pin.length", 19)),
+    "Crank pin length 8 → 19 mm");
+  assert.equal(collisionText([["crank", "rod"]]), "Crank and rod would run into each other");
 });
 
 test("the two figures that decide a failure", () => {

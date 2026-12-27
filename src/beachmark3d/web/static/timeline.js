@@ -3,15 +3,15 @@
 
 import { lineStrip, logPosition, logValue, moveStrip, timeTicks } from "./charts.js";
 import { morph } from "./dom.js";
-import { modeName } from "./results.js";
+import { modeName, settle } from "./results.js";
 import { failureIcon, icon } from "./icons.js";
-import { duration, esc, nice, percent } from "./text.js";
+import { cap, duration, esc, nice, percent } from "./text.js";
 
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
 const SWEEP_MS = 12000;
 const FIRST = 1 / 3600; // the life axis starts at one second, in hours
 const HEAT_S = 600; // the report takes about 10 minutes to get fully hot
-const ROWS = 5; // failures followed, besides the selected one
+const ROWS = 5; // as many of the list of failures, besides the selected one
 const FOLDED = "beachmark-timeline-folded";
 
 /** Real time, unless a cycle would flash by (under 1.5 s) or drag on (over 12 s). */
@@ -36,6 +36,8 @@ export function damageAt(mode, hours, wanted = Infinity) {
   }
   if (kind === "heat") {
     const warmth = (h) => -Math.expm1((-3 * h * 3600) / HEAT_S);
+    // The leading failure reaches its limit at the time that the answer gives.
+    if ("overall" in life) return life.median > 0 ? warmth(hours) / warmth(life.median) : 1;
     return (load * warmth(hours)) / warmth(wanted);
   }
   return load;
@@ -52,20 +54,12 @@ const coming = (row) => (row.life.never.median ? Infinity : (row.life.median ?? 
 export const lifeMarks = (report) =>
   report.ranking.filter((r) => r.fail_share >= 0.05 && coming(r) <= lifeEnd(report));
 
-/**
- * The failures to follow at `hours`: those past half of their limit then, nearest first, filled up
- * with the next to come; and the selected one. They are listed in the order in which they come.
- */
-export function lifeRows(report, hours, selected) {
-  const used = (r) => Math.min(1, damageAt(r, hours, report.life_wanted.value));
-  const order = (a, b) => (coming(a) === coming(b) ? a.rank - b.rank : coming(a) - coming(b));
-  const far = (r) => (used(r) >= 0.5 ? used(r) : 0);
-  const soon = (r) => (coming(r) <= lifeEnd(report) ? coming(r) : Infinity);
-  const next = (a, b) => (soon(a) === soon(b) ? used(b) - used(a) || order(a, b) : soon(a) - soon(b));
-  const rows = [...report.ranking].sort((a, b) => far(b) - far(a) || next(a, b)).slice(0, ROWS);
+/** The first of the list of failures, in its order, and the selected one. */
+export function lifeRows(report, selected) {
+  const rows = report.ranking.slice(0, ROWS);
   const picked = selected?.kind === "mode" && report.ranking.find((r) => r.mode === selected.name);
   if (picked && !rows.includes(picked)) rows.push(picked);
-  return rows.sort(order);
+  return rows;
 }
 
 /**
@@ -139,24 +133,18 @@ const FRAME = () => `
 const percentAt = (u) => `${(u * 100).toFixed(2)}%`;
 const brief = (row) => modeName(row).replace(/ past its limit$/, "");
 
-/** What could not be assessed, in one line under the words that say so. */
+/** How much could not be assessed, with its names on hovering; the results list them. */
 function unassessed(report) {
-  // Named as the results name them: with the place, unless the title already has it.
-  const names = report.not_assessed
-    .map((n) => {
-      const place = nice(n.where);
-      const said = n.where === "bodies" || n.title.includes(place.replace(/s$/, ""));
-      return said ? n.title : `${place}: ${n.title}`;
-    })
-    .join("; ");
-  if (!names) return "";
-  return `<span class="clip" title="${esc(names)}"><span class="unknown">Could not be assessed</span>: ${esc(names)}</span>`;
+  const count = report.not_assessed.length;
+  if (!count) return "";
+  const names = report.not_assessed.map((n) => cap(n.title)).join("\n");
+  return `<span class="unknown" title="${esc(names)}">${count} not assessed</span>`;
 }
 
 function notice(report) {
   if (!report.ranking.length) return `<strong>Nothing could be assessed</strong>${unassessed(report)}`;
   if (lifeMarks(report).length) return "";
-  return `<span>No failure expected before ${esc(duration(lifeEnd(report)))}</span>${unassessed(report)}`;
+  return `<span>No failure likely before ${esc(duration(lifeEnd(report)))}</span>${unassessed(report)}`;
 }
 
 function laneHtml(row, report) {
@@ -191,8 +179,9 @@ function lifeHtml(report, rows) {
         : `between ${duration(row.life.low)} and ${row.life.never.high ? "never" : duration(row.life.high)}`;
       return (
         `<div class="tm-row" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
-        `<button type="button" class="tm-name" title="${esc(name)}" aria-label="${esc(`${name}, ${range}`)}">` +
-        `${icon(failureIcon(row.mode))}<span class="clip">${esc(brief(row))}</span></button>` +
+        `<button type="button" class="tm-name" title="${esc(name)}" aria-label="${esc(`${row.rank}, ${name}, ${range}`)}">` +
+        `<span class="tm-rank num">${row.rank}</span>${icon(failureIcon(row.mode))}` +
+        `<span class="clip">${esc(brief(row))}</span></button>` +
         `<span class="tm-lane">${laneHtml(row, report)}</span>` +
         `<span class="tm-share num"></span></div>`
       );
@@ -245,7 +234,7 @@ export function mount(root, app) {
   let period;
   let sweeping = 0;
 
-  const report = () => app.state.result?.report ?? null;
+  const report = () => settle(app.state.result?.report ?? null);
   // A preview of a changed drive is newer than the motion of the last test.
   const motion = () =>
     (app.state.stale && app.state.design?.motion) ||
@@ -336,7 +325,7 @@ export function mount(root, app) {
     }
     const life = isLife();
     const load = life ? null : selectedLoad(result, selected);
-    const rows = life ? lifeRows(report(), hours(), selected) : [];
+    const rows = life ? lifeRows(report(), selected) : [];
     const next = [result, m, life, load?.label, rows.map((r) => r.mode).join(), standIn, stale, atSelection];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
@@ -389,9 +378,7 @@ export function mount(root, app) {
   function updateLife() {
     const r = report();
     const wanted = r.life_wanted.value;
-    // Which failures are nearest their limit changes with the time.
-    const rows = lifeRows(r, hours(), app.state.selected);
-    if (rows.map((x) => x.mode).join() !== drawn?.[4]) return draw();
+    const rows = lifeRows(r, app.state.selected);
     time.textContent = `${duration(hours())} of ${duration(wanted)}`;
     body.querySelector(".tm-cursor").style.left = percentAt(position());
     body.querySelectorAll(".tm-row").forEach((el) => {

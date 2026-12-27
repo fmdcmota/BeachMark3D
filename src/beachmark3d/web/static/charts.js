@@ -99,20 +99,6 @@ export function reserveBar(reserve, level, before) {
   );
 }
 
-/** A small arrow on the same scale, from the reserve now to the reserve after a change. */
-export function reserveMove(from, to) {
-  const [a, b] = [from, to].map(reserveAt);
-  const back = b < a ? "-" : "";
-  return (
-    `<svg class="rb rb-move" aria-hidden="true">${one(2, 16)}` +
-    `<rect class="rb-track" x="0" y="8" width="100%" height="2" rx="1"/>` +
-    `<line class="rb-way" x1="${share(a)}" x2="${share(b)}" y1="9" y2="9"/>` +
-    `<svg x="${share(a)}" overflow="visible"><circle class="rb-from" cy="9" r="3"/></svg>` +
-    `<svg x="${share(b)}" y="9" overflow="visible"><path class="rb-head" d="M${back}1 0l${back ? "" : "-"}6-4v8z"/></svg>` +
-    `</svg>`
-  );
-}
-
 /**
  * Value of a periodic series sampled at the middle of equal steps, at cycle fraction `t`. A series
  * that climbs by `ramp` in every cycle, such as the angle of a shaft that turns on, carries on

@@ -1,10 +1,11 @@
 // The right side after a test: the answer, the table of failures, what could not be assessed,
 // what to change and what it all rests on.
 
-import { reserveBar, reserveMove, RESERVE_MAX } from "./charts.js";
+import { reserveBar, RESERVE_MAX } from "./charts.js";
 import { morph, reveal } from "./dom.js";
 import { failureIcon, icon } from "./icons.js";
 import * as setup from "./setup.js";
+import * as tree from "./tree.js";
 import { cap, duration, esc, nice, percent, prose, quantity, times } from "./text.js";
 import { riskLevel, stateClass } from "./theme.js";
 
@@ -15,6 +16,28 @@ const SHOWN = 8;
 /** A failure as it is called everywhere: "Crank pin overheats", "Rod cracks from fatigue". */
 export const modeName = (row) => row.name;
 
+
+/** Names as a person says them: the joint that holds a part to the ground is just "ground". */
+const plain = (text) => nice(String(text).replace(/[\w-]+\.ground\b/g, "ground"));
+
+/**
+ * One failure has one time. The answer and the saved report give the leading failure the median
+ * of the samples in which it comes first, so its row takes that time too, for every panel; the
+ * median over all samples is kept as `life.overall`.
+ */
+export function settle(report) {
+  const after = report?.first_after;
+  const [top] = report?.ranking ?? [];
+  if (!top || !after || after.never?.median || after.median === null || "overall" in top.life) return report;
+  const never = top.life.never;
+  top.life = {
+    ...top.life,
+    median: after.median,
+    never: { ...never, median: false },
+    overall: never.median ? null : top.life.median,
+  };
+  return report;
+}
 
 /** The running time of one failure, for its row in the table. */
 export function timeText(life, wantedHours) {
@@ -86,10 +109,12 @@ export function headline(report) {
     then: "",
     facts: [],
   };
-  if (unassessed) out.facts.push({ text: `${unassessed} not assessed`, goto: "unassessed" });
+  const open_ = unassessed ? { strong: String(unassessed), text: "not assessed", goto: "unassessed" } : null;
+  if (open_) out.facts.push(open_);
   if (!top) {
     const title = "Nothing could be assessed";
-    return { ...out, tone: "unknown", title, lead: title };
+    const then = unassessed ? `${unassessed} not assessed` : "";
+    return { ...out, tone: "unknown", title, lead: title, then, facts: [] };
   }
   const wanted = report.life_wanted.value;
   const survive = report.survive_share;
@@ -103,37 +128,42 @@ export function headline(report) {
   out.share = nominal
     ? `With typical values, ${some} fails within ${life}.`
     : `Something fails within ${life} in ${percent(1 - survive)} of samples.`;
-  out.facts.unshift(
-    ...(nominal
-      ? [{ text: `${some} fails within ${life}` }, { text: "typical values only, no spread" }]
-      : [{ strong: percent(1 - survive), text: `fail within ${life}` }]),
-  );
+  const failShare = nominal
+    ? { text: `${cap(some)} fails within ${life}` }
+    : { strong: percent(1 - survive), text: `fail within ${life}` };
+  out.facts.unshift(failShare, ...(nominal ? [{ text: "Typical values only, no spread" }] : []));
   const failing = survive <= 0.5;
   const open = !nominal && Math.max(survive, 1 - survive) < 0.65;
   if (!failing && !open) {
     const calm = unassessed ? "neutral" : "ok";
-    const title = `Nothing assessed is likely to fail within ${life}`;
+    // The second line says what the first leaves out: who still fails, and what was not looked at.
+    const still = !nominal && 1 - survive >= 0.1 ? `${percent(1 - survive)} still fail` : "";
+    const not = unassessed ? `${unassessed} not assessed` : "";
+    const then = [still, not].filter(Boolean).join(", ") || (nominal ? "typical values only" : "");
+    const title = `No failure likely within ${life}`;
     return {
       ...out,
       tone: riskLevel(top.reserve.median) === "ok" ? calm : "warn",
       title,
       lead: title,
-      detail: `Nearest its limit: ${modeName(top)}, which ${margin(top)}.`,
+      then: then || `${percent(1 - survive)} fail`,
+      detail: `Nearest its limit: ${lower(modeName(top))}, which ${margin(top)}.`,
+      facts: still || !not || nominal ? [] : [failShare],
     };
   }
   const close = second !== undefined && report.close;
-  if (second && !close) out.facts.push({ text: `next: ${lower(brief(second))}` });
+  if (second && !close) out.facts.push({ strong: "Next", text: brief(second) });
   const first = close ? either(top, second) : brief(top);
   const hot = open ? lower(first) : first;
   const time = close ? "" : firstTime(report.first_after, nominal);
   const then = time ? `, ${time}` : "";
   let title = `${hot} first${then}`;
-  let lines = { lead: `${hot} first`, then: time };
+  let lines = { lead: `${hot} first`, then: time || (close ? "too close to call" : "") };
   if (open) {
     const most = failing ? "most often first" : "nearest its limit";
     title = `No clear answer. ${cap(most)}: ${hot}${failing ? then : ""}`;
     lines = { lead: "No clear answer", then: `${most}: ${hot}` };
-    if (failing && time) out.facts.push({ text: time });
+    if (failing && time) out.facts.push({ text: cap(time) });
   }
   return { ...out, ...lines, tone: open ? "warn" : "bad", title, hot };
 }
@@ -194,13 +224,6 @@ export function fieldPath(key, loadcase = {}, design = {}) {
 /** An input or a size by the name that the setup gives it: "PLA on PLA, wear rate". */
 export const inputName = (report, key) => report.names?.[key] ?? cap(nice(key).replaceAll(".", ", "));
 
-function changeText(report, c) {
-  const what = inputName(report, c.parameter).replace(",", "");
-  if (c.to === null) return `${cap(c.change)} ${lower(what)}`;
-  const from = c.from === null ? "" : ` ${quantity(c.from)}`;
-  return `${what}${from} to ${quantity(c.to, c.unit)}`;
-}
-
 const link = (attr, value, text) =>
   `<button type="button" class="link" data-${attr}="${esc(value)}" data-key="${esc(`${attr}-${value}`)}">` +
   `${esc(text)}</button>`;
@@ -234,18 +257,26 @@ const section = (key, title, body, note = "") =>
 /** A number and its unit stay on one line. */
 const tied = (text) => esc(text).replace(/(\d) (h|min|s)\b/g, "$1&nbsp;$2");
 
-function answerHtml(report) {
+/** The second line of the answer. While a test runs it says so in the same place. */
+function second(then, testing) {
+  const said = then ? `<p class="then">${then}</p>` : "";
+  if (!testing) return said;
+  return `<div class="second">${said.replace('class="then"', 'class="then hidden"')}<p class="then">${esc(testing)}</p></div>`;
+}
+
+function answerHtml(report, testing) {
   const h = headline(report);
   const [top] = report.ranking;
   const tone = { bad: "fails", warn: "near" }[h.tone];
   const mark = tone ? failureIcon(top.mode) : top ? "" : "question";
+  const words = (f) => (f.goto ? link("goto", f.goto, f.text) : tied(f.text));
   const fact = (f) =>
-    `<li>${f.strong ? `<strong>${esc(f.strong)}</strong> ` : ""}` +
-    `${f.goto ? link("goto", f.goto, f.text) : tied(f.text)}</li>`;
+    f.strong ? `<li><strong>${esc(f.strong)}</strong><span>${words(f)}</span></li>` : `<li><span class="wide">${words(f)}</span></li>`;
+  const then = tied(h.then).replace(/(\d+) not assessed/, (all) => link("goto", "unassessed", all));
   return (
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
     `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
-    `<div><h2>${tied(h.lead)}</h2>${h.then ? `<p class="then">${tied(h.then)}</p>` : ""}</div></div>` +
+    `<div><h2>${tied(h.lead)}</h2>${second(then, testing)}</div></div>` +
     (h.detail ? `<p>${esc(h.detail)}</p>` : "") +
     (h.facts.length ? `<ul class="facts num">${h.facts.map(fact).join("")}</ul>` : "") +
     `<p class="quiet small">${esc(h.disclaimer)}</p></section>`
@@ -254,15 +285,19 @@ function answerHtml(report) {
 
 const reserveWord = (value) => (Number.isFinite(value) ? times(value) : "no limit");
 
-function sinceHtml(diff) {
-  const { first, gone } = diff;
-  if (!first.was || !first.now) return "";
-  const [was, now] = [first.was, first.now].map((row) => reserveWord(median(row)));
-  const lost = gone.length ? ` No longer listed: ${gone.map(modeName).join(", ")}.` : "";
-  const change = was === now ? `unchanged at ${now}` : `${was} to ${now}`;
-  return (
-    `<p class="since num" data-key="since">${esc(`Reserve of the first failure: ${change}.${lost}`)}</p>`
-  );
+/** What the last change did: the change itself with a way back, and the first reserve. */
+function sinceHtml(diff, applied) {
+  let moved = "";
+  if (diff?.first.was && diff.first.now) {
+    const [was, now] = [diff.first.was, diff.first.now].map((row) => reserveWord(median(row)));
+    const lost = diff.gone.length ? ` No longer listed: ${diff.gone.map(modeName).join(", ")}.` : "";
+    const change = was === now ? `unchanged at ${now}` : `${was} → ${now}`;
+    moved = `<p>${esc(`Reserve of the first failure: ${change}.${lost}`)}</p>`;
+  }
+  const done = applied
+    ? `<p>${esc(applied)}. <button type="button" class="link" data-undo data-key="undo">Undo</button></p>`
+    : "";
+  return done || moved ? `<div class="since num" data-key="since">${done}${moved}</div>` : "";
 }
 
 /** An input's value with its unit, its spread, and whether it was assumed. */
@@ -341,6 +376,19 @@ function sentence(row, hours) {
     : `The loads could be ${many} times as large before it fails within ${duration(hours)}.`;
 }
 
+/** When it fails. For the leading failure the median over all samples stands beside it. */
+function timeRows(row, wanted) {
+  const { life } = row;
+  const time = tied(timeText(life, wanted));
+  if (!("overall" in life)) return [["Time to fail", time]];
+  const all = life.overall;
+  const rows = [["Time when it comes first", time]];
+  if (all > 0 && all <= wanted && duration(all) !== duration(life.median)) {
+    rows.push(["Half of all samples fail by", tied(duration(all))]);
+  }
+  return rows;
+}
+
 function detailHtml(app, report, row, was, open) {
   const mode = report.modes.find((m) => m.mode === row.mode);
   const inputs = new Map(report.inputs.map((i) => [i.key, i]));
@@ -356,7 +404,7 @@ function detailHtml(app, report, row, was, open) {
   const rows = [
     ["5 to 95% range", `${esc(bound("low"))} to ${esc(bound("high"))}`],
     [`Fails within ${tied(duration(wanted))}`, `${percent(row.fail_share)} of samples`],
-    ["Time to fail", tied(timeText(row.life, wanted))],
+    ...timeRows(row, wanted),
     ...(was ? [["Reserve in the test before", esc(reserveWord(was.was))]] : []),
     ...(adds ? [["Gives way", esc(`${cap(nice(row.part))} at ${nice(row.where)}`)]] : []),
     ...Object.entries(figures)
@@ -419,7 +467,7 @@ function tableHtml(app, report, diff, showAll, open) {
     "Failures",
     `<div class="columns quiet tiny" data-key="columns" title="How many times larger the loads could be">` +
       `<span class="order">Failure</span>` +
-      `<span class="ends"><span>fails</span><span>1×</span><span>holds up</span></span></div>` +
+      `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span></div>` +
       `<ol class="table" aria-label="Failures">` +
       rows.map((row) => rowHtml(app, report, row, diff, open)).join("") +
       `</ol>` +
@@ -441,7 +489,7 @@ function keyHtml(report, open) {
     ["Fails in", "Share of samples in which it fails within the wanted life"],
     ["Reserve", "How many times larger the loads could be before it fails within the wanted life. Below 1 it fails"],
     ["Band", "The 5 to 95% range of the reserve, coloured as on the model. The tick is the median"],
-    ["Time", "Median of only those samples in which that failure comes first"],
+    ["Time", "For the first failure, the median of the samples where it comes first. For the others, the median of all samples"],
   ];
   return group("key", open, "info", "Key to the numbers", pairs(terms));
 }
@@ -458,14 +506,14 @@ function missingHtml(app, report) {
     return link("ask", field, text);
   };
   const items = report.not_assessed.map((n) => {
-    const place = nice(n.where);
+    const place = plain(n.where);
     const said = n.where === "bodies" || n.title.includes(place.replace(/s$/, ""));
-    const name = said ? cap(n.title) : `${cap(place)}: ${n.title}`;
+    const name = cap(plain(said ? n.title : `${place}: ${n.title}`));
     // What to fill in is named by the links.
     const why = n.needs.length ? n.reason.replace(/; give .*$/s, "") : n.reason;
     return (
       `<li><p class="name">${esc(name)}</p>` +
-      `<p class="quiet">${esc(cap(nice(prose(why))))}.</p>` +
+      `<p class="quiet">${esc(cap(plain(prose(why))))}.</p>` +
       (n.needs.length ? `<p class="fill">${n.needs.map(give).join("<br>")}</p>` : "") +
       `</li>`
     );
@@ -480,49 +528,114 @@ function missingHtml(app, report) {
 
 /** The reserves before and after a tried change, and what else was said of it. */
 export function tried(result) {
-  const found = /^Tried: the reserve goes from (\S+) to (\S+?)(?=$|\s|[,.](?:\s|$))(.*)$/s.exec(result ?? "");
+  const found = /^(?:Tried:|With typical values) the reserve goes from (\S+) to (\S+?)(?=$|\s|[,.](?:\s|$))(.*)$/s.exec(
+    result ?? "",
+  );
   if (!found) return null;
   const [from, to] = [found[1], found[2]].map((x) => Number(x.replace(/[^\d.]/g, "")));
   if (!from || !to) return null;
   return { from, to, rest: cap(found[3].replace(/^[,.\s]+/, "")) };
 }
 
-/** The sizes of the design that a change edits: "Sets thick of the rod". */
-export function editedSizes(edits = []) {
+/** A size of the design in words: "the rod's thickness". */
+export function sizeWords(app, part, param) {
+  if (tree.sizeName) return tree.sizeName(app, part, param);
+  const body = app?.state.design?.bodies.find((b) => b.name === part);
+  const label = body?.params?.find((p) => p.name === param)?.label;
+  return label ? `the ${nice(part)}'s ${lower(label)}` : `a size of the ${nice(part)}`;
+}
+
+/** The sizes of the design that a change edits: "Sets the rod's thickness". */
+export function editedSizes(app, edits = []) {
   const sizes = edits.filter((e) => e.part);
   if (!sizes.length) return "";
-  const names = [...new Set(sizes.map((e) => nice(e.param)))].join(" and ");
-  return `Sets ${names} of the ${sizes.map((e) => nice(e.part)).join(" and ")}`;
+  return `Sets ${sizes.map((e) => sizeWords(app, e.part, e.param)).join(" and ")}`;
+}
+
+const target = (c) => (c.edits ?? []).map((e) => (e.path ? e.path.join(".") : `${e.part}.${e.param}`)).join();
+
+/** Do two suggestions set the same input to nearly the same value, in the same direction? */
+function alike(a, b) {
+  if (a.parameter !== b.parameter || a.change !== b.change || target(a) !== target(b)) return false;
+  if (a.to === b.to) return true;
+  const both = typeof a.to === "number" && typeof b.to === "number";
+  return both && Math.abs(a.to - b.to) <= 0.15 * Math.max(Math.abs(a.to), Math.abs(b.to));
+}
+
+/** The suggestions with those alike put together, the larger step first in each. */
+export function merged(changes) {
+  const groups = [];
+  for (const change of changes) {
+    const group = groups.find((g) => alike(g[0], change));
+    if (group) group.push(change);
+    else groups.push([change]);
+  }
+  const step = (c) => (typeof c.to === "number" ? Math.abs(c.to - (c.from ?? 0)) : 0);
+  // The one to apply leads; the others keep their reasons in the order given.
+  return groups.map((g) => {
+    const most = g.reduce((a, b) => (step(b) > step(a) ? b : a));
+    return { apply: most, all: g };
+  });
+}
+
+/** "Crank and rod would run into each other", for a change that was found to collide. */
+export function collisionText(pairs) {
+  const [[a, b]] = pairs;
+  const more = pairs.length > 1 ? `, and ${pairs.length - 1} more pair${pairs.length > 2 ? "s" : ""},` : "";
+  return `${cap(plain(a))} and ${plain(b)}${more} would run into each other`;
+}
+
+export function changeText(report, c) {
+  const what = inputName(report, c.parameter).replace(",", "");
+  if (c.to === null) return `${cap(c.change)} ${lower(what)}`;
+  const to = quantity(c.to, c.unit);
+  if (c.from === null) return `${what} ${to}`;
+  return `${what} ${quantity(c.from)} → ${to}`;
 }
 
 function changesHtml(app, report) {
   if (!report.changes.length) return "";
   const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
-  const items = report.changes.map((c, i) => {
-    const text = changeText(report, c);
-    const effect = tried(c.result);
-    const rest = effect ? effect.rest : prose(c.result);
-    const why = cap(prose(c.why).replace(/\.$/, ""));
-    const whom = names.has(c.mode) ? `, for ${lower(names.get(c.mode))}` : "";
-    const also = [`${why}${whom}`, editedSizes(c.edits), rest.replace(/\.$/, "")].filter(Boolean);
+  const items = merged(report.changes).map(({ apply, all }) => {
+    const i = report.changes.indexOf(apply);
+    const text = changeText(report, apply);
+    const hits = apply.collides?.length;
+    const reason = (c) => {
+      const effect = tried(c.result);
+      const why = prose(c.why).replace(/\.$/, "");
+      const head = names.has(c.mode) ? `${names.get(c.mode)}: ${lower(why)}` : cap(why);
+      const rest = (effect ? effect.rest : prose(c.result)).replace(/\.$/, "");
+      const at = c.to !== apply.to ? ` at ${quantity(c.to, c.unit)}` : "";
+      return (
+        `<div class="reason"><p class="small">${esc(head)}</p>` +
+        (effect ? `<p class="num">${esc(`${times(effect.from)} → ${times(effect.to)}${at}`)}</p>` : "") +
+        (rest ? `<p class="quiet small">${esc(cap(rest))}</p>` : "") +
+        `</div>`
+      );
+    };
+    const sizes = editedSizes(app, apply.edits);
     return (
       `<li data-key="change${i}"><div class="top"><p class="name">${esc(text)}</p>` +
-      (c.edits
-        ? `<button type="button" class="btn" data-fix="${i}" data-key="fix${i}" ` +
-          `aria-label="${esc(`Apply: ${text}, and test again`)}" data-tip="Apply and test again"` +
-          `${app.state.busy ? ' aria-disabled="true"' : ""}>Apply</button>`
+      (apply.edits
+        ? `<button type="button" class="btn${hits ? " plain anyway" : ""}" data-fix="${i}" data-key="fix${i}" ` +
+          `aria-label="${esc(`Apply${hits ? " anyway" : ""}: ${text}, and test again`)}" data-tip="Apply and test again"` +
+          `${app.state.busy ? ' aria-disabled="true"' : ""}>${hits ? "Apply anyway" : "Apply"}</button>`
         : "") +
       `</div>` +
-      (effect
-        ? `<div class="effect"><p class="num">${esc(`${times(effect.to)}, from ${times(effect.from)}`)}` +
-          `<span class="quiet">, with typical values</span></p>${reserveMove(effect.from, effect.to)}</div>`
-        : "") +
-      `<p class="quiet small">${esc(also.join(". "))}.</p>` +
-      (!c.edits && c.manual ? `<p class="small">${esc(c.manual)}</p>` : "") +
+      (hits ? `<p class="fails small">${esc(collisionText(apply.collides))}</p>` : "") +
+      all.map(reason).join("") +
+      (sizes ? `<p class="quiet small">${esc(sizes)}</p>` : "") +
+      (!apply.edits && apply.manual ? `<p class="small">${esc(apply.manual)}</p>` : "") +
       `</li>`
     );
   });
-  return section("changes", "Suggested changes", `<ul class="entries">${items.join("")}</ul>`);
+  const triedAny = report.changes.some((c) => tried(c.result));
+  return section(
+    "changes",
+    "Suggested changes",
+    `<ul class="entries">${items.join("")}</ul>`,
+    triedAny ? "Reserves tried with typical values" : "",
+  );
 }
 
 function inputsHtml(app, report, open) {
@@ -558,13 +671,13 @@ function limitsHtml(report, open) {
 function notesHtml(report, open) {
   const { joints = [], drive, notes = [], gaps = [] } = report.loads ?? {};
   const all = [
-    ...joints.filter((j) => j.note).map((j) => `${cap(nice(j.joint))}: ${j.note}`),
+    ...joints.filter((j) => j.note).map((j) => `${cap(plain(j.joint))}: ${j.note}`),
     ...(drive?.jams ? ["Friction locks the mechanism during the cycle."] : []),
     ...(!drive?.jams && drive?.jam_share
       ? [`Friction locks the mechanism in ${percent(drive.jam_share)} of samples.`]
       : []),
-    ...notes.map((n) => cap(nice(prose(n)))),
-    ...gaps.map((g) => `${cap(nice(g.where))}: ${nice(prose(g.reason))}. ${prose(g.effect)}`),
+    ...notes.map((n) => cap(plain(prose(n)))),
+    ...gaps.map((g) => `${cap(plain(g.where))}: ${plain(prose(g.reason))}. ${cap(prose(g.effect))}`),
   ];
   return all.length ? group("notes", open, "report", "Notes on the design", list(all)) : "";
 }
@@ -581,9 +694,13 @@ function fieldWords(path) {
   return WORDS[path] ?? cap(nice(rest.join(", ")));
 }
 
+const testingText = (state) =>
+  state.busy === "Testing" ? `Testing, ${state.view.samples} samples` : "";
+
 /** Before the first test: what there is to test, and what is still to be said of it. */
 function idleHtml(state) {
   const { design, loadcase, schema, asks } = state;
+  const testing = testingText(state);
   if (!design || !schema) return "";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const joints = design.joints.filter((j) => j.kind !== "fixed");
@@ -599,7 +716,8 @@ function idleHtml(state) {
   return (
     `<section class="answer" data-key="idle" aria-label="Before the test">` +
     `<div class="verdict"><div><h2>${count(design.bodies.length, "part")}, ${count(joints.length, "joint")}</h2>` +
-    `<p class="then">${open.length ? "not tested yet" : "ready to be tested"}</p></div></div></section>` +
+    second(open.length ? "not tested yet" : testing ? "" : "ready to be tested", testing) +
+    `</div></div></section>` +
     (needed.length
       ? section("needed", `${count(open.length, "value")} still needed`, `<ul class="bare">${needed.join("")}</ul>`)
       : "") +
@@ -643,7 +761,8 @@ function errorHtml(app, failed) {
   );
 }
 
-function bannerHtml(app, clashes) {
+/** `applying`: a change is on its way into a test, which needs no word that the setup differs. */
+function bannerHtml(app, clashes, applying) {
   const { state } = app;
   const failed = state.error ?? (state.result?.ok === false ? state.result : null);
   let out = "";
@@ -654,22 +773,23 @@ function bannerHtml(app, clashes) {
       `<p class="banner fails" data-key="clash" role="alert">${esc(cap(`${nice(a)} and ${nice(b)}`))}` +
       `${more} now run into each other. The test does not check this.</p>`;
   }
-  if (state.busy) {
+  const testing = testingText(state);
+  if (state.busy && !testing) {
     const what = typeof state.busy === "string" ? state.busy : (state.busy.text ?? "Testing");
-    const long = what === "Testing" ? ". This can take up to a minute." : "";
-    return `${out}<p class="banner" data-key="busy" role="status">${esc(what)}${long}</p>`;
+    return `${out}<p class="banner" data-key="busy" role="status">${esc(what)}</p>`;
   }
-  if (failed) return out + errorHtml(app, failed);
-  if (state.stale && state.result) {
+  if (failed && !testing) return out + errorHtml(app, failed);
+  if (state.stale && state.result && !applying) {
+    // The line keeps its place while the test runs, so that nothing under it moves.
     out +=
-      `<p class="banner stale" data-key="stale" role="status">${icon("warning")}` +
-      `<span>The setup has changed since this test</span>` +
+      `<p class="banner stale${testing ? " waiting" : ""}" data-key="stale" role="status">${icon("warning")}` +
+      `<span>Setup changed since this test</span>` +
       `<button type="button" class="link" data-run data-key="run">Run again</button></p>`;
   }
   return out;
 }
 
-const reportOf = (result) => result?.report ?? (result?.ranking ? result : null);
+const reportOf = (result) => settle(result?.report ?? (result?.ranking ? result : null));
 
 export function mount(root, app) {
   root.innerHTML =
@@ -682,6 +802,8 @@ export function mount(root, app) {
   let showAll = false;
   let before = null; // the parts that ran into each other when a change was last applied
   let refocus = false;
+  let applied = null; // {text, result} of a change that was applied, until something else changes
+  let applying = false;
 
   const report = () => reportOf(app.state.result);
 
@@ -693,10 +815,12 @@ export function mount(root, app) {
     }
     const last = reportOf(app.state.before);
     const diff = last && last !== r ? changedSince(last, r) : null;
+    const { busy, stale, result } = app.state;
+    const just = applied?.result === result && !busy && !stale ? applied.text : "";
     morph(
       body,
-      answerHtml(r) +
-        (diff ? sinceHtml(diff) : "") +
+      answerHtml(r, testingText(app.state)) +
+        sinceHtml(diff, just) +
         tableHtml(app, r, diff, showAll, open) +
         keyHtml(r, open) +
         missingHtml(app, r) +
@@ -710,7 +834,8 @@ export function mount(root, app) {
 
   function draw() {
     const { result, busy, stale } = app.state;
-    morph(banners, bannerHtml(app, newOverlaps(app.state.overlaps, before)));
+    if (!busy && app.state.error) applied = null;
+    morph(banners, bannerHtml(app, newOverlaps(app.state.overlaps, before), applying));
     body.classList.toggle("old", !!(busy || stale) && !!result);
     drawReport();
   }
@@ -748,7 +873,12 @@ export function mount(root, app) {
       if (app.state.busy) return;
       before = app.state.overlaps;
       const change = report().changes[Number(at("[data-fix]").dataset.fix)];
+      applied = { text: changeText(report(), change), result: null };
+      applying = true;
       runFrom(() => app.applyChange(change));
+    } else if (at("[data-undo]")) {
+      root.firstElementChild.focus({ preventScroll: true });
+      app.undo();
     } else if (at("[data-ask]")) {
       app.emit("ask", { path: at("[data-ask]").dataset.ask });
     } else if (at("[data-run]")) {
@@ -785,6 +915,10 @@ export function mount(root, app) {
   );
 
   app.on("result", (what) => {
+    if (what?.ran) {
+      if (applied && !applied.result) applied.result = app.state.result;
+      applying = false;
+    }
     draw();
     if (!what?.ran) return;
     root.firstElementChild.scrollTop = 0;
@@ -794,11 +928,16 @@ export function mount(root, app) {
     refocus = false;
   });
   app.on("overlaps", draw);
-  app.on("busy", draw);
+  app.on("busy", (busy) => {
+    if (!busy) applying = false;
+    else if (busy === "Testing") said.textContent = `Testing, ${app.state.view.samples} samples`;
+    draw();
+  });
+  app.on("changes", drawReport);
   app.on("view", draw);
   app.on("loadcase", draw);
   app.on("design", (what) => {
-    if (what?.fresh) before = null;
+    if (what?.fresh) before = applied = null;
     draw();
   });
   app.on("error", draw);
