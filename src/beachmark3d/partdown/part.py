@@ -1,0 +1,270 @@
+"""One .part file: parameters, named frames, material, mass and gear facts.
+
+No solids are built. A face is known only as the cap of a plain extrusion of a
+sketch on a principal plane, where its plane follows from the numbers alone.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from ..model import Frame, Gap, Origin, Value
+from ..units import ANGLE, DENSITY, LENGTH, MASS, NONE, Quantity
+from .expressions import Parser, evaluate, make_frame, si, vector
+from .tokens import load, tokens
+
+FACES = ("top", "bottom", "start", "end")
+
+# Sketch axes u, v and the plane normal, in part coordinates.
+_PLANES = {
+    "xy": np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]], float),
+    "xz": np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float),
+    "yz": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float),
+}
+
+
+@dataclass
+class Part:
+    params: dict[str, Value] = field(default_factory=dict)
+    env: dict = field(default_factory=dict)
+    frames: dict[str, Frame] = field(default_factory=dict)
+    sets: dict[str, int] = field(default_factory=dict)  # frame set name -> count
+    failed: dict[str, str] = field(default_factory=dict)  # frame name -> why
+    caps: dict[str, tuple] = field(default_factory=dict)  # feature -> (axes, lower, upper, down)
+    missing: str = ""  # why the whole part could not be read
+    material: str | None = None
+    made_by: str | None = None
+    mass: Value | None = None
+    com: np.ndarray | None = None
+    gaps: list[Gap] = field(default_factory=list)
+
+
+def part_file(folder: Path, name: str) -> Path:
+    """The file a `use` names, which must stay inside `folder`."""
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        raise ValueError(f"'{name}' points outside the design folder")
+    for candidate in (folder / name, folder / f"{name}.txt"):
+        if candidate.is_file():
+            return candidate
+    raise ValueError(f"the file '{name}' is not beside the design")
+
+
+def face_frame(part: Part, feature: str, face: str, at=None, x=None) -> Frame:
+    """The frame on a cap. `at` is in sketch coordinates; z points out of the solid."""
+    if feature not in part.caps:
+        raise ValueError(f"the face '{feature}.{face}' needs solid geometry")
+    axes, lower, upper, down = part.caps[feature]
+    # start is where the sweep begins, which is the upper cap when it runs downwards.
+    high = face == "top" or face == ("start" if down else "end")
+    u, v, normal = axes
+    z = normal if high else -normal
+    point = np.zeros(3) if at is None else np.asarray(at, float)
+    if len(point) == 3:
+        point = point - normal * (point @ normal)
+    else:
+        # The second cap coordinate is reversed on the lower face.
+        point = u * point[0] + v * point[1] * (1 if high else -1)
+    return make_frame(point + normal * (upper if high else lower), z, u if x is None else x)
+
+
+def read_part(path: Path, overrides: dict, depth: int = 0) -> Part:
+    version, kind, _, statements = load(path)
+    part = Part()
+    if kind != "part":
+        part.gaps.append(Gap(path.name, "not a part file", "the body has no data", path.name))
+        return part
+    sketches: dict[str, tuple] = {}  # name -> (axes, offset) or None
+    gears: list[tuple] = []  # (arguments, options, source)
+    unused = set(overrides)
+    for line, text in statements:
+        source = f"{path.name}:{line}"
+        toks = tokens(text)
+        if not toks:
+            continue
+        word = toks[0][1]
+        name = toks[1][1] if len(toks) > 1 else ""
+        try:
+            if word == "param":
+                unused.discard(name)
+                _param(part, toks, overrides.get(name), source)
+            elif word == "let" and toks[3][1] != "formula":
+                p = Parser(toks, 3)
+                part.env[name] = evaluate(p.expr(), part.env)
+            elif word == "use":
+                p = Parser(toks, 3)
+                _, _, args, options = p.expr()
+                if depth >= 8:
+                    raise ValueError("parts are used inside each other too deeply")
+                values = {k: (evaluate(n, part.env), source) for k, n in options.items()}
+                sub = read_part(
+                    part_file(path.parent, evaluate(args[0], part.env)), values, depth + 1
+                )
+                part.env[name] = sub.env
+            elif word == "material":
+                part.material = toks[1][1]
+                if len(toks) > 2:
+                    _, _, _, options = Parser(
+                        [("name", "m", None), *toks[2:]]
+                    ).postfix()  # reads "(density: ...)" as a call
+                    if "density" in options:
+                        density = evaluate(options["density"], part.env)
+                        part.params["density"] = Value(
+                            _density(density), "kg/m3", Origin.DESIGN, source
+                        )
+            elif word == "mass":
+                mass = evaluate(Parser(toks, 1).expr(), part.env)
+                si_mass = mass.si if mass.dims == MASS else si(mass, NONE) * 1e-3
+                part.mass = Value(float(si_mass), "g", Origin.DESIGN, source)
+            elif word == "com":
+                part.com = vector(evaluate(Parser(toks, 1).expr(), part.env))
+            elif word == "bought":
+                part.made_by = part.made_by or "bought"
+            elif word == "made":
+                part.made_by = part.made_by or " ".join(text.split()[2:])
+            elif word == "frame":
+                _frame(part, name, Parser(toks, 3))
+            elif word == "sketch":
+                _sketch(part, sketches, gears, toks, source)
+            elif len(toks) > 2 and toks[1][1] == "=" and toks[2][1] == "extrude":
+                _extrude(part, sketches, word, Parser(toks, 2))
+        except Exception as error:  # one bad statement must not stop the import
+            if word == "frame":
+                part.failed[name] = str(error)
+            elif word in ("param", "let", "use", "material", "mass", "com"):
+                part.gaps.append(
+                    Gap(f"{path.stem} {name}", str(error), f"'{word}' was not used", source)
+                )
+            # Other statements only shape the solid; a frame that needs them says so.
+    for name in sorted(unused):
+        part.gaps.append(
+            Gap(f"{path.stem} {name}", "no such parameter", "override ignored", path.name)
+        )
+    if len(gears) == 1:
+        _gear(part, *gears[0])
+    return part
+
+
+def _density(q: Quantity) -> float:
+    if q.dims == DENSITY:
+        return float(q.si)
+    raise ValueError("density needs a unit such as kg/m3")
+
+
+def _param(part: Part, toks: list, override, source: str) -> None:
+    name, kind, start = toks[1][1], None, 3
+    if toks[2][1] == ":":
+        kind, start = toks[3][1], 5
+    if override is None:
+        value = evaluate(Parser(toks, start).expr(), part.env)
+    else:
+        value, source = override
+    if isinstance(value, Quantity):
+        if kind is None:
+            kind = {LENGTH: "length", ANGLE: "angle"}.get(value.dims)
+        dims = {"length": LENGTH, "angle": ANGLE}.get(kind, value.dims)
+        value = Quantity(si(value, dims), dims)
+        unit = {LENGTH: "mm", ANGLE: "deg"}.get(dims, "")
+        part.params[name] = Value(value.si, unit, Origin.DESIGN, source)
+    part.env[name] = value
+
+
+def _frame(part: Part, name: str, parser: Parser) -> None:
+    node = parser.expr()
+    parser.done()
+    if node[0] != "call" or node[1][0] != "name":
+        raise ValueError("this kind of frame is not supported")
+    _, (_, function), args, options = node
+    if function == "place" and args and args[0][0] == "attr" and args[0][2] in FACES:
+        feature = args[0][1]
+        if feature[0] != "name":
+            raise ValueError("this face needs solid geometry")
+        at = evaluate(options["at"], part.env) if "at" in options else None
+        x = vector(evaluate(options["x"], part.env), NONE) if "x" in options else None
+        if set(options) - {"at", "x"}:
+            raise ValueError("this form of place(...) needs solid geometry")
+        points = at if isinstance(at, list) and at and isinstance(at[0], list) else None
+        for k, p in enumerate(points or [at]):
+            if p is not None:
+                p = vector(p, LENGTH, len(p))
+            key = name if points is None else f"{name}[{k}]"
+            part.frames[key] = face_frame(part, feature[1], args[0][2], p, x)
+        if points:
+            part.sets[name] = len(points)
+    elif function == "place":
+        part.frames[name] = evaluate(node, part.env)
+    elif function == "spin":
+        if len(args) != 1 or set(options) - {"count", "about"}:
+            raise ValueError("this form of spin(...) is not supported")
+        base = evaluate(args[0], part.env)
+        count = int(si(evaluate(options["count"], part.env), NONE))
+        if not 0 <= count <= 1000:
+            raise ValueError("unreasonable spin count")
+        i = "xyz".index(options["about"][1]) if "about" in options else 2
+        part.sets[name] = count
+        for k in range(count):
+            angle = 2 * math.pi * k / count
+            turn = np.eye(3)
+            a, b = (i + 1) % 3, (i + 2) % 3
+            turn[a, a] = turn[b, b] = math.cos(angle)
+            turn[b, a], turn[a, b] = math.sin(angle), -math.sin(angle)
+            part.frames[f"{name}[{k}]"] = Frame(turn @ base.origin, turn @ base.rot)
+    else:
+        raise ValueError(f"{function}(...) frames need solid geometry")
+
+
+def _sketch(part: Part, sketches: dict, gears: list, toks: list, source: str) -> None:
+    name = toks[1][1]
+    sketches[name] = None
+    brace = next(i for i, t in enumerate(toks) if t[1] == "{")
+    for i in range(brace, len(toks) - 1):
+        if toks[i][:2] == ("name", "gear") and toks[i + 1][1] == "(":
+            _, _, args, options = Parser(toks, i).postfix()
+            gears.append((args, options, source))
+    plane = toks[3][1]
+    if plane in _PLANES:
+        offset = 0.0
+        if brace > 4:
+            _, _, args, _ = Parser(toks[:brace], 3).postfix()
+            offset = si(evaluate(args[0], part.env), LENGTH)
+        sketches[name] = (_PLANES[plane], offset)
+
+
+def _extrude(part: Part, sketches: dict, name: str, parser: Parser) -> None:
+    _, _, args, options = parser.expr()
+    if set(options) - {"height", "down", "both", "draft"} or not args:
+        return
+    sketch = sketches.get(args[0][1]) if args[0][0] == "name" else None
+    height = options.get("height", args[1] if len(args) > 1 else None)
+    if sketch is None or height is None:
+        return
+    axes, offset = sketch
+    h = si(evaluate(height, part.env), LENGTH)
+    down = "down" in options and evaluate(options["down"], part.env)
+    if "both" in options and evaluate(options["both"], part.env):
+        lower, upper = offset - h / 2, offset + h / 2
+    elif down:
+        lower, upper = offset - h, offset
+    else:
+        lower, upper = offset, offset + h
+    part.caps[name] = (axes, min(lower, upper), max(lower, upper), down or h < 0)
+
+
+def _gear(part: Part, args: list, options: dict, source: str) -> None:
+    facts = {
+        "teeth": (args[0] if args else options.get("teeth"), NONE, ""),
+        "module": (options.get("module"), LENGTH, "mm"),
+        "pressure_angle": (options.get("pressure_angle"), ANGLE, "deg"),
+    }
+    for key, (node, dims, unit) in facts.items():
+        if node is None:
+            continue
+        try:
+            number = si(evaluate(node, part.env), dims)
+        except Exception as error:  # as above
+            part.gaps.append(Gap(f"gear.{key}", str(error), "gear size unknown", source))
+            continue
+        part.params[f"gear.{key}"] = Value(number, unit, Origin.DESIGN, source)

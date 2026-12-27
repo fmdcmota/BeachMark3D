@@ -1,0 +1,6 @@
+partdown 3
+part "New units" {
+  param span = 3 mm
+  let lean = 30 deg
+  frame end = place(origin: [span * 2, 10 mm * sin(lean), 0.01 m], z: [0, 0, 1])
+}

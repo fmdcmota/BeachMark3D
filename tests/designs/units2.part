@@ -1,0 +1,6 @@
+partdown 2
+part "Old units" {
+  param span: length = 3 in 1..5
+  let lean = 30
+  frame end = place(origin: [span * 2, 10 * sin(lean), 1 cm], z: [0, 0, 1])
+}

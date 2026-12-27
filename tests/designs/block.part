@@ -1,0 +1,24 @@
+partdown 3
+part "Test block" {
+  param w = 40 mm in 20..60 mm "Width"
+  material "Steel" (density: 7850 kg/m3)
+  made by cut then machine
+  mass 120 g
+  com [1 mm, 2 mm, 3 mm]
+
+  sketch plan on xy(2 mm) {
+    outline = rect(w, 20 mm)
+  }
+  plate = extrude(plan, 6 mm)
+  sketch side on xz { outline = rect(10 mm, 10 mm) }
+  wall = extrude(side, 4 mm, down: true)
+
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame east = place(origin: [w / 2, 0, 0],
+                     z: [1, 0, 0])
+  frame seats = spin(place(origin: [10 mm, 0, 8 mm], z: [0, 0, 1]), count: 4, about: z)
+  frame lid = place(plate.top, at: [3 mm, 4 mm])
+  frame under = place(plate.bottom, at: [3 mm, 4 mm])
+  frame holes = place(plate.top, at: [[5 mm, 0], [-5 mm, 0]])
+  frame heads = axis(screws, at: plate.top)
+}

@@ -1,0 +1,8 @@
+partdown 2
+part "Test wheel" {
+  param teeth: count = 20
+  param m: length = 1.5
+  sketch plan on xy { outline = gear(teeth, module: m, pressure_angle: 20) - circle(d: 5) }
+  body = extrude(plan, 5)
+  frame axle = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
