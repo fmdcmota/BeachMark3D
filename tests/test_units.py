@@ -29,3 +29,15 @@ def test_slips_are_refused_with_the_place_and_a_fix(text, said):
 @pytest.mark.parametrize("unit", ["mm3/N/m", "MPa m/s", "kgf-cm", "N·m", "kg/m^3", "W/m2/K"])
 def test_compound_units_still_read(unit):
     units.parse(f"2 {unit}")
+
+
+@pytest.mark.parametrize(
+    ("text", "newton_metres"),
+    [("10 kg*cm", 0.980665), ("10 kgcm", None), ("100 oz*in", 0.706155), ("100 oz-in", 0.706155)],
+)
+def test_torques_as_servo_makers_write_them(text, newton_metres):
+    if newton_metres is None:
+        with pytest.raises(units.UnitError, match="write 'kg\\*cm'"):
+            units.parse(text, units.TORQUE)
+    else:
+        assert units.parse(text, units.TORQUE).si == pytest.approx(newton_metres, rel=1e-5)

@@ -26,6 +26,7 @@ POWER: Dims = (2, 1, -3, 0, 0)
 SPEED: Dims = (1, 0, -1, 0, 0)
 SPIN: Dims = (0, 0, -1, 0, 1)
 DENSITY: Dims = (-3, 1, 0, 0, 0)
+_MASS_ARM: Dims = (1, 1, 0, 0, 0)
 
 _G = 9.80665
 _BASE: dict[str, tuple[float, Dims]] = {
@@ -35,6 +36,7 @@ _BASE: dict[str, tuple[float, Dims]] = {
     "ft": (0.3048, LENGTH),
     "g": (1e-3, MASS),
     "lb": (0.45359237, MASS),
+    "oz": (0.028349523125, MASS),
     "t": (1e3, MASS),
     "s": (1.0, TIME),
     "min": (60.0, TIME),
@@ -89,6 +91,8 @@ _SLIPS = {
     "Gpa": "GPa",
     "gpa": "GPa",
     "RPM": "rpm",
+    "kgcm": "kg*cm",
+    "ozin": "oz*in",
     "hz": "Hz",
 }
 
@@ -122,6 +126,9 @@ def parse_unit(text: str) -> tuple[float, Dims]:
         p = int(power or 1) * (-1 if op == "/" else 1)
         scale *= s**p
         dims = tuple(a + b * p for a, b in zip(dims, d, strict=True))
+    # Servo makers write kg*cm and oz*in for the torque of that weight on that arm.
+    if dims == _MASS_ARM:
+        return scale * _G, TORQUE
     return scale, dims
 
 
