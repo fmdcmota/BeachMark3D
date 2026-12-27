@@ -382,13 +382,13 @@ class Reader:
             return si(evaluate(options[key], scope.env), dims)
 
         @contextmanager
-        def reading(key):
+        def reading(key, effect="a joint option was not used"):
             # One unreadable option must not stop the others being read.
             try:
                 yield
             except Exception as error:
                 reason = f"the option '{key}' could not be read: {error}"
-                self.gap(joint.name, reason, "a joint option was not used", joint.source)
+                self.gap(joint.name, reason, effect, joint.source)
 
         angular = joint.kind != "prismatic"
         main = ANGLE if angular else LENGTH
@@ -413,7 +413,8 @@ class Reader:
             with reading("limit"):
                 joint.limit = limits(options["limit"], scope.env, main)
         if "follows" in options:
-            with reading("follows"):
+            leader = None
+            with reading("follows", "the joint is not tied, so its motion is missing"):
                 node, path = options["follows"], []
                 while node[0] == "attr":
                     path.insert(0, node[2])
@@ -426,17 +427,31 @@ class Reader:
                 leader = self.mech.joints.get(target)
                 if leader is None:
                     raise ValueError(f"the followed joint '{target}' does not exist")
-                joint.follows = target
-                if "ratio" in options:
-                    joint.ratio = value("ratio", NONE)
-                elif "per_turn" in options:
-                    per_rad = value("per_turn", LENGTH) / (2 * math.pi)
-                    joint.ratio = 1 / per_rad if angular else per_rad
-                driven = joint.ratio * (leader.slide if leader.kind == "prismatic" else leader.turn)
-                if angular:
-                    joint.turn = driven
-                else:
-                    joint.slide = driven
+            # Tied only once the ratio is known, so that it is never taken to be 1 by mistake.
+            key = "per_turn" if "per_turn" in options and "ratio" not in options else "ratio"
+            effect = "the joint is not tied to the one it follows, so its motion is missing"
+            if leader is not None:
+                with reading(key, effect):
+                    sliding_leader = leader.kind == "prismatic"
+                    mixed = angular == sliding_leader  # one turns and the other slides
+                    if "ratio" in options:
+                        lead_dims = LENGTH if sliding_leader else ANGLE
+                        # A travel per angle, or an angle per travel, may carry its units.
+                        dims = tuple(p - q for p, q in zip(main, lead_dims, strict=True))
+                        ratio = value("ratio", dims)
+                    elif "per_turn" in options:
+                        per_rad = value("per_turn", LENGTH) / (2 * math.pi)
+                        ratio = 1 / per_rad if angular else per_rad
+                    elif mixed:
+                        raise ValueError("give per_turn, the travel for each turn")
+                    else:
+                        ratio = 1.0
+                    joint.follows, joint.ratio = target, ratio
+                    driven = ratio * (leader.slide if sliding_leader else leader.turn)
+                    if angular:
+                        joint.turn = driven
+                    else:
+                        joint.slide = driven
         if "at" in options:
             with reading("at"):
                 if angular:

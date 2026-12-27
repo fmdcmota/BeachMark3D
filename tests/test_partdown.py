@@ -252,3 +252,26 @@ def test_a_mirrored_part_is_drawn_mirrored(tmp_path):
     # The hole drawn at x = +10 mm is at -10 mm in the mirror image.
     assert [c.origin[0] for c in body.cylinders] == pytest.approx([-0.010])
     assert read(tmp_path / "main.asm").bodies["left"].shape is None
+
+
+FOLLOWER = (
+    'use b = part("p.part")'
+    "\n joint turn = revolute(world, a.f, free: true)\n joint s = prismatic(world, b.f, "
+)
+
+
+@pytest.mark.parametrize("ratio", ["3 mm / 360 deg", "per_turn"])
+def test_a_travel_per_angle_ties_a_slide_to_a_turn(tmp_path, ratio):
+    option = "per_turn: 3 mm" if ratio == "per_turn" else f"ratio: {ratio}"
+    mech = design(tmp_path, f"{FOLLOWER}follows: turn, {option})", "frame f = place()")
+    # 3 mm for 2 pi rad of the screw.
+    assert mech.joints["s"].follows == "turn"
+    assert mech.joints["s"].ratio == pytest.approx(0.003 / (2 * math.pi))
+
+
+@pytest.mark.parametrize("option", [", ratio: 3 g", ", per_turn: 3 deg", ""])
+def test_a_slide_whose_travel_cannot_be_read_is_not_tied(tmp_path, option):
+    mech = design(tmp_path, f"{FOLLOWER}follows: turn{option})", "frame f = place()")
+    # A ratio of 1 would be 6283 mm a turn.
+    assert mech.joints["s"].follows in (None, "")
+    assert "not tied" in gaps(mech, "s")
