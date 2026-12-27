@@ -307,3 +307,19 @@ def test_a_window_opens_and_closes(tmp_path):
         pytest.skip(done.stdout.strip())
     assert done.returncode == 0, done.stderr
     assert "rect" in state.load(tmp_path)
+
+
+def test_the_address_is_the_same_next_time(tmp_path):
+    with desktop._serve_from(0, None, tmp_path) as first:
+        port = first.server_address[1]
+        with desktop._serve_from(0, None, tmp_path) as second:  # while the first is open
+            assert second.server_address[1] != port
+    with desktop._serve_from(0, None, tmp_path) as again:
+        assert again.server_address[1] == port
+
+
+@pytest.mark.parametrize("saved", ["8080", True, -1, 80, 70000])
+def test_a_damaged_port_is_ignored(tmp_path, saved):
+    state.save(tmp_path, {"port": saved})
+    with desktop._serve_from(0, None, tmp_path) as server:
+        assert server.server_address[1] != saved

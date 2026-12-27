@@ -156,6 +156,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # Windows would let two programs share a port, and either might get the calls.
+    allow_reuse_address = sys.platform != "win32"
 
     def __init__(self, port: int, start: dict, settings: Path | None):
         super().__init__(("127.0.0.1", port), _Handler)
@@ -186,7 +188,7 @@ class _Server(ThreadingHTTPServer):
 
 def _theme_script(settings: Path) -> bytes:
     """Puts back the theme chosen last time. The page's own memory belongs to its address,
-    and the port differs from run to run."""
+    and the port may differ from run to run."""
     from ..desktop import state
 
     chosen = state.load(settings).get("chosen")

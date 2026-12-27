@@ -24,7 +24,7 @@ class Unavailable(Exception):
 def open_app(design: str | Path | None = None, port: int = 0) -> None:
     """Serve the app and show it, until its window is closed."""
     data, temporary = state.usable_folder()
-    with make_server(port, design, data) as server:
+    with _serve_from(port, design, data) as server:
         failed: list[str] = []
         serving = threading.Thread(target=_serve, args=(server, failed), daemon=True)
         serving.start()
@@ -37,6 +37,21 @@ def open_app(design: str | Path | None = None, port: int = 0) -> None:
             serving.join(5)
             if temporary:
                 shutil.rmtree(data, ignore_errors=True)
+
+
+def _serve_from(port: int, design: str | Path | None, data: Path):
+    """A server on the port of last time, if it is free. The list of recent designs belongs
+    to the page's address, so it is lost with another port."""
+    last = state.load(data).get("port")
+    if type(last) is not int or not 1024 <= last <= 65535:
+        last = None
+    if port == 0 and last:
+        with contextlib.suppress(OSError):
+            return make_server(last, design, data)
+    server = make_server(port, design, data)
+    if port == 0 and last is None:
+        state.save(data, {**state.load(data), "port": server.server_address[1]})
+    return server
 
 
 def _serve(server, failed: list[str]) -> None:
