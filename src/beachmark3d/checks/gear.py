@@ -8,7 +8,7 @@ import numpy as np
 
 from ..model import GearMesh
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from .base import WARM_UP, Context, default, goodman, heating, overload_cycles
+from .base import WARM_UP, Context, default, goodman, heating, overload_cycles, peak_rise
 from .contact import line_contact
 
 # Lewis form factor Y, 20 degree full depth (Shigley table 14-2). The rack is 0.485.
@@ -405,7 +405,7 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
 
 
 def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
-    """Mean temperature rise of a plastic gear from the friction between the teeth."""
+    """Temperature rise of a plastic gear from the friction between the teeth."""
     g = _setup(ctx, mesh, side)
     if g.mat.kind != "polymer":
         return None
@@ -427,7 +427,7 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
     area = np.pi * g.d**2 / 2 + np.pi * g.d * g.width  # two faces and the rim
     ambient = ctx.sampler.draw("duty.ambient", ctx.mech.duty.ambient)
     hot = ctx.prop(g.mat, "max_temp")
-    rise = 0.5 * loss / (h * area)
+    rise = 0.5 * peak_rise(power, ctx.motion.period) / (h * area)
     reserve, cycles = heating(ctx, np.maximum(hot - ambient, 0), rise)
     g.limits.append(
         "Half of the friction loss is taken to heat each gear, even beside a metal one, "
@@ -467,7 +467,8 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
         title=f"{_named(g)} teeth overheat",
         reserve=reserve,
         cycles=cycles,
-        method="Temperature rise = half the mean tooth friction power / (h x gear surface)",
+        method="Temperature rise = half the tooth friction power, followed through the cycle, "
+        "/ (h x gear surface)",
         figures={
             "friction power": (float(loss[0]), "W"),
             "temperature rise": (float(rise[0]), "K rise"),

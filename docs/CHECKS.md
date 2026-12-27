@@ -63,7 +63,7 @@ time to failure = -200 ln(1 - share)  s        never, if share >= 1
 
 A short wanted life can end before the part is hot.
 
-For pins, sliders and PV, "final" is not the cycle mean. The friction power of each step is passed through the same 200 s time constant, in a cycle that has come to repeat, and the highest point is taken. For a cycle far shorter than 200 s that is the mean. A longer cycle heats under its load and cools between, so the peak is higher. The warm-up share is then applied to that peak, which is rough where the wanted life is not much longer than one cycle. A plastic gear still uses the cycle mean, so it reads low if its cycle is long. Something already at or above its limit in the surrounding air has a reserve of 0, with or without friction.
+For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The friction power of each step is passed through the same 200 s time constant, in a cycle that has come to repeat, and the highest point is taken. For a cycle far shorter than 200 s that is the mean. A longer cycle heats under its load and cools between, so the peak is higher. The warm-up share is then applied to that peak, which is rough where the wanted life is not much longer than one cycle. Something already at or above its limit in the surrounding air has a reserve of 0, with or without friction.
 
 ## All checks
 
@@ -635,7 +635,7 @@ Source: the same form as the VDI 2736 wear equation quoted in https://www.ebi.ac
 ### Tooth overheating (plastic gears)
 
 ```
-power = mean over the cycle of mu * Hv * |W| cos α * pitch line speed
+power = mu * Hv * |W| cos α * pitch line speed, peak over a repeating cycle (see Heat over time)
 area  = π d^2 / 2 + π d b               two faces and the rim, d = pitch diameter
 final rise = 0.5 power / (h area)
 allowed    = max_temp - ambient

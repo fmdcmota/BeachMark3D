@@ -79,7 +79,9 @@ class Motion:
     # Only gear tooth forces are separate, in `mesh_force`.
     reaction: dict[str, np.ndarray]
     spin: dict[str, np.ndarray]  # joint -> (T,) child relative to parent about z, rad/s
-    slip: dict[str, np.ndarray]  # joint -> (T,) child relative to parent along z, m/s
+    slip: dict[
+        str, np.ndarray
+    ]  # joint -> (T,) child relative to parent, along z or in a slot along x, m/s
     # gear mesh -> (n, T) normal tooth force, N. The sign says which flank carries it.
     mesh_force: dict[str, np.ndarray]
     effort: np.ndarray  # (n, T) torque or force needed at the drive
