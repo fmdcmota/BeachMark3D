@@ -381,6 +381,48 @@ def _slot(a: np.ndarray, b: np.ndarray, width: float, end: float) -> dict:
     )
 
 
+def _apart(points: np.ndarray) -> np.ndarray:
+    """The points without those that repeat the one before."""
+    keep = [points[0]]
+    for p in points[1:]:
+        if np.linalg.norm(p - keep[-1]) > 1e-6:
+            keep.append(p)
+    return np.array(keep)
+
+
+def _mitred(points: np.ndarray, width: float) -> dict | None:
+    """A line with a width, with square ends and each corner carried to a point.
+
+    None where that would fold over: a turn sharper than 150 degrees, or a piece shorter than
+    its mitres.
+    """
+    closed = len(points) > 3 and np.linalg.norm(points[0] - points[-1]) < 1e-6
+    if closed:
+        points = points[:-1]
+    n = len(points)
+    pieces = n if closed else n - 1
+    along = np.roll(points, -1, axis=0)[:pieces] - points[:pieces]
+    along /= np.linalg.norm(along, axis=1)[:, None]
+    normal = np.column_stack([-along[:, 1], along[:, 0]])
+    into = np.arange(n) - 1
+    onward = np.arange(n)
+    if not closed:
+        into[0], onward[-1] = 0, pieces - 1
+    before, after = normal[into], normal[onward]
+    lean = 1 + (before * after).sum(1)
+    if lean.min() < 1 + math.cos(math.radians(150)):
+        return None
+    offset = width / 2 * (before + after) / lean[:, None]
+    left, right = points + offset, points - offset
+    quads = []
+    for i in range(pieces):
+        j = (i + 1) % n
+        if min((left[j] - left[i]) @ along[i], (right[j] - right[i]) @ along[i]) < -1e-6:
+            return None
+        quads.append(_polygon([right[i], right[j], left[j], left[i]]))
+    return quads[0] if len(quads) == 1 else {"op": "union", "of": quads}
+
+
 def _circle(radius: float, at=(0, 0)) -> dict:
     if not radius > 0:
         raise ValueError("a circle needs a size above zero")
@@ -1132,12 +1174,21 @@ class _Reader:
         rise = step * math.sqrt(3) / 2 if stagger else step
         rows = int((high[1] - low[1]) / rise + 1e-9) + 1
         columns = int((high[0] - low[0]) / step + 1e-9) + 1
+        if stagger and rows % 2 == 0:
+            rows -= 1  # staggered rows start and end on a full one
         middle = (low + high) / 2
+        try:
+            edge = _loops(field_)[0]
+        except Unsupported:  # several pieces: their whole box is filled
+            edge = None
         for j in range(rows):
             short = bool(stagger and j % 2)
             for i in range(columns - short):
                 x = (i - (columns - 1 - short) / 2) * step
-                out.append(middle + [x, (j - (rows - 1) / 2) * rise])
+                p = middle + [x, (j - (rows - 1) / 2) * rise]
+                # Rounded corners and curved sides cut into the box.
+                if edge is None or _inside_outline(p, edge, max(margin - CHORD, 0.0)):
+                    out.append(p)
         return out
 
     # ---- regions
@@ -1326,6 +1377,14 @@ class _Reader:
         if name == "path":
             return _polygon(line)
         width = _mm(self.value(options["width"], scope))
+        # From Partdown 3 a stroke of several pieces has square ends and pointed corners.
+        points = _apart(line)
+        if self.version >= 3 and len(points) > 2 and width > 0:
+            made = _mitred(points, width)
+            if made:
+                return made
+            what = "a stroke that bends too tightly for its width"
+            self.gap(what, self.line, "drawn with round ends and corners")
         parts = [
             _slot(a, b, width, width)
             for a, b in zip(line[:-1], line[1:], strict=True)
@@ -1513,6 +1572,10 @@ class _Reader:
         if through and not removing:
             raise ValueError("the height is missing")
         floor, node, straight = None, None, False
+        if removing and down and not through:
+            what = f"'down' on the cut '{name}'"
+            effect = "not used: the cut goes into the sketch plane as usual"
+            self.gap(what, line, effect, material=False)
         if through:
             low, high = self.span(frame)
             z0, z1 = low - 1, high + 1
@@ -1804,7 +1867,10 @@ class _Reader:
             d = PILOT[size]
         if d <= 0:
             raise ValueError("the hole needs a diameter above zero")
-        low, _ = self.span(frame)
+        low, high = self.span(frame)
+        # A named frame may lie below the surface, so the tool clears outward from it as well.
+        on = args[0][1] if args[0][0] == "index" else args[0]
+        top = max(high, 0.0) if on[0] == "name" and on[1] in self.frames else 0.0
         blind = "depth" in options
         depth = _mm(get("depth")) if blind else max(-low, 0) + 1
         if depth <= 0:
@@ -1815,15 +1881,13 @@ class _Reader:
         region = lambda dia: {"op": "repeat", "of": _circle(dia / 2), "places": places}  # noqa: E731
         if len(places) == 1:
             region = lambda dia: _circle(dia / 2, rel[0])  # noqa: E731
-        parts = [_extrusion(region(d), frame, -depth, OVERSHOOT)]
+        parts = [_extrusion(region(d), frame, -depth, top + OVERSHOOT)]
         far = depth if blind else min(depth, -low)
-        cylinders = _circle_cylinders(region(d), frame, -far, 0.0, True, name)
-        if not blind:
-            self.within_material(cylinders)
+        cylinders = _circle_cylinders(region(d), frame, -far, top, True, name)
         if "counterbore_d" in options:
             wide, deep = _mm(get("counterbore_d")), _mm(get("counterbore_depth"))
-            parts.append(_extrusion(region(wide), frame, -deep, OVERSHOOT))
-            cylinders += _circle_cylinders(region(wide), frame, -deep, 0.0, True, name)
+            parts.append(_extrusion(region(wide), frame, -deep, top + OVERSHOOT))
+            cylinders += _circle_cylinders(region(wide), frame, -deep, top, True, name)
         if "countersink_d" in options:
             wide = _mm(get("countersink_d"))
             angle = _deg(get("countersink_angle")) if "countersink_angle" in options else 90.0
@@ -1842,6 +1906,10 @@ class _Reader:
                     for r, z in ((d / 2, -deep), (wide / 2 + OVERSHOOT, OVERSHOOT))
                 ]
                 parts.append({"op": "loft", "sections": sections})
+            if top:
+                parts.append(_extrusion(region(wide), frame, 0.0, top + OVERSHOOT))
+        if top or not blind:
+            self.within_material(cylinders)
         n = frame.rot[:, 2]
         caps = {"floor": (n, frame.point((0, 0, -far)), frame.rot[:, 0])}
         self.record(name, "cut", _union(parts), cylinders, line, caps)
@@ -2198,7 +2266,7 @@ class _Reader:
             sketch.why = f"the outline '{name}' could not be read: {_why(error)}"
 
     def read(self) -> Shape:
-        _, kind, _, statements = load(self.path)
+        self.version, kind, _, statements = load(self.path)
         if kind != "part":
             self.gap("not a part file", 1, "nothing to draw")
             return self.shape
@@ -2254,8 +2322,11 @@ def _inside_outline(p: np.ndarray, loop: np.ndarray, margin: float) -> bool:
     for a, b in zip(loop, np.roll(loop, -1, axis=0), strict=True):
         d = b - a
         t = np.clip((p - a) @ d / max(d @ d, 1e-12), 0, 1)
-        if np.linalg.norm(p - a - t * d) < margin - 1e-9:
+        gap = np.linalg.norm(p - a - t * d)
+        if gap < margin - 1e-9:
             return False
+        if gap < 1e-9 and margin <= 0:
+            return True  # on the edge itself
         if (a[1] > p[1]) != (b[1] > p[1]):
             inside ^= bool(p[0] < a[0] + d[0] * (p[1] - a[1]) / d[1])
     return inside

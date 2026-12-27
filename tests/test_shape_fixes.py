@@ -273,3 +273,88 @@ def test_chained_copies_stop_at_a_limit(tmp_path, copy):
     # Doubling 29 times over would be 500 million holes.
     assert not made.complete and "too many copies" in made.gaps[0].effect
     assert len(json.dumps(made.tree)) < 2_000_000
+
+
+# ---- holes, filled fields, strokes and cuts
+
+PLATE = "sketch s on xy { b = rect(40, 20) }\nblock = extrude(s, 10)\n"
+
+
+def spans(made):
+    """The z range of each round surface, in mm."""
+    return [[z for *_, z in ends] for _, _, ends in round_surfaces(made)]
+
+
+def test_hole_from_a_frame_below_the_surface_is_open_above(tmp_path):
+    frame = PLATE + "frame f = place(origin: [0, 0, 6], z: [0, 0, 1])\n"
+    made = solid(tmp_path, frame + "h = hole(f, at: [0, 0], d: 4, depth: 3)")
+    # From z = 3 to the top at 10: pi 4 7 = 88 mm3.
+    checks(made, [(0, 0, 2.9)], [(0, 0, 3.1), (0, 0, 8), (0, 0, 9.9)])
+    assert spans(made) == [[3, 10]]
+    made = solid(tmp_path, frame + "h = hole(f, at: [0, 0], d: 4)")
+    checks(made, [], [(0, 0, 0.1), (0, 0, 9.9)])
+    assert spans(made) == [[0, 10]]
+    made = solid(tmp_path, frame + "h = hole(f, at: [0, 0], d: 4, depth: 3, countersink_d: 8)")
+    checks(made, [(3, 0, 3.5)], [(3, 0, 8), (0, 0, 8)])
+
+
+def test_hole_on_a_face_starts_at_the_face(tmp_path):
+    made = solid(tmp_path, PLATE + "h = hole(block.bottom, at: [0, 0], d: 4, depth: 3)")
+    assert spans(made) == [[0, 3]]
+
+
+def places(tmp_path, field, spread):
+    made = solid(
+        tmp_path,
+        f"sketch s on xy {{ f = {field}\n v = repeat(circle(r: 0.3), at: spread(f, {spread})) }}\n"
+        "p = extrude(s, 1)",
+    )
+    return sorted(tuple(np.round(c.origin[:2] * 1000, 3) + 0.0) for c in made.cylinders)
+
+
+def test_staggered_rows_are_odd_in_number(tmp_path):
+    found = places(tmp_path, "rect(40, 14)", "step: 4, margin: 1, stagger: true")
+    # 12 mm of height fits 4 rows 3.46 apart; 3 are used: 10, 9 and 10 places.
+    assert len(found) == 29 and sorted({y for _, y in found}) == [-3.464, 0, 3.464]
+
+
+def test_filled_field_stays_inside_rounded_corners(tmp_path):
+    found = places(tmp_path, "rect(16, 12, corner: 5)", "step: 2, margin: 1")
+    # 8 by 6 places in the 14 by 10 box. The arc centres are at (3, 1), so with 4 mm left
+    # (7, 5) and (7, 3) and (5, 5) are too far out: 3 at each corner.
+    assert len(found) == 48 - 12
+    assert (7.0, 1.0) in found and (5.0, 3.0) in found and (5.0, 5.0) not in found
+
+
+def stroke(tmp_path, steps, version=3):
+    path = tmp_path / "stroke.part"
+    path.write_text(
+        f'partdown {version}\npart "t" {{\nsketch s on xy {{ b = stroke({steps}, width: 4) }}\n'
+        "p = extrude(s, 1)\n}\n"
+    )
+    return read_shape(path)
+
+
+def test_stroke_of_several_pieces_has_square_ends_and_pointed_corners(tmp_path):
+    made = stroke(tmp_path, "[[0,0], [20,0], [20,20]]")
+    # Width 4 along a 40 mm centre line: 160 mm2.
+    pieces = made.tree["region"]["of"]
+    assert sum(area(p["points"]) for p in pieces) == pytest.approx(160) and not made.gaps
+    checks(made, [(21.9, -1.9, 0.5), (0.1, 0, 0.5)], [(-0.1, 0, 0.5), (20, 20.1, 0.5)])
+    # Partdown 2 strokes keep their round ends.
+    checks(stroke(tmp_path, "[[0,0], [20,0], [20,20]]", 2), [(-1.5, 0, 0.5)], [])
+
+
+def test_stroke_that_doubles_back_keeps_round_ends(tmp_path):
+    made = stroke(tmp_path, "[[0,0], [20,0], [0,1]]")
+    assert [g.effect for g in made.gaps] == ["drawn with round ends and corners"]
+    checks(made, [(21.5, 0, 0.5)], [])
+
+
+@pytest.mark.parametrize("depth, gaps", [("depth: 4, down: true", 1), ("depth: 4", 0)])
+def test_down_on_a_cut_with_a_depth_is_reported(tmp_path, depth, gaps):
+    made = solid(
+        tmp_path, PLATE + f"sketch a on xy(10) {{ c = circle(d: 8) }}\nk = cut(a, {depth})"
+    )
+    assert len(made.gaps) == gaps
+    checks(made, [(0, 0, 5.9)], [(0, 0, 6.1)])
