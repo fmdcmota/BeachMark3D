@@ -10,6 +10,11 @@ from .results import Influence, Mode, NotAssessed, Ranking, Standing
 SHUFFLES = 200
 CLEAR, LEANING = 0.7, 0.45  # share of samples in which the first failure has to lead
 LEVELS = ("clear", "leaning", "too close to call")
+# For failures whose reserve is not a factor on the load, by the end of the mode's id.
+MARGINS = {
+    "drives_back": "has {} times the friction it needs to hold",
+    "hub_split": "has a strength {} times the stress from pressing it on",
+}
 
 
 def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ranking:
@@ -66,6 +71,7 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         level = max(level, 0 if share >= CLEAR else 1 if share >= LEANING else 2)
     confidence = "nominal values only" if n == 1 else LEVELS[level]
 
+    first_after = None
     if survive <= 0.5 or (sure < 0.65 and n > 1):
         failing = f"something fails within the wanted {_length(wanted)}"
         if n > 1:
@@ -74,19 +80,16 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
             verdict = f"It could go either way: {failing}. Nearest its limit is {label}"
             verdict += f", or {other}." if close else "."
         else:
-            time = leader.life[1]
-            if time > wanted:  # it lasts in most samples, so take those where it comes first
-                time = _range(
-                    cycles[modes.index(leader.mode)][(leads == modes.index(leader.mode)) & among]
-                    * period
-                )[1]
+            # The time is that of the samples where this failure comes first.
+            place = next(i for i, mode in enumerate(modes) if mode is leader.mode)
+            first_after = _range(cycles[place][(leads == place) & among] * period)
             if sure < 0.65 and n > 1:
                 verdict = f"It could go either way: {failing}. First to fail is then most likely "
             elif close:
                 verdict = "Too close to call which fails first: "
             else:
                 verdict = "Most likely to fail first: "
-            verdict += f"{label}, {_duration(time)}"
+            verdict += f"{label}, {_duration(first_after, n > 1)}"
             if n > 1:
                 verdict += f" (first in {_percent(share)} of the samples where something fails)"
             if close:
@@ -99,15 +102,19 @@ def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ra
         verdict = f"Nothing assessed is likely to fail within the wanted {_length(wanted)}"
         verdict += f" (survives {with_values})"
         if share:
-            verdict += f"; nearest its limit is {label}, which {_margin(leader.reserve[1])}"
+            verdict += (
+                f"; nearest its limit is {label}, which {_margin(leader.mode, leader.reserve[1])}"
+            )
         if share and close:
-            verdict += f", or {other}, which {_margin(standings[1].reserve[1])}"
+            verdict += f", or {other}, which {_margin(standings[1].mode, standings[1].reserve[1])}"
         verdict += "."
     if not_assessed:
         verdict += f" {_missing(len(not_assessed))}"
 
     influences = _influences(ctx, modes, use, leads, survives)
-    return Ranking(verdict, confidence, survive, standings, influences, list(not_assessed))
+    return Ranking(
+        verdict, confidence, survive, standings, influences, list(not_assessed), first_after
+    )
 
 
 def _range(x: np.ndarray) -> tuple[float, float, float]:
@@ -176,18 +183,20 @@ def _length(seconds: float) -> str:
     return f"{text} {unit}{'' if text == '1' else 's'}"
 
 
-def _duration(seconds: float) -> str:
+def _duration(times: tuple[float, float, float], several: bool) -> str:
+    """When it happens, from the 5th, 50th and 95th percentile times in s."""
+    _, seconds, latest = times
+    typically = "typically " if several and latest > 0 else ""
     if seconds == 0:
-        return "on the first cycle"
+        return f"{typically}on the first cycle"
     if seconds < 60:
-        return "after less than a minute of running"
-    return f"after about {_length(seconds)} of running"
+        return f"{typically}after less than a minute"
+    return f"{typically}after about {_length(seconds)}"
 
 
-def _margin(reserve: float) -> str:
-    if reserve > 10:
-        return "could take more than 10 times the load"
-    return f"could take about {reserve:.1f} times the load"
+def _margin(mode: Mode, reserve: float) -> str:
+    how = "more than 10" if reserve > 10 else f"about {reserve:.1f}"
+    return MARGINS.get(mode.id.rsplit(".", 1)[-1], "could take {} times the load").format(how)
 
 
 def _missing(count: int) -> str:

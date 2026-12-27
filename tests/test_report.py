@@ -5,6 +5,7 @@ import numpy as np
 from fakes import context, spread, steady
 
 from beachmark3d import report
+from beachmark3d.checks.run import _tables
 from beachmark3d.model import Gap, Interface, Origin, Value
 from beachmark3d.results import (
     Determinacy,
@@ -37,7 +38,7 @@ def _standing(where, part, kind, title, reserve, life_h, first, fail, fixes=()):
     return Standing(mode, first, fail, reserve, life)
 
 
-def _case():
+def _case(first_after=None):
     iface = Interface("elbow", "plain_pin", {"d": Value(0.006, "mm", Origin.DESIGN)})
     motion = steady("elbow", [30, 40, 5, 0.3, 0.4, 0], spin=2 * np.pi)
     motion.determinate["elbow"] = Determinacy(radial=False, spread=0.4)
@@ -68,6 +69,7 @@ def _case():
         standings,
         [Influence("elbow.wear_rate", wear, 0.4, "arm.overload", "elbow.wear", 0.1, 0.9)],
         [NotAssessed("hinge", "pin shear", "the pin size is not given", ("hinge.d",))],
+        first_after,
     )
     return report.to_dict(ctx, ranking)
 
@@ -103,6 +105,21 @@ def test_every_assumed_input_is_listed():
     assert all(k in html for k in keys)
     ambient = next(i for i in d["inputs"] if i["key"] == "duty.ambient")
     assert (ambient["value"], ambient["unit"]) == (22.0, "degC")
+
+
+def test_every_check_is_listed_in_plain_words():
+    for check in (c for checks in _tables().values() for c in checks):
+        name = check.__name__
+        assert check.__doc__ or "_" not in report._plain(name), name
+    both = report._plain("thread_pressure; screw_backdrive")
+    assert both == "nut thread crushing; load driving the screw back"
+
+
+def test_the_time_of_the_first_failure_is_given_in_hours():
+    assert _case()["first_after"] is None
+    after = _case(first_after=(1800.0, 3600.0, 7200.0))["first_after"]
+    assert (after["low"], after["median"], after["high"], after["unit"]) == (0.5, 1, 2, "h")
+    assert after["never"] == {"low": False, "median": False, "high": False}
 
 
 def test_order_and_same_figures_everywhere():

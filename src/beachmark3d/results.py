@@ -175,3 +175,6 @@ class Ranking:
     standings: list[Standing]  # most likely first failure first
     influences: list[Influence]  # every input used, the most influential first
     not_assessed: list[NotAssessed]
+    # When the failure the verdict names happens, in the samples where it is the first, s.
+    # None where the verdict gives no time.
+    first_after: Range | None = None

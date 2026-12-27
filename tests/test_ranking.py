@@ -1,6 +1,7 @@
 import warnings
 
 import numpy as np
+import pytest
 from fakes import context, spread, steady
 
 from beachmark3d.ranking import rank
@@ -107,6 +108,39 @@ def test_the_time_given_is_one_at_which_it_fails():
     assert "8.3 minutes" in result.verdict  # 500 s, and not 2000 s
 
 
+def test_the_time_given_is_the_median_where_it_comes_first():
+    # a fails in every sample: first in 45 of 100, at 100 s. In the rest b or c beat it, and it
+    # follows at 10000 s, so over all samples its median time is 10000 s.
+    n = np.arange(101)
+    a = np.where(n <= 45, 100.0, 10000.0)
+    b = np.where((n > 45) & (n <= 75), 50.0, np.inf)
+    c = np.where(n > 75, 50.0, np.inf)
+    modes = [
+        make(k, np.where(np.isfinite(t), 0.5, 2.0), t)
+        for k, t in zip("abc", (a, b, c), strict=True)
+    ]
+    result = rank(ctx_with(samples=100, life=1e5), modes, [])
+    assert result.standings[0].life[1] == 10000
+    assert result.first_after == (100, 100, 100)
+    assert "a fails (a), typically after about 1.7 minutes (first in 45%" in result.verdict
+
+
+@pytest.mark.parametrize(
+    ("ending", "words"),
+    [
+        ("drives_back", "has about 1.2 times the friction it needs to hold"),
+        ("hub_split", "has a strength about 1.2 times the stress from pressing it on"),
+        ("thread_strip", "could take about 1.2 times the load"),
+    ],
+)
+def test_a_reserve_that_is_not_on_the_load_is_said_as_what_it_is(ending, words):
+    mode = overload("j", np.full(1, 1.2))
+    mode.id = f"j.{ending}"
+    result = rank(ctx_with(samples=0), [mode], [])
+    assert words in result.verdict
+    assert result.first_after is None
+
+
 def test_time_of_first_failure_and_too_close_to_call():
     ctx = ctx_with(samples=30)
     half = np.full(31, 0.5)
@@ -119,7 +153,8 @@ def test_time_of_first_failure_and_too_close_to_call():
     assert result.confidence == "too close to call"
     assert "(a)" in result.verdict and "(b)" in result.verdict
     # 3600 cycles at a 1 s period.
-    assert "after about 1 hour of running" in result.verdict
+    assert "typically after about 1 hour (first in" in result.verdict
+    assert result.first_after == (3600, 3600, 3600)
 
 
 def test_infinite_life_and_all_survive():

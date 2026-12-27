@@ -38,9 +38,9 @@ beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.
 The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes a few seconds, and the answer starts like this (shortened):
 
 ```
-Most likely to fail first: bearing surface overheats (crank_pin), after about 7.1 minutes of
-running (first in 62% of the samples where something fails). Something fails within the wanted
-200 hours in 82% of samples. 2 things could not be assessed, and one of those could fail earlier.
+Most likely to fail first: bearing surface overheats (crank_pin), typically after about 3.4 minutes
+(first in 62% of the samples where something fails). Something fails within the wanted 200 hours
+in 82% of samples. 2 things could not be assessed, and one of those could fail earlier.
 Confidence: leaning
 
 RANKING (wanted life 200 h)

@@ -39,6 +39,56 @@ _FROM = {
 }
 
 
+# What a check is called where it could not be run. A check without a docstring is listed
+# under its function name.
+_CHECKS = {
+    "bush_pressure": "bush crushing",
+    "pin_shear": "pin shearing",
+    "pin_bending": "pin bending",
+    "pin_fatigue": "pin fatigue",
+    "bush_wear": "bush wear",
+    "pin_wear": "pin wear",
+    "pin_thrust": "end faces of the pin",
+    "overheating": "overheating",
+    "pv": "pressure times rubbing speed",
+    "slider_pressure": "sliding face crushing",
+    "slider_wear": "sliding face wear",
+    "slider_heat": "sliding face overheating",
+    "fatigue_life": "bearing fatigue life",
+    "static_load": "bearing static load",
+    "screw_overload": "screw yielding",
+    "screw_strip": "thread stripping",
+    "screw_fatigue": "screw fatigue",
+    "screw_loosening": "screw loosening",
+    "screw_shear_fatigue": "screw fatigue from sideways load",
+    "screw_bending": "screw bending",
+    "thread_pressure": "nut thread crushing",
+    "thread_wear": "nut thread wear",
+    "screw_buckling": "screw buckling",
+    "screw_backdrive": "load driving the screw back",
+    "screw_core": "screw core yielding",
+    "press_slip": "press fit slipping",
+    "press_split": "hub splitting",
+    "surface_yield": "surface denting",
+    "polymer_pressure": "contact pressure",
+    "contact_fatigue": "surface fatigue",
+} | {
+    f"{check}_{side}": f"{words} of gear {side}"
+    for side in "ab"
+    for check, words in (
+        ("bending_yield", "tooth breakage"),
+        ("bending_fatigue", "tooth root fatigue"),
+        ("flank_contact", "tooth face denting"),
+        ("tooth_wear", "tooth wear"),
+        ("tooth_overheating", "tooth overheating"),
+    )
+}
+
+
+def _plain(title: str) -> str:
+    return "; ".join(_CHECKS.get(part, part) for part in title.split("; "))
+
+
 def _num(x) -> float | None:
     if x is None or not math.isfinite(x):
         return None
@@ -249,6 +299,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "version": __version__,
         "design": ctx.mech.name,
         "verdict": ranking.verdict,
+        "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
         "confidence": ranking.confidence,
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
@@ -262,7 +313,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "not_assessed": [
             {
                 "where": n.where,
-                "title": n.title,
+                "title": _plain(n.title),
                 "reason": n.reason,
                 "needs": list(n.needs),
                 "names": list(n.names or (n.where,)),
