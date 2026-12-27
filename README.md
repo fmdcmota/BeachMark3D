@@ -2,8 +2,6 @@
 
 **What breaks first?** Give it a mechanism and the job it has to do. It works out the load on every joint through one full cycle, checks each one, and ranks what is likely to fail first, how, when, and what to change.
 
-![A small press in the app: the crank pin glows red, and the list beside it says that it overheats first](docs/images/press.webp)
-
 Beach marks are the rings that a fatigue crack leaves on a broken part.
 
 It reads assemblies written in Partdown, the CAD language behind 3D Builds. That tool tests one part at a time. This one covers what happens between the parts: friction at one joint loads the next, a bush wears out, a motor stalls.
@@ -12,7 +10,7 @@ It reads assemblies written in Partdown, the CAD language behind 3D Builds. That
 
 ## Try it
 
-You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS.
+You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS. The package is under 1 MB, and the only thing it needs besides is numpy.
 
 ```
 git clone https://github.com/fmdcmota/BeachMark3D
@@ -30,8 +28,6 @@ This opens the app in your browser. Try one of the samples, or drop in your own 
 - **Apply a suggested change**, or drag a size, and test again.
 
 Everything runs on your computer, and no file leaves it.
-
-![The geared winch pulled apart and cut open](docs/images/winch.webp)
 
 The same test from the command line:
 
