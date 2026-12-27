@@ -1,6 +1,6 @@
 // What the app knows, and the calls that change it. The panels only read it and call these.
 
-import { quotePath, splitPath } from "./setup.js";
+import { joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import * as T from "./vendor/three.js";
 
@@ -52,6 +52,8 @@ export function createApp() {
       files: {}, meshes: {}, main: null, params: {}, design: null, loadcase: {}, asks: [], notes: [],
       schema: null, result: null, before: null, selected: null, hovered: null, busy: null,
       overlaps: [], standIn: false,
+      draft: {}, // the load case as measured from the parts, or as the files give it
+      typed: new Set(), // the paths of the load case that were typed or applied
       stale: false, error: null, problems: [], view: { samples: 400, tab: "setup" },
     },
     solids,
@@ -119,7 +121,7 @@ export function createApp() {
           main: adds ? app.state.main : null,
           meshes: adds ? { ...app.state.meshes, ...meshes } : meshes,
           params: adds ? app.state.params : {},
-          loadcase: typed ? app.state.loadcase : null,
+          keep: typed,
           job,
         });
       } catch (error) {
@@ -157,7 +159,8 @@ export function createApp() {
       }
     },
 
-    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {}, job } = {}) {
+    /** `keep`: the design is the one open with a file added, so what was typed for it stays. */
+    async openDesign(files, { main = null, loadcase = null, meshes = {}, params = {}, keep = false, job } = {}) {
       const turn = ++opened;
       const answer = await call("open", { files, main, params });
       if (turn !== opened) return;
@@ -168,9 +171,12 @@ export function createApp() {
       testing = null;
       solids.clear();
       drawn.clear();
+      const draft = answer.draft ?? {};
+      const kept = keep ? follow(app.state.loadcase, app.state.draft, draft, app.state.typed) : null;
+      if (!keep) app.state.typed = new Set();
       Object.assign(app.state, {
         files, meshes, main: answer.design.main, params, design: answer.design,
-        loadcase: loadcase ?? answer.draft ?? {},
+        loadcase: kept ?? loadcase ?? structuredClone(draft), draft,
         asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
         schema: answer.schema, result: null, before: null, selected: null, hovered: null, stale: false,
         error: null, problems: answer.problems ?? [], overlaps: [], standIn: false,
@@ -198,6 +204,7 @@ export function createApp() {
     setLoadcase(path, value) {
       const next = structuredClone(app.state.loadcase);
       put(next, splitPath(path), value);
+      markTyped(app.state.loadcase, next, splitPath(path));
       app.state.loadcase = next;
       app.state.error = null;
       app.state.problems = [];
@@ -243,8 +250,10 @@ export function createApp() {
       if (!places?.length) return;
       const next = structuredClone(app.state.loadcase);
       for (const { path, part, param, value } of places) {
-        if (path) put(next, path, value);
-        else setSize(part, param, value);
+        if (path) {
+          put(next, path, value);
+          app.state.typed.add(joinPath(path));
+        } else setSize(part, param, value);
       }
       app.state.loadcase = next;
       stale();
@@ -335,6 +344,11 @@ export function createApp() {
     app.state.params = Object.keys(sizes).length ? { ...params, [body]: sizes } : params;
   }
 
+  /** Remember what under `keys` was set by hand, so that it no longer follows the parts. */
+  function markTyped(before, after, keys) {
+    for (const path of differing(at(before, keys), at(after, keys), keys)) app.state.typed.add(path);
+  }
+
   function design() {
     const { files, main, params } = app.state;
     return { files, main, params };
@@ -382,9 +396,18 @@ export function createApp() {
       if (of === shown) throw error;
     });
     if (of !== shown) return; // another design has been opened since
-    Object.assign(app.state, { design: answer.design, schema: answer.schema, error: null });
+    const { state } = app;
+    const draft = answer.draft ?? {};
+    const loadcase = follow(state.loadcase, state.draft, draft, state.typed);
+    const followed = !same(loadcase, state.loadcase);
+    Object.assign(state, {
+      design: answer.design, schema: answer.schema, draft, loadcase,
+      asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
+      error: null,
+    });
     await (drawing = draw(answer.design, true));
     app.emit("design", { fresh: false });
+    if (followed) app.emit("loadcase");
     preview();
   }
 
@@ -491,6 +514,7 @@ export function createApp() {
 
 /** What `object` itself holds under `key`: a part may be called "constructor". */
 const own = (object, key) => (object != null && Object.hasOwn(object, key) ? object[key] : undefined);
+const at = (object, keys) => keys.reduce(own, object);
 const give = (object, key, value) =>
   Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
 
@@ -508,6 +532,42 @@ function put(object, path, value) {
 }
 
 const isEmpty = (x) => typeof x === "object" && x !== null && !Object.keys(x).length;
+const isTable = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+const keysOf = (...tables) => new Set(tables.flatMap((t) => Object.keys(t ?? {})));
+const same = (a, b) =>
+  isTable(a) && isTable(b)
+    ? [...keysOf(a, b)].every((key) => same(own(a, key), own(b, key)))
+    : JSON.stringify(a) === JSON.stringify(b);
+
+/** The paths of the values that differ between `a` and `b`. */
+function differing(a, b, keys) {
+  if ((isTable(a) || isTable(b)) && [a, b].every((x) => x === undefined || isTable(x))) {
+    return [...keysOf(a, b)].flatMap((key) => differing(own(a, key), own(b, key), [...keys, key]));
+  }
+  return same(a, b) ? [] : [joinPath(keys)];
+}
+
+/**
+ * The load case after the parts were read again: a value still as it was drafted, and not
+ * typed, takes the new draft. Everything else stays.
+ */
+function follow(now, before, after, typed, keys = []) {
+  const path = joinPath(keys);
+  if (typed.has(path)) return now;
+  const values = [now, before, after];
+  const tables = values.some(isTable) && values.every((x) => x === undefined || isTable(x));
+  if (!tables) return same(now, before) ? after : now;
+  // A table that was taken out, or given another kind, is left as it is.
+  if (now === undefined && (before !== undefined || [...typed].some((p) => p.startsWith(`${path}.`)))) return now;
+  if (now?.type !== undefined && after?.type !== undefined && now.type !== after.type) return now;
+  const out = {};
+  for (const key of keysOf(now, after)) {
+    const value = follow(own(now, key), own(before, key), own(after, key), typed, [...keys, key]);
+    if (value !== undefined) give(out, key, value);
+  }
+  return Object.keys(out).length || now !== undefined ? out : undefined;
+}
+
 const stem = (name) => name.split(/[\\/]/).pop().replace(/\.(part|asm|stl|txt)\b/gi, "").toLowerCase();
 
 function entries(list) {

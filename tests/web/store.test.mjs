@@ -71,6 +71,30 @@ async function start(name) {
 const d = (app) => app.state.loadcase.joint.pin.d;
 const sent = (action) => calls.filter(([a]) => a === action).map(([, p]) => p);
 
+test("a drafted size follows the part, a typed one stays", async () => {
+  const app = await start();
+  app.setLoadcase("joint.pin.length", "12 mm");
+  app.setParam("arm", "width", "8 mm");
+  await wait(200);
+  assert.equal(d(app), "8 mm");
+  assert.equal(app.state.loadcase.joint.pin.length, "12 mm");
+  app.setLoadcase("joint.pin.d", "6 mm");
+  app.setParam("arm", "width", "9 mm");
+  await wait(200);
+  assert.equal(d(app), "6 mm");
+});
+
+test("an applied value stays and is marked as no longer measured", async () => {
+  const app = await start();
+  await app.applyChange({ edits: [{ path: ["joint", "pin", "d"], value: "7 mm" }] });
+  assert.equal(d(app), "7 mm");
+  assert.ok(app.state.typed.has("joint.pin.d"));
+  assert.ok(!app.state.typed.has("joint.pin.length"));
+  app.setParam("arm", "width", "8 mm");
+  await wait(200);
+  assert.equal(d(app), "7 mm");
+});
+
 test("a test waits for the part to be read again, and does not start if that fails", async () => {
   const app = await start();
   const slow = later();
@@ -83,6 +107,7 @@ test("a test waits for the part to be read again, and does not start if that fai
   slow.done();
   await run;
   assert.equal(Math.round(sent("run")[0].masses.arm.volume_mm3), 2000);
+  assert.equal(sent("run")[0].loadcase.joint.pin.d, "20 mm");
 
   server.open = () => ({ ok: false, error: "no" });
   app.setParam("arm", "width", "30 mm");

@@ -324,7 +324,7 @@ export function mount(root, app) {
   // ---- Pieces ----
 
   const note = (path) =>
-    ui.edited.has(path) ? null : (app.state.notes ?? []).find((n) => n.path === path);
+    ui.edited.has(path) || app.state.typed.has(path) ? null : (app.state.notes ?? []).find((n) => n.path === path);
   const question = (path) =>
     missing.has(path) ? (app.state.asks ?? []).find((a) => a.path === path)?.question ?? "" : "";
   const small = (text, cls = "quiet", title = "") =>
