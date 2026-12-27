@@ -1,6 +1,7 @@
 // Puts the page together: header, menus, start page, model and panels.
 
-import { MARK } from "./icons.js";
+import { startControls } from "./controls.js";
+import { icon, MARK } from "./icons.js";
 import { mountStage } from "./stage.js";
 import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
@@ -14,20 +15,23 @@ const app = createApp();
 const page = $("#app");
 const picker = $("#picker");
 
-const DETAIL = [[200, "200 samples, quick"], [400, "400 samples"], [1500, "1500 samples, slow"]];
+const DETAIL = [[200, "200 samples"], [400, "400 samples"], [1500, "1,500 samples"]];
+const CARET = '<svg class="caret" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg>';
 
 function header() {
   const head = $(".head");
   head.innerHTML = `
-    <span class="mark" title="BeachMark3D">${MARK}</span>
-    <span class="title clip"></span>
-    <button class="btn plain" data-do="open">Open</button>
-    <button class="btn plain with-design" data-menu="save">Save</button>
-    <button class="btn plain" data-menu="view">View</button>
+    <span class="mark">${MARK}</span>
+    <span class="name clip"><strong class="clip"></strong><span class="quiet tiny clip"></span></span>
+    <button class="btn plain" data-do="open">${icon("open")}Open</button>
+    <button class="btn plain with-design" data-menu="save" aria-haspopup="menu">${icon("save")}Save${CARET}</button>
     <span class="grow"></span>
-    <select class="select with-design" aria-label="How many samples to test" style="width:auto">${DETAIL.map(
-      ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
-    <button class="btn primary with-design" data-do="run" title="Ctrl+Enter">Run test</button>`;
+    <button class="btn square" data-menu="view" aria-haspopup="menu" aria-label="View and theme" data-tip="View and theme">${icon("settings")}</button>
+    <span class="bar with-design wide"></span>
+    <select class="select with-design" style="width:124px" aria-label="Samples"
+      data-tip="How often the test is worked out, each time with other values for the uncertain inputs. More samples take longer and give steadier shares.">${DETAIL.map(
+        ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
+    <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="Ctrl+Enter">${icon("run")}<span></span></button>`;
   const samples = $("select", head);
   samples.addEventListener("change", () => {
     app.state.view.samples = Number(samples.value);
@@ -36,18 +40,22 @@ function header() {
   head.addEventListener("click", ({ target }) => {
     const button = target.closest("button");
     if (button?.dataset.do === "open") picker.click();
-    if (button?.dataset.do === "run") app.run();
+    if (button?.dataset.do === "run" && !app.state.busy) app.run();
     if (button?.dataset.menu) menu(button, MENUS[button.dataset.menu]());
   });
   const update = () => {
     const { design, main, busy } = app.state;
-    $(".title", head).textContent = design?.name ?? "BeachMark3D";
-    $(".title", head).title = main ?? "";
+    const name = $(".name", head);
+    name.firstChild.textContent = design?.name ?? "BeachMark3D";
+    name.lastChild.textContent = design ? main : "";
+    name.lastChild.hidden = !design;
     for (const el of head.querySelectorAll(".with-design")) el.hidden = !design;
     samples.value = String(app.state.view.samples);
     const run = $("[data-do=run]", head);
-    run.disabled = Boolean(busy);
-    run.textContent = busy === "Testing" ? "Testing" : "Run test";
+    // Not `disabled`, which would throw the keyboard out of the button.
+    run.setAttribute("aria-disabled", String(Boolean(busy)));
+    run.lastChild.textContent = busy === "Testing" ? "Testing" : "Run test";
+    head.classList.toggle("working", Boolean(busy));
     document.title = design ? `${design.name} - BeachMark3D` : "BeachMark3D";
     page.classList.toggle("empty", !design);
   };
@@ -73,9 +81,9 @@ const side = (name) => ({
 
 const MENUS = {
   save: () => [
-    { text: "Report (.html)", disabled: !app.state.result, run: () => app.exportHtml() },
-    { text: "Setup (.toml)", run: () => app.exportToml() },
-    { text: "Picture of the model (.png)", run: () => app.emit("picture") },
+    { icon: "report", text: "Report", note: ".html", disabled: !app.state.result, run: () => app.exportHtml() },
+    { icon: "settings", text: "Setup", note: ".toml", run: () => app.exportToml() },
+    { icon: "picture", text: "Picture of the model", note: ".png", run: () => app.emit("picture") },
   ],
   view: () => [
     ...(app.state.design
@@ -93,13 +101,14 @@ const MENUS = {
           null,
         ]
       : []),
+    { label: "Theme" },
     { text: "Light", ...theme("light") },
     { text: "Dark", ...theme("dark") },
     { text: "Same as the system", ...theme("system") },
   ],
 };
 
-/** Open a menu under `button`. Items are {text, run, checked, disabled, wide}, or null for a line. */
+/** Open a menu under `button`. Items are {text, icon, note, run, checked, disabled, wide}, {label}, or null for a line. */
 function menu(button, items) {
   const box = document.createElement("div");
   box.className = "menu";
@@ -110,8 +119,14 @@ function menu(button, items) {
       box.append(document.createElement("hr"));
       continue;
     }
+    if (item.label) {
+      box.append(Object.assign(document.createElement("div"), { className: "label", textContent: item.label }));
+      continue;
+    }
     const row = document.createElement("button");
-    row.textContent = item.text;
+    row.innerHTML = `${item.icon ? icon(item.icon) : ""}<span class="grow"></span><span class="quiet small"></span>`;
+    row.querySelector(".grow").textContent = item.text;
+    row.lastChild.textContent = item.note ?? "";
     row.disabled = Boolean(item.disabled);
     row.classList.toggle("wide", Boolean(item.wide));
     row.setAttribute("role", "checked" in item ? "menuitemcheckbox" : "menuitem");
@@ -123,9 +138,6 @@ function menu(button, items) {
     box.append(row);
   }
   document.body.append(box);
-  const at = button.getBoundingClientRect();
-  box.style.left = `${at.left}px`;
-  box.style.top = `${at.bottom + 2}px`;
   button.setAttribute("aria-expanded", "true");
   box.addEventListener("toggle", ({ newState }) => {
     if (newState !== "closed") return;
@@ -140,6 +152,9 @@ function menu(button, items) {
     rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length].focus();
   });
   box.showPopover();
+  const at = button.getBoundingClientRect();
+  box.style.left = `${Math.min(at.left, innerWidth - box.offsetWidth - 8)}px`;
+  box.style.top = `${at.bottom + 6}px`;
   $("button:not(:disabled)", box)?.focus({ focusVisible: false });
 }
 
@@ -150,13 +165,15 @@ function start() {
   root.className = "start";
   root.innerHTML = `<div class="start-in">
     <section>
-      <h1>Open a mechanism</h1>
-      <button class="btn" data-open>Choose files</button>
-      <p>Or drop them anywhere in this window: the <span class="mono">.asm.txt</span> file with every
-        <span class="mono">.part.txt</span> it uses, or a zip of them.</p>
-      <p class="problem" role="alert" hidden></p>
-      <p class="quiet">Files stay on this computer.</p>
-      <details><summary>Getting the files from 3D Builds</summary>
+      <h1>See what breaks first</h1>
+      <p>Open a mechanism from 3D Builds, say what drives it and what it works against, and test it.</p>
+      <div class="drop">
+        <button class="btn" data-open>${icon("open")}Choose files</button>
+        <p class="quiet">Or drop them anywhere in the window: the <span class="mono">.asm.txt</span> file with
+          every <span class="mono">.part.txt</span> it uses, or a zip of them. They stay on this computer.</p>
+        <p class="problem" role="alert" hidden></p>
+      </div>
+      <details class="steps"><summary>Getting the files from 3D Builds</summary>
         <ol><li>Open your design in the chat that made it.</li>
           <li>Ask: "Give me the assembly source and the source of every part as text files."</li>
           <li>Save them in one folder.</li></ol>
@@ -182,7 +199,7 @@ function start() {
       for (const { id, title, blurb } of samples) {
         const row = document.createElement("button");
         row.className = "sample";
-        row.innerHTML = `<img alt="" src="samples/${id}.webp" width="112" height="70">
+        row.innerHTML = `<img alt="" src="samples/${id}.webp" width="336" height="210">
           <span><strong></strong><br><span class="quiet"></span></span>`;
         $("strong", row).textContent = title;
         $(".quiet", row).textContent = blurb;
@@ -267,6 +284,7 @@ function keys() {
   });
 }
 
+startControls();
 header();
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
 tree.mount($(".tree-pane"), app);
