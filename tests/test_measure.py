@@ -629,8 +629,14 @@ def test_net_width_near_an_end(tmp_path, extra, width, source):
             "c = hole(p.top, at: [[0, 0], [100, 0]], d: 6.2, countersink_d: 10)",
             19.55, "guess", 6.67, "guess",
         ),
-        # A 4 mm hole through the thickness beside the bore.
-        ("h = hole(p.top, at: [100, 6.5], d: 4)", 16, "measured", 6.9, "measured"),
+        # A 4 mm hole through the thickness leaves 6.9 - 4 = 2.9 mm on one side of the
+        # bore: 6.2 + 2 x 2.9.
+        ("h = hole(p.top, at: [100, 6.5], d: 4)", 12, "measured", 6.9, "measured"),
+        # A notch in one side that leaves 1 mm beside the bore: 6.2 + 2 x 1.
+        ("n = hole(p.top, at: [100, 7.1], d: 6)", 8.2, "measured", 6.9, "measured"),
+        # The same 2 mm along from the centre of the hole: the outline reaches 9.8 there and
+        # the notch 4.1, and 6.9 - 5.7 = 1.2 is left.
+        ("n = hole(p.top, at: [102, 7.1], d: 6)", 8.6, "measured", 6.9, "measured"),
     ],
 )  # fmt: skip
 def test_eye_of_the_finished_solid(tmp_path, extra, width, width_from, edge, edge_from):

@@ -1188,58 +1188,75 @@ def _eyes(bar: _Bar, region: dict, centres: list, radii: list):
     """((width across an eye, source, why), (material from a hole to the end, source, why)),
     the least of the two ends, or None where the outline has no eye to measure.
 
-    The eye checks take (width - pin) x thickness as the section that carries the pull, and
-    2 x edge x thickness as the two planes that tear out. So where a cut goes only part of
-    the way through, the size given is the one that keeps the area of what is left. The
-    smallest width at any one depth would leave nothing beside a hole at a mere oil hole.
+    The eye checks take (width - pin) x thickness as the section that carries the pull, half
+    of it each side of the hole, and 2 x edge x thickness as the two planes that tear out.
+    So the width given is the hole and twice the lesser side beside it, and where a cut goes
+    only part of the way through, the size that keeps the area of what is left. The smallest
+    width at any one depth would leave nothing beside a hole at a mere oil hole.
     """
     u = (centres[1] - centres[0]) / np.linalg.norm(centres[1] - centres[0])
     across = np.array([-u[1], u[0]])
     widths, edges = [], []
     for centre, radius, outward in zip(centres, radii, (-u, u), strict=True):
         width = _eye_width(bar, region, centre, radius, outward, across)
-        just = radius + 0.01
-        end = _run_at(region, centre, outward, just)
+        end = _run_at(region, centre, outward, radius + 0.01)
         if not (width and end):
             return None
         widths.append(width)
         left = bar.lengths(centre[None], outward, np.array([[radius, end[1]]]))
         edges.append((end[1] - radius, None if left is None else left[0]))
-    why = "narrowest width across an eye"
+    why = "narrowest eye: the hole and twice the lesser side beside it"
     wide = _least(bar, widths, why)
     why = "least material between a hole and the end of the part"
     return wide, _least(bar, edges, why)
 
 
 def _eye_width(bar: _Bar, region: dict, centre, radius: float, outward, across):
-    """(width of the outline through an eye, width left at each depth or None).
+    """(width the outline gives an eye, the same at each depth of the solid or None), each
+    the hole and twice the lesser of the two sides beside it.
 
-    The section is taken through the centre of the hole, and through any feature that lies
-    level with the hole. What is cut there is taken off the width of the outline.
+    The finished solid is looked at through the centre of the hole and through any feature
+    level with it. The outline alone is also looked at towards each end of the hole and at
+    its corners, for a notch that is not level with the centre.
     """
-    level = (bar.middles - centre) @ outward
-    stations = np.unique(np.round([0.0, *level[np.abs(level) < 0.95 * radius]], 2))
-    starts, spans, beside, full = [], [], [], None
-    for x in stations:
-        half = math.sqrt(radius**2 - x**2)
-        start = centre + x * outward
-        left = _run_at(region, start, across, -half - 0.01)
-        right = _run_at(region, start, across, half + 0.01)
-        if not (left and right):
-            continue
-        if x == 0:
-            full = right[1] - left[0]
-        starts.append(start)
-        spans.append((left[0], right[1]))
-        beside.append(right[1] - left[0] - 2 * half)  # of the outline, beside the hole
-    if full is None:
+
+    def levels(marks):
+        found = (marks - centre) @ outward
+        return found[np.abs(found) < 0.95 * radius]
+
+    stations = np.unique(np.round([0.0, *levels(bar.middles)], 2))
+    others = [-0.9 * radius, 0.9 * radius, *levels(bar.marks)]
+    places_ = np.unique(np.round([*stations, *others], 2))
+    lines = _runs(region, centre + places_[:, None] * outward, across)
+    if not lines:
         return None
-    found = bar.lengths(np.array(starts), across, np.array(spans))
+    beside = {}  # station -> the outline's length each side of the hole, 0 where none
+    for x, runs in zip(places_, lines, strict=True):
+        half = math.sqrt(radius**2 - x**2) + 0.01
+        beside[x] = [
+            next((b - a for a, b in runs if a <= t <= b), 0.0) for t in (-half, half)
+        ]  # fmt: skip
+    full = beside[0.0]
+    if not all(full):
+        return None
+    size = 2 * radius + 2 * min(min(sides) for sides in beside.values())
+    left = _run_at(region, centre, across, -radius - 0.01)
+    right = _run_at(region, centre, across, radius + 0.01)
+    spans = np.tile([left[0], right[1]], (len(stations), 1))
+    found = bar.lengths(centre + stations[:, None] * outward, across, spans, split=True)
     if found is None:
-        return full, None
-    cut = np.maximum(np.array(beside)[:, None] - found, 0)
-    worst = cut[np.argmax(cut @ bar.shares)]
-    return full, np.maximum(full - worst, 2 * radius)
+        return size, None
+    for i, x in enumerate(stations):
+        for side in (0, 1):
+            # A round end makes the outline longer away from the centre of the hole, so
+            # what is cut there is taken off the side as it is through the centre.
+            removed = np.maximum(beside[x][side] - found[side, i], 0)
+            found[side, i] = np.clip(full[side] - removed, 0, found[side, i])
+    sides = found.reshape(-1, found.shape[-1])  # one row for each side at each station
+    lesser = sides[np.argmin(sides @ bar.shares)]
+    if size - 2 * radius < 2 * float(lesser @ bar.shares):
+        return size, np.full(len(bar.shares), size)
+    return size, 2 * radius + 2 * lesser
 
 
 def _least(bar: _Bar, ends: list, why: str) -> tuple[float, str, str]:
