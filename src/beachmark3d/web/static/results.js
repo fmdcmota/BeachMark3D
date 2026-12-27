@@ -152,7 +152,6 @@ export function headline(report) {
     };
   }
   const close = second !== undefined && report.close;
-  if (second && !close) out.facts.push({ strong: "Next", text: brief(second) });
   const first = close ? either(top, second) : brief(top);
   const hot = open ? lower(first) : first;
   const time = close ? "" : firstTime(report.first_after, nominal);
@@ -163,8 +162,9 @@ export function headline(report) {
     const most = failing ? "most often first" : "nearest its limit";
     title = `No clear answer. ${cap(most)}: ${hot}${failing ? then : ""}`;
     lines = { lead: "No clear answer", then: `${most}: ${hot}` };
-    if (failing && time) out.facts.push({ text: cap(time) });
+    if (failing && time) out.facts.unshift({ text: cap(time) });
   }
+  if (second && !close) out.facts.push({ strong: "Next", text: brief(second) });
   return { ...out, ...lines, tone: open ? "warn" : "bad", title, hot };
 }
 
@@ -526,17 +526,6 @@ function missingHtml(app, report) {
   );
 }
 
-/** The reserves before and after a tried change, and what else was said of it. */
-export function tried(result) {
-  const found = /^(?:Tried:|With typical values) the reserve goes from (\S+) to (\S+?)(?=$|\s|[,.](?:\s|$))(.*)$/s.exec(
-    result ?? "",
-  );
-  if (!found) return null;
-  const [from, to] = [found[1], found[2]].map((x) => Number(x.replace(/[^\d.]/g, "")));
-  if (!from || !to) return null;
-  return { from, to, rest: cap(found[3].replace(/^[,.\s]+/, "")) };
-}
-
 /** A size of the design in words: "the rod's thickness". */
 export function sizeWords(app, part, param) {
   if (tree.sizeName) return tree.sizeName(app, part, param);
@@ -601,14 +590,14 @@ function changesHtml(app, report) {
     const text = changeText(report, apply);
     const hits = apply.collides?.length;
     const reason = (c) => {
-      const effect = tried(c.result);
+      const effect = c.reserve; // {from, to, note} of the trial, or null
       const why = prose(c.why).replace(/\.$/, "");
       const head = names.has(c.mode) ? `${names.get(c.mode)}: ${lower(why)}` : cap(why);
-      const rest = (effect ? effect.rest : prose(c.result)).replace(/\.$/, "");
+      const rest = prose(effect ? effect.note : c.result).replace(/\.$/, "");
       const at = c.to !== apply.to ? ` at ${quantity(c.to, c.unit)}` : "";
       return (
         `<div class="reason"><p class="small">${esc(head)}</p>` +
-        (effect ? `<p class="num">${esc(`${times(effect.from)} → ${times(effect.to)}${at}`)}</p>` : "") +
+        (effect ? `<p class="num">${esc(`${reserveWord(effect.from ?? Infinity)} → ${reserveWord(effect.to ?? Infinity)}${at}`)}</p>` : "") +
         (rest ? `<p class="quiet small">${esc(cap(rest))}</p>` : "") +
         `</div>`
       );
@@ -629,7 +618,7 @@ function changesHtml(app, report) {
       `</li>`
     );
   });
-  const triedAny = report.changes.some((c) => tried(c.result));
+  const triedAny = report.changes.some((c) => c.reserve);
   return section(
     "changes",
     "Suggested changes",
@@ -761,6 +750,13 @@ function errorHtml(app, failed) {
   );
 }
 
+/** What the server said that belongs to no field, such as a setup file that was not used. */
+function unusedHtml(app) {
+  const said = problemsOf(app).filter((p) => !p.path);
+  if (!said.length) return "";
+  return `<div class="banner" data-key="unused" role="alert">${list(said.map((p) => p.text))}</div>`;
+}
+
 /** `applying`: a change is on its way into a test, which needs no word that the setup differs. */
 function bannerHtml(app, clashes, applying) {
   const { state } = app;
@@ -779,6 +775,7 @@ function bannerHtml(app, clashes, applying) {
     return `${out}<p class="banner" data-key="busy" role="status">${esc(what)}</p>`;
   }
   if (failed && !testing) return out + errorHtml(app, failed);
+  out += unusedHtml(app);
   if (state.stale && state.result && !applying) {
     // The line keeps its place while the test runs, so that nothing under it moves.
     out +=

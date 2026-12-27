@@ -24,7 +24,7 @@ export function fmt(x) {
 export function percent(share) {
   if (share === null || share === undefined) return "-";
   if (share > 0 && share < 0.005) return "<1%";
-  if (share < 1 && share > 0.995) return ">99%";
+  if (share < 1 && share >= 0.995) return ">99%"; // never 100% when something survived
   return `${Math.round(share * 100)}%`;
 }
 

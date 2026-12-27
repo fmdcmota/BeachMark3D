@@ -237,12 +237,11 @@ class _Trials:
         weakest = min(float(m.reserve[0]) for m in after.values())
         if got < 1.1 * old or weakest < 0.99 * min(self.before.values()):
             return None
-        result = f"With typical values the reserve goes from {_fmt(old)} to {_fmt(got)}"
-        if got < NEAR:
-            result += ", not enough on its own"
+        short = ", not enough on its own" if got < NEAR else ""
         also = self.also[fix.parameter, size]
-        result = f"{result}{self._harm(mode, after)}. {also}".rstrip()
-        return replace(fix, to=size, result=result)
+        more = f"{short}{self._harm(mode, after)}. {also}".rstrip()
+        result = f"With typical values the reserve goes from {_fmt(old)} to {_fmt(got)}{more}"
+        return replace(fix, to=size, result=result, tried=(old, got, more.lstrip(",. ")))
 
     def _better(self, best, mode: Mode, fix: Suggestion, size: float):
         """The better of `best` and this size, each as (reserve, size, every mode)."""

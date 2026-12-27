@@ -3,6 +3,7 @@ so that one thing has one name."""
 
 from __future__ import annotations
 
+import math
 import re
 
 from .loadcase import LABELS
@@ -33,6 +34,16 @@ _MATERIAL = {
 def plain(name: str) -> str:
     """A name from a design as a person would write it."""
     return name.replace("_", " ")
+
+
+def percent(share: float) -> str:
+    """A share of the samples, the same everywhere (and in text.js). What happened at all is
+    never 0%, and 100% means every time. Halves go up."""
+    if 0 < share < 0.005:
+        return "<1%"
+    if 0.995 <= share < 1:
+        return ">99%"
+    return f"{math.floor(100 * share + 0.5)}%"
 
 
 def cap(text: str) -> str:

@@ -61,6 +61,8 @@ def test_a_change_that_works_is_kept_with_its_result(sample):
     (fix,) = trial(sample, "crank_pin.bush_wear", longer(17.0))
     assert fix.to == 17
     assert "goes from 0.72 to 1.5" in fix.result
+    before, after, note = fix.tried
+    assert (round(before, 2), round(after, 1), note) == (0.72, 1.5, "")
 
 
 def test_a_change_is_taken_as_far_as_it_needs_and_no_further(sample):

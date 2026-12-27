@@ -129,6 +129,8 @@ class Suggestion:
     unit: str
     why: str
     result: str = ""  # what happened when it was tried on the whole mechanism
+    # The reserve before and after that trial, and what `result` says beyond the two.
+    tried: tuple[float, float, str] | None = None
 
 
 @dataclass

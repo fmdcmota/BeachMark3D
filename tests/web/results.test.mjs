@@ -12,7 +12,7 @@ import {
 import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
   askPath, changedSince, deciding, editedSizes, fieldPath, firstTime, headline, inputName, modeName,
-  merged, newOverlaps, rowFacts, settle, timeText, tried, collisionText, changeText,
+  merged, newOverlaps, rowFacts, settle, timeText, collisionText, changeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
@@ -207,6 +207,9 @@ test("friendly durations", () => {
   assert.equal(timeText(life(0, false, 0), 200), "first cycle");
   assert.equal(percent(0.001), "<1%");
   assert.equal(percent(0.999), ">99%");
+  // 2 in 400 is not none, and 398 in 400 is not all.
+  assert.equal(percent(2 / 400), "1%");
+  assert.equal(percent(398 / 400), ">99%");
 });
 
 test("units and reserves are printed as a person writes them", () => {
@@ -315,16 +318,19 @@ test("what changed since the last run", () => {
   assert.deepEqual(diff.gone, []);
 });
 
-test("a tried change gives the reserves before and after, and keeps what else was said", () => {
-  assert.deepEqual(tried("Tried: the reserve goes from 0.73 to 1.6."), { from: 0.73, to: 1.6, rest: "" });
-  assert.deepEqual(tried("Tried: the reserve goes from 0.4 to 0.9, not enough on its own. Rod bends."),
-    { from: 0.4, to: 0.9, rest: "Not enough on its own. Rod bends." });
-  assert.equal(tried("Not tried"), null);
+test("the server sends the reserves of a tried change as numbers", () => {
+  const tried = reports.slider_crank.changes.filter((c) => c.reserve);
+  assert.ok(tried.length);
+  for (const c of tried) {
+    assert.ok(c.reserve.to > c.reserve.from);
+    assert.match(c.result, /^With typical values the reserve goes from /);
+  }
+});
+
+test("a size is named in words", () => {
   const app = { state: { design: { bodies: [{ name: "rod", params: [{ name: "thick", label: "Thickness" }] }] } } };
   assert.equal(editedSizes(app, [{ part: "rod", param: "thick" }]), "Sets the rod's thickness");
   assert.equal(editedSizes(app, [{ path: ["joint", "a", "d"] }]), "");
-  // The wording of the trial as it is written today is read too.
-  assert.deepEqual(tried("With typical values the reserve goes from 0.73 to 1.6."), { from: 0.73, to: 1.6, rest: "" });
 });
 
 test("suggestions that set one input to nearly the same value are one, and the larger step wins", () => {
@@ -369,4 +375,10 @@ test("a row gives the time by which half the samples have failed, and only if ha
   const row = (fail_share, median) => ({ lead_share: 0.6, fail_share, life: { median } });
   assert.deepEqual(rowFacts(report, row(0.58, 0.105)), ["first in 60%", "fails in 58%"]);
   assert.equal(rowFacts({ survive_share: 0.9 }, row(0.1, null))[0], "nearest in 60%");
+});
+
+test("the time of the first failure stands before the next one", () => {
+  const two = [row("a.bush_wear", { name: "A wears" }), row("b.bush_wear", { name: "B wears", where: "b" })];
+  const h = headline({ ...made(two, 0.5), close: false, first_after: { median: 0.05, never: {} } });
+  assert.deepEqual(h.facts.map((f) => f.text), ["Typically after about 3 min", "fail within 200 h", "B wears"]);
 });

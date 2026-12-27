@@ -182,7 +182,9 @@ def _label(mode: Mode) -> str:
 
 
 def _percent(share: float) -> str:
-    return "more than 99%" if 0.99 < share < 1 else f"{share:.0%}"
+    words = {"<1%": "less than 1%", ">99%": "more than 99%"}
+    text = names.percent(share)
+    return words.get(text, text)
 
 
 def _length(seconds: float) -> str:

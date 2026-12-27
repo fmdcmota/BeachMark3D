@@ -150,6 +150,9 @@ def _changes(standings: list[Standing]) -> list[dict]:
             "unit": f.unit,
             "why": f.why,
             "result": f.result,
+            # The reserves before and after at typical values, where the change was tried.
+            "reserve": f.tried
+            and {"from": _num(f.tried[0]), "to": _num(f.tried[1]), "note": f.tried[2]},
             "mode": m.id,
         }
         for m in [s.mode for s in standings]
@@ -369,7 +372,7 @@ def _fmt(x: float | None) -> str:
 def _pct(x: float | None) -> str:
     if x is None:
         return "-"
-    return "<1%" if 0 < x < 0.005 else f"{x:.0%}"
+    return names.percent(x)
 
 
 # Units as they are printed. The dictionary keeps the form they are typed in.
