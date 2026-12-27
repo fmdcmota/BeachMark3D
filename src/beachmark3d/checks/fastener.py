@@ -314,7 +314,7 @@ def thread_wear(ctx: Context, item: Interface):
     length = ctx.dim(item, "length", "the engaged length of the nut")
     screw = ctx.material(item.materials.get("screw"), j, "screw")
     nut = ctx.material(item.materials.get("nut"), j, "nut")
-    rate = ctx.wear_rate(item, screw.name, nut.name)
+    k, rate = ctx.wear_rate(item, screw.name, nut.name)
     allow = ctx.optional(
         item,
         "wear_limit",
@@ -330,7 +330,7 @@ def thread_wear(ctx: Context, item: Interface):
     turned = np.abs(ctx.motion.spin[j]) * ctx.motion.period / len(ctx.motion.time)  # rad
     helix = np.cos(np.arctan(lead / (np.pi * dm)))
     work = (force * turned).sum(axis=-1) * dm / 2 / helix  # N m per cycle
-    depth = rate * work / (np.pi * dm * length / 2)  # m per cycle
+    depth = k * work / (np.pi * dm * length / 2)  # m per cycle
     cycles = _ratio(allow, depth)
     reserve = cycles / ctx.cycles_wanted
     return Mode(
@@ -346,7 +346,7 @@ def thread_wear(ctx: Context, item: Interface):
         [
             "All the wear is put on the nut, and wear rates from tables can be wrong tenfold.",
         ],
-        keys + [f"{j}.length", f"{j}.wear_rate", f"{j}.wear_limit"],
+        keys + [f"{j}.length", rate, f"{j}.wear_limit"],
         _fix(
             reserve,
             f"{j}.length",
@@ -409,7 +409,7 @@ def screw_backdrive(ctx: Context, item: Interface):
     _, lead, _, dm, keys = _thread(ctx, item)
     screw = ctx.material(item.materials.get("screw"), j, "screw")
     nut = ctx.material(item.materials.get("nut"), j, "nut")
-    _, mu = ctx.pair(item, screw.name, nut.name)
+    mu, friction = ctx.friction(item, screw.name, nut.name)
     reserve = mu / _COS_FLANK / (lead / (np.pi * dm))
     return Mode(
         f"{j}.drives_back",
@@ -425,7 +425,7 @@ def screw_backdrive(ctx: Context, item: Interface):
             "Collar friction is not counted, and vibration can turn a screw that holds at rest. "
             "The reserve is a ratio of friction, not of load."
         ],
-        keys + [f"{j}.friction"],
+        keys + [friction],
         _fix(
             reserve,
             f"{j}.lead",
@@ -460,7 +460,7 @@ def press_slip(ctx: Context, item: Interface):
     j = item.joint
     d, _, _, _, pressure, shaft, hub, keys = _press(ctx, item)
     length = ctx.dim(item, "length", "the length of the fit")
-    _, mu = ctx.pair(item, shaft.name, hub.name)
+    mu, friction = ctx.friction(item, shaft.name, hub.name)
     limits = ["Radial and tilting loads, which can also work the fit loose, are not included."]
     if hub.kind == "polymer":
         relax = ctx.optional(
@@ -487,7 +487,7 @@ def press_slip(ctx: Context, item: Interface):
         "Lame pressure, grip mu p pi d L against torque and axial force together (Shigley ch.7)",
         {"pressure": (pressure[0], "MPa"), "grip": (capacity[0], "N")},
         limits,
-        keys + [f"{j}.length", f"{j}.friction"],
+        keys + [f"{j}.length", friction],
         _fix(
             reserve,
             f"{j}.length",

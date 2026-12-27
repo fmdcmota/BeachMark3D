@@ -308,15 +308,10 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     still = _not_turning(g, "tooth wear")
     if still is not None:
         return still or None
-    given = mesh.dims.get("wear_rate")
-    if given is None:
-        a, b = (g.mat, g.mate) if side == "a" else (g.mate, g.mat)
-        pair = ctx.library.pair(a.name, b.name, "dry")
-        given = pair.wear_rate if pair else None
-        if given is None:
-            raise MissingInput(f"no wear rate for {a.name} on {b.name}", [f"{mesh.name}.wear_rate"])
+    a, b = (g.mat, g.mate) if side == "a" else (g.mate, g.mat)
+    k, rate = ctx.wear_rate(mesh, a.name, b.name)
+    if "wear_rate" not in mesh.dims:
         g.limits.append("The wear rate is for dry running.")
-    k = ctx.sampler.draw(f"{mesh.name}.wear_rate", given)
 
     e1, e2 = g.ratios
     if not (1 <= e1[0] + e2[0] < 2 and 0 <= e1[0] <= 1 and 0 <= e2[0] <= 1):
@@ -344,7 +339,7 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
         "wear_limit",
         default(0.1 * g.m[0], "mm", "wear allowed: 0.1 of the module", 0.05 * g.m[0], 0.2 * g.m[0]),
     )
-    g.keys += [f"{mesh.name}.wear_rate", f"{mesh.name}.wear_limit"]
+    g.keys += [rate, f"{mesh.name}.wear_limit"]
     g.limits.append("All the wear of the pair is counted on this gear, which is cautious.")
     with np.errstate(divide="ignore"):
         cycles = limit / (depth * count)

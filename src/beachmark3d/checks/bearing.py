@@ -25,7 +25,7 @@ def _loads(ctx: Context, item):
     if roller and axial.max() > 0.01 * radial.max() + 1e-9:
         raise MissingInput(
             "the joint has an axial load, which a cylindrical roller bearing is not rated for",
-            [f"{item.joint}.type"],
+            [f"{item.joint}.element"],
         )
     if np.hypot(reaction[0, :, 3], reaction[0, :, 4]).max() > 1e-3:
         notes.append("A tilting load on the bearing is not included. Two spaced bearings take it.")

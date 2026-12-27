@@ -1,6 +1,8 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
-from fakes import Library, context, exact, plastic, steady, steel
+from fakes import Library, context, exact, plastic, spread, steady, steel
 
 from beachmark3d.checks import pin
 from beachmark3d.materials import Pair
@@ -120,3 +122,20 @@ def test_slider():
     assert pin.slider_pressure(ctx, item).reserve[0] == pytest.approx(40e6 / 150e3)
     # P = 0.3*30*0.1 = 0.9 W; A = 8 w L + 6 w^2 = 2.2e-3 m2; rise = 40.91 K
     assert pin.slider_heat(ctx, item).reserve[0] == pytest.approx(33 / 40.909, rel=1e-4)
+
+
+def test_joints_with_the_same_materials_share_the_wear_rate():
+    load = steady("j", [100, 0, 0, 0, 0, 0], spin=2 * np.pi, n=401)
+    lib = Library()
+    table = lib.pair
+    tenfold = spread(2e-14, 2e-15, 2e-13)
+    lib.pair = lambda a, b, how="dry": replace(table(a, b, how), wear_rate=tenfold)
+    ctx = context(load, samples=400, library=lib)
+    first, key = ctx.wear_rate(iface(), "steel", "plastic")
+    other = replace(iface(), joint="k")
+    second, same = ctx.wear_rate(other, "steel", "plastic")
+    assert key == same == "steel on plastic.wear_rate"
+    assert first[0] == second[0] == 2e-14
+    ratio = np.quantile(second / first, [0.05, 0.95])
+    # Two independent scatters of 1.5 each.
+    assert ratio == pytest.approx([1.5 ** -(2**0.5), 1.5 ** (2**0.5)], rel=0.1)

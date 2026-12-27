@@ -8,13 +8,17 @@ raises `MissingInput`, which becomes a "can't assess" entry and never a pass.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from statistics import NormalDist
 
 import numpy as np
 
-from ..materials import Material, Pair
+from ..materials import Material
 from ..model import Interface, Mechanism, Origin, Value
 from ..results import MissingInput, Motion
-from ..sampling import Sampler
+from ..sampling import Z95, Sampler
+
+# Wear of two joints with the same materials still differs by up to about this much.
+WEAR_SCATTER = 1.5
 
 
 @dataclass
@@ -58,26 +62,42 @@ class Context:
             )
         return self.sampler.draw(f"{material.name}.{name}", value)
 
-    def pair(self, iface: Interface, a: str, b: str) -> tuple[Pair, np.ndarray]:
-        """The sliding pair at an interface, and samples of its friction coefficient."""
-        lubrication = iface.options.get("lubrication", "dry")
-        found = self.library.pair(a, b, lubrication)
-        given = iface.dims.get("friction")
-        if found is None and given is None:
-            raise MissingInput(
-                f"no friction data for {a} on {b}, {lubrication}", [f"{iface.joint}.friction"]
-            )
-        mu = given or found.mu
-        return found, self.sampler.draw(f"{iface.joint}.friction", mu)
+    def friction(self, iface: Interface, a: str, b: str) -> tuple[np.ndarray, str]:
+        """Samples of the friction coefficient at an interface, and their key."""
+        return friction(self.sampler, self.library, iface, a, b)
 
-    def wear_rate(self, iface: Interface, a: str, b: str) -> np.ndarray:
-        given = iface.dims.get("wear_rate")
-        if given is None:
-            found = self.library.pair(a, b, iface.options.get("lubrication", "dry"))
-            given = found.wear_rate if found else None
-        if given is None:
-            raise MissingInput(f"no wear rate for {a} on {b}", [f"{iface.joint}.wear_rate"])
-        return self.sampler.draw(f"{iface.joint}.wear_rate", given)
+    def wear_rate(self, item, a: str, b: str) -> tuple[np.ndarray, str]:
+        """Samples of the wear rate at a joint or gear mesh, and their key.
+
+        A table value is uncertain mostly because of the materials, so all joints with
+        the same pair share one draw. Each joint then has a smaller scatter of its own.
+        """
+        where = getattr(item, "joint", None) or item.name
+        if "wear_rate" in item.dims:
+            key = f"{where}.wear_rate"
+            return self.sampler.draw(key, item.dims["wear_rate"]), key
+        options = getattr(item, "options", {})
+        found = self.library.pair(a, b, options.get("lubrication", "dry"))
+        if found is None or found.wear_rate is None:
+            raise MissingInput(f"no wear rate for {a} on {b}", [f"{where}.wear_rate"])
+        key = f"{found.key}.wear_rate"
+        u = self.sampler.chance(f"{where}.wear_rate")
+        z = np.array([NormalDist().inv_cdf(x) for x in u])
+        return self.sampler.draw(key, found.wear_rate) * WEAR_SCATTER ** (z / Z95), key
+
+
+def friction(sampler: Sampler, library, iface: Interface, a: str, b: str):
+    """The solver and the checks both come here, so that they use the same friction."""
+    if "friction" in iface.dims:
+        key = f"{iface.joint}.friction"
+        return sampler.draw(key, iface.dims["friction"]), key
+    lubrication = iface.options.get("lubrication", "dry")
+    found = library.pair(a, b, lubrication)
+    if found is None:
+        raise MissingInput(
+            f"no friction data for {a} on {b}, {lubrication}", [f"{iface.joint}.friction"]
+        )
+    return sampler.draw(f"{found.key}.friction", found.mu), f"{found.key}.friction"
 
 
 def default(nominal, unit, why, low=None, high=None) -> Value:

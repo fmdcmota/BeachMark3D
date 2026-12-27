@@ -253,7 +253,8 @@ def _wear_notes(item) -> list[str]:
     if "wear_rate" in item.dims:
         return []
     return [
-        "The wear rate is a table value for dry rubbing. Real wear can differ by ten times.",
+        "The wear rate is a table value and real wear can differ by ten times. Joints with "
+        "the same two materials share that error, and differ by up to 1.5 times on their own.",
     ]
 
 
@@ -268,7 +269,7 @@ def bush_wear(ctx: Context, item) -> Mode:
     d, length, (top, low) = _pin(ctx, item)
     _, bush_side, assumed = _side(ctx, item)
     pin, bush = _materials(ctx, item, "pin", "bush")
-    k = ctx.wear_rate(item, pin.name, bush.name)
+    k, rate = ctx.wear_rate(item, pin.name, bush.name)
     d_nom = item.dims["d"].nominal
     limit = _wear_limit(
         ctx,
@@ -298,7 +299,7 @@ def bush_wear(ctx: Context, item) -> Mode:
         "Archard depth = k x sum of p x sliding distance, p = 4F/(pi d L) cos(angle)",
         {"depth per cycle": (depth[0], "um"), "wear limit": (limit[0], "mm")},
         assumed + _wear_notes(item),
-        _keys(item, "d", "length", "wear_rate", "wear_limit"),
+        [*_keys(item, "d", "length", "wear_limit"), rate],
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "lowers the pressure"),
     )
 
@@ -347,7 +348,7 @@ def overheating(ctx: Context, item) -> Mode:
     d, length, (top, low) = _pin(ctx, item)
     _, bush_side, _ = _side(ctx, item)
     pin, bush = _materials(ctx, item, "pin", "bush")
-    _, mu = ctx.pair(item, pin.name, bush.name)
+    mu, friction = ctx.friction(item, pin.name, bush.name)
     normal = np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1)
     speed = np.abs(ctx.motion.spin[item.joint]) * d[:, None] / 2
     power = mu * (normal * speed).mean(axis=1)
@@ -355,7 +356,7 @@ def overheating(ctx: Context, item) -> Mode:
     # 3 pi d L, plus two end rings of pi/4 ((3d)^2 - d^2) = 2 pi d^2 each.
     area = 3 * np.pi * d * length + 4 * np.pi * d**2
     mode = _temperature(ctx, item, power, area, _part(ctx, item.joint, bush_side), bush)
-    mode.inputs += _keys(item, "d", "length", "friction")
+    mode.inputs += [*_keys(item, "d", "length"), friction]
     r, length0 = mode.reserve[0], length[0]
     if r > 0:
         longer = length0 + area[0] * (1.5 / r - 1) / (3 * np.pi * d[0])
@@ -433,7 +434,7 @@ def slider_pressure(ctx: Context, item) -> Mode:
 def slider_wear(ctx: Context, item) -> Mode:
     width, length, (top, low) = _slider(ctx, item)
     runner, rail = _materials(ctx, item, "runner", "rail")
-    k = ctx.wear_rate(item, rail.name, runner.name)
+    k, rate = ctx.wear_rate(item, rail.name, runner.name)
     limit = _wear_limit(
         ctx, item, 0.2e-3, 0.1e-3, 0.4e-3, "slider counts as worn out at 0.2 mm (0.1 to 0.4)"
     )
@@ -458,7 +459,7 @@ def slider_wear(ctx: Context, item) -> Mode:
         ["The child part is taken as the short runner, which wears fastest."]
         + _wear_notes(item)
         + _twist(ctx, item),
-        _keys(item, "width", "length", "wear_rate", "wear_limit"),
+        [*_keys(item, "width", "length", "wear_limit"), rate],
         _bigger(item.joint, "length", length0, length0 * 1.5 / r, r, "lowers the pressure"),
     )
 
@@ -466,14 +467,14 @@ def slider_wear(ctx: Context, item) -> Mode:
 def slider_heat(ctx: Context, item) -> Mode:
     width, length, (top, low) = _slider(ctx, item)
     runner, rail = _materials(ctx, item, "runner", "rail")
-    _, mu = ctx.pair(item, rail.name, runner.name)
+    mu, friction = ctx.friction(item, rail.name, runner.name)
     normal = np.abs(top).sum(axis=-1) + np.abs(low).sum(axis=-1)
     power = mu * (normal * np.abs(ctx.motion.slip[item.joint])).mean(axis=1)
     # runner: a square sleeve of side 2w and length L round a rail of side w. Four
     # outer faces 8 w L, plus two ends of (2w)^2 - w^2 = 3 w^2 each.
     area = 8 * width * length + 6 * width**2
     mode = _temperature(ctx, item, power, area, _part(ctx, item.joint, "child"), runner)
-    mode.inputs += _keys(item, "width", "length", "friction")
+    mode.inputs += [*_keys(item, "width", "length"), friction]
     r, length0 = mode.reserve[0], length[0]
     if r > 0:
         longer = length0 + area[0] * (1.5 / r - 1) / (8 * width[0])

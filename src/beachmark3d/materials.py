@@ -31,3 +31,9 @@ class Pair:
     lubrication: str
     mu: Value
     wear_rate: Value | None
+
+    @property
+    def key(self) -> str:
+        """Names the pair in the sampler, so that every joint with it shares one draw."""
+        suffix = "" if self.lubrication == "dry" else f", {self.lubrication}"
+        return f"{self.a} on {self.b}{suffix}"
