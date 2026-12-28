@@ -249,3 +249,9 @@ def test_the_words_of_a_check_give_the_reserve_that_stands_beside_them():
     # A figure that is something else than the reserve is left alone.
     other = replace(spread, say="it could take 3.5 times the friction")
     assert _check(other, slice(1, None)).said == "it could take 3.5 times the friction"
+
+
+@pytest.mark.parametrize(("reserve", "words"), [(0.8, "It runs at first"), (1.2, "It works")])
+def test_it_only_runs_at_first_where_a_part_fails_within_the_wanted_life(reserve, words):
+    modes = [make("drive.stall", 7, say="seven"), make("pin.wear", reserve, kind="wear")]
+    assert verdict(modes) == ("yes", f"{words}, by this estimate: seven.")

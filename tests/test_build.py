@@ -132,7 +132,7 @@ def test_a_starter_can_be_tested(key):
     payload = {"files": answer["files"], "main": answer["main"], "loadcase": answer["draft"]}
     run = service.handle("run", payload | {"samples": 100})
     assert run["ok"], run
-    assert run["report"]["verdict"].startswith("It works")
+    assert run["report"]["verdict"].startswith(("It works", "It runs at first"))
 
 
 @pytest.mark.parametrize("key", list(STARTERS))
