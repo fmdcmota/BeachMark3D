@@ -490,7 +490,8 @@ export function mount(root, app) {
   }
 
   function rowHtml(line, ref) {
-    const on = stands(line, ref);
+    // Shift chooses more parts beside the first; their rows are marked as well.
+    const on = stands(line, ref) || (line.kind === "body" && !line.open && Boolean(line.refs?.some((n) => state.also?.includes(n))));
     const folds = line.open !== undefined;
     const name = editing?.id === line.id
       ? `<input class="tree-input" data-key="input" data-name aria-label="Name of ${esc(line.shown)}" autocomplete="off" spellcheck="false" maxlength="80" value="${esc(line.shown)}">`
@@ -805,6 +806,6 @@ export function mount(root, app) {
     changedElsewhere();
     render();
   });
-  for (const event of ["result", "error", "visibility", "names", "busy"]) app.on(event, render);
+  for (const event of ["result", "error", "visibility", "names", "busy", "also"]) app.on(event, render);
   render();
 }

@@ -42,7 +42,7 @@ export function targetOf({ reserve, share, printed, mass }) {
 
 const row = (name, label, value, unit, hint) =>
   `<label class="tg-row"><span>${label}</span><span class="field tg-num"><input name="${name}" inputmode="decimal" autocomplete="off"
-    value="${esc(value)}" placeholder="${hint}"><i>${unit}</i></span></label>`;
+    value="${esc(value)}" placeholder="${hint}"><span class="unit">${unit}</span></span></label>`;
 
 export function openTargets(app) {
   const now = app.state.loadcase?.target ?? {};

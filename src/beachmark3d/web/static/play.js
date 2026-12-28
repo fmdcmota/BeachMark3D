@@ -1,7 +1,7 @@
 // Play at the output: how loose the machine is, new and after so many hours, from the clearance of
 // each joint and its wear. A panel beside the model; nothing is worked out until it is asked for.
 
-import { esc, nice } from "./text.js";
+import { cap, esc, nice } from "./text.js";
 
 const WIDE = 360;
 const HIGH = 120;
@@ -46,7 +46,7 @@ export function limits(found) {
 
 export function page(found) {
   const rows = found.rows.map((row) =>
-    `<tr><th scope="row">${esc(nice(row.joint))}<span>${figure(row.play)} mm of play, ${figure(row.worn)} mm worn</span></th>` +
+    `<tr><th scope="row">${esc(cap(nice(row.joint)))}<span>${figure(row.play)} mm of play, ${figure(row.worn)} mm worn</span></th>` +
     `<td>${figure(row.gives)}</td><td>${Math.round(100 * row.share)}%</td></tr>`).join("");
   return `<p class="jam-answer">${esc(found.sentence)}</p>` +
     `<p class="jam-key">Most it can be, through the cycle, in ${unitWord(found)}. Click to see the machine at that moment.</p>` +

@@ -126,7 +126,12 @@ function readingHtml({ report, before, stale, bare }, row) {
   } else facts.push([percent(1 - report.survive_share), `fail within ${life}`]);
   if (missing) facts.push(unseen);
   const [was] = failures(before?.report);
-  if (was) facts.push([reserveText(reserveOf(was)), `${HOLLOW}in ${esc(before.label)}`]);
+  if (was) {
+    // A mark for a difference that the figures do not show would only puzzle.
+    facts.push(reserveText(reserveOf(was)) === reserveText(r)
+      ? ["", `The same reserve in ${esc(before.label)}`]
+      : [reserveText(reserveOf(was)), `${HOLLOW}in ${esc(before.label)}`]);
+  }
   const items = facts.map(([figure, words]) =>
     figure ? `<li><strong>${esc(figure)}</strong><span>${words}</span></li>` : `<li><span class="g-wide">${words}</span></li>`);
   const state = stale ? "" : stateClass(Number.isFinite(r) ? r : null);

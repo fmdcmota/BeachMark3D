@@ -112,7 +112,7 @@ export function mountStress(app, layer) {
   function fill() {
     const bodies = [...viewer().bodies.keys()].filter((name) => app.solids.get(name));
     const chosen = app.state.selected?.kind === "body" ? app.state.selected.name : part.value;
-    part.innerHTML = bodies.map((name) => `<option value="${esc(name)}">${esc(nice(name))}</option>`).join("");
+    part.innerHTML = bodies.map((name) => `<option value="${esc(name)}">${esc(cap(nice(name)))}</option>`).join("");
     if (bodies.includes(chosen)) part.value = chosen;
   }
 
