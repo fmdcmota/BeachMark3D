@@ -248,6 +248,8 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 | Sweep, its chart | `.sweep-pane` | lower pane | Sweep, in Study only |
 | Messages | `.messages-pane` | lower pane | Messages |
 | Tests | `.tests-pane` | lower pane; in a window of 1200 px or more, a strip 57 px high along the whole bottom (`root.closest(".foot")`) | Tests |
+| Clutches: what each gear engages | `.shift-pane` | lower pane; `shift.js` also puts the gear beside Run test and what is engaged over the model | Clutches, in Set up, once there is a clutch |
+| A test of every gear | `.everygear-pane` | lower pane | Every gear, in Results, where there are gears |
 | Joints read from SolidWorks | `.import-pane` | right | Design, for as long as something is drawn in it. Before the other two |
 | Before the test | `.before-pane` | right | Design and Set up, until there is a result |
 | Results | `.results-pane`; `results.js` still mounts in `.right-in` inside it | right | whenever nothing else is |
@@ -304,8 +306,7 @@ downloaded to build or run it. It writes only below its own folder, the Start me
 the real ones.
 
 A `.step`, `.stp` or `.beach` file named at the start (a double click) reaches the page whole, in the
-answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`). The
-`.mates.json` beside a STEP file goes with it.
+answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`).
 
 `[case.<name>]` tables are the jobs of one machine (`cases.py`): each is a whole test of its own, and only the results are joined. See CHECKS.md.
 **Parts, materials and the printer** (`library.js`, `standard.py`). Three dialogs: standard parts, the materials library and the printer's gauge. A setup writes the sizes of a chosen part and says `standard = "608"`; it carries its own materials as `[[material]]` tables and the gauge's reading as `[printer]`, so that it gives the same answer on another computer. Both are also kept in the data folder of this one.

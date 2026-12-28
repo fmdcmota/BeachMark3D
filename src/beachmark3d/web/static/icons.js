@@ -164,6 +164,7 @@ const FAILURES = {
   stall: "stall", jam: "stall", speed: "stall", travel: "stall", start: "stall", heat: "overheat",
   gearbox: "break", drives_back: "loosen", press_slip: "slip", thread_strip: "strip",
   mesh: "slip", fit: "stall", range: "stall", output: "stall", clash: "crush",
+  slip: "slip", freewheels: "slip", overload: "crush",
 };
 
 export function failureIcon(mode) {

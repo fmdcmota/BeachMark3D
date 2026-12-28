@@ -549,7 +549,7 @@ def _out_of_plane(motion: Motion, link: Linkage) -> None:
 
     Loads then tilt the pins, which changes the answer a great deal.
     """
-    if not any(j.closure for j in link.joints):
+    if not any(j.closure and j.kind != "clutch" for j in link.joints):
         return
     frames = [link._frames(link.start, i) for i in range(len(link.joints))]
     turning = [i for i, j in enumerate(link.joints) if j.kind == "revolute"]

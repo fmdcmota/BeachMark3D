@@ -19,6 +19,7 @@ def _tables() -> dict:
     """Check functions by interface kind, member kind, "gear" and "contact"."""
     from .bearing import ROLLING_BEARING
     from .belt import BELT
+    from .clutch import CLUTCH
     from .contact import CONTACT
     from .fastener import POWER_SCREW, PRESS_FIT, SCREW
     from .gear import GEAR
@@ -40,6 +41,7 @@ def _tables() -> dict:
         "belt": BELT,
         "contact": CONTACT,
         "spring": SPRING,
+        "clutch": CLUTCH,
     }
 
 
@@ -79,6 +81,7 @@ def run_checks(
     items += [(b.name, "belt", b) for b in mech.belts.values()]
     items += [(c.name, "contact", c) for c in mech.contacts.values()]
     items += [(s.name, "spring", s) for s in mech.springs.values()]
+    items += [(n, "clutch", c) for n, c in mech.clutches.items() if n in mech.joints]
     items += [(m.body, m.kind, m) for m in mech.members.values()]
     for i, (where, kind, item) in enumerate(items):
         tell(i / len(items))
@@ -401,7 +404,7 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
         if joint.kind == "rides":
             why = "cam contact is not worked out, so neither is any load it puts on the parts"
             missed.append(NotAssessed(name, "cam contact", why, works=True))
-        elif name in mech.interfaces:
+        elif name in mech.interfaces or joint.kind == "clutch":
             continue
         elif joint.kind == "fixed":
             if GROUND not in (joint.parent, joint.child):  # how it is mounted is not design

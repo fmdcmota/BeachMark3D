@@ -40,6 +40,7 @@ import { mountTour } from "./tour.js";
 import { mountPartsList } from "./parts-list.js";
 import { mountRoundTrip } from "./roundtrip.js";
 import { mountWeigh } from "./weigh.js";
+import { mountShift } from "./shift.js";
 import * as timeline from "./timeline.js";
 import * as dynamics from "./dynamics.js";
 import { andList } from "./notices.js";
@@ -455,6 +456,7 @@ watchOffers(app);
 mountThumbs(app);
 mountPartsList(app);
 mountBuild(app);
+mountShift(app);
 mountDone(app);
 mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

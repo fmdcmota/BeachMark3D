@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import experiments, standard, units
+from . import experiments, shifting, standard, units
 from .checks import belt, spring
 from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
@@ -487,7 +487,7 @@ class _Reader:
         t = self.table(raw, where)
         keys = ("joint", "at", "speed", "sweep", "stroke_time", "motor_torque", "motor_force")
         keys += ("motor_speed", "motor_travel", "static_friction", "continuous_share", "warm_up")
-        keys += ("motor", "motor_source", "gearbox_steady", "gearbox_peak")
+        keys += ("motor", "motor_source", "gearbox_steady", "gearbox_peak", "gear")
         self.keys(t, keys, where)
         joints = self.mech.joints
         movable = [
@@ -684,7 +684,7 @@ class _Reader:
             self.error("[[load]]", "write each load as [[load]] with double brackets")
             return []
         out = []
-        keys = ("name", "body", "at", "force", "moment", "direction", "schedule", "pull_of")
+        keys = ("name", "body", "at", "force", "moment", "direction", "schedule", "pull_of", "gear")
         given = {
             e.get("name") for e in raw if isinstance(e, dict) and isinstance(e.get("name"), str)
         }
@@ -1184,6 +1184,8 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "pair",
         "material",
         "printer",
+        "clutch",
+        "shift",
     )
     r.keys(data, [*top, "part", "size", "measured", "case"], "top level")
     library = Library.load()
@@ -1195,7 +1197,8 @@ def apply(mech: Mechanism, source) -> Mechanism:
     output = r.output(data.get("output"))
     duty = r.duty(data.get("duty"))
     r.runs_fit(duty, drive)
-    loads = r.loads(data.get("load", []))
+    loads = r.loads(shifting.loads_in_gear(r, data))
+    clutches, shifts, engaged = shifting.read(r, data)
     unloaded = data.get("no_external_load", False)
     if not isinstance(unloaded, bool):
         r.error("no_external_load", "must be true or false, without quotes")
@@ -1243,6 +1246,8 @@ def apply(mech: Mechanism, source) -> Mechanism:
     mech.open_joints, mech.open_parts = r.open_joints, r.open_parts
     mech.gears.update(gears)
     mech.belts.update(belts)
+    mech.clutches, mech.shifts, mech.gear_engaged = clutches, shifts, engaged
+    shifting.engage(mech)
     mech.contacts.update(contacts)
     mech.springs.update(springs)
     for name, (change, member) in parts.items():
@@ -1331,7 +1336,10 @@ def to_toml(data: dict) -> str:
     plain, sections = [], []
     for key, value in data.items():
         name = _name(key)
-        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+        if key == "clutch" and isinstance(value, dict):
+            for sub, table in value.items():
+                sections += _section(f"[{name}.{_name(sub)}]", table)
+        elif isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
             for entry in value:
                 sections += _section(f"[[{name}]]", entry)
         elif not isinstance(value, dict):

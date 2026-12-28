@@ -1,0 +1,25 @@
+/* Clutches and gears: the two tables in the lower pane, the gear beside Run test and the marks over the model. */
+.shift-pane, .everygear-pane { font-size: 12px; line-height: 16px; }
+.sh-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 10px; }
+.sh-scroll table { border-collapse: collapse; margin-bottom: 8px; }
+.sh-scroll :is(th, td) { height: 28px; padding: 0 6px; text-align: left; border-bottom: 1px solid var(--hair); font-weight: 400; white-space: nowrap; }
+.sh-scroll thead th { font-weight: 600; }
+.sh-scroll .sh-why { white-space: normal; max-width: 36em; }
+.sh-scroll .input { width: 72px; height: 22px; padding: 0 6px; }
+.sh-scroll td .select { width: auto; height: 22px; margin-left: 8px; }
+.sh-scroll .sh-tick { text-align: center; }
+.sh-scroll .sh-tick.on { background: var(--well); }
+.sh-scroll .check { min-height: 22px; }
+.sh-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.sh-add label { display: flex; align-items: center; gap: 6px; }
+.sh-add :is(.input, .select) { width: 170px; }
+.sh-gear { display: flex; min-width: 0; }
+.sh-gear[hidden], .sh-view[hidden] { display: none; }
+.sh-gear .select { width: auto; max-width: 110px; height: 21px; font-size: 12px; }
+.under:has(.sh-gear:not([hidden])) .ready ~ .cmd .words { display: none; } /* room for the gear */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sh-view { position: absolute; left: 12px; top: 48px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 12px; line-height: 16px; pointer-events: none; }
+.sh-view span { padding: 1px 8px; border-radius: 3px; background: var(--glass); box-shadow: 0 0 0 1px var(--hair-2); }
+.sh-view span i { font-style: normal; color: var(--text-2); }
+.sh-view span.engaged { background: var(--ink); color: var(--ink-text); font-weight: 600; }
+.sh-view span.engaged i { color: inherit; font-weight: 400; }

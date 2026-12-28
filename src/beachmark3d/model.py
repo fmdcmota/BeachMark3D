@@ -192,6 +192,22 @@ class Contact:
 
 
 @dataclass
+class Clutch:
+    """A friction clutch, a brake or a one-way clutch between two bodies on one axis.
+
+    Engaged, it holds `b` to `a` in turning and carries a torque. Free, it carries none.
+    """
+
+    name: str
+    a: str
+    b: str
+    kind: str = "friction"  # or one_way
+    dims: dict[str, Value] = field(default_factory=dict)  # surfaces, od, id, friction, ...
+    stops: str = ""  # of a one-way: which way b cannot turn, with_input or against_input
+    source: str = ""
+
+
+@dataclass
 class Member:
     """A body treated as a straight bar between two of its frames."""
 
@@ -337,6 +353,9 @@ class Mechanism:
     interfaces: dict[str, Interface] = field(default_factory=dict)  # by joint name
     gears: dict[str, GearMesh] = field(default_factory=dict)
     belts: dict = field(default_factory=dict)  # checks.belt.Belt
+    clutches: dict[str, Clutch] = field(default_factory=dict)
+    shifts: dict[str, list[str]] = field(default_factory=dict)  # gear name -> what it engages
+    gear_engaged: str = ""  # the gear the test runs in
     contacts: dict[str, Contact] = field(default_factory=dict)
     springs: dict[str, Spring] = field(default_factory=dict)
     members: dict[str, Member] = field(default_factory=dict)  # by body name

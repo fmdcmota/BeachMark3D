@@ -105,6 +105,9 @@ export const COMMANDS = [
   ["table", "As a table", "Values as a table", "table", { needs: "study", why: "Run a sweep first" }],
   ["csv", "Save the table", "Save the table", "export", { needs: "study", why: "Run a sweep first" }],
 
+  ["clutches", "Clutches", "Clutches and gears", "fixed", { needs: "design", tip: "Friction clutches, brakes and one-way clutches, and what each gear engages" }],
+  ["everygear", "Every gear", "Test every gear", "table", { needs: "shift quiet", tip: "Each gear in turn: its ratio and what fails first in it" }],
+
   // Report
   ["html", "Report", "Save the report as a web page", "report", { needs: "fresh", tip: "One file that opens anywhere: the answer, what was assumed, and a picture" }],
   ["contents", "Contents", "What the report holds", "list", { needs: "sheet fresh" }],
@@ -175,13 +178,13 @@ export const BAR = {
   setup: [
     ["Motion", 1, "+drive +motors ~life ~room output drivethis"],
     ["Loads", 2, "+load ~gravity noload"],
-    ["Joints and parts", 3, "+joint +gears +check stdparts ~fasten printerfit uncheck alike"],
+    ["Joints and parts", 3, "+joint +gears +check stdparts ~fasten clutches printerfit uncheck alike"],
     ["Answers", 4, "nextopen resetall kept"],
   ],
   results: [
     ["Show", 1, "+reserve +stress +first ~forces ~joints labels"],
     ["Play", 3, "+cycle +wholelife +runup ~plot"],
-    ["Read", 2, "works failures unassessed inputs how copytext"],
+    ["Read", 2, "works failures everygear unassessed inputs how copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet"],
     ["What if", 2, "slack jam broke"],
     ["Take away", 4, "+html picture film json"],
@@ -235,6 +238,7 @@ export const NEEDS = {
   jointed: [(app) => jointOf(app), "Choose a joint first"],
   joint: [(app) => jointOf(app) && jointOf(app).kind !== "fixed", "Choose a joint that moves first"],
   hidden: [(app) => app.state.hidden?.size, "Nothing is hidden"],
+  shift: [(app) => app.state.design && Object.keys(app.state.loadcase?.shift ?? {}).length, "No gears are set up. Add a clutch in Set up"],
 };
 export const OLD = "The results are out of date. Run the test again";
 

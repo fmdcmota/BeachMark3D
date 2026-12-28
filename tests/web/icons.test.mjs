@@ -43,10 +43,11 @@ function failureIds() {
     const made = [...code.matchAll(/(?<![\w.])Mode\(\s*(?:id=)?f?"([^"]+)"/g)].map((m) => m[1]);
     const contact = [...code.matchAll(/_mode\(\s*c,\s*"([^"]+)"/g)].map((m) => `contact.${m[1]}`);
     const gear = [...code.matchAll(/_mode\(\s*g,\s*"([^"]+)"/g)].map((m) => `mesh.a_tooth_${m[1]}`);
+    const clutch = [...code.matchAll(/_mode\(\s*clutch,\s*"([^"]+)"/g)].map((m) => `clutch.${m[1]}`);
     // any other way of making one has to be added here
     const calls = code.match(/(?<![\w.])Mode\(/g) ?? [];
     assert.equal(made.length, calls.length, `${file} makes a failure this test cannot read`);
-    for (const id of [...made, ...contact, ...gear]) {
+    for (const id of [...made, ...contact, ...gear, ...clutch]) {
       if (id.includes("{worn_name}")) ids.push(id.replace("{worn_name}", "pin"), id.replace("{worn_name}", "bush"));
       else if (!/\{(ident|name)\}/.test(id)) ids.push(id.replace("{side}", "b").replace(/\{[^}]*\}/g, "x"));
     }

@@ -770,6 +770,19 @@ Not subtracted: the interference lost as the roughness is flattened, about 0.8 t
 roughness depths (DIN 7190). Type the interference with that already taken off, or the grip is
 too high; see the case in [PROOF.md](PROOF.md).
 
+## Clutches and gears (`[clutch.<name>]`, `[shift]`)
+
+A clutch holds part `b` to part `a` in turning, about the axis both turn on (`a = "world"` makes it a brake). `[shift]` lists what each gear engages, and `[drive] gear` says which gear a test runs in; a `[[load]]` with `gear = "first"` acts in that gear only. An engaged clutch is solved as a joint that holds that one turn and carries a torque; a free one is left out and carries none. A gear whose clutches leave the input unable to turn, or the output undriven, is refused by name. The ratios and clutch torques are held against the Willis equation on a Simpson set in `tests/test_clutch.py`.
+
+| Check | Reserve | Needs |
+|---|---|---|
+| Clutch slips | `n mu F (D + d) / 4` over the largest torque in the cycle: a lining that wears evenly acts at its mean radius (Shigley, Mechanical Engineering Design, ch. 16; [summary](https://en.wikipedia.org/wiki/Clutch), [derivation](https://engineeringlibrary.org/reference/clutches-and-brakes)) | `surfaces`, `od`, `id`, `friction`, `force` |
+| Lining pressed past its limit | `pressure_limit` over `2 F / (pi d (D - d))`, the pressure at the inside | `force`, `od`, `id`, `pressure_limit` |
+| One-way clutch loaded the way it runs free | fails outright if the torque turns it the free way at any step | `stops = "with_input"` or `"against_input"`, and a motor that turns one way |
+| One-way clutch past its rating | `rating` over the largest torque | `rating` |
+
+Assumed: the plates share the clamping force alike, the friction given is that at rest, and the clamping force is all that presses the plates (no return spring or oil pressure from spinning is taken off). Not worked out: the change from one gear to another, so neither its heat nor its shock; drag of free clutches; backdriving, where the output turns the input.
+
 ## Gears (`[gear.<name>]`)
 
 Spur gears, external or `internal = true`. With `internal`, either gear may be the ring: it is the one with more teeth. Both gears, a and b, are checked. Sizes: teeth_a, teeth_b, module m, pressure_angle α, face_width b. Roles `a`, `b` are the materials.

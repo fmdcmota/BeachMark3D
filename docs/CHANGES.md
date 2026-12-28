@@ -31,6 +31,7 @@ Newest first. One line for each thing that a person using the program would noti
 - "If it jams" says how hard the motor pushes when something blocks the output, and what that breaks.
 - Standard parts to choose from, a search for the bearing that lasts, materials of your own, and a gauge that finds your printer's fit.
 - F1 opens help on the command, field or failure in use; ? shows every key, to change or print, and what stands in the quick toolbar; a two-minute tour is offered once.
+- Clutches, brakes and one-way clutches, and gears that engage them: a table to tick, the gear beside Run test, and a test of every gear.
 - An STL that doesn't look like the part it is named after is asked about before it takes the part's place.
 - With a joint of an imported assembly undecided, the answer is "Can't say", and it names that joint first.
 - Clicking the end of a pin to place a load takes its axis, and offers the parts that turn on it.

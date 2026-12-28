@@ -25,6 +25,7 @@ LOCKED = {
     "pin_slot": ((1,), ()),
     "fixed": ((0, 1, 2), (0, 1, 2)),
     "rides": ((), ()),
+    "clutch": ((), (2,)),  # an engaged clutch: it holds the turn and nothing else
 }
 TOLERANCE = 1e-7  # m or rad
 # A loop drawn further open than this is said. Less comes of angles typed with a few digits.

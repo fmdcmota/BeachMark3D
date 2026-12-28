@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from . import clashes as clashing
-from . import names
+from . import names, shifting
 from .checks.base import Context
 from .model import GROUND, Mechanism, Origin, Value
 from .results import NotAssessed, Ranking
@@ -313,6 +313,8 @@ def assess(
         mech = loadcases.apply(mech, loadcase)
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
+    if wrong := shifting.problem(mech):
+        raise InputError(wrong)
     unseen = []
     if shapes:
         shapes = cache(shapes)  # the design is read once for all that ask
@@ -334,7 +336,7 @@ def assess(
     except (Stuck, Undriven) as error:
         motion = blocked(mech, sampler, steps, error)
     kept = _kept_masses(mech, designed)
-    said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
+    said = [*shifting.said(mech), *(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
     motion.notes.extend([*said, *_runs(mech)])
     ctx = Context(mech, motion, sampler, library)
     modes, missed = run_checks(ctx, tell=_stage(tell, "Checking each joint", 0.48, 0.57))

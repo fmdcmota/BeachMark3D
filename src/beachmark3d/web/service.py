@@ -36,6 +36,7 @@ from .. import (
     partdown,
     play,
     report,
+    shifting,
     standard,
     sweep,
 )
@@ -98,7 +99,8 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
 _RESERVED |= {f"{p}{i}" for p in ("COM", "LPT") for i in "0123456789¹²³"}
 _LOADCASE_KEYS = frozenset(
     (
-        "drive duty load no_external_load gravity joint gear contact part size measured pair case"
+        "drive duty load no_external_load gravity joint gear contact part size measured pair case "
+        "clutch shift"
     ).split()
 )
 
@@ -405,8 +407,9 @@ def _open(payload: dict) -> dict:
     with _design(payload, shapes=True) as (mech, folder, main, mains):
         draft, notes, asks, problems = _draft(mech, folder, main)
         mech.gears.update(loadcases.gear_meshes(mech, draft))
-        motion = _preview(mech, draft)
         design = scene.design(mech, main, mains, Library.load())
+        shifting.engage_from(mech, draft, draft.get("drive"))  # after the joints are listed
+        motion = _preview(mech, draft)
         if mech.imported:
             design.update(scene.imported(mech))
         design["motion"] = motion
@@ -465,6 +468,7 @@ def _move(payload: dict) -> dict:
     with _design(payload, shapes=guess) as (mech, folder, main, _):
         data = data if isinstance(data, dict) else _draft(mech, folder, main)[0]
         mech.gears.update(loadcases.gear_meshes(mech, data))
+        shifting.engage_from(mech, data, data.get("drive"))
         motion = _motion(mech, table, steps)
     return scene.clean({"motion": motion})
 
@@ -704,6 +708,29 @@ def _stress(payload: dict) -> dict:
     finally:
         if name:
             jobs.done(name)
+
+
+def _gears(payload: dict) -> dict:
+    """Every gear of the shift table, tested one after another (see `shifting.every_gear`)."""
+    data, masses = _given_setup(payload), payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    name = _named(payload)
+    job = jobs.job(name) if name else None
+    try:
+        with _design(payload) as (mech, folder, main, _):
+            rows = shifting.every_gear(
+                mech,
+                data,
+                folder=folder,
+                masses=masses,
+                shapes=lambda: _read(folder, main, _params(payload), True),
+                tell=job.tell if job else None,
+            )
+    finally:
+        if name:
+            jobs.done(name)
+    return scene.clean({"rows": rows})
 
 
 def _sweep_vars(payload: dict) -> dict:
@@ -1126,6 +1153,7 @@ _ACTIONS = {
     "open": _open,
     "move": _move,
     "run": _run,
+    "gears": _gears,
     "motors": _motors,
     "play": _play,
     "broke": _broke,

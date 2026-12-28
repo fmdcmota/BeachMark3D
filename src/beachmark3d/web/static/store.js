@@ -23,7 +23,7 @@ async function matesFor(given, step) {
 const NATIVE = /\.(sldasm|sldprt)$/i;
 export const NATIVE_WORDS = "SolidWorks files cannot be read here. In SolidWorks: File, Save As, STEP AP214. Then open that file.";
 // What a .toml file holds when it is meant as a setup.
-const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size)\b|no_external_load\b)/m;
+const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size|clutch|shift)\b|no_external_load\b)/m;
 // A test of a large design holds a few megabytes, so not every one can be kept for ever.
 const MOST_TESTS = 40;
 const MOST_DESIGNS = 4; // whose tests are kept in memory
@@ -353,8 +353,8 @@ export function createApp() {
     },
     /** The design named on the command line, if there is one. */
     async openGiven() {
-      const { files, main, given, mates } = await call("start", {});
-      if (given) return app.openFiles([given, mates].filter(Boolean).map(fileOf));
+      const { files, main, given } = await call("start", {});
+      if (given) return app.openFiles([fileOf(given)]);
       if (!main) return;
       const job = begin(`Opening ${main}`);
       try {
@@ -493,6 +493,11 @@ export function createApp() {
       app.emit("loadcase", { path });
       if (path.startsWith("drive")) preview();
     },
+
+    /** Every gear of the shift table tested in turn, under a name that `stopGears` takes. */
+    testGears: (job) => call("gears", { ...design(), loadcase: app.state.loadcase, masses: masses(), job }),
+    gearsProgress: (job) => call("progress", { job }),
+    stopGears: (job) => call("stop", { job }).catch(() => {}),
 
     /** The table of motors, each judged on this design where the setup allows it. */
     /** The machine followed through time, as `asked`: see dynamics.js. */
