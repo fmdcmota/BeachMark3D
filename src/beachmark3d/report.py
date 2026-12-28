@@ -6,6 +6,7 @@ in it are in display units, and anything not finite is null with a flag beside i
 
 from __future__ import annotations
 
+import datetime
 import math
 import re
 import textwrap
@@ -877,12 +878,19 @@ def _html_table(
     return f'<table class="{name}"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>'
 
 
+def dated(page: str, day: datetime.date) -> str:
+    """The page of `to_html` with the day in its heading, and without the other places that the
+    app fills."""
+    row = f'<tr><th scope="row">Date</th><td colspan="3">{day.day} {day:%B %Y}</td></tr>'
+    return re.sub(r"<!--(changed|picture|notes)-->", "", page.replace("<!--date-->", row))
+
+
 def _title_block(d: dict) -> str:
     def pair(label: str, value: str, span: int = 1) -> str:
         wide = f' colspan="{span}"' if span > 1 else ""
         return f'<th scope="row">{label}</th><td{wide}>{value}</td>'
 
-    rows = [pair("Design", f"<h1>{_e(d['design'])}</h1>", 3)]
+    rows = [pair("Design", f"<h1>{_e(d['design'])}</h1>", 3) + "</tr><!--date--><!--changed--><tr>"]
     drive, tested = d["loads"]["drive"], d["test"]
     if drive:
         unit = drive["unit"]
@@ -897,7 +905,7 @@ def _title_block(d: dict) -> str:
     tool = pair("Made with", _e(f"{d['tool']} {d['version']}"))
     count = f"{d['samples']:,}" if d["samples"] else "none, typical values only"
     rows += [wanted + pair("Samples", count), tool + pair("Seed", _e(d["seed"]))]
-    body = "".join(f"<tr>{row}</tr>" for row in rows)
+    body = "".join(f"<tr>{row}</tr>" for row in rows).replace("<tr></tr>", "")
     return f'<table class="title"><tbody>{body}</tbody></table>'
 
 
@@ -1252,6 +1260,7 @@ def to_html(d: dict) -> str:
         f"<title>{_e(d['design'])}: what breaks first</title>",
         f"<style>{_CSS}</style></head><body>",
         _title_block(d),
+        "<!--picture--><!--notes-->",  # the app puts them here
         _answer(d),
         *_ranking(d),
         *_missing_section(d),

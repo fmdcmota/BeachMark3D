@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 
 import { getPath, setPath } from "../../src/beachmark3d/web/static/setup.js";
-import { createApp } from "../../src/beachmark3d/web/static/store.js";
+import { createApp, filled } from "../../src/beachmark3d/web/static/store.js";
 
 globalThis.FileList = class {};
 globalThis.matchMedia = () => ({ matches: true });
@@ -346,6 +346,17 @@ test("each step of undo says what it does, and several go at once", async () => 
   app.redo();
   assert.equal(app.redoName(), "Load 'Drag' removed");
   assert.deepEqual(said, ["Undone: Load added by hand", "Redone: Load added by hand"]);
+});
+
+test("the report is filled with what was typed, as text and not as markup", () => {
+  const html = "<title>Thing: what breaks first</title><h1>Thing</h1><!--date--><!--changed--><!--picture--><!--notes-->";
+  const page = filled(html, {
+    title: "A <b> leg", day: new Date(2026, 11, 28), changed: ["rod.length 5 → 8 mm"], compared: null,
+    picture: null, notes: "try <script> & see",
+  });
+  assert.ok(page.includes("28 December 2026") && page.includes("rod.length 5 → 8 mm"));
+  assert.ok(page.includes("<h1>A &#60;b&#62; leg</h1>") && page.includes("try &#60;script&#62; &#38; see"));
+  assert.ok(!page.includes("<!--") && !page.includes("<script"));
 });
 
 test("parts are hidden and shown once each, whoever asks", async () => {

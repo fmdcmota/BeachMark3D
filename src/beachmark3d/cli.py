@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import sys
@@ -111,7 +112,7 @@ def _run(args) -> int:
         else:
             files.append((args.json, text + "\n"))
     if args.html:
-        files.append((args.html, report.to_html(result)))
+        files.append((args.html, report.dated(report.to_html(result), datetime.date.today())))
     written, failed = [], []
     for path, text in files:
         try:

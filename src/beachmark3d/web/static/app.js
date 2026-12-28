@@ -152,8 +152,8 @@ const MENUS = {
       { icon: "part", text: "Changed parts…", note: sizes ? ".zip" : "no sizes changed", disabled: !sizes,
         run: () => app.exportChanged() },
       null,
-      { icon: "report", text: "Report…", note: !result ? "run a test first" : stale ? "out of date" : ".html",
-        disabled: !result || stale, run: () => app.exportHtml() },
+      { icon: "report", text: "Report…", note: !result ? "run a test first" : stale ? "run the test again" : ".html",
+        disabled: !result || stale, run: reportDialog },
       { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
       // A test that ends during the film would change what it shows.
       { icon: "play", text: "Film…",
@@ -307,6 +307,53 @@ function holdStill() {
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
+}
+
+/** The model as on screen but painted by reserve, as a JPEG that stays small. */
+async function reportPicture() {
+  const { mode } = app.viewer.options;
+  app.viewer.setOptions({ mode: "risk" });
+  const image = new Image();
+  try {
+    image.src = app.viewer.picture({ width: 1600, height: 900, labels: true });
+  } finally {
+    app.viewer.setOptions({ mode });
+  }
+  await image.decode();
+  const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+function reportDialog() {
+  const { design, result, tests, against, remark } = app.state;
+  const older = tests.length > 1 ? tests.find((t) => t.n === against && t.result !== result) : null;
+  const box = document.createElement("dialog");
+  box.className = "save-dialog";
+  box.setAttribute("aria-label", "Save a report");
+  const toggle = (name, text, on) =>
+    `<label class="save-labels"><span>${text}</span><input type="checkbox" class="switch" name="${name}"${on ? " checked" : ""}></label>`;
+  box.innerHTML = `<form method="dialog"><h2>Save a report</h2>
+    <label>Title<input class="input" name="title"></label>
+    <label>Notes<textarea class="input" name="notes" rows="3"></textarea></label>
+    ${toggle("picture", "Picture of the mechanism", true)}
+    ${older ? toggle("against", `Compared with test ${older.n}`, false) : ""}
+    <div class="actions"><button class="btn plain" value="" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></div></form>`;
+  const form = $("form", box).elements;
+  form.title.value = design.name;
+  form.notes.value = remark;
+  box.addEventListener("close", async () => {
+    box.remove();
+    if (box.returnValue !== "save") return;
+    app.exportHtml({
+      title: form.title.value.trim(),
+      notes: form.notes.value,
+      picture: form.picture.checked ? await reportPicture().catch(() => null) : null,
+      against: form.against?.checked ? older.n : null,
+    });
+  });
+  document.body.append(box);
+  box.showModal();
 }
 
 // ---------------------------------------------------------------- nothing open yet

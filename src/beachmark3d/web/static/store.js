@@ -4,7 +4,7 @@ import { post } from "./api.js";
 import * as recent from "./recent.js";
 import { joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
-import { cap, nice } from "./text.js";
+import { cap, nice, percent, times } from "./text.js";
 import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
@@ -72,6 +72,7 @@ export function createApp() {
       tests: [],
       against: null, // n of the test compared with
       sample: null, // the id of the example that is open
+      remark: "", // the notes for the report
       // {at, restored, setup} when the design has work from before: put back (restored), or only
       // offered. `setup` is the one that the link leads to.
       kept: null,
@@ -282,7 +283,7 @@ export function createApp() {
       app.state.hidden.clear();
       if (!keep) {
         handle = null;
-        Object.assign(app.state, { sample: null, kept: null });
+        Object.assign(app.state, { sample: null, kept: null, remark: "" });
       }
       storable = recent.fits(files);
       ran += 1; // a test still running belongs to the design before
@@ -521,15 +522,30 @@ export function createApp() {
         fail(error);
       }
     },
-    /** The report of the test on the screen, as it was written when the test ran. */
-    async exportHtml() {
-      const { result, stale } = app.state;
+    /** The report of the test on the screen, as it was written when the test ran, with what the
+     *  user adds: {title, notes, picture (a data: URL), against (n of a test)}. */
+    async exportHtml({ title, notes = "", picture = null, against = null } = {}) {
+      const { result, stale, params, tests, design: { name: designName } = {} } = app.state;
       if (!result) return;
       if (stale) {
         return fail(new Error("The results are out of date. Run the test again, then save the report."));
       }
       try {
-        await save(`${result.report.design}.html`, result.html, "text/html");
+        const loadcase = {};
+        const page = filled(result.html, {
+          title: title && title !== result.report.design ? title : null,
+          day: new Date(),
+          changed: changesBetween({ loadcase, params: {} }, { loadcase, params }),
+          compared: comparison(tests.find((t) => t.n === against), result),
+          picture,
+          notes,
+        });
+        if (notes !== app.state.remark) {
+          app.state.remark = notes;
+          keepRecent(app.state.files, { remark: notes, sample: app.state.sample });
+        }
+        const saved = await save(`${fileName(title || designName)}.html`, page, "text/html");
+        if (saved) app.say(`Saved ${saved.name}`);
       } catch (error) {
         fail(error);
       }
@@ -989,8 +1005,10 @@ export function createApp() {
   async function comeBack(restored) {
     const of = shown;
     const { design: { name }, main } = app.state;
-    const work = (await recent.find(name, main))?.work;
-    if (of !== shown || !work) return;
+    const { work, remark = "" } = (await recent.find(name, main)) ?? {};
+    if (of !== shown) return;
+    app.state.remark = remark;
+    if (!work) return;
     const setup = { loadcase: work.loadcase, params: work.params, typed: new Set(work.typed) };
     if (same(setup.loadcase, app.state.loadcase) && same(setup.params, app.state.params)) return;
     const { loadcase, params, typed } = moment();
@@ -1045,6 +1063,35 @@ export function createApp() {
   }
 
   return app;
+}
+
+const escaped = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const titleRow = (label, text) => `<tr><th scope="row">${label}</th><td colspan="3">${escaped(text)}</td></tr>`;
+
+/** The report with its marks filled. Everything that was typed or named is escaped. */
+export function filled(html, { title, day, changed, compared, picture, notes }) {
+  const places = {
+    date: titleRow("Date", day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })),
+    changed: (changed.length ? titleRow("Changed from the design", changed.join("; ")) : "") +
+      (compared ? titleRow("Compared with", compared) : ""),
+    picture: picture ? `<p><img src="${escaped(picture)}" alt="The mechanism, painted by reserve" style="width:100%"></p>` : "",
+    notes: notes.trim() ? `<p style="white-space:pre-wrap">${escaped(notes.trim())}</p>` : "",
+  };
+  const page = html.replace(/<!--(date|changed|picture|notes)-->/g, (_, mark) => places[mark]);
+  if (!title) return page;
+  return page.replace(/<h1>[^<]*<\/h1>/, () => `<h1>${escaped(title)}</h1>`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${escaped(title)}: what breaks first</title>`);
+}
+
+/** An older test beside this result, in a line. */
+function comparison(test, result) {
+  if (!test || test.result === result) return null;
+  const said = ({ report }) => {
+    const [first] = report.ranking;
+    const share = percent(1 - report.survive_share);
+    return `${share} fail within the wanted life${first ? `, ${first.name} at ${times(first.reserve.median)}` : ""}`;
+  };
+  return `Test ${test.n}: ${said(test.result)}. Now: ${said(result)}.`;
 }
 
 const listed = (names) =>

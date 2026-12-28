@@ -10,6 +10,9 @@
 .save-dialog .seg > label > input:checked + span { background: var(--selected); }
 .save-dialog [data-size] { margin-top: -8px; }
 .save-dialog .save-labels { display: flex; align-items: center; justify-content: space-between; min-height: 28px; cursor: pointer; }
+.save-dialog form > label:not(.save-labels) { display: grid; gap: 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.save-dialog form > label > .input { color: var(--text); font-size: 13px; line-height: 18px; }
+.save-dialog textarea.input { height: auto; padding: 5px 8px; resize: vertical; }
 .save-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
 .menu { max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 64px); overflow: auto; }
