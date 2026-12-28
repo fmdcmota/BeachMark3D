@@ -567,6 +567,7 @@ export const KINDS = {
   press_fit: "Pressed fit",
   link: "Link or bar",
   shaft: "Shaft",
+  shape: "Part from its shape",
 };
 
 // ---- A group in one line ----

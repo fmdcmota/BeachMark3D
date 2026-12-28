@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -224,6 +225,16 @@ def analyse_mechanism(
     from .solver import SolveError
     from .trial import try_changes
 
+    _refuse_loose(mech)
+    designed = {name: body.material for name, body in mech.bodies.items()}
+    try:
+        mech = loadcases.apply(mech, loadcase)
+    except loadcases.LoadCaseError as error:
+        raise InputError(str(error), error.errors) from error
+    if shapes:
+        shapes = functools.cache(shapes)  # the design is read once for both
+        _drawn_clearances(mech, shapes)
+        _drawn_parts(mech, shapes)
     tell = tell or (lambda share, words: None)
     given = {"folder": folder, "masses": masses, "notes": notes, "shapes": shapes}
     try:
@@ -468,6 +479,18 @@ def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> list[str]
         f"where the teeth of {', '.join(hidden)} sit along the shafts could not be seen in "
         "the drawing, so it is not checked that they are side by side"
     ]
+
+
+def _drawn_parts(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
+    """Give each part that is checked from its shape what it is drawn as."""
+    bare = [n for n, m in mech.members.items() if m.kind == "shape"]
+    bare = [n for n in bare if mech.bodies[n].mesh is None]
+    if not bare:
+        return
+    drawn = shapes().bodies
+    for name in bare:
+        for key in ("mesh", "cylinders", "shape_gaps"):
+            setattr(mech.bodies[name], key, getattr(drawn[name], key))
 
 
 def _refuse_loose(mech: Mechanism) -> None:

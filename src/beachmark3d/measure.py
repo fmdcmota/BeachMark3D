@@ -59,6 +59,7 @@ BEARINGS = {
     "6201": (12, 32, 10),
 }
 
+_EYE_SIZES = ("thickness", "eye_width", "edge")
 _TURNS = ("revolute", "cylindrical")
 _MOVES = (*_TURNS, "prismatic")
 
@@ -902,6 +903,70 @@ class _Builder:
 
     # Links
 
+    def shapes(self) -> None:
+        """Imported parts that carry load between two joints are offered to be checked from
+        their shape, which needs no size. Eyes that were measured are kept."""
+        mech = self.mech
+        still = {GROUND, *mech.fixed_to(GROUND)}
+        geared = {p for g in mech.gears.values() for p in (g.part_a, g.part_b)}
+        geared |= {
+            getattr(mech.joints.get(j), "child", "")
+            for g in mech.gears.values()
+            for j in (g.joint_a, g.joint_b)
+        }
+        done: set[str] = set()
+        for name, body in mech.bodies.items():
+            if body.mesh is None or name in still or name in done or name in geared:
+                continue
+            group = {name, *mech.fixed_to(name)}
+            joints = [
+                j
+                for j in mech.joints.values()
+                if j.kind != "fixed" and (j.parent in group) != (j.child in group)
+            ]
+            if len(joints) != 2:
+                continue
+            first, second = (_axis(mech, j) for j in joints)
+            along = second.origin - first.origin
+            z = first.rot[:, 2]
+            # Two joints on one line hold a shaft or a pin, which this is not for.
+            if np.linalg.norm(np.cross(z, along)) < _MM and abs(z @ second.rot[:, 2]) > _PARALLEL:
+                continue
+            body = self._spanning(group, first.origin, along)
+            if body is None:
+                continue
+            done |= group
+            table = self.draft.loadcase.setdefault("part", {})
+            old = table.pop(body.name, {})
+            prefix = f"part.{body.name}."
+            self.draft.notes = [
+                n
+                for n in self.draft.notes
+                if not n["path"].startswith(prefix) or n["path"].split(".")[-1] in _EYE_SIZES
+            ]
+            self.draft.asks = [a for a in self.draft.asks if not a["path"].startswith(prefix)]
+            where = ("part", body.name)
+            why = f"checked from its shape: {body.name} carries load between two joints"
+            self.draft.put((*where, "type"), "shape", "design", why)
+            ends = [j.name for j in joints]
+            self.draft.put((*where, "from"), ends[0], "design", f"a joint of {body.name}")
+            self.draft.put((*where, "to"), ends[1], "design", f"the other joint of {body.name}")
+            table[body.name] |= {k: v for k, v in old.items() if k in _EYE_SIZES}
+
+    def _spanning(self, group: set[str], start: np.ndarray, along: np.ndarray) -> Body | None:
+        """The part of the group that reaches furthest from one joint to the other."""
+        span = float(np.linalg.norm(along))
+        best, found = 0.6 * span, None
+        for name, body in self.mech.bodies.items():
+            if name not in group or body.mesh is None or span < _MM:
+                continue
+            points = np.asarray(body.mesh[0], float) * _MM
+            share = (points @ body.placement.rot.T + body.placement.origin - start) @ along / span
+            reach = min(share.max(), span) - max(share.min(), 0.0)
+            if reach > best:
+                best, found = reach, body
+        return found
+
     def links(self) -> None:
         still = set(self.mech.fixed_to(GROUND))
         for name, body in self.mech.bodies.items():
@@ -1571,4 +1636,5 @@ def suggest(mech: Mechanism) -> Draft:
             builder.joint(name, joint)
     builder.gears()
     builder.links()
+    builder.shapes()
     return builder.draft

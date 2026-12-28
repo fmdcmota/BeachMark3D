@@ -73,7 +73,7 @@ def design(mech: Mechanism, main: str, mains: list[str], library) -> dict:
         "name": mech.name,
         "main": main,
         "mains": mains,
-        "bodies": [_body(b, library) for b in mech.bodies.values()],
+        "bodies": [_body(b, library) | _end_joints(mech, b) for b in mech.bodies.values()],
         "joints": [_joint(mech, j) for j in mech.joints.values()],
         "meshes": [
             {
@@ -110,6 +110,21 @@ def imported(mech: Mechanism) -> dict:
         for p in mech.proposals
     ]
     return {"imported": mech.imported, "proposals": proposals}
+
+
+def _end_joints(mech: Mechanism, body) -> dict:
+    """For an imported part, the joints that a check from its shape may run between: its
+    own moving joints and those of what is fixed to it."""
+    if not body.drawing:
+        return {}
+    group = {body.name, *mech.fixed_to(body.name)}
+    return {
+        "end_joints": [
+            j.name
+            for j in mech.joints.values()
+            if j.kind != "fixed" and (j.parent in group) != (j.child in group)
+        ]
+    }
 
 
 def _body(body, library) -> dict:
@@ -352,7 +367,16 @@ def places(mech: Mechanism, motion: Motion, modes) -> dict:
         if found:
             kind, name, body, at, on = found
             out[mode.id] = {"kind": kind, "name": name, "body": body, "at": at * MM, "on": on}
+        if mode.cut and mode.id in out:
+            _add_cut(motion, mode.cut, out[mode.id])
     return out
+
+
+def _add_cut(motion: Motion, cut: dict, place: dict) -> None:
+    """The cut that a result was found at: its outlines, and its middle as the place."""
+    rot, pos = motion.rot[cut["body"]][0], motion.pos[cut["body"]][0]
+    place["at"] = (pos + rot @ cut["at"]) * MM
+    place["cut"] = [(pos + loop @ rot.T) * MM for loop in cut["loops"]]
 
 
 def _meeting(motion: Motion, mode) -> dict:

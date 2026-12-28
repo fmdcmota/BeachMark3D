@@ -222,6 +222,19 @@ MEMBERS = {
         },
         "options": {"finish": _FINISH},
     },
+    "shape": {
+        "sizes": {
+            "thickness": (_L, "+", "thickness of the eyes"),
+            "eye_width": (_L, "+", "width across the eye around a pin hole"),
+            "edge": (_L, "+", "material between the pin hole and the end of the part"),
+            "eye_stress_factor": (_N, "1+", "stress concentration at the pin hole"),
+            "bend_factor": (_N, "1+", "raises the stress at bends and steps"),
+            "hole_factor": (_N, "1+", "raises the stress at a hole, for cracking"),
+            "surface_factor": _SURFACE,
+            "layer_factor": _LAYER_FACTOR,
+        },
+        "options": {"finish": _FINISH},
+    },
 }
 GEAR_SIZES = {
     "teeth_a": (_N, "+", "teeth on the gear at joint_a"),
@@ -1303,6 +1316,8 @@ LABELS = {
     "eye_width": "Width across the pin hole boss",
     "edge": "Material beyond the pin hole",
     "k_across": "Buckling factor sideways",
+    "bend_factor": "Factor at bends and steps",
+    "hole_factor": "Factor at holes",
     "eye_stress_factor": "Stress factor at the pin hole",
     "surface_factor": "Surface finish strength factor",
     "layer_factor": "Strength across printed layers",
@@ -1387,6 +1402,7 @@ _KIND_LABELS = {
     "press_fit": "Press fit",
     "link": "Bar between two joints",
     "shaft": "Turning shaft",
+    "shape": "From its shape",
 }
 
 

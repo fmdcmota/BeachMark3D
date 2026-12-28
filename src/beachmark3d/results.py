@@ -276,6 +276,8 @@ class Mode:
     note: str = ""  # a sentence that a verdict which says it works adds
     # For parts that hit: {t: share of the cycle, parts: [(body, point in it, m)], drawn}
     meet: dict | None = None
+    # A cut through a part: {body, at, loops: [(k, 3)]}, in the body's own axes, m.
+    cut: dict | None = None
 
 
 @dataclass(frozen=True)

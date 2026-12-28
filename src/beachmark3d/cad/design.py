@@ -182,6 +182,7 @@ def attach(mech: Mechanism, folder: Path, shapes: bool) -> None:
             mech.gaps.append(Gap(name, f"{body.drawing} was not given", "it is not drawn"))
         elif shapes:
             body.shape, body.color = found.node, found.color
+            body.mesh = (found.points, found.triangles)
             body.cylinders, body.shape_gaps = list(found.cylinders), list(found.gaps)
 
 

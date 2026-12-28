@@ -20,7 +20,7 @@ def _tables() -> dict:
     from .contact import CONTACT
     from .fastener import POWER_SCREW, PRESS_FIT, SCREW
     from .gear import GEAR
-    from .member import LINK, SHAFT
+    from .member import LINK, SHAFT, SHAPE
     from .pin import PLAIN_PIN, SLIDER
 
     return {
@@ -32,6 +32,7 @@ def _tables() -> dict:
         "press_fit": PRESS_FIT,
         "link": LINK,
         "shaft": SHAFT,
+        "shape": SHAPE,
         "gear": GEAR,
         "contact": CONTACT,
     }

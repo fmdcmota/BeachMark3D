@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import functools
 import io
 import math
 import re
@@ -21,8 +22,21 @@ from collections.abc import Callable
 import numpy as np
 
 from . import loadcase as loadcases
-from . import names, units
-from .api import InputError, assess, check_sizes
+from . import names, partup, units
+from .api import (
+    InputError,
+    _drawn_clearances,
+    _drawn_parts,
+    _fill_measured,
+    _kept_masses,
+    _refuse_layers,
+    _say_open,
+    _without_mass,
+    check_sizes,
+)
+from .checks.base import Context
+from .checks.run import run_checks
+from .library import Library
 from .model import GROUND, Mechanism
 from .partdown import PartdownError
 from .sampling import NameClash, Sampler
@@ -251,17 +265,25 @@ def point(
 def _tested(design, params, data, folder, masses, steps) -> dict:
     mech = design(params, False)
     check_sizes(mech, params, lambda: design({}, False))
-    ctx, modes, missed = assess(
-        mech,
-        data,
-        Sampler(0),
-        steps,
-        folder=folder,
-        masses=masses,
-        shapes=lambda: design(params, True),
-        compare=False,
-    )
-    motion = ctx.motion
+    designed = {name: body.material for name, body in mech.bodies.items()}
+    mech = loadcases.apply(mech, data)
+    shapes = functools.cache(lambda: design(params, True))
+    _drawn_clearances(mech, shapes)
+    _drawn_parts(mech, shapes)
+    library = Library.load()
+    _refuse_layers(mech, library)
+    _fill_measured(mech, masses or {}, library)
+    if folder:
+        partup.fill_mass(mech, folder, library)
+    _without_mass(mech, data)
+    sampler = Sampler(0)
+    try:
+        motion = solve(mech, sampler, library, steps, compare=False)
+    except (Stuck, Undriven) as error:
+        motion = blocked(mech, sampler, steps, error)
+    _kept_masses(mech, designed)
+    modes, missed = run_checks(Context(mech, motion, sampler, library))
+    _say_open(mech, missed)
     results = {}
     for mode in modes:
         reserve = float(mode.reserve[0])
