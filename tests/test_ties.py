@@ -125,6 +125,49 @@ def test_a_screw_that_travels_with_its_nut_end_is_held_by_the_carriage(tmp_path)
     assert reserve(modes, "turn.bearing_static") == pytest.approx(1370 / 500, rel=1e-3)
 
 
+def balanced(mech, motion, body):
+    """Force and moment on one body from its joints and published loads."""
+    acts = [(a.force, a.point, a.couple) for a in motion.applied.get(body, [])]
+    for joint in mech.joints.values():
+        if body in (joint.parent, joint.child):
+            turn = motion.joint_rot[joint.name]
+            sense = 1 if body == joint.child else -1
+            load = sense * motion.reaction[joint.name].reshape(*motion.effort.shape, 2, 3)
+            f, c = np.einsum("tij,ntkj->knti", turn, load)
+            acts.append((f, motion.joint_pos[joint.name], c))
+    force = sum(f for f, _, _ in acts)
+    moment = sum(np.cross(p, f) + c for f, p, c in acts)
+    return max(np.abs(force).max(), np.abs(moment).max())
+
+
+@pytest.mark.parametrize("travels", [False, True])
+def test_parts_balance_with_a_screw_beside_the_guide(tmp_path, travels):
+    # The screw runs 40 mm beside the guide, and the whole press rides on a swung arm.
+    arm = BASE.replace('"Base"', '"Arm"').replace(
+        "}\n", "  frame side = place(origin: [40 mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])\n}\n"
+    )
+    (tmp_path / "arm.part.txt").write_text(arm)
+    holder = "carriage" if travels else "arm"
+    at = "a" if travels else "side"
+    ctx, _, _ = analyse(
+        tmp_path,
+        ["carriage", "screw"],
+        [
+            'use arm = part("arm.part")',
+            "joint swing = revolute(base.a, arm.a, same_way: true, at: 0 deg, free: true)",
+            f"joint turn = revolute({holder}.{at}, screw.a, same_way: true, at: 0 deg, free: true)",
+            slide("travel", "carriage", on="arm.a"),
+        ],
+        drive=SWEEP,
+        load=[press("carriage", "1 kN")],
+        joint={"turn": BALL},
+    )
+    for part in ("carriage", "screw"):
+        assert balanced(ctx.mech, ctx.motion, part) < 1e-6 * 1000
+    # The arm swings freely about the screw's direction, which these loads do no work on.
+    assert balanced(ctx.mech, ctx.motion, "arm") < 1e-6 * 1000
+
+
 def test_a_screw_that_nothing_holds_along_its_axis_is_said(tmp_path):
     loose = "joint turn = cylindrical(base.a, screw.a, same_way: true, free: true)"
     try:

@@ -449,17 +449,19 @@ class Linkage:
     def tie_row(self, x, i):
         """`coordinate_row`, but a nut's travel is measured from its screw.
 
-        The force in the tie then acts between the two, so that the screw's bearing gets
-        the thrust. The screw does not travel against what holds it, so the motion is the
-        same either way.
+        The force in the tie then acts between the two on the screw's axis, so that the
+        screw's bearing gets the thrust and a screw beside its guide tilts the nut. The
+        screw does not travel against what holds it, so the motion is the same either way.
         """
         if i not in self.threads:
             return self.coordinate_row(x, i)
         _, screw, travels = self.threads[i]
-        ep, _, _, pb = self._frames(x, i)
-        parent = self.ends[i][0]
-        thrust = self._between(x, screw, parent, ep[:, 2], self.screw_point(x, i))
-        return thrust if travels else self.line(x, i, ep[:, 2], pb) - thrust
+        ep = self._frames(x, i)[0]
+        parent, child = self.ends[i][:2]
+        level = self.screw_point(x, i)
+        if travels:
+            return self._between(x, screw, parent, ep[:, 2], level)
+        return self._between(x, child, screw, ep[:, 2], level)
 
     def _gears(self):
         out = []

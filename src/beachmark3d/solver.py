@@ -1536,10 +1536,10 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, note
 
 
 def _thrust_on_screws(link, cycle, s_map, lam, applied):
-    """The thread's force on each screw, as a body sees it.
+    """The thread's force on each screw and nut, where it acts, as a body sees it.
 
-    The nut's joint reports the force on the nut, and the screw's bearing what holds the
-    screw, so the parts in between need the force of the thread itself to balance.
+    The nut's joint reports it at its own frame, between its own two parts. In truth it acts
+    on the screw's axis, between the nut and the screw, so the parts need both to balance.
     """
     for i, (turn, screw, travels) in link.threads.items():
         nut, hub = link.joints[i], link.joints[turn]
@@ -1551,13 +1551,15 @@ def _thrust_on_screws(link, cycle, s_map, lam, applied):
         along = cycle["joint_rot"][:, i, :, 2]
         force = (lam[:, :, rows] @ s_map[6 * i + 2, rows])[:, :, None] * along
         body = hub.child if link.group[hub.child] == screw else hub.parent
-        at = cycle["screw_at"][i]
-        none = np.zeros_like(force)
-        sense = 1.0 if travels else -1.0
-        applied.setdefault(body, []).append(
-            Applied(f"thread at {nut.name}", (), at, sense * force, none)
-        )
-        if travels:  # it did not come through the nut's own joint, as that reports
-            applied.setdefault(nut.child, []).append(
-                Applied(f"thread at {nut.name}", (), cycle["joint_pos"][:, i], -force, none)
+        frame, axis = cycle["joint_pos"][:, i], cycle["screw_at"][i]
+        # Where the screw travels, it is pushed off a nut that stays.
+        ends = (body, nut.parent) if travels else (nut.child, body)
+        for part, point, f in (
+            (nut.child, frame, -force),
+            (nut.parent, frame, force),
+            (ends[0], axis, force),
+            (ends[1], axis, -force),
+        ):
+            applied.setdefault(part, []).append(
+                Applied(f"thread at {nut.name}", (), point, f, np.zeros_like(f))
             )
