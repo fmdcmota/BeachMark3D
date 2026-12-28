@@ -203,6 +203,9 @@ export function showFromSolidWorks(open) {
   dialog.showModal();
 }
 
+/** A part's name without its place among copies: "side.arm[2]" is "arm". */
+const stem = (name) => name.split(".").at(-1).replace(/\[\d+\]$/, "");
+
 /** Whether a file looks like a newer one of the design that is open: by its name, or because
  *  half of its parts or more are already there. */
 export function sameAssembly(design, name, parts) {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 
 import {
-  alike, cylinders, drawings, groundOf, likelyOpen, looseParts, moverOf, nearest, orderRows, sentence,
+  alike, cylinders, drawings, groundOf, likelyOpen, looseParts, moverOf, nearest, orderRows, sentence, sameAssembly
 } from "../../src/beachmark3d/web/static/import.js";
 import { createApp, NATIVE_WORDS } from "../../src/beachmark3d/web/static/store.js";
 
@@ -46,6 +46,13 @@ test("accepting the likely ones leaves check and ask alone, and what was decided
 
 test("copies of a part have joints alike", () => {
   assert.deepEqual(alike(list, list[0]).map((p) => p.id), ["p3"]);
+});
+
+test("a newer file of the same assembly is known by its name or its parts", () => {
+  const open = { bodies: [{ name: "frame" }, { name: "pin[0]" }, { name: "pin[1]" }], imported: { file: "press v1.STEP" } };
+  assert.ok(sameAssembly(open, "press v2.step", [{ name: "other" }]));
+  assert.ok(sameAssembly(open, "x.step", [{ name: "pin" }, { name: "new" }]));
+  assert.ok(!sameAssembly(open, "winch.step", [{ name: "drum" }, { name: "shaft" }]));
 });
 
 test("a part is loose until joints tie it to what stands still", () => {
