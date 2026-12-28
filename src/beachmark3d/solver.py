@@ -1096,7 +1096,7 @@ def _effort_parts(link, friction, named, inverse, sigma, m) -> dict[str, np.ndar
     for name, vector in named:
         parts[name] = parts.get(name, 0) + np.einsum("tj,tj->t", per_load, vector)
     for f, entry in enumerate(friction):
-        name = f"friction at {link.joints[entry['source']].name}"
+        name = f"friction at {entry['name']}"
         parts[name] = parts.get(name, 0) + per_friction[:, f] * m[:, f]
     return parts
 
@@ -1224,7 +1224,7 @@ def _frictions(link, cycle, sampler, library, notes):
         if iface.kind == "power_screw":
             out += _screw_friction(link, sampler, iface, mu, spin, slip, notes)
             continue
-        entry = dict(kind=iface.kind, source=i, act=i, mu=mu)
+        entry = dict(name=name, kind=iface.kind, source=i, act=i, mu=mu)
         need = {"plain_pin": ("d",), "rolling_bearing": ("d",)}
         sizes = {key: dim(key) for key in need.get(iface.kind, ())}
         if any(v is None for v in sizes.values()):
@@ -1296,6 +1296,7 @@ def _screw_friction(link, sampler, iface, mu, spin, slip, notes):
             continue
         out.append(
             dict(
+                name=name,  # the joint that describes the thread, not the nut's guide
                 kind=iface.kind,
                 source=source,
                 act=act,
@@ -1716,7 +1717,7 @@ def _dynamics(
     rubbed: dict[str, np.ndarray] = {}
     for f, entry in enumerate(friction):
         speed = np.einsum("tj,tj->t", cycle[entry["row"]][:, entry["act"]], cycle["v"])
-        name = link.joints[entry["source"]].name
+        name = entry["name"]
         rubbed[name] = rubbed.get(name, 0) + m[0, :, f] * entry["sign"] * speed
     wrench = wrench.reshape(n, steps, nj, 6)
     mech = link.mech
@@ -1755,7 +1756,7 @@ def _dynamics(
         thread_force=_thread_forces(link, s_map, lam),
         friction_power=rubbed,
         parts=_effort_parts(link, friction, named, inverse, sigma[0], m[0]),
-        mu={link.joints[f["source"]].name: f["mu"] for f in friction},
+        mu={f["name"]: f["mu"] for f in friction},
         unheld=link.unheld,
         pulls=[
             Pull(follower, leader, rack, tuple(Side(*s) for s in sides))
