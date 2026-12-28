@@ -171,11 +171,6 @@ summary::-webkit-details-marker { display: none; }
 .status button:focus-visible { outline-offset: -2px; }
 .status .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .status .st-units { margin: 0; padding: 0 7px; }
-.status > .st-panes { display: flex; margin: 0 0 0 8px; padding-left: 8px; box-shadow: inset 1px 0 var(--hair-2); }
-.st-panes .cmd.bare { width: 24px; height: 20px; color: var(--text-2); }
-.st-panes .cmd[aria-pressed="true"] { background: none; box-shadow: none; color: var(--text); }
-.st-panes .cmd[aria-pressed="true"]:hover { background: var(--hot); }
-.st-panes .icon { width: 15px; height: 15px; }
 
 /* Panes that share a place. Their tabs lie over the left end of the head of the open one, so each
    pane draws its own head as if it stood alone; here the name in it goes and leaves room. */
@@ -373,16 +368,10 @@ body.dragging::after { content: "Drop to open"; position: fixed; inset: 12px; z-
   .seg > label > span, .seg > button { height: 36px; }
   .group > summary { height: 44px; }
   .pane-head { height: 44px; }
-  .top { position: sticky; top: 0; z-index: 6; height: 44px; }
-  .top .cmd.bare { width: 34px; height: 36px; }
-  .spaces { overflow-x: auto; align-self: stretch; align-items: flex-end; }
-  .spaces button { height: 36px; padding-inline: 9px; }
-  .quick, .top .mark, .ribbon .groups { display: none; }
-  #app.slim .test, .test { width: 100%; min-width: 0; padding-right: 10px; box-shadow: none; }
-  #app:not(.empty) { height: auto; min-height: 100%; grid: "top" 44px "ribbon" auto "center" auto "right" auto "left" auto / minmax(0, 1fr); }
-  #app.empty { grid-template-rows: 44px minmax(0, 1fr); }
+  #app:not(.empty) { height: auto; min-height: 100%; grid: "top" auto "ribbon" auto "center" auto "right" auto "left" auto / minmax(0, 1fr); }
+  #app.empty { grid-template-rows: auto minmax(0, 1fr); }
   #app:not(.empty) > .center { grid-template-rows: 58vh auto; }
-  .dock { height: 220px; }
+  .dock { height: auto; }
   .tree-pane, .setup-pane, #app.low .tree-pane, #app.low .setup-pane { flex: none; }
   .left > .pane.closed { display: flex; }
   .left-tabs, .beside { display: none; }

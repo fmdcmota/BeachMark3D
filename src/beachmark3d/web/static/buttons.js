@@ -25,7 +25,7 @@ export function button(app, id, size = "small", word = command(id).word) {
   const { name, icon: drawing } = command(id);
   const words = esc(word);
   const caret = app.opens(id) ? CARET : "";
-  const cut = size === "large" && word.length > 9 ? words.replace(/ (?=[^ ]*$)/, "<br>") : words;
+  const cut = size === "large" && word.length > 9 ? words.replace(/ (?=[^ ]*$)/, " <br>") : words;
   const inside = size === "large" ? `${large(drawing)}<span class="words">${cut}${caret}</span>`
     : `${icon(drawing)}${size === "bare" ? "" : `<span class="words">${words}</span>`}${caret}`;
   return `<button type="button" class="cmd ${size}" data-do="${id}" aria-label="${esc(name)}"${

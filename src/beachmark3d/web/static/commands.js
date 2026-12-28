@@ -15,7 +15,7 @@ export const COMMANDS = [
   ["example", "Examples", "Open an example", "gear", { needs: "free", tip: "Mechanisms that come with the program" }],
   ["clearrecent", "Clear", "Clear the recent list", "close", { needs: "free recent", tip: "Asks first where a setup is not in a file" }],
   ["addfile", "Add a part", "Add a missing file, or swap a shape", "plus", { tip: "A part file that is missing, or an STL that takes the place of one drawing" }],
-  ["kept", "Earlier work", "Continue from your earlier work, or start from the files again", "loop", { needs: "kept idle", tip: "Where this design was changed here before" }],
+  ["kept", "Earlier work", "Earlier work on this design", "loop", { needs: "kept idle", tip: "Where this design was changed here before" }],
   ["save", "Save setup", "Save the setup", "save", { key: "Ctrl+S", tip: "Writes the setup to its .toml file" }],
   ["saveas", "Save setup as", "Save the setup as", "save", { key: "Ctrl+Shift+S", tip: "Under another name" }],
   ["savedparts", "Changed parts", "Save the changed parts", "part", { needs: "changes", tip: "A zip of the design with the sizes you changed" }],
@@ -27,9 +27,9 @@ export const COMMANDS = [
   ["search", "Find a command", "Find a command, a part or a size", "search", { key: "Ctrl+K", tip: "Type what you want, or a size and its new value: face width 12" }],
   ["wsnext", "Next tab", "Next tab of commands", "chevron", { key: "Ctrl+PageDown" }],
   ["wsback", "Tab before", "Tab before", "chevron", { key: "Ctrl+PageUp" }],
-  ["left", "Design pane", "Design and properties, on or off", "sidebar", { key: "Ctrl+1" }],
-  ["bottom", "Lower pane", "Motion, messages and tests, on or off", "dock-bottom", { key: "Ctrl+2" }],
-  ["right", "Right pane", "Right pane, on or off", "dock-right", { key: "Ctrl+3" }],
+  ["left", "Design pane", "Design and properties", "sidebar", { key: "Ctrl+1", tip: "Shows or hides the pane at the left" }],
+  ["bottom", "Lower pane", "Motion, messages and tests", "dock-bottom", { key: "Ctrl+2", tip: "Shows or folds the pane under the model" }],
+  ["right", "Right pane", "Results pane", "dock-right", { key: "Ctrl+3", tip: "Shows or hides the pane at the right" }],
   ["usual", "Usual layout", "Usual layout", "fit", { tip: "Puts every pane back where it was, and as wide" }],
   ["slim", "Command bar in one row", "Command bar in one row", "dock-top", { needs: "free", tip: "Gives the model more height. A double click on a tab does it too" }],
   ["theme", "Theme", "Theme: light, dark or as the system", "theme", { needs: "free" }],
@@ -136,7 +136,11 @@ export const COMMANDS = [
 
 /** The tabs of the command bar. Each is a workspace: its commands, and how the panes stand. */
 export const WORKSPACES = [
-  ["design", "Design"], ["setup", "Set up"], ["results", "Results"], ["study", "Study"], ["report", "Report"],
+  ["design", "Design", "The parts: their files, sizes and materials"],
+  ["setup", "Set up", "What drives it, what it works against, and how its joints are made"],
+  ["results", "Results", "What fails first, why, and what would help"],
+  ["study", "Study", "One size over a range, or the best of several"],
+  ["report", "Report", "The answer on paper, as a picture, a film or data"],
 ];
 
 /** What stands in the command bar, tab by tab: [name of the group, how soon it gives way (4 first),
@@ -196,7 +200,7 @@ export const NEEDS = {
   undo: [(app) => app.canUndo(), "Nothing to undo"],
   redo: [(app) => app.canRedo(), "Nothing to redo"],
   idle: [(app) => app.state.busy !== "Testing", "Not while a test runs"],
-  quiet: [(app) => !app.state.busy, "Not while something else is worked out"],
+  quiet: [(app) => !app.state.busy, "Not while something else is being worked out"],
   testing: [(app) => app.state.busy === "Testing", "No test is running"],
   filming: [(app) => app.state.filming, "No film is being made"],
   film: [(app) => app.canFilm, "Not in this browser"],

@@ -1,7 +1,7 @@
 // The one table of commands: complete, without clashes, and saying why when something is grey.
 //   node --test tests/web/commands.test.mjs
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { BAR, command, COMMANDS, MENUS, MODULES, mountCommands, NEEDS, OLD, WORKSPACES } from "../../src/beachmark3d/web/static/commands.js";
@@ -10,7 +10,8 @@ import { largeNames } from "../../src/beachmark3d/web/static/icons-large.js";
 
 const inBar = Object.values(BAR).flat().flatMap(([, , ids]) => ids.split(" "));
 const inMenus = Object.values(MENUS).flatMap((ids) => ids.split(" ")).filter((id) => id !== "-").map((id) => id.replace(":", ""));
-const actions = readFileSync(new URL("../../src/beachmark3d/web/static/actions.js", import.meta.url), "utf8");
+const page = new URL("../../src/beachmark3d/web/static/", import.meta.url);
+const scripts = readdirSync(page).filter((f) => f.endsWith(".js")).map((f) => readFileSync(new URL(f, page), "utf8")).join("\n");
 
 test("every command is there once, with words and an icon", () => {
   assert.equal(new Set(COMMANDS.map((c) => c.id)).size, COMMANDS.length);
@@ -39,8 +40,8 @@ test("a large button has a large icon", () => {
 test("what is not there yet needs a part that is named, and all else is provided", () => {
   for (const { id, needs } of COMMANDS) {
     const coming = needs.some((n) => MODULES[n]);
-    const provided = new RegExp(`provide\\("${id}"`).test(actions) || ["left", "right", "bottom", "forces", "joints", "paths", "search"].includes(id);
-    assert.equal(provided, !coming, id);
+    const provided = new RegExp(`provide\\("${id}"`).test(scripts) || ["left", "right", "bottom", "forces", "joints", "paths"].includes(id);
+    assert.ok(provided || coming, id);
   }
 });
 

@@ -87,7 +87,7 @@ export function mountKeys(app) {
 
 // ---------------------------------------------------------------- areas and groups
 
-const AREAS = [".top", ".ribbon", ".tree-pane", ".setup-pane", ".strip", ".view", ".dock", ".right"];
+const AREAS = [".top", ".ribbon", ".tree-pane", ".setup-pane", ".strip", ".view", ".dock", ".right", ".foot"];
 const FOCUSABLE = 'button, input, select, summary, a[href], [tabindex]';
 const shown = (el) => el.checkVisibility({ visibilityProperty: true });
 const usable = (el) => !el.disabled && el.tabIndex >= 0 && shown(el);
@@ -186,18 +186,20 @@ export function keyList() {
   const of = (...ids) => ids.map((id) => COMMANDS.find((c) => c.id === id)).filter((c) => c.key);
   const view = COMMANDS.slice(COMMANDS.findIndex((c) => c.id === "solid"), COMMANDS.findIndex((c) => c.id === "props"));
   const item = COMMANDS.slice(COMMANDS.findIndex((c) => c.id === "props")).filter((c) => c.id !== "play");
-  const rest = COMMANDS.filter((c) => ![...view, ...item, ...of("play", "filter")].includes(c));
+  const first = COMMANDS.findIndex((c) => c.id === "drive");
+  const work = COMMANDS.slice(first).filter((c) => ![...view, ...item, ...of("play")].includes(c));
+  const rest = COMMANDS.slice(0, first).filter((c) => c.id !== "filter");
   const lines = (list) => list.filter((c) => c.key).map((c) => ({ id: c.id, keys: c.also ? `${c.key}, ${c.also}` : c.key, words: c.name }));
   const others = (name) => OTHERS[name].map(([keys, words]) => ({ keys, words }));
   return {
-    Program: lines(rest), Model: [...lines(view), ...others("Model")], "What is chosen": lines(item),
+    Program: lines(rest), "Setup and results": lines(work), Model: [...lines(view), ...others("Model")], "What is chosen": lines(item),
     Playing: [...lines(of("play")), ...others("Playing")], "Lists and fields": [...lines(of("filter")), ...others("Lists and fields")],
   };
 }
 
 export function showKeys(app) {
   const all = keyList();
-  const columns = [["Program", "Playing"], ["Model", "What is chosen", "Lists and fields"]];
+  const columns = [["Program", "Setup and results"], ["Model", "What is chosen"], ["Playing", "Lists and fields"]];
   const list = (name) => `<h3>${name}</h3><dl>${all[name].filter((k) => !k.id || app.has(k.id)).map((k) =>
     `<div><dt>${k.words}</dt><dd>${k.keys}</dd></div>`).join("")}</dl>`;
   dialog("Keyboard shortcuts",

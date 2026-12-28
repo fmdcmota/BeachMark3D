@@ -117,9 +117,9 @@
   .tm-transport, .tm-time, .tm-old, .tm-bar .grow, .tm-speed { order: 1; }
 }
 @media (max-width: 860px) {
-  .tm-bar { padding: 4px 8px; }
+  .tm-bar { height: auto; padding: 4px 8px; }
   .tm-bar .select { width: 76px; }
-  .tm-body { height: 184px; padding: 0 8px 4px; }
+  .tm-body { flex: none; height: 184px; padding: 0 8px 4px; }
   .tm-life { --name: 156px; --share: 68px; }
   .tm-name { padding-left: 4px; gap: 4px; }
   .tm.life:not(.folded) .tm-body { height: auto; }

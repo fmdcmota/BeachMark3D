@@ -35,8 +35,8 @@ export function mountRibbon(app) {
     <button type="button" class="word-menu" data-menu="file" aria-haspopup="menu">File${CARET}</button>
     <button type="button" class="word-menu with-design" data-menu="view" aria-haspopup="menu">View${CARET}</button>
     <span class="quick with-design">${["save", "undo", "redo"].map((id) => button(app, id, "bare")).join("")}</span>
-    <div class="spaces with-design" role="tablist" aria-label="Workspaces">${WORKSPACES.map(([id, name]) =>
-      `<button type="button" role="tab" data-space="${id}"><span data-word="${name}">${name}</span></button>`).join("")}</div>
+    <div class="spaces with-design" role="tablist" aria-label="Workspaces">${WORKSPACES.map(([id, name, tip]) =>
+      `<button type="button" role="tab" data-space="${id}" data-tip="${tip}"><span data-word="${name}">${name}</span></button>`).join("")}</div>
     <span class="grow"></span>
     <button type="button" class="find with-design" data-do="search">${icon("search")}<span class="grow">Find a command</span><kbd>${keyOf("search")}</kbd></button>
     ${button(app, "theme", "bare")}
@@ -66,7 +66,7 @@ export function mountRibbon(app) {
         ${big.map((id) => button(app, id, "large")).join("")}
         ${columns.map((ids) => `<span class="column">${ids.map((id) => button(app, id)).join("")}</span>`).join("")}
         <button type="button" class="cmd large folded-group" data-group="${there.join(" ").replaceAll("+", "")}" aria-haspopup="menu" aria-label="${name}">
-          ${large(command(face).icon)}<span class="words">${name.replace(/ (?=[^ ]*$)/, name.length > 9 ? "<br>" : " ")}${CARET}</span></button>
+          ${large(command(face).icon)}<span class="words">${name.replace(/ (?=[^ ]*$)/, name.length > 9 ? " <br>" : " ")}${CARET}</span></button>
         <span class="group-name">${name}</span></div>`;
     }).join("");
     if (html === drawn) return;
