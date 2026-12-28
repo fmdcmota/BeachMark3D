@@ -29,7 +29,16 @@ from .kinematics import (
     thread_problem,
 )
 from .model import GROUND, Mechanism, Origin, Value
-from .results import Applied, Determinacy, Lock, MissingInput, Motion, Pull, Side, first_peak
+from .results import (
+    Applied,
+    Determinacy,
+    Lock,
+    MissingInput,
+    Motion,
+    Pull,
+    Side,
+    Unsized,
+)
 from .sampling import Sampler
 
 __all__ = ["Path", "SolveError", "Stuck", "Undriven", "blocked", "solve", "trace"]
@@ -42,6 +51,8 @@ SHARPEST = 1000  # steps a cycle that may be taken to follow a schedule, or 4 ti
 NEAR_PEAK = 0.02  # of a schedule's largest value: how near a step comes to each peak and dip
 NEAR_MEAN = 0.05  # and how near the mean over the steps comes to that of the schedule
 LENGTH = 0.01  # m, engaged length of a joint that gives none
+LIKELY = 0.02  # m, what a guide of unknown length is taken to be to size up a twist
+SMALL_TWIST = 0.1  # of the side load: a twist that adds less than this is not asked about
 PLAIN = 30  # plain steps tried on the friction before following it up from zero
 STILL = 1e-9  # m/s or rad/s: slower than this is rounding, not motion
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
@@ -149,6 +160,7 @@ def solve(
     _at_rest(motion, path, mech, sampler, library, lambda done: tell(0.8 + 0.15 * done))
     tell(0.95)
     motion.lock = _lock(mech, library, path) if motion.mu else None
+    motion.unsized = _unsized(mech, library, path, motion)
     _past_limits(motion, path, mech)
     _at_dead_points(motion, path, mech)
     if compare:  # a trial of another size needs none of what follows
@@ -244,6 +256,81 @@ def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
         tilting = float(np.hypot(*wrench[:2])) < 0.5 * total
     first = int(np.argmax(locked.jammed[0]))
     return Lock((low + high) / 2, float(locked.drive[first]), joint, tilting)
+
+
+def _unsized(mech: Mechanism, library, path: Path, motion: Motion) -> list[Unsized]:
+    """Guides whose friction hangs on a size that is not given, and the sizes that matter.
+
+    Without a length a tilting load adds no friction, and without a width a twist about the
+    slide adds none. Where either could stop the machine, the size under which it does is
+    found by trying sizes on the whole motion.
+    """
+    out = []
+    for name, item in mech.interfaces.items():
+        joint = mech.joints.get(name)
+        if item.kind != "slider" or joint is None or name not in motion.mu:
+            continue
+        wrench = motion.peaks.reaction[name][0]
+        given = item.dims.get("length")
+        if given is None:
+            side = np.hypot(wrench[:, 0], wrench[:, 1])
+        else:
+            ends = end_forces(wrench[None], given.nominal)
+            side = sum(np.linalg.norm(end, axis=-1) for end in ends)[0]
+        twist = np.abs(wrench[:, 5]).max() if joint.kind == "prismatic" else 0.0
+        matters = {
+            "length": given is None and np.hypot(wrench[:, 3], wrench[:, 4]).max() > 1e-6,
+            "width": "width" not in item.dims
+            and twist > 1e-6
+            and 2 * twist / (given.nominal if given else LIKELY) > SMALL_TWIST * side.max(),
+        }
+        for key, needed in matters.items():
+            if not needed:
+                continue
+            locks, stalls = (_smallest(mech, library, path, name, key, f) for f in _STOPS)
+            if locks or stalls:
+                size = float(twist) if key == "width" else None
+                out.append(Unsized(name, key, locks, stalls, size))
+    return out
+
+
+def _locks(mech: Mechanism, run: Motion) -> bool:
+    return bool(run.jammed.any())
+
+
+def _stalls(mech: Mechanism, run: Motion) -> bool:
+    drive = mech.drive
+    if drive.effort is None:
+        return False
+    return bool(run.jammed.any() or np.abs(run.effort).max() > drive.effort.nominal)
+
+
+_STOPS = (_locks, _stalls)
+
+
+def _smallest(mech, library, path: Path, name: str, key: str, stops) -> float | None:
+    """The size of `key` at joint `name` under which `stops` is true of the machine, m.
+
+    None if no size from 1 mm to 1 m makes the difference.
+    """
+
+    def stopped(size):
+        item = mech.interfaces[name]
+        value = Value(size, "mm", Origin.DEFAULT, "tried")
+        items = mech.interfaces | {name: replace(item, dims=item.dims | {key: value})}
+        other = replace(mech, interfaces=items)
+        run = _solve(other, Sampler(0), library, path)
+        if path.ends:
+            run.ends = _solve(other, Sampler(0), library, path.ends)
+        return stops(other, run.peaks)
+
+    low, high = 0.001, 1.0
+    if stopped(high) or not stopped(low):
+        return None
+    while high > 1.002 * low:
+        middle = math.sqrt(low * high)
+        low, high = (middle, high) if stopped(middle) else (low, middle)
+    return math.sqrt(low * high)
 
 
 def _solve(
@@ -1236,6 +1323,8 @@ def _frictions(link, cycle, sampler, library, notes):
             entry["length"] = dim("length")
             if entry["length"] is None:
                 notes.append(f"joint {name}: no length, so tilting adds no friction")
+        if iface.kind == "slider":
+            entry["width"] = dim("width")
         entry["travel"] = slip[:, entry["source"]]
         entry["slot"] = iface.kind == "slider" and joint.kind == "pin_slot"
         if (
@@ -1394,6 +1483,11 @@ def _magnitude(f, wrench, sample, step):
         u, v = wrench[:, 4] / length, wrench[:, 3] / length
         radial = np.sqrt((x + u) ** 2 + (y - v) ** 2) + np.sqrt((x - u) ** 2 + (y + v) ** 2)
     if f["kind"] == "slider":
+        # A twist about the slide is a pair of forces on faces `width` apart, on top of the
+        # side load. A slot turns freely, and a guide without a width is asked about in
+        # `_unsized`.
+        if f["width"] is not None:
+            radial = radial + 2 * np.abs(wrench[:, 5]) / f["width"][sample]
         return mu * radial
     if "part" in f:
         r = f["d"][sample] / 2

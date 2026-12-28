@@ -101,6 +101,17 @@ class Lock:
     tilting: bool  # a slider whose load is mostly from tilting
 
 
+@dataclass(frozen=True)
+class Unsized:
+    """A guide whose friction hangs on a size that is not given, and could stop the machine."""
+
+    joint: str
+    key: str  # "length" or "width"
+    locks: float | None  # friction locks it with a size under this, m
+    stalls: float | None  # the motor cannot drive it with a size under this, m
+    twist: float | None  # for a width: the largest twist about the slide, N m
+
+
 @dataclass
 class Motion:
     """One cycle of motion, and the loads at every joint."""
@@ -158,6 +169,7 @@ class Motion:
     mu: dict[str, np.ndarray] = field(default_factory=dict)  # joint -> (n,) friction coefficient
     frictionless: list[str] = field(default_factory=list)  # joints that move under load without
     lock: Lock | None = None  # None where nothing locks it at 1.5 times the friction
+    unsized: list[Unsized] = field(default_factory=list)
 
     @cached_property
     def peaks(self) -> Motion:

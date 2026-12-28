@@ -91,6 +91,7 @@ def run_checks(
 
     check_motor(ctx, modes, missed)
     _screws_held(ctx, missed)
+    _unsized(ctx, missed)
     _chained_nuts(ctx, modes)
     _pulls(ctx, modes, missed)
     _unsure(ctx, modes, missed)
@@ -319,6 +320,25 @@ def _chained_nuts(ctx: Context, modes: list[Mode]) -> None:
             for mode in modes:
                 if mode.where == name:
                     mode.limits.append(note)
+
+
+def _unsized(ctx: Context, missed: list[NotAssessed]) -> None:
+    """A guide without a size that decides whether it moves is not passed."""
+    for u in ctx.motion.unsized:
+        said = []
+        if u.locks:
+            said.append(f"under {u.locks * 1000:.3g} mm it locks")
+        if u.stalls and (not u.locks or u.stalls > 1.02 * u.locks):
+            said.append(f"under {u.stalls * 1000:.3g} mm the motor cannot drive it")
+        key, why = f"{u.joint}.{u.key}", " and ".join(said)
+        if u.key == "length":
+            title = "friction from the tilt of the guide"
+        else:
+            title = "friction from the twist about the slide"
+            why = f"with up to {u.twist:.3g} N m of twist about the slide, {why}"
+        reason = f"give {key}, as {why}"
+        # Ahead of the other gaps, as the verdict gives the first one as its reason.
+        missed.insert(0, NotAssessed(u.joint, title, reason, (key,), works=True))
 
 
 def _screws_held(ctx: Context, missed: list[NotAssessed]) -> None:

@@ -626,7 +626,7 @@ def _slider(ctx: Context, item):
 def _twist(ctx: Context, item) -> list[str]:
     if np.abs(ctx.motion.reaction[item.joint][0, :, 5]).max() < 1e-3:
         return []
-    return ["A twisting load about the slide direction is not included."]
+    return ["A twisting load about the slide direction is not in the pressure on the faces."]
 
 
 def _turning(ctx: Context, item) -> list[str]:

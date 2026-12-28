@@ -380,7 +380,9 @@ Source: source not read, standard textbook form. The limits are material data, a
 
 ## Slider (`type = "slider"`)
 
-Sizes: w `width` of the sliding faces, L `length` guided. Roles: `runner` (taken as the short child part) and `rail`. The same w is used for both pairs of faces. A twisting moment about the slide direction is not included. A slider in a slot (`pin_slot`) slides along the slot. If its joint also turns, the rubbing from turning is not counted and a note says so.
+Sizes: w `width` of the sliding faces, L `length` guided. Roles: `runner` (taken as the short child part) and `rail`. The same w is used for both pairs of faces. A twisting moment T about the slide direction, which only a sliding joint that cannot turn carries, presses on faces w apart: 2|T|/w is added to the normal force before friction, on top of the side load (the upper bound, as which faces carry the side load is not known). It is in the friction, not in the pressure or wear of the faces.
+
+**A guide without a length or a width.** Without L a tilting load adds no friction, and without w a twist adds none. The motion is then solved with sizes from 1 mm to 1 m, halving, to find the size under which friction locks it and the size under which the motor's force or torque no longer covers it (friction as when moving). If there is one, whether it works is not assessed, and the size to give and both figures are said. A width is only asked for where 2|T|/w would add more than 0.1 of the side load (judgement) with w taken as L, or 20 mm. A slider in a slot (`pin_slot`) slides along the slot. If its joint also turns, the rubbing from turning is not counted and a note says so.
 
 ### Slider pressure
 

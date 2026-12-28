@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from beachmark3d import api
@@ -117,3 +118,80 @@ def test_the_friction_of_a_thread_is_put_down_to_the_thread(tmp_path):
     ctx, _ = analyse(tmp_path, NUT, [TURN, RAIL], NUT_LOAD.format(at='at = "guide"'))
     parts = ctx.motion.parts
     assert {"friction at turn", "friction at rail"} <= set(parts)
+
+
+CARRIAGE = {
+    "base": block(
+        "mild steel",
+        "sketch s on xy(-5 mm) { outline = rect(200 mm, 10 mm, center: [50 mm, 0 mm]) }\n"
+        "  body = extrude(s, 10 mm)",
+        {"rail": "0, 0, 0"},
+        "1, 0, 0",
+    ),
+    "carriage": block(
+        "PLA",
+        "sketch s on xy(-10 mm) { outline = rect(30 mm, 120 mm, center: [0 mm, 50 mm]) }\n"
+        "  body = extrude(s, 20 mm)",
+        {"guide": "0, 0, 0", "side": "0, 100 mm, 0", "below": "0, 0, -60 mm"},
+        "1, 0, 0",
+    ),
+}
+SLIDE = ["  joint rail = prismatic(base.rail, carriage.guide, same_way: true, at: 0 mm)"]
+
+
+def slide(at: str, load_at: str, mu: float, **sizes) -> str:
+    given = "".join(f'{key} = "{value}"\n' for key, value in sizes.items())
+    return f"""
+[gravity]
+direction = [0, 0, -1]
+[drive]
+joint = "rail"
+at = "{at}"
+sweep = ["0 mm", "100 mm"]
+stroke_time = "2 s"
+motor_force = "30 N"
+motor_speed = "500 mm/s"
+[duty]
+life = "10 h"
+[[load]]
+name = "tray"
+body = "carriage"
+at = "{load_at}"
+force = "20 N"
+direction = [0, 0, -1]
+[joint.rail]
+type = "slider"
+friction = {mu}
+clearance = "0.6 mm"
+runner = "PLA"
+rail = "mild steel"
+{given}"""
+
+
+def test_a_twist_about_the_rail_presses_the_faces_of_the_guide(tmp_path):
+    # 2 N m on faces 10 mm apart is 200 N on each: 0.2 x (20 + 400) = 84 N
+    load = slide("guide", "side", 0.2, width="10 mm", length="30 mm")
+    ctx, ranking = analyse(tmp_path, CARRIAGE, SLIDE, load)
+    assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(84, rel=0.002)
+    assert ranking.works.state == "no"
+
+
+def test_a_twist_about_a_rail_of_unknown_width_is_asked_about(tmp_path):
+    load = slide("guide", "side", 0.2, length="30 mm")
+    ctx, ranking = analyse(tmp_path, CARRIAGE, SLIDE, load)
+    (gap,) = ctx.motion.unsized
+    # 0.2 x (20 + 2 x 2 / w) = 30 N at w = 0.8 / 26
+    assert gap.key == "width" and gap.locks is None
+    assert gap.stalls == pytest.approx(0.8 / 26, rel=0.005)
+    assert ranking.works.state == "unknown"
+    assert "give rail" in ranking.works.verdict and "30.8 mm" in ranking.works.verdict
+
+
+def test_a_guide_of_unknown_length_is_not_passed(tmp_path):
+    # pushed 60 mm below the rail: it locks unless the guide is over 2 x 60 x 0.4 long
+    load = slide("below", "guide", 0.4, width="10 mm")
+    ctx, ranking = analyse(tmp_path, CARRIAGE, SLIDE, load)
+    (gap,) = ctx.motion.unsized
+    assert gap.key == "length" and gap.locks == pytest.approx(0.048, rel=0.005)
+    assert ranking.works.state == "unknown"
+    assert "under 48 mm it locks" in ranking.works.verdict
