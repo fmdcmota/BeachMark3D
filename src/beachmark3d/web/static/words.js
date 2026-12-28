@@ -8,7 +8,7 @@ import { cap, nice } from "./text.js";
 const FIXED = {
   drive: { joint: "Driven joint", speed: "Speed", sweep: "Ends of the sweep", stroke_time: "Time for one stroke",
     motor_torque: "Stall torque", motor_force: "Stall force" },
-  duty: { life: "Running time", ambient: "Room temperature" },
+  duty: { life: "Running time", ambient: "Room temperature", runs_for: "Runs for", rests_for: "Then rests for" },
   gravity: { direction: "Which way is down", strength: "Strength of gravity" },
 };
 const LOAD = { body: "part it acts on", at: "where", force: "force", moment: "moment", direction: "direction",

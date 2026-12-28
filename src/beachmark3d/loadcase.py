@@ -592,7 +592,7 @@ class _Reader:
 
     def duty(self, raw) -> Duty | None:
         t = self.table({} if raw is None else raw, "[duty]")
-        self.keys(t, ("life", "ambient"), "[duty]")
+        self.keys(t, ("life", "ambient", "runs_for", "rests_for"), "[duty]")
         life = None
         if "life" in t:
             life = self.value(t["life"], "[duty].life", units.TIME)
@@ -606,7 +606,37 @@ class _Reader:
         else:
             why = "an ordinary room, 15 to 35 °C"
             ambient = Value(298.15, "degC", Origin.DEFAULT, why, 288.15, 308.15)
-        return Duty(life, ambient) if life and ambient else None
+        runs, rests = self.runs(t, life)
+        return Duty(life, ambient, runs, rests) if life and ambient else None
+
+    def runs(self, t: dict, life: Value | None) -> tuple[float | None, float | None]:
+        """How long each run and each rest are, s, where the machine stands between runs."""
+        found = {}
+        for key in ("runs_for", "rests_for"):
+            if key not in t:
+                continue
+            value = self.value(t[key], f"[duty].{key}", units.TIME)
+            if not value:
+                continue
+            if value.low is not None or value.high is not None:
+                self.error(f"[duty].{key}", "takes one value, without a spread")
+            elif not value.nominal > 0:
+                self.error(f"[duty].{key}", "must be above zero")
+            else:
+                found[key] = value.nominal
+        if ("runs_for" in t) != ("rests_for" in t):
+            missing = "rests_for" if "runs_for" in t else "runs_for"
+            self.error("[duty]", f"{missing} is missing: give both runs_for and rests_for")
+        return found.get("runs_for"), found.get("rests_for")
+
+    def runs_fit(self, duty: Duty | None, drive: Drive | None) -> None:
+        if not duty or not duty.runs_for:
+            return
+        if drive and drive.period > duty.runs_for * (1 + 1e-9):
+            why = f"a run must hold at least one cycle, which takes {drive.period:.3g} s"
+            self.error("[duty].runs_for", why)
+        if duty.runs_for > duty.life.nominal:
+            self.error("[duty].runs_for", "is longer than life, the running time wanted")
 
     def loads(self, raw) -> list[Load]:
         if not isinstance(raw, list):
@@ -1063,6 +1093,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     drive = r.drive(data.get("drive"))
     output = r.output(data.get("output"))
     duty = r.duty(data.get("duty"))
+    r.runs_fit(duty, drive)
     loads = r.loads(data.get("load", []))
     unloaded = data.get("no_external_load", False)
     if not isinstance(unloaded, bool):
@@ -1374,6 +1405,8 @@ def schema() -> dict:
         "duty": {
             "life": _field("How long it should last", "h", True),
             "ambient": _field("Air temperature around it", "degC", default="25 degC"),
+            "runs_for": _field("Runs for", "s"),
+            "rests_for": _field("Then rests for", "min"),
         },
         "load": {
             "name": _field("Name of the load"),
@@ -1547,6 +1580,8 @@ def template(mech: Mechanism, draft=None) -> str:
         "[duty]",
         '# life = ""  # running time wanted, such as "200 h"',
         '# ambient = "25 degC"',
+        '# runs_for = "60 s"  # with rests_for, for a machine that stands between runs',
+        '# rests_for = "4 min"',
         "",
         "# A mechanism with nothing pushing on it needs: no_external_load = true (above [drive])",
         "# [[load]]",

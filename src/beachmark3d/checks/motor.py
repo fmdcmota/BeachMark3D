@@ -14,7 +14,7 @@ from ..kinematics import nut_lead, screw_nuts, thread_problem
 from ..names import plain
 from ..results import Lock, MissingInput, Mode, NotAssessed, Suggestion, first_peak
 from ..units import parse_unit
-from .base import Context, overload_cycles
+from .base import Context, overload_cycles, peak_share, time_to
 from .gear import tooth_friction
 
 WANTED = 1.5  # reserve a bigger or faster motor should give
@@ -605,8 +605,18 @@ class _Torque:
         )
         # Heating goes with the torque squared, and warms up to its final value in time.
         tau = self.ctx.sampler.draw("drive.warm_up", drive.warm_up)
+        duty = self.ctx.mech.duty
         with np.errstate(divide="ignore", invalid="ignore"):
             after = -tau * np.log1p(-(np.minimum(reserve, 1.0) ** 2))
+        if duty.rests_for and hold[0] > mean[0]:
+            mode.limits.append(
+                "It holds the load while it rests, so resting does not cool the motor."
+            )
+        elif duty.rests_for:
+            share_squared = reserve**2
+            reserve = reserve / np.sqrt(peak_share(duty, tau))
+            after = time_to(duty, share_squared, tau)
+            mode = replace(mode, reserve=reserve)
         cycles = np.where(reserve < 1, after / motion.period, np.inf)
         return replace(mode, kind="heat", cycles=cycles)
 

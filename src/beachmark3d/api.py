@@ -251,7 +251,7 @@ def analyse_mechanism(
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
         kept = _kept_masses(mech, designed)
-        motion.notes.extend([*(notes or []), *weighed, *kept, *warnings])
+        motion.notes.extend([*(notes or []), *weighed, *kept, *warnings, *_runs(mech)])
         ctx = Context(mech, motion, sampler, library)
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)
@@ -293,6 +293,26 @@ def _within_play(solve, mech: Mechanism, sampler: Sampler, library, steps: int, 
         except Stuck:
             mech.slack = False
             raise error from None
+
+
+def _runs(mech: Mechanism) -> list[str]:
+    """What to say where the machine stands between runs."""
+    duty = mech.duty
+    if not duty or not duty.rests_for:
+        return []
+
+    def said(seconds: float) -> str:
+        value, unit = (seconds, "s")
+        if seconds >= 7200:
+            value, unit = seconds / 3600, "h"
+        elif seconds >= 120:
+            value, unit = seconds / 60, "min"
+        return f"{float(f'{value:.3g}'):g} {unit}"
+
+    return [
+        f"tested as runs of {said(duty.runs_for)} with {said(duty.rests_for)} of rest. Life counts "
+        "running time only"
+    ]
 
 
 def _stage(tell, words: str, start: float, end: float) -> Callable[[float], None]:

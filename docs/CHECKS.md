@@ -83,6 +83,19 @@ A short wanted life can end before the part is hot.
 
 For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The friction power of each step is passed through the same 200 s time constant, in a cycle that has come to repeat, and the highest point is taken. For a cycle far shorter than 200 s that is the mean. A longer cycle heats under its load and cools between, so the peak is higher. The warm-up share is then applied to that peak, which is rough where the wanted life is not much longer than one cycle. Something already at or above its limit in the surrounding air has a reserve of 0, with or without friction.
 
+**Runs and rests.** With `[duty] runs_for` and `rests_for` (both or neither, above zero, without a spread; a run holds at least one cycle and is no longer than `life`), the heat and PV checks take runs of `runs_for` with `rests_for` between. `life` stays running time, so nothing about wear or fatigue changes, and fatigue from starting and stopping is not counted. Cooling is given the same time constant as warming (judgement). With `on`, `off`, the time constant `tau`, and `share` = allowed / final:
+
+```
+f       = (1 - exp(-on/tau)) / (1 - exp(-(on+off)/tau))      highest point, as a share of final
+reserve = share / (f (1 - exp(-n_all (on+off)/tau)))          n_all = life / on
+fails if share < f:
+  n    = ceil(-tau/(on+off) ln(1 - share/f))                  the run in which it gets there
+  x0   = (1 - exp(-on/tau)) exp(-off/tau) (1 - exp(-(n-1)(on+off)/tau)) / (1 - exp(-(on+off)/tau))
+  time = (n-1) on - tau ln((1 - share) / (1 - x0))            running time
+```
+
+For motor heat, tau is `warm_up`, the reserve is r / sqrt(f) and share is r^2. Where holding at an end is the larger demand, f is left out: the motor holds the load while it rests, so resting does not cool it. A result that would turn the other way with half or twice the time constant says that it rests on how fast the joint cools.
+
 ## All checks
 
 "Id" is how the result is named. "Inputs" are what you must give, in addition to the materials named. Sizes that have defaults are not listed here.

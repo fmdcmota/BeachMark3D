@@ -9,7 +9,7 @@ import numpy as np
 from ..kinematics import LOCKED, screw_nuts, turn_tie
 from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed
-from .base import Context
+from .base import WARM_UP, Context, highest, peak_share
 from .motion import check_motion
 from .motor import check_motor
 
@@ -99,6 +99,7 @@ def run_checks(
     # After the doubts about loads, which geometry does not rest on.
     _geometry(ctx, modes, missed)
 
+    _cooling(ctx, modes)
     for mode in modes:
         det = ctx.motion.determinate.get(mode.where)
         if det and det.matters and mode.kind != "works":
@@ -109,6 +110,27 @@ def run_checks(
     if leave_out:
         modes = _without_false_passes(modes, missed)
     return modes, _merge(missed)
+
+
+def _cooling(ctx: Context, modes: list[Mode]) -> None:
+    """Where it rests between runs, say what each heat result takes for granted."""
+    duty = ctx.mech.duty
+    if not duty or not duty.rests_for:
+        return
+    for mode in modes:
+        if mode.kind != "heat":
+            continue
+        mode.limits.append(
+            "Takes it to cool as fast as it warms. A joint or motor that cools more slowly, as "
+            "in a closed housing, gets hotter than this."
+        )
+        motor = mode.where == "drive"
+        # The motor's reserve goes with its current, so it is the root of the share of the rise.
+        tau = ctx.mech.drive.warm_up.nominal if motor else WARM_UP / 3
+        f = peak_share if motor else highest
+        share = float(mode.reserve[0]) ** (2 if motor else 1) * f(duty, tau)
+        if len({bool(share < f(duty, tau * times)) for times in (0.5, 1, 2)}) > 1:
+            mode.limits.append("This rests on how fast the joint cools.")
 
 
 def _geometry(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:

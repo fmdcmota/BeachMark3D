@@ -4,6 +4,8 @@ import { test } from "node:test";
 import {
   display,
   driveSummary,
+  dutySummary,
+  runsSaid,
   isSpread,
   keepBound,
   spoken,
@@ -362,4 +364,12 @@ test("a least value on its own is shown and kept", () => {
   assert.deepEqual(keepBound(stored, "0.9 N*m"), { value: "0.9 N*m", low: "0.6 N*m" });
   assert.equal(keepBound(stored, undefined), undefined);
   assert.equal(keepBound({ ...stored, high: "1 N*m" }, "0.9 N*m"), "0.9 N*m");
+});
+
+test("running time says what runs and rests come to", () => {
+  const duty = { life: "200 h", runs_for: "60 s", rests_for: "4 min" };
+  assert.equal(dutySummary(duty), "200 h, 60 s on, 4 min off");
+  assert.equal(runsSaid(duty), "200 h of running is 12,000 runs, spread over 1,000 h.");
+  assert.equal(runsSaid({ life: "200 h" }), "");
+  assert.ok(requiredPaths({ duty: { runs_for: "60 s" }, drive: { joint: "a" } }, {}).includes("duty.rests_for"));
 });

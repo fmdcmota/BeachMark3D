@@ -159,12 +159,42 @@ def heating(ctx: Context, allowed, final) -> tuple[np.ndarray, np.ndarray]:
 
     It climbs as 1 - exp(-3 t / WARM_UP), so a short run can end before it gets hot.
     """
+    duty = ctx.mech.duty
     with np.errstate(divide="ignore", invalid="ignore"):
         share = np.where(final > 0, allowed / final, np.inf)
         share = np.where(allowed > 0, share, 0.0)  # already at its limit, with no heat added
-        reserve = share / -np.expm1(-3 * ctx.mech.duty.life.nominal / WARM_UP)
-        time = np.where(share < 1, -WARM_UP / 3 * np.log1p(-np.minimum(share, 1)), np.inf)
+    if not duty.rests_for:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            reserve = share / -np.expm1(-3 * duty.life.nominal / WARM_UP)
+            time = np.where(share < 1, -WARM_UP / 3 * np.log1p(-np.minimum(share, 1)), np.inf)
+    else:
+        reserve = share / highest(duty, WARM_UP / 3)
+        time = time_to(duty, share, WARM_UP / 3)
     return reserve, time / ctx.motion.period
+
+
+def peak_share(duty, tau):
+    """The highest point runs and rests reach, as a share of what running all the time would."""
+    on, off = duty.runs_for, duty.rests_for
+    return np.expm1(-on / tau) / np.expm1(-(on + off) / tau)
+
+
+def highest(duty, tau):
+    """The same within the wanted life, in which there are only so many runs."""
+    runs = duty.life.nominal / duty.runs_for
+    return peak_share(duty, tau) * -np.expm1(-runs * (duty.runs_for + duty.rests_for) / tau)
+
+
+def time_to(duty, share, tau):
+    """Running time in s until the rise reaches `share` of its final value, inf if never."""
+    on, off = duty.runs_for, duty.rests_for
+    period, f = on + off, peak_share(duty, tau)
+    reached = np.minimum(share, f * (1 - 1e-12))
+    n = np.maximum(np.ceil(-tau / period * np.log1p(-reached / f)), 1)  # the run it gets there in
+    left = np.expm1(-on / tau) * -np.exp(-off / tau)
+    x0 = left * np.expm1(-(n - 1) * period / tau) / np.expm1(-period / tau)
+    time = (n - 1) * on - tau * np.log((1 - reached) / (1 - x0))
+    return np.where(share < f, time, np.inf)
 
 
 def goodman(

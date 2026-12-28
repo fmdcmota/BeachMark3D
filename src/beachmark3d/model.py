@@ -255,6 +255,9 @@ class Load:
 class Duty:
     life: Value  # running time wanted, s
     ambient: Value  # K
+    # Where it stands between runs: how long each run and each rest are, s.
+    runs_for: float | None = None
+    rests_for: float | None = None
 
 
 @dataclass(frozen=True)

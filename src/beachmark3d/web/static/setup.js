@@ -4,7 +4,7 @@ import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { numberFields } from "./number-field.js";
 import {
-  KINDS, display, driveSummary, dutySummary, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath,
+  KINDS, display, driveSummary, dutySummary, runsSaid, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath,
   linkProblem, loadSummary, parseQuantity, problemText, progress, resolveRef, setPath, shownText,
   splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
   SERVO_SPEED, TORQUE_UNITS, asMotor, gravitySummary, isServo, retorqued, torqueUnit,
@@ -40,7 +40,7 @@ const mentioned = (name) => (name === "world" ? "the ground" : nice(name));
 export function mount(root, app) {
   const fresh = () => ({ open: {}, edited: new Set(), sweep: null, custom: new Set(), loads: null,
     ends: null, ranges: new Set(), lifeUnit: null, flash: new Set(), kinds: {},
-    moving: [], motor: null, torque: null, travel: undefined, gravity: undefined });
+    moving: [], runs: false, motor: null, torque: null, travel: undefined, gravity: undefined });
   const ui = { ...fresh(), design: null, pick: false, hovered: null };
   let pending = null;
   let missing = new Set(); // paths still to be answered, as of this drawing
@@ -414,10 +414,18 @@ export function mount(root, app) {
 
   function dutyGroup() {
     const unit = /min/.test(lc().duty?.life ?? "") ? "min" : (ui.lifeUnit ?? "h");
+    const rests = ui.runs || filled(lc().duty?.runs_for) || filled(lc().duty?.rests_for);
+    const runs = !rests ? "" : `${quantity("duty.runs_for", "Runs for", "s", { missing: !filled(lc().duty?.runs_for) })}
+      ${quantity("duty.rests_for", "Then rests for", "min", { missing: !filled(lc().duty?.rests_for) })}`;
+    const comes = rests ? runsSaid(lc().duty) : "";
     return group("duty", "clock", "Running time", dutySummary(lc().duty), `
       ${quantity("duty.life", "Time wanted", unit)}
       <div class="su-row" data-key="unit"><span class="su-label">Unit</span><div class="su-val">
         ${seg("Unit of running time", "life-unit", [["h", "Hours"], ["min", "Minutes"]], unit)}</div></div>
+      <div class="su-row" data-key="runs"><span class="su-label">How it runs</span><div class="su-val">
+        ${seg("How it runs", "runs", [["all", "All the time"], ["rests", "Runs and rests"]], rests ? "rests" : "all")}</div></div>
+      ${runs}
+      ${comes ? `<div class="su-row" data-key="comes"><span></span><div class="su-val"><span class="su-note">${esc(comes)}</span></div></div>` : ""}
       ${quantity("duty.ambient", "Room temperature", "degC", { used: "25 degC", spread: "15 to 35", range: true })}`);
   }
 
@@ -830,6 +838,12 @@ export function mount(root, app) {
       ui.sweep = el.dataset.value === "sweep";
       for (const key of ui.sweep ? ["speed"] : ["sweep", "stroke_time"]) {
         if (lc().drive?.[key] !== undefined) set(`drive.${key}`, undefined);
+      }
+    },
+    runs: (el) => {
+      ui.runs = el.dataset.value === "rests";
+      if (!ui.runs) for (const key of ["runs_for", "rests_for"]) {
+        if (lc().duty?.[key] !== undefined) set(`duty.${key}`, undefined);
       }
     },
     "life-unit": (el) => {

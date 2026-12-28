@@ -448,6 +448,10 @@ export const isSweep = (drive) => drive?.sweep !== undefined || drive?.stroke_ti
 export function requiredPaths(loadcase, schema, sweep = isSweep(loadcase?.drive), design = null) {
   const paths = ["drive.joint"];
   paths.push(...(sweep ? ["drive.sweep", "drive.stroke_time"] : ["drive.speed"]), "duty.life");
+  // One of the two says nothing without the other.
+  if (filled(loadcase?.duty?.runs_for) || filled(loadcase?.duty?.rests_for)) {
+    paths.push("duty.runs_for", "duty.rests_for");
+  }
   if (!loadcase?.no_external_load) {
     const loads = loadcase?.load ?? [];
     if (!loads.length) paths.push("load");
@@ -587,5 +591,25 @@ export function loadSummary(loadcase, design = null) {
 
 export function dutySummary(duty = {}) {
   const unit = /min/.test(duty.life ?? "") ? "min" : "h";
-  return [said(duty.life, unit), said(duty.ambient, "degC")].filter(Boolean).join(", ");
+  const runs = duty.runs_for && duty.rests_for
+    ? `${said(duty.runs_for, "s")} on, ${said(duty.rests_for, "min")} off` : "";
+  return [said(duty.life, unit), runs, said(duty.ambient, "degC")].filter(Boolean).join(", ");
+}
+
+const SECONDS = { s: 1, min: 60, h: 3600 };
+function seconds(text, unit) {
+  const found = /^\s*(\d*\.?\d+(?:e\d+)?)\s*(s|min|h)?\s*$/.exec(text ?? "");
+  return found ? Number(found[1]) * SECONDS[found[2] ?? unit] : 0;
+}
+
+/** What runs and rests come to: how many runs the wanted life is, and how long they take. */
+export function runsSaid(duty = {}) {
+  const life = seconds(duty.life, "h");
+  const on = seconds(duty.runs_for, "s");
+  const off = seconds(duty.rests_for, "min");
+  if (!(life > 0 && on > 0 && off > 0 && on <= life)) return "";
+  const count = (x) => Math.round(x).toLocaleString("en-GB");
+  const unit = /min/.test(duty.life) ? "min" : "h";
+  return `${said(duty.life, unit)} of running is ${count(life / on)} runs, spread over ${
+    count(life / on * (on + off) / SECONDS[unit])} ${unit}.`;
 }
