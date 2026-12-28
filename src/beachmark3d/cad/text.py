@@ -164,6 +164,17 @@ class File:
         except ValueError:
             raise damaged(f"#{int(key)} is not a point or a direction") from None
 
+    def link(self, key: int) -> tuple[int, bool]:
+        """The last instance a plain instance names, and whether a .T. follows it: what
+        ORIENTED_EDGE is read for, without reading the rest."""
+        source = self.raw.get(key, "")
+        start = source.rfind("#")
+        end = source.find(",", start)
+        try:
+            return int(source[start + 1 : end]), ".T." in source[end:].upper()
+        except ValueError:
+            raise damaged(f"#{int(key)} is not an edge") from None
+
     def kind(self, key: int) -> str:
         source = self.raw.get(key, "")
         return source[: source.find("(")].strip().upper()

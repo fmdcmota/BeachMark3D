@@ -160,8 +160,8 @@ class _Mesher:
                 if kind == "EDGE_LOOP":
                     run = []
                     for oriented in args[1]:
-                        edge, along = f[oriented][1][3:5]
-                        run.append((edge, along == "T"))
+                        edge, along = f.link(oriented)
+                        run.append((edge, along))
                         if edge not in wanted:
                             _, a, b, curve, same_way = f[edge][1]
                             wanted[edge] = (a, b, curve, same_way == "T")
