@@ -215,6 +215,38 @@ the worse is shown. Pushing only: a blow at speed, a jam anywhere but at the out
 the flex of the frame and backlash are not counted, and nor are wear, heat or cracking. A servo is
 taken at its stall torque.
 
+## It broke
+
+A what-if beside the test. The test is run on 1,000 samples (seed 1) and the failures at the joint,
+gear pair or part named are looked at, of the kind that fits how it failed. "Seen coming" counts the
+samples that fail within 1.5 times the hours given, and those that fail before them; an overload
+happens at once or never. Then each input alone, at typical values, is made larger or smaller until
+the reserve at those hours is 1 (regula falsi on the logarithm of the factor, up to 30 times either
+way). Sizes are not asked about, as the drawing gives them. For wear the answer must agree with the
+ratio of the lives, as Archard depth goes straight with the rate, and the tests compare the two.
+"Take the wear rate from this break" sets rate = rate now x typical life / hours, no narrower than
+0.75 to 1.33 of it.
+
+Limits: nothing is ranked by likelihood, and one break puts all of the blame on whichever one input
+is taken over. Print layers that did not bond, knocks, heat or damp around it and wrong parts are
+listed as not looked at, with whatever the test could not assess there.
+
+## Play at the output
+
+With the drive held, each pin and slide is moved by its play in each direction across it, and the
+movement of the output is read from the constraint rows of the mechanism (the pseudo-inverse of the
+Jacobian at each step). A slide either shifts across by its play or tips by play / length, the larger
+of the two at the output. Play = drawn or given clearance less what printing usually takes off (see
+"Can it turn or slide freely?"), plus the depth worn after the hours given (the Archard depths of the
+wear checks, added once). The worst case adds the joints; the likely figure is the root of the sum
+of their squares. For a slider crank with one loose pin the ram's play is c / cos(f), where
+sin(f) = r sin(a) / l, which the tests compare with.
+
+Limits: play is taken as small against the parts, so nothing is said near a dead point. Gear
+backlash, the play of nuts and of rolling bearings and the flex of the parts are not counted; where
+one of these or a clearance is missing the figure is "at least". A load that turns round can wear a
+hole on both sides.
+
 ## A weight that was not given
 
 A part that moves and has no mass, or a mass and no centre, is weighed from its drawn shape and material, on a grid of 40 cells each way, and the loads are found once more with it. If what the motor must give, holding, running or starting, then differs by more than a tenth and by more than 5% of the motor's torque or force, or the parts lock where they did not (all judgement), the verdict is that it can't say, and says what to give. So it is where the design gives no size or material to weigh the part by. The weight worked out is never used in the results.

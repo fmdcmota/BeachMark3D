@@ -20,3 +20,15 @@
 .jam-table th + th, .jam-table td { width: 52px; text-align: right; }
 .jam-table td { border-bottom: 1px solid var(--hair); }
 .jam-table .jam-fail { color: var(--fail); font-weight: 600; }
+
+/* It broke: the few things asked, and what is said */
+.broke-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--hair); }
+.broke-form label { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.broke-form label[hidden] { display: none; }
+.broke-form input { width: 96px; }
+.broke-form .select { width: auto; }
+.jam-panel h3 { margin: 12px 0 0; font-size: 12px; line-height: 16px; }
+.jam-panel ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; line-height: 16px; }
+.jam-table th span, .jam-table td span { display: block; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.broke-table td { width: 104px; padding-left: 8px; vertical-align: top; }
+.broke-table tbody th { vertical-align: top; }

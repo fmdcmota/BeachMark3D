@@ -318,6 +318,13 @@ until it is asked for, and it never changes the verdict.
 
 The exploded view takes the design apart along the joints' axes, in the order of assembly backwards; copies of one part go together, and a dashed line runs from each joint to where its part has gone. The slider runs from together to apart, and the film of it holds the view still while the parts go out and come back.
 
+**It broke** (Results tab) asks what broke, how and after how long, and answers beside the model:
+whether the test saw it coming, what each input would have to be on its own, and what the test does
+not look at there. It never says which input it was.
+
+**Play at the output** (Results tab) says how loose the machine is at its output, new and after so
+many hours, with a chart through the cycle and what each joint adds.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

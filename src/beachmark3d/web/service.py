@@ -19,12 +19,14 @@ import tomllib
 import traceback
 import zipfile
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import numpy
 
 from .. import (
     __version__,
+    broke,
     build,
     crash,
     dynamics_run,
@@ -32,6 +34,7 @@ from .. import (
     measure,
     motors,
     partdown,
+    play,
     report,
     standard,
     sweep,
@@ -506,6 +509,50 @@ def _jam(payload: dict) -> dict:
             shapes=lambda: _read(folder, main, _params(payload), True),
         )
     return {"jam": scene.clean(found)}
+
+
+def _broke(payload: dict, ask: bool = True) -> dict:
+    """What the test has to say to something that broke (see broke.py)."""
+    data, masses = _given_setup(payload), payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    with _design(payload) as (mech, folder, main, _):
+        if not ask:
+            return broke.form(mech, data)
+        low = payload.get("low")
+        if not isinstance(low, int | float):
+            raise InputError("say how long it had run when it broke")
+        found = broke.ask(
+            mech,
+            data,
+            str(payload.get("where")),
+            str(payload.get("how")),
+            float(low),
+            folder=folder,
+            masses=masses,
+            shapes=lambda: _read(folder, main, _params(payload), True),
+        )
+    return {"broke": scene.clean(found)}
+
+
+def _play(payload: dict) -> dict:
+    """How loose the output is, new and worn (see play.py)."""
+    data, masses = _given_setup(payload), payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    hours = payload.get("hours")
+    if hours is not None and not isinstance(hours, int | float):
+        raise InputError("hours must be a number")
+    with _design(payload) as (mech, folder, main, _):
+        found = play.look(
+            mech,
+            data,
+            hours,
+            folder=folder,
+            masses=masses,
+            shapes=lambda: _read(folder, main, _params(payload), True),
+        )
+    return {"play": scene.clean(found)}
 
 
 def _motors(payload: dict) -> dict:
@@ -1080,6 +1127,9 @@ _ACTIONS = {
     "move": _move,
     "run": _run,
     "motors": _motors,
+    "play": _play,
+    "broke": _broke,
+    "broke_places": partial(_broke, ask=False),
     "dynamics": _dynamics,
     "jam": _jam,
     "parts_table": _parts_table,
