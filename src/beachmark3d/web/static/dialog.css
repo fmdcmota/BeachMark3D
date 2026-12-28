@@ -43,3 +43,7 @@
 /* Something went wrong inside: the box shows all that would be copied. */
 .save-dialog.crash { width: 560px; }
 .crash pre { max-height: 30vh; overflow: auto; margin: 0; padding: 8px; background: var(--bar); font-size: 11px; line-height: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What a field cannot take as typed, said under it with the button that takes it. */
+.typed-offer { position: fixed; z-index: 20; display: flex; align-items: center; gap: 10px; max-width: 300px; padding: 6px 6px 6px 10px; border-radius: 4px; background: var(--raised); color: var(--text); box-shadow: var(--float); font-size: 12px; line-height: 16px; }
+.typed-offer .btn { flex: none; height: 24px; }

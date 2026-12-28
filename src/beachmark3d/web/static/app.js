@@ -11,6 +11,7 @@ import { createImport, showFromSolidWorks } from "./import.js";
 import { keyOf, mountKeys, showAbout, showKeys } from "./keys.js";
 import { mountLayout } from "./layout.js";
 import { mountMenus } from "./menus.js";
+import { watchOffers } from "./offers.js";
 import { mountRibbon } from "./ribbon.js";
 import { mountSearch } from "./search.js";
 import { mountStage } from "./stage.js";
@@ -499,6 +500,7 @@ keptBar();
 holdStill();
 dropping();
 mountKeys(app);
+watchOffers(app);
 mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (chosenTheme() !== "system") return;
