@@ -33,6 +33,7 @@ from .. import (
     motors,
     partdown,
     report,
+    standard,
     sweep,
 )
 from .. import loadcase as loadcases
@@ -50,11 +51,12 @@ from ..api import (
 from ..cad import design as cad
 from ..cad import update
 from ..checks import jam
+from ..desktop import state
 from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
 from ..sampling import NameClash
-from . import jobs, scene
+from . import jobs, kept, scene
 from .edits import edits, place
 
 SAMPLES = Path(__file__).parent / "samples"
@@ -107,6 +109,9 @@ def handle(action: str, payload: dict) -> dict:
             raise InputError(f"there is no action '{action}'")
         if not isinstance(payload, dict):
             raise InputError("the request must be an object {...}")
+        if isinstance(payload.get("loadcase"), dict):
+            own = kept.get(state.data_folder(), "materials")
+            payload = {**payload, "loadcase": standard.with_own(payload["loadcase"], own)}
         return {"ok": True, **todo(payload)}
     except jobs.Stopped:
         return {**_refusal("the test was stopped"), "stopped": True}
@@ -539,6 +544,39 @@ def _dynamics(payload: dict) -> dict:
         if job:
             jobs.done(name)
     return _strict(found)
+
+
+def _parts_table(payload: dict) -> dict:
+    return {"parts": standard.listed()}
+
+
+def _parts_search(payload: dict) -> dict:
+    """Which bearings of the parts table last long enough at a joint of this design."""
+    loadcase, joint = _given_setup(payload), payload.get("joint")
+    hours, bore = payload.get("hours"), payload.get("bore")
+    masses = payload.get("masses") or {}
+    if not isinstance(joint, str) or not isinstance(masses, dict):
+        raise InputError("name the joint")
+    if not isinstance(hours, int | float) or not isinstance(bore, int | float | None):
+        raise InputError("give the hours and the bore as numbers")
+    with _design(payload) as (mech, folder, _, _):
+        found = standard.search(
+            mech, loadcase, joint, hours, bore=bore, folder=folder, masses=masses
+        )
+    return scene.clean(found)
+
+
+def _materials(payload: dict) -> dict:
+    own = payload.get("own")
+    if own is None:
+        own = kept.get(state.data_folder(), "materials")
+    if not isinstance(own, list | None):
+        raise InputError("materials of your own must be a list")
+    return standard.materials(own)
+
+
+def _gauge(payload: dict) -> dict:
+    return standard.gauge()
 
 
 def _named(payload: dict) -> str | None:
@@ -1022,6 +1060,10 @@ _ACTIONS = {
     "motors": _motors,
     "dynamics": _dynamics,
     "jam": _jam,
+    "parts_table": _parts_table,
+    "parts_search": _parts_search,
+    "materials": _materials,
+    "gauge": _gauge,
     "progress": _progress,
     "stop": _stop,
     "clashes": _found,

@@ -381,3 +381,11 @@ def test_no_clearance_is_one_line_that_is_minor():
     _geometry(ctx, modes, missed)
     (gap,) = missed
     assert not modes and gap.works and gap.minor and gap.needs == ("j.clearance", "k.clearance")
+
+
+def test_the_printers_own_loss_takes_the_place_of_the_usual_one():
+    ctx, item = fitted(0.4)
+    ctx.mech.printer = {"one_side": spread(0.2e-3, 0.15e-3, 0.3e-3)}
+    mode = pin.fit(ctx, item)
+    assert mode.reserve[0] == pytest.approx(0.4 / 0.2)
+    assert "gauge" in ctx.sampler.records["printing.one_side"].value.source

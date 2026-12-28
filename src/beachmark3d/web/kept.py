@@ -16,6 +16,8 @@ STORAGE = {
     "layout": "beachmark-layout",
     "used": "beachmark-used",
     "parts": "beachmark-parts",
+    "materials": None,
+    "printer": None,
 }
 MOST_SMALL = 64 * 1024  # characters; the layout and the commands used are far smaller
 

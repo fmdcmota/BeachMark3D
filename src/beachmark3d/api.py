@@ -272,6 +272,7 @@ def judge_motors(
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
     library = Library.load()
+    library.own(mech.own_materials)
     _fill_measured(mech, masses or {}, library)
     if folder:
         partup.fill_mass(mech, folder, library)
@@ -319,6 +320,7 @@ def assess(
         _drawn_parts(mech, shapes)
     tell = tell or (lambda share, words: None)
     library = Library.load()
+    library.own(mech.own_materials)
     kept_typed = experiments.use(mech, library)
     _refuse_layers(mech, library)
     tell(0.02, "Reading the design")

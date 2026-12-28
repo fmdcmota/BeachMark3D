@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import experiments, units
+from . import experiments, standard, units
 from .checks import belt
 from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
@@ -874,7 +874,7 @@ class _Reader:
             return None
         spec = INTERFACES[kind]
         self.fits(joint, kind, where)
-        accepted = ["type", *spec["sizes"], *spec["roles"], *spec["options"]]
+        accepted = ["type", "standard", *spec["sizes"], *spec["roles"], *spec["options"]]
         unused = [k for k in t if k in (*_RUBBING, "lubrication") and k not in accepted]
         for key in unused:
             self.error(f"{where}.{key}", f"is not used for a {kind}; remove it")
@@ -886,6 +886,7 @@ class _Reader:
         options = self.options(t, spec["options"], where)
         sizes = self.sizes(t, spec["sizes"], where)
         self.thrust_face(sizes, where)
+        self.standard(t, kind, sizes, where)
         return Interface(
             joint,
             kind,
@@ -894,6 +895,31 @@ class _Reader:
             {_STORED_AS.get(k, k): v for k, v in options.items()},
             f"load case {where}",
         )
+
+    def standard(self, t: dict, kind: str, sizes: dict, where: str) -> None:
+        """Name the parts table as the source of each size that is still the table's."""
+        name = self.text(t, "standard", where)
+        if name is None:
+            return
+        part = standard.find(name)
+        if part is None:
+            self.error(f"{where}.standard", f"there is no part {name!r} in the parts table")
+            return
+        for key, value in sizes.items():
+            source = standard.source_of(part, kind, key, value)
+            if source:
+                sizes[key] = replace(value, origin=Origin.TABLE, source=source)
+
+    def printer(self, raw) -> dict[str, Value]:
+        """[printer]: what this printer's gauge showed to be lost from a drawn clearance."""
+        t = self.table(raw, "[printer]")
+        self.keys(t, ("one_side", "both_sides"), "[printer]")
+        found = {
+            side: self.value(t[side], f"printer.{side}", _L)
+            for side in ("one_side", "both_sides")
+            if side in t
+        }
+        return {side: value for side, value in found.items() if value is not None}
 
     def thrust_face(self, sizes: dict, where: str) -> None:
         outer = sizes.get("thrust_od")
@@ -999,6 +1025,8 @@ class _Reader:
             return {}, None
         spec = MEMBERS.get(kind, {"sizes": {}, "options": {}})
         member_keys = ["from", "to", *spec["sizes"], *spec["options"]] if kind else []
+        if kind == "shaft":
+            member_keys.append("standard")
         if "type" not in t:  # as for a joint
             member_keys = ["from", "to", *_any_key(MEMBERS)]
             if t.keys() & set(member_keys):
@@ -1136,8 +1164,13 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "belt",
         "contact",
         "pair",
+        "material",
+        "printer",
     )
     r.keys(data, [*top, "part", "size", "measured", "case"], "top level")
+    library = Library.load()
+    r.errors.extend(library.own(data.get("material", [])))
+    printer = r.printer(data.get("printer", {}))
     if isinstance(data.get("joint"), dict):
         r.checked = set(data["joint"])
     drive = r.drive(data.get("drive"))
@@ -1164,7 +1197,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     for n in belts.keys() & gears.keys():
         r.error(f"[belt.{n}]", "has the name of a gear pair; give it another")
     parts = {n: r.part(n, t) for n, t in tables("part")}
-    pairs, wrong = experiments.read_pairs(data.get("pair", []), Library.load())
+    pairs, wrong = experiments.read_pairs(data.get("pair", []), library)
     r.errors.extend(wrong)
     if "case" in data:
         from . import cases
@@ -1177,6 +1210,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
 
     mech.drive, mech.duty, mech.loads = drive, duty, loads
     mech.pairs = pairs
+    mech.own_materials, mech.printer = data.get("material", []), printer
     static = experiments.static_of(pairs)
     if static and drive and "static_friction" not in (data.get("drive") or {}):
         drive.static = static

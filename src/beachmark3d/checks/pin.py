@@ -55,6 +55,11 @@ def fit(ctx: Context, item) -> Mode:
             nominal, low, high = _PRINT_LOSS.get(printed, (0.0, None, None))
             why = f"what printing usually takes off, with {sides}"
             value = default(nominal, "mm", why, low, high)
+            side = ("", "one_side", "both_sides")[printed]
+            if side in ctx.mech.printer:  # measured with the gauge
+                own = ctx.mech.printer[side]
+                why = f"what your printer's gauge showed, with {sides}"
+                value = default(own.nominal, "mm", why, own.low, own.high)
             guessed = printed > 0
             # One printer makes every part, so joints alike are tight or free together.
             key = f"printing.{('none', 'one_side', 'both_sides')[printed]}"
