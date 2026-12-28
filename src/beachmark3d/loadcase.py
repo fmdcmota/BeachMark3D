@@ -1464,6 +1464,7 @@ _DEFAULTS = {
     "clearance_of": "drawing",
     "backlash": "0",
     "helix_angle": "0",
+    "hand": "right",
 }
 _UNITS = {
     _L: "mm",

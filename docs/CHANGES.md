@@ -17,6 +17,7 @@ Newest first. One line for each thing that a person using the program would noti
 - "Play at the output" says how loose the machine is, new and after so many hours of wear.
 - "It broke": say what broke and when, and see whether the test saw it coming and what each input would have to be.
 - The program needs about 80 MB of memory where it took nearly 600.
+- Set up has a Belt command: kind, joints, pulley, tension and breaking load of a belt or chain.
 - A [wear test you can run](../experiments/bush_wear/README.md): a printed bush under a weight, and `beachmark compare-test results.csv` puts your measurement beside the prediction.
 - Printed parts can have walls and infill, and they carry and weigh that much less.
 - The report says which way up to print each part, with the reserve each way.

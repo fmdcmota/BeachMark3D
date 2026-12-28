@@ -16,7 +16,7 @@ const LOAD = { body: "part it acts on", at: "where", force: "force", moment: "mo
 const END = { type: "kind", from: "joint at one end", to: "joint at the other", material: "material",
   joint_a: "first gear turns with", joint_b: "second gear turns with", a: "material of the first gear",
   b: "material of the second gear" };
-const TABLES = ["joint", "gear", "part", "contact"];
+const TABLES = ["joint", "gear", "belt", "part", "contact"];
 
 const lower = (label) => label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
 
@@ -43,9 +43,9 @@ export function fieldName(path, design = null, schema = {}, loadcase = {}) {
     const label = size?.label && size.label !== name ? size.label : nice(name ?? "").replace(/\./g, " ");
     return `${cap(nice(head))}, ${lower(label)}`;
   }
-  const specs = head === "gear" ? schema?.gears : head === "part" ? schema?.members?.[loadcase?.part?.[name]?.type]
+  const specs = head === "belt" ? schema?.belts : head === "gear" ? schema?.gears : head === "part" ? schema?.members?.[loadcase?.part?.[name]?.type]
     : schema?.interfaces?.[loadcase?.joint?.[name]?.type];
-  const owner = head === "gear" ? "Gear pair" : cap(nice(name ?? head));
+  const owner = head === "belt" ? "Belt or chain" : head === "gear" ? "Gear pair" : cap(nice(name ?? head));
   if (!key) return owner;
   const label = specs?.dims?.[key]?.label ?? specs?.options?.[key]?.label;
   const word = label ? lower(label) : specs?.roles?.includes(key) ? `material of the ${key}` : END[key] ?? nice(key);

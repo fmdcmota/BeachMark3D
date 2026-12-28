@@ -83,6 +83,7 @@ export const COMMANDS = [
   ["joint", "Joint", "Kind of joint", "joint", { key: "K", needs: "joint", tip: "How the chosen joint is made: a pin in a bush, a bearing, a sliding guide, a screw and nut" }],
   ["fasten", "Fixed joint", "Check a fixed joint", "fixed", { tip: "Fastening screws or a press fit that hold two parts" }],
   ["gears", "Gear pair", "Add a gear pair", "gear", { tip: "Two wheels that mesh: module, teeth and width" }],
+  ["belts", "Belt", "Add a belt or chain", "gear", { tip: "A belt or chain between two shafts, one joint of which follows the other" }],
   ["check", "Check a part", "Check a part as a bar or a shaft", "check", { needs: "part", tip: "Adds bending, buckling and cracking of the part itself" }],
   ["life", "Running time", "How long it should last", "clock", {}],
   ["room", "Room", "Air temperature around it", "temperature", {}],
@@ -193,7 +194,7 @@ export const BAR = {
   setup: [
     ["Motion", 1, "+drive +motors ~life ~room output drivethis"],
     ["Loads", 2, "+load ~gravity noload"],
-    ["Joints and parts", 3, "+joint +gears +check stdparts ~fasten clutches printerfit uncheck alike"],
+    ["Joints and parts", 3, "+joint +gears +belts +check stdparts ~fasten clutches printerfit uncheck alike"],
     ["Answers", 4, "nextopen resetall kept"],
   ],
   results: [

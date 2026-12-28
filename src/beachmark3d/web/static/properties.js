@@ -3,6 +3,7 @@
 // design and the few values that hold for all of it. The fields themselves are made in setup.js.
 
 import { shown as converted } from "./inch.js";
+import { drives, typeName } from "./belts.js";
 import { MENUS } from "./commands.js";
 import { fillRange } from "./controls.js";
 import { morph, reveal } from "./dom.js";
@@ -24,6 +25,7 @@ const KINDS = {
 const PAGES = {
   drive: ["motor", "Drive"], output: ["output", "What should move"], loads: ["load", "Loads"], load: ["load", "Load"],
   duty: ["clock", "Running time"], room: ["temperature", "Room and gravity"], gears: ["gear", "Gear pairs"],
+  belts: ["gear", "Belts and chains"],
 };
 
 /** The gear pair of the setup that checks this mesh of the design, by name. */
@@ -44,6 +46,7 @@ export function pageOf(state, path) {
   if (table === "no_external_load") return { kind: "loads" };
   if (table === "load") return loadcase?.load?.[name] ? { kind: "load", name: Number(name) } : { kind: "loads" };
   if (table === "gear") return loadcase?.gear?.[name] ? { kind: "gear", name } : { kind: "gears" };
+  if (table === "belt") return loadcase?.belt?.[name] ? { kind: "belt", name } : { kind: "belts" };
   if (table === "joint") return design?.joints.some((j) => j.name === name) ? { kind: "joint", name } : { kind: "design" };
   const part = table === "part" ? name : table;
   // A size is kept under the name that its copies share.
@@ -306,6 +309,14 @@ export function mount(root, app) {
       ${fact("Kind", m.internal ? "One inside the other" : "Side by side")}${small("The teeth of this pair are not checked", "quiet pf-lone")}
       <div class="pf-add" data-key="check"><button type="button" class="btn plain" data-act="check-mesh" data-value="${esc(m.name)}">${icon("plus")}Check this gear pair</button></div>`;
   }
+  function beltPage() {
+    return `${form.belt(page.name)}${removal("remove-belt", page.name, "Take this drive out")}`;
+  }
+  function beltsPage() {
+    const found = drives(lc()).map((d) => go(d.path, cap(nice(d.name)), d.type));
+    return `${found.join("") || small("None yet", "quiet pf-lone")}
+      <div class="pf-add" data-key="add"><button type="button" class="btn plain" data-do="belts">${icon("plus")}Add a belt or chain</button></div>`;
+  }
   function gearsPage() {
     const pairs = Object.entries(lc().gear ?? {}).map(([name, t]) => go(joinPath(["gear", name]), cap(nice(name)),
       [t.joint_a, t.joint_b].filter(Boolean).map((n) => called({ kind: "joint", name: n })).join(" and ") || "not said yet"));
@@ -373,6 +384,8 @@ export function mount(root, app) {
     } else if (kind === "gear" || kind === "mesh") {
       const m = kind === "mesh" ? design().meshes.find((x) => x.name === name) : meshOf(state, name);
       [sign, title, second] = [mark("gear"), /^mesh(_\d+)?$/.test(name) ? "Gear pair" : nice(name), m ? between(m.part_a, m.part_b, "and") : ""];
+    } else if (kind === "belt") {
+      [sign, title, second] = [mark("gear"), nice(name), esc(typeName(lc().belt?.[name]?.type).toLowerCase())];
     } else {
       [sign, title] = [mark(PAGES[kind][0]), PAGES[kind][1]];
       if (kind === "load") {
@@ -388,12 +401,14 @@ export function mount(root, app) {
   }
 
   const DRAW = { design: designPage, body: partPage, joint: jointPage, gear: gearPage, mesh: meshPage, gears: gearsPage,
+    belt: beltPage, belts: beltsPage,
     drive: form.drive, output: form.output, duty: form.duty, room: form.room,
     loads: () => form.loads((path, _, title, words) => go(path, title, words)),
     load: () => `${form.load(page.name)}${removal("remove-load", page.name, "Take this load out")}` };
 
   /** Whether what the page is about is still there. */
   const there = ({ kind, name }) => ({ body: () => body(name), joint: () => joint(name), gear: () => lc().gear?.[name],
+    belt: () => lc().belt?.[name],
     mesh: () => design().meshes?.some((m) => m.name === name), load: () => lc().load?.[name] }[kind] ?? (() => true))();
 
   function render() {
@@ -534,6 +549,11 @@ export function mount(root, app) {
     "remove-gear": (el) => {
       page = { kind: "gears" };
       app.change([{ path: ["gear", el.dataset.value], value: undefined }], `${cap(nice(el.dataset.value))} no longer checked`);
+      show(page);
+    },
+    "remove-belt": (el) => {
+      page = { kind: "belts" };
+      app.change([{ path: ["belt", el.dataset.value], value: undefined }], `${cap(nice(el.dataset.value))} taken out`);
       show(page);
     },
     "check-mesh": (el) => {

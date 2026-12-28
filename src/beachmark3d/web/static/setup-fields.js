@@ -502,6 +502,8 @@ export function requiredPaths(loadcase, schema, sweep = isSweep(loadcase?.drive)
       const dims = Object.entries(schema?.gears?.dims ?? {}).filter(([key]) => !(key in given));
       return [joinPath(["gear", n]), ["joint_a", "joint_b"], Object.fromEntries(dims)];
     }),
+    ...Object.entries(loadcase?.belt ?? {}).map(([n, t]) =>
+      [joinPath(["belt", n]), ["type", "joint_a", "joint_b"], schema?.belts?.dims]),
     ...Object.entries(loadcase?.part ?? {}).filter(([, t]) => t.type).map(([n, t]) =>
       [joinPath(["part", n]), ["from", "to"], schema?.members?.[t.type]?.dims]),
   ];
@@ -573,6 +575,9 @@ export function impossible(loadcase, schema) {
     for (const [name, held] of Object.entries(loadcase?.[table] ?? {})) {
       for (const [key, { sign }] of Object.entries(specs?.[held?.type]?.dims ?? {})) look(joinPath([table, name, key]), sign);
     }
+  }
+  for (const name of Object.keys(loadcase?.belt ?? {})) {
+    for (const [key, { sign }] of Object.entries(schema?.belts?.dims ?? {})) look(joinPath(["belt", name, key]), sign);
   }
   for (const name of Object.keys(loadcase?.gear ?? {})) {
     for (const [key, { sign }] of Object.entries(schema?.gears?.dims ?? {})) look(joinPath(["gear", name, key]), sign);

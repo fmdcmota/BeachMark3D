@@ -10,6 +10,7 @@ import {
   progress, resolveRef, runsSaid, said, setPath, shownText, splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
   SERVO_SPEED, TORQUE_UNITS, asMotor, isServo, retorqued, torqueUnit,
 } from "./setup-fields.js";
+import { beltFields } from "./belts.js";
 import { cap, esc, fmt, nice, unit as shownUnit } from "./text.js";
 import { sizeName } from "./tree.js";
 import { fieldName } from "./words.js";
@@ -935,6 +936,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
   return {
     ui, numbers, begin, clicks, changes, row, fact, quantity, select, choice, group, mark, small, materials, option, tip, fault,
     drive, output, load, loads, loadWords, duty, life, room, ambient, down, joint: jointFields, gear: gearFields, strength,
+    belt: (name) => beltFields({ select, quantity, fault, small }, lc(), schema(), joints(), name),
     sweeping, allowed, check, driveJoint, setLoads,
     /** What was chosen here and not yet written would hide what the setup says now. */
     forget() {

@@ -2,6 +2,7 @@
 // pane is drawn in another way. A pane that knows better provides its own instead.
 
 import { copyText } from "./clipboard.js";
+import { tiedPair } from "./belts.js";
 import { showAbout, showKeys, area } from "./keys.js";
 import { failureText } from "./menus.js";
 import { isToothed, joinPath, KINDS, progress, splitPath } from "./setup.js";
@@ -137,6 +138,14 @@ export function provideCommands(app, files) {
       for (let n = 2; lc().gear?.[name]; n++) name = `mesh_${n}`;
       app.change([{ path: ["gear", name], value: {} }], "Gear pair added");
       ask("gear", name);
+    } });
+  provide("belts", { can: () => state.design.joints.filter((j) => j.kind === "revolute" || j.kind === "cylindrical").length > 1
+    || "A belt needs two joints that turn",
+    run() {
+      let name = "belt";
+      for (let n = 2; lc().belt?.[name]; n++) name = `belt_${n}`;
+      app.change([{ path: ["belt", name], value: tiedPair(state.design.joints) }], "Belt added");
+      ask("belt", name);
     } });
   const fixed = () => state.design.joints.filter((j) => j.kind === "fixed" && !lc().joint?.[j.name]
     && Object.values(state.schema?.interfaces ?? {}).some((kind) => kind.joints?.includes("fixed")));

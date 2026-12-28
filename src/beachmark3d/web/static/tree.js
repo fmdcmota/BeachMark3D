@@ -1,6 +1,7 @@
 // The design tree, one for the whole job: parts, joints, gear pairs, the setup and the results.
 // `treeLines` says what stands in it, and needs no page; `mount` draws that and takes the clicks.
 
+import { drives } from "./belts.js";
 import { andList, withoutMissing } from "./notices.js";
 import { unassessed } from "./compare.js";
 import { morph, reveal } from "./dom.js";
@@ -177,7 +178,7 @@ function alike(items, keyOf) {
 }
 
 /** The branches, each with its icon. */
-const BRANCHES = { parts: "part", joints: "joint", gears: "gear", setup: "settings", results: "results" };
+const BRANCHES = { parts: "part", joints: "joint", gears: "gear", belts: "belt", setup: "settings", results: "results" };
 const isGround = (joint) => joint.parent === "world" && joint.name.endsWith(".ground");
 const partName = (name) => (name === "world" ? "ground" : nice(name));
 const RANK = ["fail", "need", "near", "none"]; // the worst first
@@ -414,6 +415,11 @@ export function treeLines(app, { shut = new Set(), opened = new Set(), filter = 
     const mark = needed([path]);
     return { id: `gear ${name}`, kind: "setup", level: 2, icon: "gear", shown: named("mesh", name), note: [table.joint_a, table.joint_b].filter(Boolean).map(nice).join(", "), path, paths: [path], mark, cell: mark ? needCell(mark) : "", menu: "gears", words: ["gear pair"] };
   });
+  const belts = drives(loadcase).map(({ name, path, type }) => {
+    const mark = needed([path]);
+    return { id: `belt ${name}`, kind: "setup", level: 2, icon: "gear", shown: cap(nice(name)), note: type, path, paths: [path], mark, cell: mark ? needCell(mark) : "", menu: "belts", words: ["belt", "chain"] };
+  });
+  if (belts.length) branch("belts", "Belts and chains", belts, { lines: belts.filter(matches), menu: "belts" });
   if (meshes.length || typed.length) {
     branch("gears", "Gear pairs", [...pairs.all, ...typed], { lines: [...pairs.lines, ...typed.filter(matches)], menu: "gears" });
   }
