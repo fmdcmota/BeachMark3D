@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import math
+import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
 from fakes import Library, exact
 
+from beachmark3d.api import InputError, analyse
 from beachmark3d.checks.base import Context
 from beachmark3d.checks.run import run_checks
 from beachmark3d.model import (
@@ -950,3 +953,17 @@ def test_a_loop_that_cannot_close_says_how_far_apart(out, said):
     mech.joints["C"].frame_parent = at(COUPLER, 0.0, out)
     with pytest.raises(SolveError, match=said):
         solve(mech, Sampler(0), Library())
+
+
+def test_a_second_fixed_joint_between_two_parts_is_refused(tmp_path):
+    """It used to be given no load without a word, which made stresses of several GPa."""
+    example = Path(__file__).parents[1] / "examples" / "geared_winch"
+    for file in example.iterdir():
+        shutil.copy(file, tmp_path / file.name)
+    design = tmp_path / "main.asm.txt"
+    text = design.read_text(encoding="utf-8").rstrip()
+    assert text.endswith("}")
+    again = "  close again = fixed(shaft.drum_seat, drum.bore, same_way: true)"
+    design.write_text(f"{text[:-1]}{again}\n}}\n", encoding="utf-8")
+    with pytest.raises(InputError, match="already held rigidly together"):
+        analyse(design, tmp_path / "loadcase.toml", samples=5)

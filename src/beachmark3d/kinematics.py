@@ -294,6 +294,15 @@ class Linkage:
             np.array([base[h].rot for h in heads] + [_EYE], float),
         )
 
+        # A second fixed joint between parts that already move as one would be given no load,
+        # and the loads everywhere else would be worked out as if it were not there.
+        for j in mech.joints.values():
+            if j.kind == "fixed" and j.closure and find(j.parent) == find(j.child):
+                raise SolveError(
+                    f"joint {j.name}: {j.parent} and {j.child} are already held rigidly "
+                    "together, and how a load is shared between two such joints is not worked "
+                    f"out. Remove {j.name}, or split one of the two parts in two"
+                )
         self.joints = [j for j in mech.joints.values() if j not in merged]
         self.index = {j.name: i for i, j in enumerate(self.joints)}
         self.ends = []  # parent group, child group, parent frame, child frame
