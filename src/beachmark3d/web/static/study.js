@@ -11,6 +11,7 @@
 import { post } from "./api.js";
 import { driveOf, plan } from "./clash.js";
 import { copyText } from "./clipboard.js";
+import { csvBlob, csvOf } from "./csv.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
@@ -981,11 +982,10 @@ export function mount(root, app, { chart }) {
   for (const [event, heard] of listeners) root.addEventListener(event, heard);
 
   function saveCsv(done) {
-    const quoted = (c) => (/[",\n]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c);
-    const text = done.up ? mapRows(done).map((row) => row.map(quoted).join(",")).join("\n") : done.read.csv;
+    const text = done.up ? csvOf(mapRows(done)) : done.read.csv;
     const kind = { sweep: "sweep", best: "search", map: "map", materials: "materials" }[s.mode];
     const link = Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([`${text.trimEnd()}\n`], { type: "text/csv" })),
+      href: URL.createObjectURL(csvBlob(`${text.trimEnd()}\n`)),
       download: `${app.state.design.name} ${kind}.csv`.replace(/[\\/:*?"<>|]/g, " "),
     });
     link.click();

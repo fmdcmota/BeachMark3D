@@ -1,6 +1,7 @@
 // The parts list: what to print and what to buy, how much it weighs and, from a price per kg that
 // the user types, what it costs. Nothing is guessed: what is not known shows a dash and is named.
 
+import { csvBlob, csvOf } from "./csv.js";
 import { fileName } from "./file-names.js";
 import { lasting } from "./lasting.js";
 import { parseQuantity } from "./setup-fields.js";
@@ -136,10 +137,7 @@ export function cells({ rows, total, priced, without }) {
 
 export const asText = (table) => cells(table).map((row) => row.join("\t")).join("\n");
 
-export function asCsv(table) {
-  const quoted = (c) => (/[",\n]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c);
-  return `${cells(table).map((row) => row.map((c) => quoted(String(c))).join(",")).join("\n")}\n`;
-}
+export const asCsv = (table) => csvOf(cells(table));
 
 function kept() {
   try {
@@ -227,7 +225,7 @@ function show(app) {
   });
   box.querySelector("[data-csv]").addEventListener("click", () => {
     const link = Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([asCsv(table())], { type: "text/csv" })),
+      href: URL.createObjectURL(csvBlob(asCsv(table()))),
       download: `${fileName(design)} parts.csv`,
     });
     link.click();
