@@ -680,11 +680,6 @@ function toolbar(strip, root, app, viewer) {
     if (e.target.matches("[data-explode]")) viewer.setOptions({ explode: Number(e.target.value) });
     if (e.target.matches("[data-at]")) viewer.setOptions({ section: section() });
   });
-  addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || strip.hidden || !/^[123gjpes]$/i.test(e.key)) return;
-    if (e.target.closest?.("input:not([type=range], [type=checkbox], [type=radio]), textarea, select, [contenteditable], .menu")) return;
-    strip.querySelector(`[data-keys="${e.key.toUpperCase()}"]`).click();
-  });
 
   const wait = (on) => {
     strip.hidden = on; // there is nothing to work on yet
