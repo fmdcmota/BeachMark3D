@@ -2,7 +2,8 @@
 // what to change and what it all rests on.
 
 import { reserveBar, RESERVE_MAX } from "./charts.js";
-import { compare, unassessed } from "./compare.js";
+import { compare } from "./compare.js";
+import { beforeAfter, beforeAfterHtml, isMeasured, offerButton, openExperiment } from "./experiment.js";
 import { morph, reveal } from "./dom.js";
 import { gaugeHtml } from "./gauge.js";
 import { failureIcon, icon } from "./icons.js";
@@ -925,6 +926,8 @@ function inputsHtml(app, report, open) {
   const entry = (i) =>
     `<li data-key="${esc(i.key)}"><p class="name">${nameHtml(app, report, i.key)}</p>` +
     `<p class="num">${valueHtml(i)}</p>` +
+    (isMeasured(i) ? `<p class="small from-you">${sourced(cap(i.from))}</p>` : "") +
+    offerButton(i) +
     (i.has_effect ? effect(i, "low") + effect(i, "high") : "") +
     fold(`from ${i.key}`, open, "Source",
       `<p class="quiet small">${sourced(cap(i.from))}${i.note ? `, ${sourced(i.note)}` : ""}</p>`) +
@@ -1114,7 +1117,8 @@ export function mount(root, app) {
     morph(
       body,
       answerHtml(app, r, testingText(app.state), gaugeOf(r, pair)) +
-        appliedHtml(app.applied?.(), app.state.busy) +
+        appliedHtml(just) +
+        (stale || busy ? "" : beforeAfterHtml(beforeAfter(app.state.tests, result))) +
         compareHtml(app, r, pair, open) +
         checksHtml(r, app.state.selected, open, app, tied(headline(r).reason)) +
         tableHtml(app, r, diff, showAll, open, about) +
@@ -1196,6 +1200,7 @@ export function mount(root, app) {
   });
 
   root.addEventListener("click", (e) => {
+    if (e.target.closest(".experiment")) return; // the page of an experiment has its own
     const at = (selector) => e.target.closest(selector);
     if (at("[data-fix]")) {
       if (app.state.busy) return;
@@ -1203,7 +1208,9 @@ export function mount(root, app) {
       const change = report().changes[Number(at("[data-fix]").dataset.fix)];
       if (app.state.stale) return;
       applying = true;
-      runFrom(() => app.applyChange(change, changeText(report(), change)));
+      runFrom(() => app.applyChange(change));
+    } else if (at("[data-experiment]")) {
+      openExperiment(app, root, report(), at("[data-experiment]").dataset.experiment);
     } else if (at("[data-undo]")) {
       root.firstElementChild.focus({ preventScroll: true });
       app.undo();

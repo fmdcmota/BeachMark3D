@@ -25,6 +25,7 @@ const lower = (label) => label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()
 export function fieldName(path, design = null, schema = {}, loadcase = {}) {
   const [head, name, key] = splitPath(path);
   if (head === "no_external_load") return "Nothing pushes on it";
+  if (head === "pair") return "What you found by experiment";
   if (Object.hasOwn(FIXED, head)) {
     return FIXED[head][name] ?? schema?.[head]?.[name]?.label ?? cap(head);
   }

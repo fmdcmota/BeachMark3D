@@ -219,8 +219,8 @@ def analyse_mechanism(
     function that gives it once the rest is done. `tell(share, words)` hears how far the work
     is, from 0 to 1, and may raise to stop it.
     """
+    from . import experiments, partup
     from . import loadcase as loadcases
-    from . import partup
     from .checks.run import run_checks
     from .library import Library
     from .ranking import answer
@@ -238,6 +238,7 @@ def analyse_mechanism(
         _drawn_clearances(mech, shapes)
     tell = tell or (lambda share, words: None)
     library = Library.load()
+    kept_typed = experiments.use(mech, library)
     _refuse_layers(mech, library)
     tell(0.02, "Reading the design")
     weighed = _fill_measured(mech, masses or {}, library)
@@ -251,7 +252,7 @@ def analyse_mechanism(
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
         kept = _kept_masses(mech, designed)
-        motion.notes.extend([*(notes or []), *weighed, *kept, *warnings, *_runs(mech)])
+        motion.notes.extend([*(notes or []), *kept_typed, *weighed, *kept, *warnings])
         ctx = Context(mech, motion, sampler, library)
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import units
+from . import experiments, units
 from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
 from .model import (
@@ -1086,6 +1086,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "joint",
         "gear",
         "contact",
+        "pair",
     )
     r.keys(data, [*top, "part", "size", "measured"], "top level")
     if isinstance(data.get("joint"), dict):
@@ -1111,12 +1112,18 @@ def apply(mech: Mechanism, source) -> Mechanism:
     gears = {n: r.gear(n, t) for n, t in tables("gear")}
     contacts = {n: r.contact(n, t) for n, t in tables("contact")}
     parts = {n: r.part(n, t) for n, t in tables("part")}
+    pairs, wrong = experiments.read_pairs(data.get("pair", []), Library.load())
+    r.errors.extend(wrong)
     r.clashes(data)
     r.screws(interfaces)
     if r.errors:
         raise LoadCaseError(path, r.errors)
 
     mech.drive, mech.duty, mech.loads = drive, duty, loads
+    mech.pairs = pairs
+    static = experiments.static_of(pairs)
+    if static and drive and "static_friction" not in (data.get("drive") or {}):
+        drive.static = static
     mech.output = output
     mech.gaps.extend(r.gaps)
     if gravity is not None:

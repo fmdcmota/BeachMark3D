@@ -14,8 +14,9 @@ from html import escape
 
 import numpy as np
 
-from . import __version__, names
+from . import __version__, experiments, names
 from .checks.base import Context
+from .library import Library
 from .model import Origin, Value
 from .results import (
     Check,
@@ -205,7 +206,9 @@ def _joined(changes: list[dict]) -> list[dict]:
 def _input(key: str, value: Value, i: Influence | None = None) -> dict:
     nominal, unit = _display(value.nominal, value.unit)
     source = _FROM[value.origin]
-    if value.source and value.origin in (Origin.TABLE, Origin.DEFAULT):
+    if value.source.startswith("measured by you"):
+        source = value.source
+    elif value.source and value.origin in (Origin.TABLE, Origin.DEFAULT):
         source += f": {value.source}"
     return {
         "key": key,
@@ -566,6 +569,11 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
     modes = [*failing, *rest, *ranked]
     # What might stop it comes after what will break, unless it does stop it.
     inputs = _inputs(ctx, ranking)
+    table = Library.load()
+    for i in inputs:
+        found = experiments.offer(i["key"], table)
+        if found:
+            i["experiment"] = found
     changes = _joined(_changes([*failing, *ranked, *rest]))
     said = [works["verdict"], works["change"]] if works else []
     fails_mostly = ranking.survive_share is not None and ranking.survive_share <= 0.5
@@ -599,6 +607,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "not_assessed": [_gap(n) for n in ranking.not_assessed],
         "changes": changes,
         "inputs": inputs,
+        "experiments": experiments.report(ctx.mech.pairs, table),
         "names": _names(inputs, changes, ranking.not_assessed),
         "loads": {
             # Where the motion is blocked the loads are not known, and zeros would look known.
@@ -729,6 +738,31 @@ def _switch(i: dict) -> str:
         leader = i[f"leads_if_{end}"] or "nothing"
         ends.append(f"If {end}, {leader} leads and {_pct(i[f'fails_if_{end}'])} fail.")
     return " ".join(ends)
+
+
+def _experiment(e: dict) -> str:
+    unit = f" {e['unit']}" if e["unit"] else ""
+    return (
+        f"{e['pair']}, {e['what'].lower()}: {e['value']}{unit} (range {e['range']}), "
+        f"{e['source']}. The table said {e['table']}."
+    )
+
+
+def _experiments_section(d: dict) -> list[str]:
+    if not d["experiments"]:
+        return []
+    head = ["Pair", "Found", "Table said", "Comes from", "Readings"]
+    rows = [
+        [
+            _e(e["pair"]),
+            _e(f"{e['what']} {e['value']} {e['unit']} (range {e['range']})"),
+            _e(e["table"]),
+            _e(names.cap(e["source"])),
+            _e(names.cap(e["readings"])),
+        ]
+        for e in d["experiments"]
+    ]
+    return ["<h2>Measured by you</h2>", _html_table(head, rows, kind="rests")]
 
 
 def _joint_line(j: dict) -> str:
@@ -920,6 +954,12 @@ def to_text(d: dict) -> str:
     else:
         for i in quiet:
             out += _wrap(f"{i['key']} = {_value(i)}; {_origin(i)}. No measurable effect.")
+
+    if d["experiments"]:
+        out += ["", "MEASURED BY YOU"]
+        for e in d["experiments"]:
+            out += _wrap(_experiment(e))
+            out += _wrap(f"readings: {e['readings']}", "    ", "      ")
 
     out += ["", "LOADS FOUND (peaks over one cycle, nominal)"]
     for line in _load_lines(d["loads"]):
@@ -1491,6 +1531,7 @@ def to_html(d: dict) -> str:
         *_missing_section(d),
         *_change_section(d, failures),
         *_inputs_section(d, failures),
+        *_experiments_section(d),
         *_loads_section(d),
         *_limits_section(d),
         *_method_section(d, failures),

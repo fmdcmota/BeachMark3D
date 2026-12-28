@@ -134,5 +134,9 @@ class Library:
                 return max(found, key=lambda p: (p.wear_rate.nominal if p.wear_rate else 0, p.a))
         return None
 
+    def replace(self, pair: Pair) -> None:
+        """Take `pair` in place of the table's one for the same two sides."""
+        self._pairs[(frozenset((pair.a, pair.b)), pair.lubrication)] = pair
+
     def names(self) -> list[str]:
         return list(self._materials)

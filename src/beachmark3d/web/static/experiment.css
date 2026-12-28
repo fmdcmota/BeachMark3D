@@ -1,0 +1,85 @@
+/* The page of an experiment, over the pane that holds the results, from 320 px to 560 wide. */
+.experiment { position: absolute; inset: 0; z-index: 4; overflow: auto; background: var(--panel); color: var(--text); container-type: inline-size; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+:has(> .experiment:not(.on-paper)) { position: relative; }
+.experiment:focus { outline: 0; }
+.experiment .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; }
+.experiment :is(h2, h3, p, ul, ol) { margin: 0; }
+.experiment header { display: flex; flex-wrap: wrap-reverse; justify-content: space-between; gap: 4px 12px; }
+.experiment header > div:first-child { flex: 1 1 200px; }
+.experiment h2 { font-size: 16px; line-height: 22px; }
+.experiment h3 { font-size: 13px; line-height: 18px; margin-bottom: 6px; }
+.experiment .tools { display: flex; align-items: start; margin-left: auto; }
+.experiment .how { display: grid; gap: 4px; }
+.experiment .how h3 { margin: 8px 0 0; }
+.experiment .how :is(ul, ol) { display: grid; gap: 4px; padding-left: 20px; }
+.experiment .how ul { list-style: disc; }
+.experiment .how ol { list-style: decimal; }
+
+.experiment .drawing { width: 100%; max-width: 400px; justify-self: center; fill: none; stroke: var(--text); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+.experiment .drawing .solid { fill: var(--well); }
+.experiment .drawing .print { fill: var(--raised); stroke-width: 1.6; }
+.experiment .drawing .thin { stroke-width: 0.8; }
+.experiment .drawing .dash { stroke-dasharray: 3 3; }
+.experiment .drawing .floor { stroke: var(--text-2); }
+.experiment .drawing text { fill: var(--text-2); stroke: none; font-size: 11px; }
+
+.experiment form { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.experiment .field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 144px) 28px; align-items: center; gap: 8px; }
+.experiment .field .input { width: 100%; min-width: 0; height: 24px; text-align: right; }
+.experiment .unit { color: var(--text-2); }
+.experiment [hidden] { display: none; }
+.experiment .seg { justify-self: start; max-width: 100%; }
+.experiment table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.experiment th { padding: 2px 4px; font-weight: 500; font-size: 12px; line-height: 16px; color: var(--text-2); text-align: right; vertical-align: bottom; }
+.experiment th:first-child { width: 24px; padding-left: 0; text-align: left; }
+.experiment tbody th { vertical-align: middle; }
+.experiment td { padding: 2px 4px; }
+.experiment td .input { width: 100%; min-width: 0; height: 24px; text-align: right; }
+.experiment .more-rows { justify-self: start; }
+.experiment .when { display: grid; gap: 6px; margin-top: 8px; }
+
+.experiment .outcome { display: grid; gap: 6px; padding: 12px 0 0; border-top: 1px solid var(--hair); }
+.experiment .outcome:empty { display: none; }
+.experiment .found { font-size: 16px; line-height: 22px; font-weight: 600; }
+.experiment .refused { color: var(--warn); font-weight: 500; }
+.experiment .outside { color: var(--warn); }
+.experiment .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.experiment .actions p { flex-basis: 100%; }
+
+/* Ranges on one scale: grey as it was, ink as it is. */
+.bars { display: grid; gap: 4px; }
+.bars .bar { display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(88px, max-content); align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+.bars .of { color: var(--text-2); }
+.bars .num { text-align: right; }
+.bars svg { width: 100%; height: 12px; fill: var(--edge-2); }
+.bars line { vector-effect: non-scaling-stroke; }
+.bars .axis { stroke: var(--hair); stroke-width: 1; }
+.bars .one { stroke: var(--bad); stroke-width: 1.5; }
+.bars .mid { stroke: var(--panel); stroke-width: 2; }
+.bars .now { font-weight: 600; }
+.bars .now svg { fill: var(--text); }
+.bars .now .of { color: var(--text); }
+
+.results .experiment-change .moved { display: grid; gap: 4px; }
+.results .find { justify-self: start; height: 24px; margin-top: 4px; }
+.results .from-you { font-weight: 500; }
+@container (max-width: 340px) {
+  .bars .bar { grid-template-columns: minmax(0, 1fr) max-content; }
+  .bars svg { grid-column: 1 / -1; grid-row: 2; }
+}
+
+.experiment.on-paper { display: none; }
+@media print {
+  body.printing-experiment { display: block; width: auto; height: auto; overflow: visible; background: #fff; }
+  body.printing-experiment > :not(.on-paper) { display: none !important; }
+  body.printing-experiment > .experiment.on-paper {
+    display: block; position: static; overflow: visible; background: #fff; color: #000;
+    --text: #000; --text-2: #333; --hair: #bbb; --edge: #777; --well: #eee; --raised: #fff; --field: #fff; --warn: #000;
+    color-scheme: light; font-size: 10.5pt;
+  }
+  .on-paper .page { max-width: none; padding: 0; gap: 10px; }
+  .on-paper :is(.tools, .actions, .more-rows, .outcome) { display: none !important; }
+  .on-paper .drawing { max-width: 80mm; }
+  .on-paper :is(.input) { border: 0; border-bottom: 1px solid #555; border-radius: 0; box-shadow: none; background: none; color: #000; height: 20pt; }
+  .on-paper form { break-inside: avoid; }
+}

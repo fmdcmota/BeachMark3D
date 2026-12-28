@@ -745,6 +745,8 @@ export function createApp() {
     const byHand = (path) => typed.some((t) => `${t}.`.startsWith(`${path}.`) || path.startsWith(`${t}.`));
     const walk = (a, b, keys) => {
       if (same(a, b)) return;
+      // What experiments found is one change, however many figures it holds.
+      if (keys[0] === "pair") return out.push("What you found by experiment");
       const given = [a, b].filter((x) => x !== undefined);
       if (given.every((x) => Array.isArray(x) && x.every(isTable))) {
         const [was = [], is = []] = [a, b];
