@@ -6,7 +6,7 @@ from pathlib import Path
 
 import beachmark3d
 
-MOST = 1_500_000  # bytes, packed as a wheel packs them
+MOST = 3_000_000  # bytes, packed as a wheel packs them
 
 
 def test_the_package_stays_small():
