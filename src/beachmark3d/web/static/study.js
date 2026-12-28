@@ -129,7 +129,9 @@ export function mount(root, app, { chart }) {
       }
     }
     const sizes = s.variables.filter((v) => v.group === SIZES);
-    const likely = sizes.find((v) => v.stated) ?? sizes.find((v) => /\.(thick|thickness|face|width|length)$/.test(v.key));
+    const wide = sizes.filter((v) => /\.(thick|thickness|face|width|length)$/.test(v.key));
+    // A part that there are several of carries a share of the load each, so its size tells most.
+    const likely = sizes.find((v) => v.stated) ?? wide.find((v) => /, all \d+$/.test(v.label)) ?? wide[0];
     return (likely ?? sizes[0] ?? s.variables[0])?.key ?? "";
   }
 
