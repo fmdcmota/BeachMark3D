@@ -156,6 +156,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # The page asks for all its files at once. With the usual 5, a busy computer drops some.
+    request_queue_size = 64
     # Windows would let two programs share a port, and either might get the calls.
     allow_reuse_address = sys.platform != "win32"
 

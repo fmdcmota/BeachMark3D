@@ -1,6 +1,7 @@
 """The local server of the app."""
 
 import json
+import socket
 import threading
 from http.client import HTTPConnection
 from pathlib import Path
@@ -131,3 +132,20 @@ def test_a_ticket_gets_the_key_once_and_the_theme_is_kept(tmp_path):
     finally:
         running.shutdown()
         running.server_close()
+
+
+def test_a_page_that_asks_for_many_files_at_once_gets_them_all():
+    with server.make_server() as running:
+        address = running.server_address
+        # Nobody answers yet, as on a busy computer.
+        waiting = [socket.create_connection(address, 5) for _ in range(40)]
+        threading.Thread(target=running.serve_forever, args=(0.05,), daemon=True).start()
+        try:
+            for call in waiting:
+                host = f"127.0.0.1:{address[1]}"
+                call.sendall(f"GET /style.css HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+            assert all(b" 200 OK" in call.recv(100) for call in waiting)
+        finally:
+            for call in waiting:
+                call.close()
+            running.shutdown()
