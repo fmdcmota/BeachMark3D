@@ -173,6 +173,9 @@ class _Trials:
     def __init__(self, ctx: Context, standings: list[Standing], steps: int):
         self.ctx, self.steps = ctx, steps
         self.before = {s.mode.id: float(s.mode.reserve[0]) for s in standings}
+        # Whether it works is not ranked, so what it was before has to be worked out.
+        now = self._checked(ctx.mech, ctx.motion, ctx.sampler)
+        self.worked = {m.id: float(m.reserve[0]) for m in now.values() if m.kind == "works"}
         self.seen: dict[tuple[str, float], dict[str, Mode] | None] = {}
         self.also: dict[tuple[str, float], str] = {}  # what else the reader has to know
 
@@ -336,7 +339,9 @@ class _Trials:
             return None
         got, size, after = best
         old = self.before[mode.id]
-        weakest = min(float(m.reserve[0]) for m in after.values())
+        weakest = min(
+            float(m.reserve[0]) for m in after.values() if m.kind != "works" or self._spoilt(m)
+        )
         if got < 1.1 * old or weakest < 0.99 * min(self.before.values()):
             return None
         short = ", not enough on its own" if got < NEAR else ""
@@ -353,17 +358,28 @@ class _Trials:
         got = float(after[mode.id].reserve[0])
         return (got, size, after) if best is None or got > 1.1 * best[0] else best
 
+    def _spoilt(self, m: Mode) -> bool:
+        """Whether a change stops it working, or takes it clearly nearer to that."""
+        now, was = float(m.reserve[0]), self.worked.get(m.id, np.inf)
+        return now < 1 <= was or now < min(1.1, 0.9 * was)
+
     def _harm(self, mode: Mode, after: dict[str, Mode]) -> str:
         """The failure brought closest by the change, if it is now worth worrying about."""
         worse = [
             m
             for m in after.values()
-            if m.id != mode.id and m.reserve[0] < min(GOAL, 0.9 * self.before.get(m.id, np.inf))
+            if m.id != mode.id
+            and (
+                self._spoilt(m)
+                if m.kind == "works"
+                else m.reserve[0] < min(GOAL, 0.9 * self.before.get(m.id, np.inf))
+            )
         ]
         if not worse:
             return ""
         m = min(worse, key=lambda m: m.reserve[0])
-        was = f" from {_fmt(self.before[m.id])}" if m.id in self.before else ""
+        before = self.before | self.worked
+        was = f" from {_fmt(before[m.id])}" if m.id in before else ""
         return f", but '{m.title}' ({m.where}) falls{was} to {_fmt(float(m.reserve[0]))}"
 
 
