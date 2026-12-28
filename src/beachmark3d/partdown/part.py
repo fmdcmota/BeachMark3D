@@ -81,6 +81,14 @@ def inside(folder: Path, name: str) -> Path | None:
     return folder / name if stays else None
 
 
+class Missing(ValueError):
+    """A file that the design names and that is not there."""
+
+    def __init__(self, name: str):
+        super().__init__(f"the file '{name}' is not beside the design")
+        self.file = name
+
+
 def part_file(folder: Path, name: str) -> Path:
     """The file a `use` or `import` names, which must stay inside `folder`."""
     for spelled in (name, f"{name}.txt"):
@@ -89,7 +97,7 @@ def part_file(folder: Path, name: str) -> Path:
             raise ValueError(f"'{name}' points outside the design folder")
         if candidate.is_file():
             return candidate
-    raise ValueError(f"the file '{name}' is not beside the design")
+    raise Missing(name)
 
 
 def face_x(normal: np.ndarray, hint: np.ndarray | None = None) -> np.ndarray:

@@ -35,6 +35,7 @@ from .part import (
     FACES,
     MOST_PARTS,
     Budget,
+    Missing,
     Part,
     face_frame,
     limits,
@@ -225,6 +226,8 @@ class Reader:
             raise
         except (PartdownError, ValueError) as error:
             self.gap(full, str(error), "the body has no frames or material", source)
+            if isinstance(error, Missing):
+                self.mech.missing.setdefault(error.file, []).extend(names)
             path, part = None, Part(missing=str(error))
         for g in part.gaps:
             self.gap(f"{full}: {g.where}", g.reason, g.effect, g.source)
