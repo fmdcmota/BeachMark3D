@@ -14,7 +14,9 @@ const COLUMNS = [
 ];
 const KINDS = [["", "All kinds"], ["gear", "Gearmotors"], ["servo", "Servos"]];
 
-const said = (text) => text.replace("*", "\u00b7").replace("/60deg", " for 60\u00b0");
+// Makers give a servo's torque in kg·cm and a gear motor's in N·m: one unit for the whole table.
+const newtons = (_, kgcm) => `${Number((kgcm * 0.0980665).toPrecision(2))} N\u00b7m`;
+export const said = (text) => text.replace(/([\d.]+) kg\*cm/, newtons).replace("*", "\u00b7").replace("/60deg", " for 60\u00b0");
 const site = (url) => new URL(url).hostname.replace(/^www\./, "");
 const times = (x) => (x > 10 ? ">10" : x.toFixed(x < 0.995 ? 2 : 1));
 

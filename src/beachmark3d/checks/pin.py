@@ -259,7 +259,7 @@ def pin_thrust(ctx: Context, item) -> NotAssessed | None:
 def _thrust_taken(item, reaction) -> str:
     """Where the friction of a thrust is taken to act, to be said with it."""
     if "thrust_od" in item.dims:
-        return "Its friction is taken on the face that thrust_od gives"
+        return "Its friction is taken on the face given as Thrust face"
     if "d" not in item.dims:
         return "Its friction is not worked out without the pin's diameter"
     d = item.dims["d"].nominal
@@ -271,7 +271,7 @@ def _thrust_taken(item, reaction) -> str:
             f"{face[1] * 1000:.3g} mm across"
         )
     return (
-        f"Its friction is taken at the pin's radius, {d * 500:.3g} mm; give thrust_od if a "
+        f"Its friction is taken at the pin's radius, {d * 500:.3g} mm; fill in Thrust face if a "
         "wider face takes it, as that rubs harder"
     )
 

@@ -28,7 +28,9 @@ const PAGES = [
 export const modeName = (row) => row.name;
 
 /** Names as a person says them: the joint that holds a part to the ground is just "ground". */
-const plain = (text) => nice(String(text).replace(/[\w-]+\.ground\b/g, "ground"));
+// Notes are worded for the setup file too; in the app its tables are named as the app names them.
+const inApp = (text) => text.replace(/\b([Gg])ive \[gravity\]/g, (_, g) => `${g === "G" ? "S" : "s"}et Gravity`).replace(/\[\[load\]\]/g, "load");
+export const plain = (text) => nice(inApp(String(text)).replace(/[\w-]+\.ground\b/g, "ground"));
 
 /**
  * One failure has one time. The answer and the saved report give the leading failure the median
@@ -432,8 +434,8 @@ function compareHtml(app, pair, open) {
     `</div>`;
   const what = !changed.length
     ? `<p class="quiet">Nothing was changed.</p>`
-    : `<h4>What was changed</h4><ul class="bare changed">${changed.slice(0, 4).map((t) => `<li>${tied(prose(t))}</li>`).join("")}</ul>` +
-      (changed.length > 4 ? fold("changed", open, `and ${changed.length - 4} more`, list(changed.slice(4).map(prose))) : "");
+    : `<h4>What was changed</h4><ul class="bare changed">${changed.slice(0, 4).map((t) => `<li>${tied(tests.changeWords([t]))}</li>`).join("")}</ul>` +
+      (changed.length > 4 ? fold("changed", open, `and ${changed.length - 4} more`, list(changed.slice(4).map((t) => tests.changeWords([t])))) : "");
   const cell = (text, cls = "") => `<td class="${cls}">${tied(text)}</td>`;
   const row = (r) =>
     `<tr data-key="${esc(r.label)}"${r.names ? ' class="names"' : ""}><th scope="row">${tied(r.label)}</th>` +

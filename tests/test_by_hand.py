@@ -260,6 +260,7 @@ def test_without_a_drawn_face_thrust_is_taken_at_the_pin_and_it_is_said(tmp_path
     assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(0.45 * 60 * 0.0025, rel=0.005)
     said = " ".join(g.reason for g in ranking.not_assessed)
     assert "taken at the pin's radius, 2.5 mm" in said
+    assert "thrust_od" not in said  # a key of the file means nothing on the screen
 
 
 def pair(level: int, centres: str = "24 mm") -> dict:

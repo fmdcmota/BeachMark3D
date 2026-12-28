@@ -14,7 +14,7 @@ import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
   merged, isAbout, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
-  alikeGroups, appliedHtml, changesHtml, detailHtml, holds, offers, onRow, unlooked,
+  alikeGroups, appliedHtml, changesHtml, detailHtml, holds, offers, onRow, plain, unlooked,
 } from "../../src/beachmark3d/web/static/results.js";
 import { gaugeHtml } from "../../src/beachmark3d/web/static/gauge.js";
 import { messagesOf } from "../../src/beachmark3d/web/static/messages.js";
@@ -747,4 +747,9 @@ test("a change that nobody has looked at for collisions is not offered like one 
   assert.match(hits, /Base and rod would run into each other/);
   assert.equal(unlooked({ edits: [{ path: ["drive", "speed"] }] }), false); // moves no part
   assert.equal(unlooked({ edits: null }), false);
+});
+
+test("a note names a setup table as the app does, not as the file writes it", () => {
+  assert.equal(plain("which was assumed: give [gravity] if that is not down"), "which was assumed: set Gravity if that is not down");
+  assert.equal(plain("Give [gravity] if -z is not down. Needs a [[load]]"), "Set Gravity if -z is not down. Needs a load");
 });

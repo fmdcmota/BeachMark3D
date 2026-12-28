@@ -52,7 +52,11 @@ export function mountKeys(app) {
   };
 
   let byKeys = false; // the test was started with the keyboard
-  app.on("result", (what) => what?.ran && byKeys && app.say("Test finished. F6 to the results"));
+  app.on("result", (what) => {
+    if (!what?.ran || !byKeys) return;
+    promised = true;
+    app.say("Test finished. F6 to the results");
+  });
   $(".ribbon").addEventListener("click", (e) => {
     if (e.target.closest("[data-do=run]")) byKeys = !e.detail;
   });
@@ -94,11 +98,17 @@ const FOCUSABLE = 'button, input, select, summary, a[href], [tabindex]';
 const shown = (el) => el.checkVisibility({ visibilityProperty: true });
 const usable = (el) => !el.disabled && el.tabIndex >= 0 && shown(el);
 const last = new Map(); // area -> where the keyboard was last in it
+let promised = false; // the status line has said that F6 goes to the results
 
 const areaOf = (el) => AREAS.find((a) => el?.closest?.(a));
 
 /** F6: on to the next area, to where the keyboard was last. */
 export function area(way) {
+  if (promised && way > 0) {
+    promised = false;
+    const to = [...($(".right")?.querySelectorAll(FOCUSABLE) ?? [])].find(usable);
+    if (to) return to.focus();
+  }
   const at = AREAS.indexOf(areaOf(document.activeElement));
   for (let i = 1; i <= AREAS.length; i++) {
     const name = AREAS[(at + way * i + AREAS.length * 2) % AREAS.length];

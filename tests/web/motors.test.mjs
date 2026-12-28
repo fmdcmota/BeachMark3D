@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { lacking, reason, shown } from "../../src/beachmark3d/web/static/motors.js";
+import { lacking, reason, shown, said } from "../../src/beachmark3d/web/static/motors.js";
 
 const c = (reserve, why = "") => ({ reserve, why });
 
@@ -26,4 +26,9 @@ test("what the setup lacks is said in the words of its fields", () => {
     "[[load]]: no load given. Add one, or write no_external_load = true at the top"] });
   assert.match(said, /^Fill in the setup first\. Running time: Enter how long it should run\. .*Nothing pushes on it\.$/);
   assert.ok(!/[[\]_]|life is/.test(said), said);
+});
+
+test("every stall torque in the table is in one unit", () => {
+  assert.equal(said("27 kg*cm"), "2.6 N\u00b7m");
+  assert.equal(said("1.4 N*m"), "1.4 N\u00b7m");
 });
