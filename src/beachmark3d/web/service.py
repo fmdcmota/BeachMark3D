@@ -23,7 +23,17 @@ from pathlib import Path
 
 import numpy
 
-from .. import __version__, crash, experiments, measure, motors, partdown, report, sweep
+from .. import (
+    __version__,
+    crash,
+    dynamics_run,
+    experiments,
+    measure,
+    motors,
+    partdown,
+    report,
+    sweep,
+)
 from .. import loadcase as loadcases
 from ..api import (
     InputError,
@@ -484,6 +494,33 @@ def _motors(payload: dict) -> dict:
             problems = error.problems or [str(error)]
             found |= {"why": "Fill in the setup first.", "problems": problems[:3]}
     return scene.clean(found)
+
+
+def _dynamics(payload: dict) -> dict:
+    """The machine followed through time: a run-up, or something landing on it."""
+    loadcase, asked = payload.get("loadcase"), payload.get("dynamics")
+    if not isinstance(loadcase, dict) or not isinstance(asked, dict):
+        raise InputError("fill in the setup first")
+    masses = payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    name = _named(payload)
+    job = jobs.job(name) if name else None
+    try:
+        with _design(payload) as (mech, folder, main, _):
+            found = dynamics_run.run(
+                mech,
+                loadcase,
+                asked,
+                folder=folder,
+                masses=masses,
+                shapes=lambda: _read(folder, main, _params(payload), True),
+                tell=job.tell if job else None,
+            )
+    finally:
+        if job:
+            jobs.done(name)
+    return _strict(found)
 
 
 def _named(payload: dict) -> str | None:
@@ -961,6 +998,7 @@ _ACTIONS = {
     "move": _move,
     "run": _run,
     "motors": _motors,
+    "dynamics": _dynamics,
     "progress": _progress,
     "stop": _stop,
     "clashes": _found,
