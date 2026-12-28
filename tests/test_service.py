@@ -394,3 +394,23 @@ def test_a_file_that_is_missing_is_named_with_what_it_would_answer():
     assert got["design"]["missing"] == [
         {"file": "rod.part.txt", "parts": ["rod"], "joints": ["crank_pin", "wrist_pin"]}
     ]
+
+
+@pytest.mark.parametrize(
+    "name, file, part",
+    [("hinged_lid", "box", "box"), ("hinged_lid", "lid", "lid"), ("geared_winch", "frame", "base")],
+)
+def test_a_design_that_lacks_a_part_is_never_said_to_work(name, file, part):
+    sample = shipped(name)
+    files = {n: t for n, t in sample["files"].items() if n != f"{file}.part.txt"}
+    loadcase = {k: sample["loadcase"][k] for k in ("drive", "duty")}
+    loadcase["no_external_load"] = True
+    lacking = {"files": files, "main": sample["main"], "loadcase": loadcase, "samples": 100}
+    report = ask("run", lacking)["report"]
+    works = report["works"]
+    assert works["state"] == "unknown"
+    assert works["verdict"].startswith(f"Can't say whether it works: {file}.part.txt is missing")
+    gap = next(g for g in works["not_assessed"] if g["title"] == "a missing part")
+    assert part in gap["names"]
+    held = set(gap["names"])
+    assert not [r for r in report["ranking"] if {r["where"], r["part"]} & held]

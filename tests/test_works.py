@@ -122,11 +122,9 @@ def test_a_minor_gap_is_counted_with_the_answer():
     )
 
 
-@pytest.mark.parametrize(
-    "data, who", [(None, "only the app checks"), ({"failed": True}, "the app could not check")]
-)
-def test_parts_nobody_tried_against_each_other_are_in_the_first_sentence(data, who):
-    unseen = clashes.judge(None, data)[1]
+def test_parts_nobody_tried_against_each_other_are_in_the_first_sentence():
+    who = "only the app checks"
+    unseen = clashes.judge(None, None)[1]
     cond = f"if no parts run into each other, which {who}"
     said = verdict([make("drive.stall", 2.0, say="the motor has 2 times")], unseen)[1]
     assert said == f"It works, by this estimate, {cond}. The motor has 2 times."
@@ -144,6 +142,22 @@ def test_parts_nobody_tried_against_each_other_are_in_the_first_sentence(data, w
     ctx, ranking = judged(modes, unseen)
     assert report.to_dict(ctx, ranking)["works"]["unseen"] == who
     assert f"which {who}" in report.to_html(report.to_dict(ctx, ranking))
+
+
+def test_a_search_for_clashes_that_failed_never_leaves_works():
+    failed = clashes.judge(None, {"failed": True})[1]
+    open_ = "Can't say whether it works: the search for parts that hit each other failed."
+    for reserve in (2.0, 1.1):
+        state, said = verdict([make("drive.stall", reserve, say="enough")], failed)
+        assert (state, said) == ("unknown", open_)
+    # Spread that fails now and then does not make it "works, but only just" either.
+    some = make("drive.stall", 1.4, say="enough")
+    some.reserve[1:40] = 0.9
+    assert verdict([some], failed) == ("unknown", open_)
+    said = verdict([make("drive.stall", 0.9, 10, "stalls")], failed)[1]
+    assert said.startswith("It may not move, even if no parts run into each other")
+    said = verdict([make("drive.speed", 0.5, say="too slow")], failed)[1]
+    assert said.startswith("It won't work, with clashes not checked: too slow.")
 
 
 def test_where_the_app_tried_the_parts_the_verdict_is_as_before():

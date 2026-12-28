@@ -270,6 +270,7 @@ class NotAssessed:
     # Set where nobody looked at whether parts run into each other: who does or could not,
     # for the first sentence of a verdict to say.
     unseen: str = ""
+    lacks: str = ""  # the file of a part that the design lacks
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile

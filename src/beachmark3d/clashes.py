@@ -37,15 +37,17 @@ def judge(
     """The clashes, what was not tested, and remarks, from the app's `clashes`: {found,
     untested, meshed}. None means that nothing tested the parts."""
     if data is None or (isinstance(data, dict) and data.get("failed") is True):
+        # A search that was to be made and failed leaves the answer open. The command line
+        # never searches, and says so beside its answer.
         why, unseen = (
-            ("the search for them failed in the app", "the app could not check")
+            ("the search for parts that hit each other failed", "the app could not check")
             if data
             else (
                 "the command line has no solids of the parts; open the design in the app",
                 "only the app checks",
             )
         )
-        gap = NotAssessed("parts", TITLE, why, works=True, minor=True, unseen=unseen)
+        gap = NotAssessed("parts", TITLE, why, works=True, minor=not data, unseen=unseen)
         return [], [gap], []
     try:
         found = [_record(mech, r) for r in _list(data["found"])]

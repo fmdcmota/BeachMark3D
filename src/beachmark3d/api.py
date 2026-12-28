@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import clashes as clashing
+from . import names
 from .checks.base import Context
 from .model import GROUND, Mechanism, Origin, Value
 from .results import NotAssessed, Ranking
@@ -242,6 +243,9 @@ def analyse_mechanism(
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
+    lacking = _lacking(mech, folder)
+    if lacking:
+        modes, missed = _without(lacking, modes, missed)
     ranking = answer(ctx, modes, missed)
     other = _stage(tell, "Lying another way", 0.57, 0.75)
     down = "" if motion.blocked else _other_down(ctx, steps, other)
@@ -256,6 +260,40 @@ def analyse_mechanism(
         if ranking.confidence == "clear":
             ranking.confidence = "leaning"
     return ctx, ranking
+
+
+def _lacking(mech: Mechanism, folder: Path | None) -> list[tuple[str, list[str], set[str]]]:
+    """For each file that the design names and was not given: the file, the parts it would
+    draw, and the joints that hold them."""
+    # A design may name "arm.part" for the file arm.part.txt.
+    ending = ".txt" if folder and any(folder.rglob("*.part.txt")) else ""
+    out = []
+    for name, bodies in mech.missing.items():
+        joints = {
+            n
+            for n, joint in mech.joints.items()
+            if joint.kind != "fixed" and not {joint.parent, joint.child}.isdisjoint(bodies)
+        }
+        out.append((name if name.lower().endswith(".txt") else name + ending, bodies, joints))
+    return out
+
+
+def _without(lacking: list, modes: list, missed: list[NotAssessed]) -> tuple[list, list]:
+    """What can be said with parts missing. Nothing at them or at their joints is ranked, and
+    each file is a gap that keeps the verdict from saying that the machine works."""
+    lost: set[str] = set()
+    gaps = []
+    for file, bodies, joints in lacking:
+        lost.update(bodies, joints)
+        what = " and ".join(names.plain(b) for b in bodies)
+        verb = "are" if len(bodies) > 1 else "is"
+        reason = f"{file} is missing, so {what} {verb} not drawn"
+        where = ", ".join([*bodies, *sorted(joints)])
+        about = (*bodies, *sorted(joints))
+        gap = NotAssessed(where, "a missing part", reason, names=about, works=True, lacks=file)
+        gaps.append(gap)
+    kept = [m for m in modes if m.kind == "works" or not {m.where, m.part} & lost]
+    return kept, [*gaps, *missed]
 
 
 def _stage(tell, words: str, start: float, end: float) -> Callable[[float], None]:

@@ -83,13 +83,15 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     gaps = sorted((g for g in missed if g.works), key=lambda g: g.minor)
     known = [m for m in found if not m.guessed]
     share = _share(known, use)
+    # With something that matters not looked at, "it works, but only just" cannot be said either.
+    blind = any(not g.minor for g in gaps)
     if share >= MOST:
         state = "no"
     # A default nobody confirmed can only speak where it fails at its typical value. Short of
     # that it is one thing to try, not the answer.
-    elif share >= SOME or any(m.reserve[0] < 1 for m in found):
+    elif any(m.reserve[0] < 1 for m in found) or (share >= SOME and not blind):
         state = "barely"
-    elif any(not g.minor for g in gaps):
+    elif blind:
         state = "unknown"
     elif any(m.reserve[0] < CLOSE for m in known):
         state = "barely"
@@ -199,6 +201,10 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
     # Parts that nobody tried against each other can stop anything, so a verdict that says it
     # works, or only just, says so in its first sentence and not in the count at the end.
     unseen = next((g.unseen for g in gaps if g.unseen), "") if state in ("yes", "barely") else ""
+    # A part that is not there is said in the first sentence of any verdict.
+    partly = ", with a part missing" if any(g.lacks for g in gaps) else ""
+    if not partly and state == "no" and any(g.unseen and not g.minor for g in gaps):
+        partly = ", with clashes not checked"
     if unseen:
         open_ -= 1
         unseen = f"if no parts run into each other, which {unseen}"
@@ -223,7 +229,7 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
             "It won't" if share >= SURE else "It probably won't"
         )
         even = f", even {unseen}" if unseen else ""
-        text = f"{sure} {verb}{even}: {lead.said}"
+        text = f"{sure} {verb}{partly}{even}: {lead.said}"
         if state == "barely" and _kind(lead.mode) == "drive.start" and lead.mode.guessed:
             text += ", if friction at rest is as assumed"
         text += "."
