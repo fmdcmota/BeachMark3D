@@ -205,7 +205,7 @@ export const BAR = {
   ],
   study: [
     ["Try many", 1, "+sweep +sweep2 +optimise +swapmat"],
-    ["Aim", 2, "+targets"],
+    ["Aim", 2, "targets"],
     ["Take over", 2, "+keep table csv"],
     ["Tests", 3, "+against goback"],
   ],
