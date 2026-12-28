@@ -7,6 +7,7 @@ import pytest
 import step_files as ws
 
 from beachmark3d import cli
+from beachmark3d.cad import update
 from beachmark3d.web import service
 
 Z, X = (0, 0, 1), (1, 0, 0)
@@ -278,3 +279,17 @@ def test_copies_keep_their_numbers_and_reasons_are_read_again(done):
     assert set(after["bodies"]) == set(before["bodies"])
     reasons = [p["why"] for p in after["proposals"] if p["kind"] == "revolute"]
     assert reasons and all("0.60 mm" in why and "0.20 mm" not in why for why in reasons)
+
+
+def test_springs_and_clutches_follow_the_new_names():
+    case = {
+        "spring": {"s": {"a": "old", "b": "world"}, "t": {"joint": "hinge"}},
+        "clutch": {"c": {"a": "old", "b": "gone"}},
+    }
+    changes = []
+    new = update._rename_setup(
+        case, {"old": "new"}, {"hinge": "pivot"}, {"new"}, {"pivot"}, set(), changes
+    )
+    assert new["spring"] == {"s": {"a": "new", "b": "world"}, "t": {"joint": "pivot"}}
+    assert new["clutch"] == {}
+    assert [c["name"] for c in changes] == ["gone"]

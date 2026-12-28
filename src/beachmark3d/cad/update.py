@@ -22,7 +22,7 @@ import numpy as np
 from .. import measure
 from .. import names as words_of
 from ..api import InputError
-from ..model import Mechanism, Proposal
+from ..model import GROUND, Mechanism, Proposal
 from . import design, find, meshfile
 
 _ADDED = "You added this joint"
@@ -428,6 +428,25 @@ def _rename_setup(
         for key in ("part_a", "part_b"):
             if key in gear:
                 gear[key] = part_of(gear[key]) or gear[key]
+    for table, what in (("spring", "The spring"), ("clutch", "The clutch")):
+        kept = {}
+        for name, value in case.get(table, {}).items():
+            gone = []
+            for key in ("a", "b", "joint"):
+                old = value.get(key)
+                if old is None or old == GROUND:
+                    continue
+                new = joint_of(old) if key == "joint" else part_of(old)
+                if new is None:
+                    gone.append(old)
+                else:
+                    value[key] = new
+            if gone:
+                lost(f"{what} {name} on", gone[0])
+            else:
+                kept[name] = value
+        if table in case:
+            case[table] = kept
     return case
 
 
