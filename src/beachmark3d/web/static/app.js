@@ -24,6 +24,7 @@ import * as before from "./before.js";
 import * as properties from "./properties.js";
 import { mountStatus } from "./status.js";
 import { mountThumbs } from "./thumbs.js";
+import { mountPartsList } from "./parts-list.js";
 import * as timeline from "./timeline.js";
 import { andList } from "./notices.js";
 import { esc, nice } from "./text.js";
@@ -507,6 +508,7 @@ dropping();
 mountKeys(app);
 watchOffers(app);
 mountThumbs(app);
+mountPartsList(app);
 mountDone(app);
 mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
