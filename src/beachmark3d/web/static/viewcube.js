@@ -166,19 +166,21 @@ export class ViewCube {
       ((view[0] * x + view[4] * y + view[8] * z) * size) / 2,
       (-(view[1] * x + view[5] * y + view[9] * z) * size) / 2,
     ];
-    const from = at(-1.08, -1.08, -1.08);
-    [at(0.75, -1.08, -1.08), at(-1.08, 0.75, -1.08), at(-1.08, -1.08, 0.75)].forEach((to, i) => {
+    const [low, high] = [-1.17, 0.8];
+    const from = at(low, low, low);
+    [at(high, low, low), at(low, high, low), at(low, low, high)].forEach((to, i) => {
       const line = this.lines[i];
       const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
       line.setAttribute("x1", from[0]);
       line.setAttribute("y1", from[1]);
       line.setAttribute("x2", to[0]);
       line.setAttribute("y2", to[1]);
-      const k = long ? 1 + 7 / long : 1;
+      const k = long ? 1 + 8 / long : 1;
+      const out = 3.5 / (Math.hypot(...to) || 1); // and off the cube, which would cover it
       // An axis that points at the eye has no length to show.
       this.letters[i].style.display = long < 6 ? "none" : "";
-      this.letters[i].setAttribute("x", from[0] + (to[0] - from[0]) * k);
-      this.letters[i].setAttribute("y", from[1] + (to[1] - from[1]) * k);
+      this.letters[i].setAttribute("x", from[0] + (to[0] - from[0]) * k + to[0] * out);
+      this.letters[i].setAttribute("y", from[1] + (to[1] - from[1]) * k + to[1] * out);
     });
   }
 }

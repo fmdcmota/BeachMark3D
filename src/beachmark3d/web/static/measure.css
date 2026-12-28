@@ -1,0 +1,27 @@
+/* What is measured in the view: a box at the lower left, and the figure on the model. */
+
+.measured { position: absolute; left: 12px; bottom: 12px; width: 236px; border-radius: 4px; background: var(--raised); box-shadow: var(--float); font-size: 12px; line-height: 16px; }
+.measured header { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 3px 0 10px; border-bottom: 1px solid var(--hair); }
+.measured h2 { margin: 0; font-size: 12px; font-weight: 600; }
+.measured ol { display: grid; gap: 4px; margin: 0; padding: 8px 10px 0; list-style: none; }
+.measured li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.measured .m-n { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 2px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge-2); font-size: 11px; font-weight: 600; }
+.measured dl { display: grid; gap: 3px; margin: 0; padding: 8px 10px 0; }
+.measured dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.measured dt { color: var(--text-2); }
+.measured dd { margin: 0; font-weight: 600; white-space: nowrap; }
+.measured .unit { display: inline-block; min-width: 22px; padding-left: 4px; color: var(--text-2); font-weight: 400; }
+.measured .main { padding-bottom: 2px; }
+.measured .main dt { color: var(--text); }
+.measured .main dd { font-size: 18px; line-height: 24px; }
+.measured .main .unit { font-size: 12px; }
+.measured .m-sign { padding-right: 2px; color: var(--text-2); font-weight: 400; }
+.measured .minor dd { font-weight: 500; }
+.measured p { margin: 0; padding: 8px 10px 0; color: var(--text-2); }
+.measured > :last-child:not(footer) { padding-bottom: 10px; }
+.measured footer { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 3px 10px 3px 3px; border-top: 1px solid var(--hair); }
+.measured footer .btn { height: 24px; padding: 0 7px; }
+.measured kbd { color: var(--text-2); font: inherit; }
+.tag.measure-tag { padding: 0 8px; border-radius: 4px; background: var(--raised); box-shadow: var(--float); font-weight: 600; pointer-events: none; }
+.measure-tag .m-sign { padding-right: 2px; color: var(--text-2); font-weight: 400; }
+.measure-tag .unit { padding-left: 4px; color: var(--text-2); font-weight: 400; }

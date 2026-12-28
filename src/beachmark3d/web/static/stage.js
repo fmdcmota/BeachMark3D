@@ -10,6 +10,8 @@ import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, legend } from "./legend.js";
 import { massOf, materialOf } from "./words.js";
+import { mountBeside } from "./beside.js";
+import { mountMeasure } from "./measure.js";
 import { viewHead } from "./view-head.js";
 import { NOT_DRAWN, Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
@@ -34,7 +36,10 @@ export function mountStage({ strip, view: root }, app, start) {
     app.on("design", () => messages.middle(NO_WEBGL));
     return null;
   }
-  const tools = viewHead(strip, root, app, viewer, (ref) => outlined(app.state.design, app.state.result, ref));
+  const placesOf = (ref) => outlined(app.state.design, app.state.result, ref);
+  const tools = viewHead(strip, root, app, viewer, placesOf);
+  const beside = root.parentElement.querySelector(".beside");
+  mountMeasure(app, viewer, beside);
   const key = legend(root, () => app.do("first"));
   viewer.legend = key;
   const room = roomFor(viewer, root, strip);
@@ -215,6 +220,7 @@ export function mountStage({ strip, view: root }, app, start) {
     }
   });
   app.viewer = viewer;
+  mountBeside(app, viewer, root, strip, beside, placesOf); // last, for it asks the viewer what is drawn
   return viewer;
 }
 
@@ -504,6 +510,7 @@ function arrangeLabels(viewer, root, strip) {
   viewer.draw = () => {
     draw();
     arrange();
+    for (const place of viewer.after) place();
   };
 }
 

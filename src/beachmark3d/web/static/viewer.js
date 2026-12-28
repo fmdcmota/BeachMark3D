@@ -6,6 +6,7 @@ import {
   ContactShadow, edgeColor, edgeMaterial, makeBackdrop, makeGrid, makeMaterial, makeStudio, raw, roughen,
   setSpots, toEdges, toGeometry,
 } from "./material.js";
+import { Features } from "./features.js";
 import { paintNotes, playInto } from "./picture.js";
 import { quantity } from "./text.js";
 import { STAGE, getTheme } from "./theme.js";
@@ -108,6 +109,10 @@ export class Viewer {
     this.room = { top: 0, right: 0, bottom: 0, left: 0, corners: [] };
     this.frame = null; // the size of a picture being made, instead of that of the view
     this.handlers = {};
+    this.tool = null; // {move, press, leave}: takes the pointer instead of choosing, as measuring does
+    this.painters = new Set(); // paint(pen, onScreen) draws lines over the model, after the joints
+    this.after = new Set(); // called when all is drawn, for what stands beside the model on the page
+    this.pace = 0; // px a second that the model moves across the screen as the view turns
     this.#listen();
     this.setTheme();
     this.canvas.addEventListener("webglcontextrestored", () => this.#restore());
@@ -287,7 +292,7 @@ export class Viewer {
     this.#uncap(entry);
     free(entry.group, entry.material);
     entry.group.clear();
-    entry.outer = null;
+    entry.outer = entry.features = null;
     entry.solid = solid;
     // Metal is brushed along the longest side of the part.
     const spans = solid.bounds ? [0, 1, 2].map((i) => solid.bounds.max[i] - solid.bounds.min[i]) : [1, 0, 0];
@@ -713,6 +718,108 @@ export class Viewer {
     }
   }
 
+  // ---------------------------------------------------------------- for tools that ask what is where
+
+  /** The faces, edges and corners of a part, in its own axes, or null when it has no shape. */
+  features(name) {
+    const entry = this.bodies.get(name);
+    if (!entry?.mesh) return null;
+    entry.features ??= new Features(entry.solid, entry.body.shape_complete === false ? null : entry.body.shape);
+    return entry.features;
+  }
+
+  /** Where a part is now, as a matrix: as it is shown or, with `together`, not pulled apart. */
+  placeOf(name, together = false) {
+    if (together && this.apart) return this.#poseNow(name).clone();
+    const { group } = this.bodies.get(name);
+    group.updateMatrixWorld();
+    return group.matrixWorld;
+  }
+
+  /** What the pointer meets at a place in px of the view: {name, point, distance, triangle}. */
+  hit(x, y) {
+    const { width, height } = this.view;
+    RAY.setFromCamera(new T.Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), this.camera);
+    return this.#cast();
+  }
+
+  #cast() {
+    const entries = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible);
+    const found = RAY.intersectObjects(entries.flatMap((b) => this.#meshes(b)), false)
+      .find((h) => !this.options.section || this.clip.distanceToPoint(h.point) >= 0);
+    if (!found) return null;
+    const { ref } = found.object.userData;
+    const whole = this.bodies.get(ref.name).mesh === found.object;
+    return { name: ref.name, point: found.point, distance: found.distance, triangle: whole ? found.faceIndex : null };
+  }
+
+  /** Whether a point of the model can be seen, with nothing standing before it. */
+  sees(point) {
+    if (this.options.section && this.clip.distanceToPoint(point) < -this.size * 1e-4) return false;
+    if (this.options.mode === "xray") return true;
+    const far = point.distanceTo(this.camera.position);
+    RAY.set(this.camera.position, P.copy(point).sub(this.camera.position).normalize());
+    const before = this.#cast();
+    return !before || before.distance > far - this.size * 2e-3;
+  }
+
+  /** Lay a veil of ink over some triangles of a part. Returns a function that takes it away. */
+  veil(name, triangles, strength) {
+    const { group, mesh } = this.bodies.get(name);
+    const from = mesh.geometry.index.array;
+    const index = new Uint32Array(triangles.length * 3);
+    triangles.forEach((t, i) => index.set(from.subarray(3 * t, 3 * t + 3), 3 * i));
+    const shape = new T.BufferGeometry();
+    shape.setAttribute("position", mesh.geometry.attributes.position);
+    shape.setIndex(new T.BufferAttribute(index, 1));
+    const cover = new T.Mesh(shape, new T.MeshBasicMaterial({
+      color: this.stage.ink, transparent: true, opacity: strength, depthWrite: false, side: T.DoubleSide, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      clippingPlanes: this.options.section ? [this.clip] : null,
+    }));
+    cover.renderOrder = 5;
+    group.add(cover);
+    this.invalidate();
+    return () => {
+      cover.removeFromParent();
+      cover.material.dispose();
+      shape.deleteAttribute("position"); // it is the part's own
+      shape.dispose();
+      this.invalidate();
+    };
+  }
+
+  /** The outline of a part or joint on the screen, in px, going round, or [] when it is behind. */
+  outlineOf(ref) {
+    const entry = ref.kind === "body" ? this.bodies.get(ref.name) : this.joints.get(ref.name);
+    if (!entry) return [];
+    let points;
+    if (entry.mesh) {
+      entry.outer ??= outermost(entry.solid.positions);
+      points = entry.outer.map((p) => p.clone().applyMatrix4(entry.group.matrixWorld));
+    } else if (entry.mark) {
+      const { d = 0, length = 0 } = entry.joint.measured ?? {};
+      const way = new T.Vector3(0, 0, length / 2).applyQuaternion(entry.mark.quaternion);
+      points = [entry.mark.position.clone().add(way), entry.mark.position.clone().sub(way)];
+      const px = Math.max(10, d / 2 / this.#pixel(entry.mark.position));
+      return hull(points.map((p) => this.#onScreen(p)).filter(Boolean)
+        .flatMap(([x, y]) => [[x - px, y - px], [x + px, y - px], [x + px, y + px], [x - px, y + px]]));
+    } else return [];
+    return hull(points.map((p) => this.#onScreen(p)).filter(Boolean));
+  }
+
+  /** How fast the view turns or moves: how far the ends of the design go between two pictures. */
+  #measurePace() {
+    const now = performance.now();
+    const at = this.box ? [0, 3, 5, 6].map((i) => this.#onScreen(corner(this.box, i, new T.Vector3()))) : [];
+    const { last } = this;
+    this.last = { now, at };
+    const dt = now - (last?.now ?? 0);
+    if (!last || dt > 200 || at.length !== last.at.length) return void (this.pace = 0);
+    const far = Math.max(0, ...at.map((p, i) => (p && last.at[i] ? Math.hypot(p[0] - last.at[i][0], p[1] - last.at[i][1]) : 0)));
+    this.pace = (far * 1000) / Math.max(dt, 4);
+  }
+
   setVisible(name, visible) {
     if (visible) this.hidden.delete(name);
     else this.hidden.add(name);
@@ -950,6 +1057,8 @@ export class Viewer {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
     if (this.options.joints) this.#paintJoints();
+    if (this.frame) return; // a picture is of the model, not of what is being done to it
+    for (const paint of this.painters) paint(this.pen, (point) => this.#onScreen(point));
   }
 
   /** Whether a joint is in the half that a section takes away, where it is not shown. */
@@ -1249,33 +1358,32 @@ export class Viewer {
   }
 
   #listen() {
-    const ray = new T.Raycaster();
-    const at = new T.Vector2();
     let down = null;
-    const pick = (event) => {
+    const spot = (event) => {
       const box = this.canvas.getBoundingClientRect();
-      at.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
-      ray.setFromCamera(at, this.camera);
+      return [event.clientX - box.left, event.clientY - box.top];
+    };
+    const pick = (event) => {
+      const [x, y] = spot(event);
       if (this.options.joints) {
         let [best, found] = [12, null]; // px
         for (const [name, { mark }] of this.joints) {
-          const spot = this.#cutAway(mark.position) ? null : this.#onScreen(mark.position);
-          const off = spot ? Math.hypot(spot[0] - (event.clientX - box.left), spot[1] - (event.clientY - box.top)) : best;
+          const at = this.#cutAway(mark.position) ? null : this.#onScreen(mark.position);
+          const off = at ? Math.hypot(at[0] - x, at[1] - y) : best;
           if (off < best) [best, found] = [off, name];
         }
         if (found) return { kind: "joint", name: found };
       }
-      const meshes = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible && !b.faded).map((b) => b.mesh);
-      const hit = ray.intersectObjects(meshes, false).find((h) => {
-        return !this.options.section || this.clip.distanceToPoint(h.point) >= 0;
-      });
-      this.lastHit = hit?.point.clone() ?? null; // for whoever asked for a place on a part
-      return hit?.object.userData.ref ?? null;
+      const found = this.hit(x, y);
+      return found && { kind: "body", name: found.name };
     };
     this.canvas.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
     this.canvas.addEventListener("pointerup", (e) => {
-      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) this.handlers.pick?.(pick(e));
+      const clicked = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5;
       down = null;
+      if (!clicked) return;
+      if (!this.tool) this.handlers.pick?.(pick(e));
+      else if (e.button === 0) this.tool.press(...spot(e));
     });
     let waiting = false;
     this.canvas.addEventListener("pointermove", (e) => {
@@ -1283,12 +1391,13 @@ export class Viewer {
       waiting = true;
       requestAnimationFrame(() => {
         waiting = false;
+        if (this.tool) return this.tool.move(...spot(e));
         const ref = pick(e);
         this.canvas.style.cursor = ref ? "pointer" : "";
         this.handlers.hover?.(ref);
       });
     });
-    this.canvas.addEventListener("pointerleave", () => this.handlers.hover?.(null));
+    this.canvas.addEventListener("pointerleave", () => (this.tool ? this.tool.leave() : this.handlers.hover?.(null)));
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute("aria-label", "The model. Arrow keys turn it, plus and minus zoom, F shows all of it.");
     this.canvas.addEventListener("keydown", (e) => {
@@ -1303,6 +1412,7 @@ export class Viewer {
       this.#nudge(turn ?? [0, 0], zoom ?? 1);
     });
     this.canvas.addEventListener("dblclick", (e) => {
+      if (this.tool) return;
       const ref = pick(e);
       if (ref) this.focus(ref);
       else this.fit();
@@ -1649,6 +1759,7 @@ export class Viewer {
     const { width, height } = this.view;
     this.labels.update(this.camera, width, height, this.#top(height), this.room);
     this.cube.update(this.camera.matrixWorldInverse.elements);
+    this.#measurePace();
   }
 
   /** The model, the arrows over it, the outlines round it, then the marks on the canvas above. */
@@ -2017,7 +2128,7 @@ function around(count, phase) {
   return [(i + count) % count, (i + 1) % count, x - i];
 }
 
-const [P, Q, H] = [new T.Vector3(), new T.Quaternion(), new T.Object3D()];
+const [P, Q, H, RAY] = [new T.Vector3(), new T.Quaternion(), new T.Object3D(), new T.Raycaster()];
 
 function between(track, phase, object) {
   const [i, j, t] = around(track.pos.length, phase);
