@@ -87,11 +87,6 @@ export function provideCommands(app, files) {
     layout.open("design");
     setTimeout(() => $(`.tree-pane ${selector}`)?.focus());
   };
-  provide("sizes", () => {
-    const at = CSS.escape(chosen("body"));
-    inTree(`:is([data-param][data-body="${at}"], .tree-row[data-kind="body"][data-name="${at}"] .tree-main)`);
-  });
-  provide("material", () => inTree('[data-key="material"] select'));
   provide("filter", { run: () => inTree("[data-filter]"), can: () => Boolean($(".tree-pane [data-filter]")) || "The list is short enough to see" });
   provide("resetall", () => app.change(Object.entries(state.params).flatMap(([part, sizes]) =>
     Object.keys(sizes).map((param) => ({ part, param, value: undefined }))), "Every size as drawn"));

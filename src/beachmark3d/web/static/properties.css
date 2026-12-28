@@ -1,0 +1,31 @@
+/* The Properties pane: a head, a line that says what is chosen, its fields, and at the foot whether
+   those that are alike change with it. */
+.pf-who { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 5px 0 12px; }
+.pf-who > strong { flex: 0 1 auto; min-width: 40px; }
+.pf-who > .grow { flex: 1 1 0; min-width: 0; margin-left: -1px; }
+.pf-who .link { font-weight: 400; text-decoration-color: transparent; }
+.pf-who .link:is(:hover, :focus-visible) { color: var(--text); text-decoration-color: currentColor; }
+.pf-who > .btn { flex: none; width: 24px; height: 24px; }
+.pf-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-2); }
+.pf-mark > i { width: 10px; height: 10px; border-radius: 2px; background: var(--part); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%); }
+.setup-pane .pane-head .link { font-size: 12px; margin-right: 7px; }
+.pf-sheet { padding-bottom: 8px; }
+.pf-sec { display: flex; align-items: center; height: 26px; margin-top: 4px; padding: 0 12px; box-shadow: inset 0 1px 0 var(--hair); }
+
+/* A value that leads to a page of its own. */
+.pf-go { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; margin: 0 -7px 0 -7px; padding: 0 7px; border: 0; border-radius: 3px; background: none; text-align: left; }
+.pf-go > .clip { flex: 1; }
+.pf-go > .from { margin: 0 -6px 0 -7px; }
+.pf-go:hover { background: var(--hover); }
+.pf-go:focus-visible { outline-offset: -2px; }
+
+.pf-foot { flex: none; display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 12px; background: var(--bar); box-shadow: inset 0 1px 0 var(--hair-2); }
+.pf-foot > .check { flex: 1; min-width: 0; gap: 7px; min-height: 28px; }
+.pf-foot > .link { flex: none; }
+
+@media (max-width: 860px) {
+  .pf-who { height: 44px; }
+  .pf-who > .btn { width: 40px; height: 40px; }
+  .pf-go { height: 40px; }
+  .pf-foot > .check { min-height: 44px; }
+}

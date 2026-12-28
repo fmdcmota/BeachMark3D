@@ -1,30 +1,25 @@
-// The test setup panel, built from app.state.schema and editing app.state.loadcase.
+// The fields of the test setup, built from app.state.schema and editing app.state.loadcase. The
+// Properties pane (properties.js) puts them on its pages; here is what each of them does.
 
-import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
-import { open as chooseMotor } from "./motors.js";
+import { HELD, alike, matched, origin, usual } from "./inputs.js";
 import { numberFields } from "./number-field.js";
 import {
-  KINDS, display, driveSummary, dutySummary, runsSaid, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath,
-  linkProblem, loadSummary, parseQuantity, problemText, progress, resolveRef, setPath, shownText,
-  splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
-  SERVO_SPEED, TORQUE_UNITS, asMotor, gravitySummary, isServo, retorqued, torqueUnit,
+  KINDS, display, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath, linkProblem, parseQuantity, problemText,
+  progress, resolveRef, runsSaid, said, setPath, shownText, splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
+  SERVO_SPEED, TORQUE_UNITS, asMotor, isServo, retorqued, torqueUnit,
 } from "./setup-fields.js";
-import { cap, esc, nice, unit as shownUnit } from "./text.js";
+import { cap, esc, fmt, nice, unit as shownUnit } from "./text.js";
 import { sizeName } from "./tree.js";
 import { fieldName } from "./words.js";
 
 export * from "./setup-fields.js";
 export { fieldName, problemList } from "./words.js";
 
-const FROM = { design: "from the design", measured: "measured", guess: "guess, check it" };
-// Sizes that a check takes from the material table when they are left blank.
-const TABLED = ["friction", "wear_rate"];
-const MOVABLE = ["revolute", "cylindrical", "prismatic"];
-const JOINT_ICONS = { revolute: "turn", prismatic: "slide", cylindrical: "turn-slide", fixed: "fixed" };
+export const MOVABLE = ["revolute", "cylindrical", "prismatic"];
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
-const DIRECTIONS = ["+x", "-x", "+y", "-y", "+z", "-z"];
-const minus = (axis) => axis.replace("-", "\u2212");
+const DIRECTIONS = ["-z", "+z", "-x", "+x", "-y", "+y"];
+const axisWords = (axis) => axis.replace("-", "\u2212").toUpperCase();
 
 const axisName = (v) => {
   const i = v.findIndex((x) => Number(x) !== 0);
@@ -33,21 +28,55 @@ const axisName = (v) => {
 };
 const axisVector = (name) => AXES[name[1]].map((x) => (name[0] === "-" && x ? -x : x));
 const sameDims = (a, b) => a && b && a.every((e, i) => e === b[i]);
-const within = (path, key) => path === key || path.startsWith(`${key}.`);
-const filled = (v) => v !== undefined && v !== null && v !== "";
-const named = (name) => (name === "world" ? "Ground" : cap(nice(name)));
-const mentioned = (name) => (name === "world" ? "the ground" : nice(name));
+export const within = (path, key) => path === key || path.startsWith(`${key}.`);
+/** The number beside the name of a pane on its tab: how many values are missing. */
+export function countOn(root, n) {
+  // The frame looks at every change of these, so they are only set when they differ.
+  for (const [key, value] of Object.entries({ count: n ? String(n) : "", mark: n ? "near" : "" })) {
+    if ((root.dataset[key] ?? "") !== value) root.dataset[key] = value;
+  }
+}
+export const filled = (v) => v !== undefined && v !== null && v !== "";
+export const named = (name) => (name === "world" ? "Ground" : cap(nice(name)));
 
-export function mount(root, app) {
-  const fresh = () => ({ open: {}, edited: new Set(), sweep: null, custom: new Set(), loads: null,
-    ends: null, ranges: new Set(), lifeUnit: null, flash: new Set(), kinds: {},
-    moving: [], runs: false, motor: null, torque: null, travel: undefined, gravity: undefined });
-  const ui = { ...fresh(), design: null, pick: false, hovered: null };
-  let pending = null;
+// The rows have room for a word or two. The full name of a field is the tip of its label.
+const SHORT = {
+  clearance: "Clearance", print_loss: "Lost in printing", clearance_of: "Clearance is", side: "Support width", gap: "Gap to support",
+  h: "Cooling", friction: "Friction", wear_limit: "Worn out at", support: "Held at", pin_fixed_to: "Pin fixed in", element: "Rolls on",
+  C: "Dynamic rating", C0: "Static rating", f0: "Factor f0", lead: "Travel per turn", free_length: "Free length", end_factor: "End factor",
+  must_hold: "Holds unpowered", preload: "Tightened to", count: "Screws", thread_factor: "Thread factor", thread_friction: "Thread friction",
+  clamp_friction: "Face friction", pull: "Pulled along", hub_od: "Hub outside", interference: "Too big by", relaxation: "Grip kept",
+  teeth_a: "First teeth", teeth_b: "Second teeth", module: "Module", face_width: "Tooth width", fillet_factor: "Root factor",
+  eye_width: "Width at hole", edge: "Beyond the hole", k_across: "Buckling factor", eye_stress_factor: "Hole factor",
+  surface_factor: "Finish factor", layer_factor: "Layer factor", finish: "Finish", stress_factor: "Step factor",
+};
+const WORDS = {
+  ...HELD, drawing: "As drawn", parts: "As measured on the parts", yes: "Yes", no: "No",
+  positive: "Along the axis", negative: "Against the axis",
+};
+const FIT = ["clearance", "print_loss", "clearance_of", "backlash"];
+const WEAR = ["lubrication", "friction", "wear_rate", "wear_limit", "h"];
+const FRONT = ["support", "pin_fixed_to", "element", "must_hold", "count", "preload", "teeth_a", "teeth_b", "module", "pressure_angle"];
+// One plain sentence each, for what many leave open without knowing what hangs on it.
+const WHY = {
+  plain_pin: "What printing leaves of the clearance decides whether the joint can turn at all.",
+  slider: "What printing leaves of the clearance decides whether the slide can move at all.",
+  gear: "How much thinner the teeth are than standard. Without it, teeth set a little too close count as wedged.",
+  at: "A push beside the guide twists the slide. Far enough out it jams, however strong the motor.",
+  output: "The test then says whether this joint gets there. Without it, the test only sees that everything moves with the motor.",
+};
+
+/**
+ * The fields under `root`. `draw` draws the pane again; `size(el)` takes a number field that is a size
+ * of a part and says whether it was one; `grouped()` says whether alike joints change together.
+ */
+export function setupForm(root, app, { draw, size, grouped }) {
+  const fresh = () => ({ edited: new Set(), sweep: null, custom: new Set(), loads: null, ends: null, ranges: new Set(),
+    runs: false, lifeUnit: null, flash: new Set(), kinds: {}, moving: [], motor: null, torque: null, travel: undefined, gravity: undefined });
+  const ui = { ...fresh(), open: {}, pick: false };
   let missing = new Set(); // paths still to be answered, as of this drawing
   let wrong = new Set(); // paths with a value that cannot be used
   let faults = new Map(); // path -> problem sentences not yet placed at a field
-  root.classList.add("su");
 
   const lc = () => app.state.loadcase ?? {};
   const schema = () => app.state.schema ?? {};
@@ -57,57 +86,94 @@ export function mount(root, app) {
   const joint = (name) => joints().find((j) => j.name === name);
   const sweeping = () => (isSweep(lc().drive) ? true : (ui.sweep ?? false));
 
-  const later = () => {
-    pending ??= setTimeout(render);
-  };
+  // ---------------------------------------------------------------- writing
+
+  /** The same change for the alike ones, as places for app.change; null if it is for this one alone. */
+  function copies(path, value) {
+    const [table, name, key] = splitPath(path);
+    if (!["joint", "gear", "part"].includes(table) || !grouped()) return null;
+    if (table === "gear" && (!key || /^(joint|part)_[ab]$/.test(key))) return null;
+    const twins = alike(app.state, table, name);
+    if (!twins) return null;
+    const rest = splitPath(path).slice(2);
+    const places = twins.names.map((other) => {
+      const own = (v) => (v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, own(x)])) : matched(app.state, table, name, other, v));
+      return { path: [table, other, ...rest], value: own(value) };
+    }).filter((p) => JSON.stringify(getPath(lc(), joinPath(p.path))) !== JSON.stringify(p.value));
+    const what = key ? fieldName(path, design(), schema(), lc()).replace(/^.*, /, "") : "kind";
+    return { places, label: `${cap(twins.words)}, ${what}` };
+  }
 
   function set(path, value) {
+    const all = copies(path, value);
+    if (all) {
+      for (const p of all.places) ui.edited.add(joinPath(p.path));
+      if (all.places.length) app.change(all.places, all.label, path);
+      return draw();
+    }
     // The same value again would be a step of its own to undo.
     if (JSON.stringify(getPath(lc(), path)) === JSON.stringify(value)) return;
     ui.edited.add(path);
     app.setLoadcase(path, value);
-    later();
+    draw();
   }
 
-  // ---- Pieces ----
+  /** Back to what the design or its files say, or to what is assumed. */
+  function back(path) {
+    if (path === "gravity.direction" && lc().gravity === false) return app.takeBack(["gravity"]);
+    if (path.startsWith("load.")) return write(path, getPath(app.state.draft, path));
+    const all = copies(path);
+    const paths = all ? all.places.map((p) => joinPath(p.path)) : [path];
+    for (const p of paths) ui.edited.delete(p);
+    if (path === "drive.sweep") ui.ends = null;
+    app.takeBack(paths.length ? paths : [path], all?.label);
+    draw();
+  }
 
-  const note = (path) =>
-    ui.edited.has(path) || app.state.typed?.has(path) ? null : (app.state.notes ?? []).find((n) => n.path === path);
+  // ---------------------------------------------------------------- pieces
+
   const question = (path) =>
     missing.has(path) ? (app.state.asks ?? []).find((a) => a.path === path)?.question ?? "" : "";
-  const small = (text, cls = "quiet") => `<span class="su-note ${cls}">${esc(text)}</span>`;
+  const small = (text, cls = "quiet") => `<span class="pf-line ${cls}">${esc(text)}</span>`;
+  const why = (key, id = key) => `<p class="pf-why" data-key="why-${id}">${esc(WHY[key])}</p>`;
   const button = (act, value, html, attrs = "") =>
     `<button type="button" data-act="${act}" data-value="${esc(value)}" data-key="${esc(`${act}-${value}`)}" ${attrs}>${html}</button>`;
   const tip = (words) => `aria-label="${esc(words)}" data-tip="${esc(words)}"`;
 
-  /** The problems that name this path, as text under its field, less what `said` already says. */
-  function fault(path, said = "") {
+  /** The problems that name this path, as text under its field, less what `heard` already says. */
+  function fault(path, heard = "") {
     const found = faults.get(path) ?? [];
     faults.delete(path);
-    return [...new Set(found.map((text) => problemText(text, sweeping())))].filter((text) => text !== said).map((text) => small(text, "su-error")).join("");
+    return [...new Set(found.map((text) => problemText(text, sweeping())))].filter((text) => text !== heard)
+      .map((text) => small(text, "pf-error")).join("");
   }
 
-  // Where the value comes from, and what the question says beyond the label.
-  function source(path, quietToo = true) {
-    const n = note(path);
-    if (n?.from === "guess") {
-      return `${small(FROM.guess, "su-guess")}${n.why ? small(n.why, "quiet su-why") : ""}`;
+  const SIGN = { design: "=", assumed: "\u2248", missing: "!" };
+  /** The mark at the left of a field: where its value comes from, or the way back once it was typed over. */
+  function mark(path, found) {
+    if (found.back) {
+      return `<button type="button" class="from back" data-key="from" data-act="back" data-value="${esc(path)}" tabindex="-1"
+        data-keys="Alt+Backspace" ${tip(found.back.words)}>${icon("undo")}</button>`;
     }
-    const more = question(path).replace(/^[^?]*\??/, "").trim();
-    return `${n && quietToo && FROM[n.from] ? small(FROM[n.from]) : ""}${more ? small(more) : ""}`;
+    const sign = SIGN[found.from];
+    return sign ? `<span class="from of-${found.from}" data-key="from" data-tip="${esc(found.words)}" aria-hidden="true">${sign}</span>`
+      : '<span class="from" data-key="from"></span>';
   }
+  /** The same for a reader of the screen, on the control itself. */
+  const told = (found) => (found.words || found.back ? `aria-description="${esc(found.words || `Typed. ${found.back.words} with Alt and Backspace`)}"` : "");
 
   // One line: the label at the left, the control and what is said about it at the right.
-  function row(path, title, control, { under = source(path, false), scrub = false, said = "" } = {}) {
-    const hint = question(path);
-    return `<div class="su-row" data-key="${esc(path)}">
-      <label for="su-${esc(path)}" ${scrub ? "data-scrub" : ""} ${hint ? `data-tip="${esc(hint)}"` : ""}>${esc(title)}</label>
-      <div class="su-val">${control}${fault(path, said)}${under}</div></div>`;
+  function row(path, title, control, { under = "", scrub = false, heard = "", hint = question(path), id = `pf-${path}` } = {}) {
+    return `<div class="pf" data-key="${esc(path)}">
+      <label for="${esc(id)}" class="clip" ${scrub ? "data-scrub" : ""} ${hint ? `data-tip="${esc(hint)}"` : ""}>${esc(title)}</label>
+      <div class="pf-val">${control}</div>${fault(path, heard)}${under}</div>`;
   }
+  const fact = (title, html, key = title) => `<div class="pf fact" data-key="${esc(key)}"><span class="pf-label clip">${esc(title)}</span>
+    <div class="pf-val"><span class="clip">${html}</span></div></div>`;
 
   /** Attributes of the control that answers `path`. */
-  const needs = (path, wanted = missing.has(path)) =>
-    wanted ? 'aria-required="true" data-missing' : "";
+  const needs = (path, wanted = missing.has(path)) => (wanted ? 'aria-required="true" data-missing' : "");
 
   /** The well with a number in it, or a reference to a size of the design. */
   function well(path, unit, stored, opts = {}) {
@@ -118,103 +184,100 @@ export function mount(root, app) {
     if (bad) wrong.add(path);
     const wanted = !shown.full && (opts.missing ?? missing.has(path));
     const u = shown.unit === SERVO_SPEED ? "s/60\u00b0" : shownUnit(shown.unit);
+    const found = opts.bare ? null : opts.found ?? (wanted ? { from: "missing", words: question(path) || "Needed before the test" }
+      : origin(app.state, path, { unit, given: opts.given !== undefined }));
     // A blank field shows the value the test will use as if it were written there.
-    const used = !shown.full && !wanted && filled(opts.used) ? shownText(opts.used, unit).text : "";
-    const range = opts.range
-      ? button("range", path, "±", `class="su-range" aria-expanded="${ui.ranges.has(path)}" ${tip("Give a range")}`) : "";
-    const id = `su-${path}`;
+    const usually = found && usual(app.state, path);
+    const used = shown.full || wanted ? "" : opts.used ?? (shownText(opts.given ?? usually?.used, unit).text || usually?.words || "");
+    // A size that was typed and is another in the drawing is worth a look.
+    const other = opts.drawn && read.kind === "number" && !shown.ref && Math.abs(read.number / opts.drawn - 1) > 0.005 ? `drawn ${fmt(opts.drawn)}` : "";
+    const spread = shown.spread || other || (shown.full && opts.either ? `\u00b1${opts.either}` : "");
+    const range = opts.range ? button("range", path, "±", `class="pf-range" tabindex="-1" aria-expanded="${ui.ranges.has(path)}" ${tip("Give a range")}`) : "";
+    const id = `pf-${path}`;
     return {
-      shown, read, lost, used, unit: u,
-      html: `<span class="field ${ui.flash.has(path) ? "su-flash" : ""}" data-key="well-${esc(path)}">
-        ${opts.prefix ? `<span class="su-axis">${esc(opts.prefix)}</span>` : ""}${range}
+      shown, read, lost, unit: u,
+      html: `<span class="field ${ui.flash.has(path) ? "pf-flash" : ""}" data-key="well-${esc(path)}">
+        ${opts.prefix ? `<span class="pf-axis">${esc(opts.prefix)}</span>` : found ? mark(path, found) : ""}${range}
+        ${spread ? `<span class="pf-spread clip num" data-key="spread" ${shown.spread || other ? "" : `data-tip="No range is given, so ${opts.either} more or less is taken"`}>${esc(spread)}</span>` : ""}
         <input id="${esc(id)}" data-path="${esc(path)}" ${numbers.attrs(id, unit, bad || faults.has(path))} ${opts.bare ? "data-bare" : ""}
-          ${opts.list ? `list="${esc(opts.list)}"` : ""} ${opts.label ? `aria-label="${esc(opts.label)}"` : ""}
+          ${opts.list ? `list="${esc(opts.list)}"` : ""} ${opts.label ? `aria-label="${esc(opts.label)}"` : ""} ${found ? told(found) : ""}
           autocomplete="off" spellcheck="false" inputmode="text" value="${esc(shown.rest)}" data-full="${esc(shown.full)}"
-          placeholder="${esc(wanted ? "Needed" : used || (opts.fallback ?? ""))}" ${needs(path, wanted)}
-          ${used ? 'class="su-used"' : ""} ${shown.ref ? "data-ref" : ""}>
-        ${opts.units ? opts.units : opts.prefix || opts.bare && !u ? "" : `<span class="unit">${esc(u)}</span>`}</span>`,
+          placeholder="${esc(wanted ? "Needed" : used || (opts.fallback ?? "not given"))}" ${needs(path, wanted)}
+          ${used ? 'class="pf-used"' : ""} ${shown.ref ? "data-ref" : ""}>
+        ${opts.units ?? (opts.prefix || (opts.bare && !u) ? "" : `<span class="unit">${used && usually?.words && opts.used === undefined && opts.given === undefined ? "" : esc(u)}</span>`)}</span>`,
     };
   }
 
+  /** A row with a number. `opts.under` is what is said below it. */
   function quantity(path, title, unit = "", opts = {}) {
-    const stored = getPath(lc(), path) ?? opts.value;
-    const { shown, read, lost, used, unit: u, html } = well(path, unit, stored, opts);
+    const stored = opts.stored === undefined ? getPath(lc(), path) : opts.stored;
+    const { shown, read, lost, html } = well(path, unit, stored, opts);
     const message = read.kind === "bad" ? read.message : "";
-    let under = numbers.line(`su-${path}`, message);
-    const spread = shown.spread || (used ? opts.spread : "");
-    const range = spread ? `${spread}${u && u !== "°" ? ` ${u}` : u}` : "";
-    const how = [used && (opts.how ?? "assumed"), range].filter(Boolean).join(", ");
-    if (how) under += small(how);
-    if (shown.ref) {
-      const body = bodies().find((b) => shown.ref.startsWith(`${b.name}.`)).name;
-      under += small(`from the design: ${sizeName(app, body, shown.ref.slice(body.length + 1))}`);
-    } else if (lost) under += small(`No size called ${read.ref} in the design`, "su-error");
-    else under += `${source(path)}${opts.note ?? ""}`;
+    const under = `${numbers.line(`pf-${path}`, message)}${lost ? small(`No size called ${read.ref} in the design`, "pf-error") : ""}${opts.under ?? ""}`;
     const bounds = opts.range && ui.ranges.has(path) ? boundsRow(path, unit, stored) : "";
-    return row(path, title, html, { under, said: message, scrub: !shown.ref && !shown.spread && !!shown.rest }) + bounds;
+    return row(path, title, html, { under, heard: message, scrub: !shown.ref && !shown.spread && !!shown.rest,
+      hint: question(path) || (opts.full && opts.full !== title ? opts.full : "") }) + bounds;
   }
 
   // The least and the most a value may be, for those who do not write "25 (15 to 35)".
   function boundsRow(path, unit, stored) {
     const ends = ["low", "high"].map((side) => {
       const value = typeof stored === "object" ? stored?.[side] : undefined;
-      const id = `su-${path}-${side}`;
-      return `<span class="field"><span class="su-axis">${side === "low" ? "min" : "max"}</span>
+      const id = `pf-${path}-${side}`;
+      return `<span class="field" data-key="${side}"><span class="pf-axis">${side === "low" ? "min" : "max"}</span>
         <input id="${esc(id)}" data-bound="${side}" data-of="${esc(path)}" ${numbers.attrs(id, unit)} autocomplete="off"
-          aria-label="${side === "low" ? "Least" : "Most"}" value="${esc(shownText(value, unit).text)}">
-        <span class="unit">${esc(shownUnit(unit))}</span></span>`;
+          aria-label="${side === "low" ? "Least" : "Most"}" value="${esc(shownText(value, unit).text)}"></span>`;
     }).join("");
-    const said = ["low", "high"].map((side) => numbers.line(`su-${path}-${side}`)).join("");
-    return `<div class="su-row" data-key="${esc(`bounds-${path}`)}"><span></span>
-      <div class="su-val"><div class="su-two">${ends}</div>${said}</div></div>`;
+    const lines = ["low", "high"].map((side) => numbers.line(`pf-${path}-${side}`)).join("");
+    return `<div class="pf" data-key="${esc(`bounds-${path}`)}"><span class="pf-label quiet">From, to</span>
+      <div class="pf-val pf-two">${ends}</div>${lines}</div>`;
   }
 
   // Three numbers of a point or a direction, side by side.
   function triple(path, title, values, unit) {
-    let said = "";
+    let lines = "";
     const wells = [..."xyz"].map((axis, k) => {
       const out = well(`${path}.${k}`, unit, String(values[k] ?? ""),
-        { bare: true, prefix: axis, label: `${title} ${axis}` });
-      said += numbers.line(`su-${path}.${k}`, out.read.message);
+        { bare: true, prefix: axis, label: `${title} ${axis}`, fallback: "" });
+      lines += numbers.line(`pf-${path}.${k}`, out.read.message);
       return out.html;
     }).join("");
     const errors = [0, 1, 2].map((k) => fault(`${path}.${k}`)).join("");
-    return `<div class="su-row" data-key="${esc(path)}"><span class="su-label">${esc(title)}${unit ? `, ${esc(unit)}` : ""}</span>
-      <div class="su-val"><div class="su-three">${wells}</div>${said}${errors}</div></div>`;
+    return `<div class="pf" data-key="${esc(path)}-three"><span class="pf-label">${esc(title)}${unit ? `, ${esc(unit)}` : ""}</span>
+      <div class="pf-val pf-three">${wells}</div>${lines}${errors}</div>`;
   }
 
   /** A few choices side by side. A second press of an optional one takes it back. */
   function seg(name, act, items, current, attrs = "") {
-    const buttons = items.map(([v, text, words]) => button(act, v, text,
+    const buttons = items.map(([v, text, words]) => button(act, v, esc(text),
       `aria-pressed="${v === current}" ${words ? tip(words) : ""} ${attrs}`)).join("");
     return `<div class="seg" role="group" aria-label="${esc(name)}">${buttons}</div>`;
   }
+  const segRow = (key, title, control) => `<div class="pf" data-key="${esc(key)}"><span class="pf-label">${esc(title)}</span><div class="pf-val">${control}</div></div>`;
 
   const option = (value, text, current) =>
     `<option value="${esc(value)}" ${value === current ? "selected" : ""}>${esc(text)}</option>`;
 
-  function choice(path, options, current, blank = "Choose", attrs = "") {
-    const value = current ?? "";
-    const known = !value || options.some(([v]) => v === value);
-    const all = [["", missing.has(path) ? "Needed" : blank], ...options,
-      ...(known ? [] : [[value, value]])];
-    return `<select class="select ${missing.has(path) && !value ? "near" : ""} ${ui.flash.has(path) ? "su-flash" : ""}"
-      id="su-${esc(path)}" data-path="${esc(path)}" ${attrs} ${needs(path)} ${faults.has(path) ? 'aria-invalid="true"' : ""}>
-      ${all.map(([v, t]) => option(v, t, value)).join("")}</select>`;
+  /** A list to choose from, with the mark in it. `inside` is the options as HTML where they are grouped. */
+  function choice(path, options, { blank = "Choose", attrs = "", inside, value = getPath(lc(), path) ?? "", found } = {}) {
+    const wanted = missing.has(path) && !value;
+    const usually = usual(app.state, path);
+    const at = value || usually?.value || "";
+    const known = !at || inside || options.some(([v]) => v === at);
+    found ??= wanted ? { from: "missing", words: question(path) || "Needed before the test" } : origin(app.state, path);
+    const empty = wanted ? "Needed" : !usually?.value && usually?.words ? usually.words : blank;
+    const all = [...(empty === null ? [] : [["", empty]]), ...options, ...(known ? [] : [[at, nice(at)]])];
+    return `<span class="pick ${ui.flash.has(path) ? "pf-flash" : ""}" data-key="pick">${mark(path, found)}
+      <select class="select ${wanted ? "near" : at || usually ? "" : "none"}" id="pf-${esc(path)}" data-path="${esc(path)}" ${attrs} ${needs(path)} ${told(found)}
+        ${faults.has(path) ? 'aria-invalid="true"' : ""}>${inside ? `${option("", empty, at)}${inside(at)}` : all.map(([v, t]) => option(v, t, at)).join("")}</select></span>`;
   }
+  const select = (path, title, options, opts = {}) => row(path, title, choice(path, options, opts), { hint: question(path) || (opts.full ?? ""), under: opts.under });
 
-  const select = (path, title, options, current, blank, act = "") =>
-    row(path, title, choice(path, options, current, blank, act ? `data-act="${act}"` : ""));
-
-  const toggle = (path, title, on, attrs) => `<label class="su-toggle" data-key="${esc(path)}">
-    <span>${esc(title)}</span><input type="checkbox" role="switch" class="switch" data-path="${esc(path)}" ${attrs}
-    ${on ? "checked" : ""}></label>`;
+  const toggle = (path, title, on, attrs) => `<label class="pf-toggle" data-key="${esc(`toggle-${path}`)}">
+    <input type="checkbox" role="switch" class="switch" data-path="${esc(path)}" ${attrs} ${on ? "checked" : ""}><span>${esc(title)}</span></label>`;
 
   const adding = (act, text, attrs = "") =>
-    `<button type="button" class="btn plain su-adding" data-act="${act}" ${attrs}>${icon("plus")}${esc(text)}</button>`;
-
-  const remove = (act, value, words) =>
-    button(act, value, icon("close"), `class="btn square su-remove" ${tip(words)}`);
+    `<div class="pf-add" data-key="${act}"><button type="button" class="btn plain" data-act="${act}" ${attrs}>${icon("plus")}${esc(text)}</button></div>`;
 
   // Sizes of the named parts that fit a unit, offered while typing "=".
   function datalists(prefix, names, units) {
@@ -227,434 +290,363 @@ export function mount(root, app) {
     }).join("");
   }
 
-  /** How much of what lies under `key` is still open, and how much is not readable. */
-  function count(key) {
-    const bad = [...wrong].filter((p) => within(p, key));
-    const needed = [...missing].filter((p) => within(p, key) && !wrong.has(p));
-    return (needed.length ? `<span class="near">${needed.length} needed</span>` : "") +
-      (bad.length ? `<span class="fails">${bad.length} to correct</span>` : "");
-  }
+  const openAt = (paths) => ({
+    needed: paths.filter((p) => missing.has(p) && !wrong.has(p)).length,
+    bad: paths.filter((p) => wrong.has(p)).length,
+  });
 
-  // A group or a fold in it: the heading says what is set while it is closed.
-  function folding({ key, cls, image, title, summary, body, open, attrs = "" }) {
+  /** A group that folds and says in a phrase what it holds. `key` is shared by the pages of one kind,
+   *  so that what is opened for one joint is open for the next. */
+  function group(key, title, phrase, body, { open = false, paths = [] } = {}) {
+    const { needed, bad } = openAt(paths);
     ui.open[key] ??= open;
-    return `<details class="${cls}" data-key="${esc(key)}" data-card="${esc(key)}" ${ui.open[key] ? "open" : ""} ${attrs}>
-      <summary data-open="${esc(key)}" class="${ui.flash.has(key) ? "su-flash" : ""}">${icon(image)}<span class="su-title clip" title="${esc(title)}">${esc(title)}</span>
-      <span class="su-sum clip quiet">${esc(summary)}</span>${count(key)}</summary>
-      <div class="su-body">${body}</div></details>`;
+    const shown = ui.open[key] || needed || bad;
+    return `<details class="pf-group" data-key="${esc(key)}" ${shown ? "open" : ""}>
+      <summary data-open="${esc(key)}" class="${ui.flash.has(key) ? "pf-flash" : ""}"><span>${esc(title)}</span>
+        <span class="pf-phrase clip">${needed ? `<span class="near">${needed} needed</span>` : ""}${bad ? `<span class="fails">${bad} to correct</span>` : ""}${
+  needed || bad ? "" : esc(phrase)}</span>${icon("chevron")}</summary>
+      <div class="pf-body">${body}</div></details>`;
   }
 
-  function group(key, image, title, summary, content, open = false) {
-    const body = `${fault(key)}${content}`; // a problem with the table as a whole
-    const unanswered = [...missing, ...wrong].some((p) => within(p, key));
-    return folding({ key, cls: "group", image, title, summary, body, open: open || unanswered });
+  /** What a closed group says of its fields: "2 typed, 3 assumed". */
+  function phrase(paths, given = {}) {
+    const count = { typed: 0, assumed: 0 };
+    for (const p of paths) {
+      const { from } = origin(app.state, p, { given: splitPath(p)[2] in given });
+      if (from in count) count[from] += 1;
+    }
+    return ["typed", "assumed"].filter((k) => count[k]).map((k) => `${count[k]} ${k}`).join(", ") || "nothing given";
   }
 
-  // ---- What drives it ----
+  // ---------------------------------------------------------------- what drives it
 
-  function driveGroup() {
-    const drive = lc().drive ?? {};
-    const movable = joints().filter((j) => MOVABLE.includes(j.kind));
-    const chosen = joint(drive.joint);
-    const slides = chosen?.kind === "prismatic";
+  const slides = () => joint(lc().drive?.joint)?.kind === "prismatic";
+  /** The part that the driven joint moves. */
+  function moved(j) {
+    const still = ["world"];
+    for (const at of still) {
+      for (const f of joints()) {
+        const other = f.kind !== "fixed" ? null : f.parent === at ? f.child : f.child === at ? f.parent : null;
+        if (other && !still.includes(other)) still.push(other);
+      }
+    }
+    return still.includes(j.child) ? j.parent : j.child;
+  }
+
+  function drive() {
+    const held = lc().drive ?? {};
+    const chosen = joint(held.joint);
+    const straight = slides();
     const sweep = sweeping();
-    const [speed, span, effortKey, effortUnit] = slides
-      ? ["mm/s", "mm", "motor_force", "N"]
-      : ["rpm", "deg", "motor_torque", "N*m"];
+    const [speed, span] = straight ? ["mm/s", "mm"] : ["rpm", "deg"];
     const names = chosen ? [chosen.parent, chosen.child] : bodies().map((b) => b.name);
-    const list = (unit) => ({ list: `su-drive-${unit}` });
+    const list = (unit) => ({ list: `pf-drive-${unit}` });
     let motion;
     if (sweep) {
-      const ends = drive.sweep ?? ui.ends ?? [];
-      const end = (i, title) => quantity(`drive.sweep.${i}`, title, span,
-        { value: ends[i], bare: true, missing: missing.has("drive.sweep") });
-      motion = `${end(0, "From")}${end(1, "To")}${fault("drive.sweep")}
-        ${quantity("drive.stroke_time", "Time for one stroke", "s", list("s"))}`;
+      const ends = held.sweep ?? ui.ends ?? [];
+      const wells = [0, 1].map((i) => well(`drive.sweep.${i}`, span, ends[i],
+        { bare: true, prefix: i ? "to" : "from", label: i ? "To" : "From", missing: missing.has("drive.sweep") }));
+      motion = `<div class="pf" data-key="drive.sweep" data-path="drive.sweep"><span class="pf-label">Ends, ${esc(shownUnit(span))}</span>
+          <div class="pf-val pf-two">${wells.map((x) => x.html).join("")}</div>${wells.map((x, i) => numbers.line(`pf-drive.sweep.${i}`, x.read.message)).join("")}${fault("drive.sweep")}</div>
+        ${quantity("drive.stroke_time", "One stroke in", "s", { ...list("s"), full: "Time for one stroke" })}`;
     } else motion = quantity("drive.speed", "Speed", speed, list(speed));
     const pick = button("pick", "", icon("target"),
-      `class="btn square su-pick-button" aria-pressed="${ui.pick}" ${tip("Pick the joint in the model")}`);
-    return group("drive", "motor", "Drive", driveSummary(drive, design()), `
-      ${row("drive.joint", "Driven joint", `<span class="su-pick">${choice("drive.joint",
-        movable.map((j) => [j.name, `${named(j.name)}${j.kind === "prismatic" ? " (slides)" : ""}`]),
-        drive.joint, "Choose a joint", 'data-act="drive-joint"')}${pick}</span>`)}
-      <div class="su-wide" data-key="mode">${seg("How it moves", "mode",
-        [["speed", slides ? "Runs one way" : "Turns"], ["sweep", "Back and forth"]],
-        sweep ? "sweep" : "speed")}</div>
-      ${motion}
-      ${motorRows(drive, chosen, effortKey, list)}
-      ${datalists("su-drive", names, [speed, "s", slides ? "N" : "N*m"])}`, true);
+      `class="btn square pf-pick" aria-pressed="${ui.pick}" ${tip("Pick the joint in the model")}`);
+    const options = joints().filter((j) => MOVABLE.includes(j.kind)).map((j) => [j.name, `${named(j.name)}${j.kind === "prismatic" ? " (slides)" : ""}`]);
+    return `${fault("drive")}${row("drive.joint", "Driven joint", `${choice("drive.joint", options, { blank: "Choose a joint", attrs: 'data-act="drive-joint"' })}${pick}`)}
+      ${segRow("mode", "It moves", seg("How it moves", "mode", [["speed", straight ? "One way" : "Round"], ["sweep", "Back and forth"]], sweep ? "sweep" : "speed"))}
+      ${motion}${straight ? pushRows(chosen) : ""}
+      ${motorRows(held, chosen, list)}
+      ${datalists("pf-drive", names, [speed, "s", straight ? "N" : "N*m"])}`;
   }
 
-  const servoNow = (drive, chosen) => (ui.motor ? ui.motor === "servo" : isServo(drive, chosen));
+  // Where on the part the motor pushes: this decides whether the slide jams.
+  function pushRows(chosen) {
+    const path = "drive.at";
+    const at = lc().drive?.at;
+    const frames = (bodies().find((b) => b.name === moved(chosen))?.frames ?? []).map((f) => [f.name, `At ${nice(f.name)}`]);
+    const point = Array.isArray(at);
+    return `${select(path, "Pushes at", [...frames, ["point", "A point"]], { value: point ? "point" : (at ?? ""), blank: "On the joint's axis",
+      attrs: 'data-act="push-at"', full: `Where on ${nice(moved(chosen))} the motor pushes` })}
+      ${point ? triple(path, "Point", at, "mm") : ""}${why("at")}`;
+  }
+
+  const servoNow = () => (ui.motor ? ui.motor === "servo" : isServo(lc().drive, joint(lc().drive?.joint)));
 
   // What the data sheet of a motor or a servo says; what few sheets say is folded away.
-  function motorRows(drive, chosen, effortKey, list) {
-    const slides = effortKey === "motor_force";
-    const turns = !slides;
-    const servo = servoNow(drive, chosen);
-    const path = `drive.${effortKey}`;
-    const unit = slides ? "N" : ui.torque ?? torqueUnit(drive[effortKey], servo);
+  function motorRows(held, chosen, list) {
+    const straight = slides();
+    const effort = straight ? "motor_force" : "motor_torque";
+    const servo = servoNow();
+    const path = `drive.${effort}`;
+    const unit = straight ? "N" : ui.torque ?? torqueUnit(held[effort], servo);
     const spec = schema().drive ?? {};
-    const seldom = [["static_friction", ""], ["continuous_share", ""], ["warm_up", "min"]];
-    const key = "more.drive";
-    const set = seldom.filter(([name]) => drive[name] !== undefined).length;
-    const units = turns ? `<select class="select su-unit" id="su-torque-unit" data-act="torque-unit" aria-label="Unit of torque">${
-      TORQUE_UNITS.map((u) => option(u, shownUnit(u), unit)).join("")}</select>` : "";
-    const picked = !turns ? "" : row("drive.motor", "Motor", `<span class="su-pick"><span class="grow">${
-      esc(drive.motor ?? "Typed in")}</span>${button("choose-motor", "", "Choose", 'class="btn"')}</span>`);
-    return `${picked}<div class="su-wide su-motor" data-key="motor">${seg("Motor or servo", "motor",
-        [["motor", "Motor"], ["servo", "Servo"]], servo ? "servo" : "motor")}</div>
-      ${quantity(path, slides ? "Stall force" : "Stall torque", unit, {
-        fallback: "not given", range: true, units, ...list(slides ? "N" : "N*m"),
-        note: drive[effortKey] === undefined ? small("Without it, stalling is not checked") : "" })}
-      ${!turns ? quantity("drive.motor_speed", "Speed, no load", "mm/s", { fallback: "not given" })
-        : servo ? quantity("drive.motor_speed", "Time to turn 60\u00b0", SERVO_SPEED, { fallback: "not given" })
-          : quantity("drive.motor_speed", "Speed, no load", "rpm", { fallback: "not given" })}
-      ${servo ? quantity("drive.motor_travel", "Travel", slides ? "mm" : "deg", { fallback: "not given" }) : ""}
-      <details class="su-more" data-key="${key}" ${ui.open[key] ? "open" : ""}>
-        <summary data-open="${key}" class="${ui.flash.has(key) ? "su-flash" : ""}">${icon("chevron")}More${
-          set ? `<span class="quiet">${set} set</span>` : ""}</summary>
-        <div class="su-body">${seldom.map(([name, u]) => quantity(`drive.${name}`, spec[name]?.label ?? cap(nice(name)), u,
-          { used: spec[name]?.default })).join("")}</div></details>`;
+    const seldom = [["static_friction", "At rest", ""], ["continuous_share", "All the time", ""], ["warm_up", "Warm after", "min"]]
+      .filter(([name]) => name in spec);
+    const units = straight ? undefined : `<select class="select pf-unit" id="pf-torque-unit" data-act="torque-unit" aria-label="Unit of torque" tabindex="-1">${
+      TORQUE_UNITS.map((u) => option(u, shownUnit(u), unit)).join("")}</select>`;
+    const given = held[effort] !== undefined;
+    return `<div class="pf-part" data-key="motor">${segRow("motor", "Driven by", seg("Motor or servo", "motor",
+      [["motor", "Motor"], ["servo", "Servo"]], servo ? "servo" : "motor"))}
+      ${quantity(path, straight ? "Stall force" : "Stall torque", unit, { range: true, units, either: "10%", ...list(straight ? "N" : "N*m"),
+        under: given ? "" : small("Without it, stalling is not checked") })}
+      ${servo && !straight ? quantity("drive.motor_speed", "60\u00b0 takes", SERVO_SPEED, { full: "Time to turn 60\u00b0 with no load" })
+        : quantity("drive.motor_speed", "Free speed", straight ? "mm/s" : "rpm", { full: "Speed with no load" })}
+      ${servo ? quantity("drive.motor_travel", "Travel", straight ? "mm" : "deg", { full: "How far the servo can go" }) : ""}
+      ${group("drive:more", "More about the motor", phrase(seldom.map(([n]) => `drive.${n}`)),
+        seldom.map(([name, title, u]) => quantity(`drive.${name}`, title, u, { full: spec[name].label })).join(""), { paths: seldom.map(([n]) => `drive.${n}`) })}</div>`;
   }
 
-  // ---- Which way is down ----
+  // What the machine is for: the joint that should get somewhere.
+  function output() {
+    const held = lc().output ?? {};
+    const chosen = joint(held.joint);
+    const options = joints().filter((j) => !["fixed", "ball", "rides"].includes(j.kind)).map((j) => [j.name, named(j.name)]);
+    return `${fault("output")}${select("output.joint", "Should move", options, { blank: "Not said", attrs: 'data-act="output-joint"', full: "The joint whose motion the machine is for" })}
+      ${chosen ? quantity("output.travel", "How far", chosen.kind === "prismatic" ? "mm" : "deg", { full: "How far it should move" }) : ""}
+      ${why("output")}`;
+  }
 
-  function gravityGroup() {
+  // ---------------------------------------------------------------- the room
+
+  function down() {
+    const gravity = lc().gravity;
+    const d = gravity?.direction;
+    const path = "gravity.direction";
+    const options = [...DIRECTIONS.map((a) => [a, axisWords(a)]), ["custom", "Own direction"], ["none", "No weight"]];
+    const none = gravity === false;
+    const current = none ? "none" : d ? axisName(d) ?? "custom" : "";
+    const found = none ? { from: "typed", words: "", back: { words: "Back to \u2212Z, assumed" } } : undefined;
+    return select(path, "Down is", options, { value: current, found, attrs: 'data-act="down"', full: "Which way is down, along the axes of the design" });
+  }
+
+  const ambient = (title) => quantity("duty.ambient", title, "degC", { range: true, full: "Air temperature round the machine" });
+
+  function room() {
     const gravity = lc().gravity;
     const none = gravity === false;
-    const d = gravity?.direction;
-    const current = d ? axisName(d) ?? "custom" : "";
-    const axes = seg("Which way is down", "down", DIRECTIONS.map((a) => [a, minus(a.toUpperCase()),
-      `Down is ${minus(a.toUpperCase())} of the design`]), current);
-    const path = "gravity.direction";
-    const body = none ? "" : `${row(path, "Down", `<div class="su-axes" id="su-${path}" data-path="${path}">${axes}</div>`,
-        { under: d ? "" : small("Not given: \u2212Z is assumed", "su-guess") })}
-      ${current === "custom" ? triple(path, "Vector", d, "") : ""}
-      ${quantity("gravity.strength", "Strength", "m/s2", { used: schema().gravity?.strength?.default })}`;
-    return group("gravity", "load", "Gravity", gravitySummary(gravity),
-      `${body}${toggle("gravity", "No weight", none, 'data-act="weightless"')}`);
+    const own = gravity?.direction && !axisName(gravity.direction);
+    return `${ambient("Temperature")}${fault("gravity")}
+      ${down()}${own ? triple("gravity.direction", "Vector", gravity.direction, "") : ""}
+      ${none ? "" : quantity("gravity.strength", "Gravity", "m/s2", { full: "Strength of gravity" })}`;
   }
 
-  // ---- Loads ----
+  // ---------------------------------------------------------------- how long
+
+  function life() {
+    const unit = /min/.test(lc().duty?.life ?? "") ? "min" : (ui.lifeUnit ?? "h");
+    const units = `<select class="select pf-unit" id="pf-life-unit" data-act="life-unit" aria-label="Unit of running time" tabindex="-1">${
+      option("h", "h", unit)}${option("min", "min", unit)}</select>`;
+    return quantity("duty.life", "Running time", unit, { units, full: "How long it should run, all runs together" });
+  }
+
+  function duty() {
+    const held = lc().duty ?? {};
+    // Runs with rests between them, where the program can work them out.
+    if (!schema().duty?.runs_for) return `${fault("duty")}${life()}`;
+    const rests = ui.runs || filled(held.runs_for) || filled(held.rests_for);
+    const comes = rests ? runsSaid(held) : "";
+    return `${fault("duty")}${life()}
+      ${segRow("runs", "It runs", seg("How it runs", "runs", [["all", "All the time"], ["rests", "With rests"]], rests ? "rests" : "all"))}
+      ${rests ? `${quantity("duty.runs_for", "Runs for", "s", { missing: !filled(held.runs_for) })}
+        ${quantity("duty.rests_for", "Then rests for", "min", { missing: !filled(held.rests_for) })}` : ""}
+      ${comes ? `<p class="pf-why" data-key="comes">${esc(comes)}</p>` : ""}`;
+  }
+
+  // ---------------------------------------------------------------- loads
 
   function directionValue(load, i) {
     const d = load.direction;
     if (ui.custom.has(i)) return "custom";
     if (d === "against_motion") return d;
-    if (Array.isArray(d)) return axisName(d) ? `world${axisName(d)}` : "custom";
-    if (d?.part) return axisName(d.part) ? `part${axisName(d.part)}` : "custom";
-    return "";
+    const v = d?.part ?? d;
+    return Array.isArray(v) ? axisName(v) ?? "custom" : "";
   }
 
   function directionRows(load, i) {
     const path = `load.${i}.direction`;
     const current = directionValue(load, i);
     const onPart = !!load.direction?.part;
-    const custom = current === "custom";
-    const axis = custom || current === "against_motion" ? "" : current.slice(-2);
-    const axes = seg("Axis", "axis", DIRECTIONS.map((a) => [a, minus(a.toUpperCase()),
-      a === "+z" && !onPart ? "Up (+Z)" : a === "-z" && !onPart ? "Down (\u2212Z)" : `Along ${minus(a.toUpperCase())}`]),
-      axis, `data-load="${i}"`);
-    const other = seg("Other direction", "direction",
-      [["against_motion", "Against motion"], ["custom", "Free"]], current, `data-load="${i}"`);
+    const words = (a) => (onPart || !["-z", "+z"].includes(a) ? `Along ${axisWords(a)}` : `${a === "-z" ? "Down" : "Up"}, ${axisWords(a)}`);
+    const options = [["against_motion", "Against the motion"], ...DIRECTIONS.map((a) => [a, words(a)]), ["custom", "Own direction"]];
     const vector = load.direction?.part ?? (Array.isArray(load.direction) ? load.direction : []);
-    const wanted = missing.has(path);
-    return `${row(path, "Direction", `<div class="su-axes ${wanted ? "wanted" : ""}" id="su-${path}" data-path="${path}"
-        ${needs(path)}>${axes}${other}</div>`, { under: `${wanted ? small("Needed", "su-guess") : ""}${source(path, false)}` })}
-      ${axis || custom ? `<div class="su-row" data-key="${path}-frame"><span></span><label class="check">
-        <input type="checkbox" data-act="frame" data-load="${i}" ${onPart ? "checked" : ""}>Turns with the part</label></div>` : ""}
-      ${custom ? triple(onPart ? `${path}.part` : path, "Vector", vector, "") : ""}`;
+    return `${select(path, "Direction", options, { value: current, attrs: `data-act="direction" data-load="${i}"` })}
+      ${current === "custom" ? triple(onPart ? `${path}.part` : path, "Vector", vector, "") : ""}
+      ${current && current !== "against_motion" ? `<div class="pf" data-key="${path}-frame"><span></span><label class="check pf-val">
+        <input type="checkbox" data-act="frame" data-load="${i}" ${onPart ? "checked" : ""}>Turns with the part</label></div>` : ""}`;
   }
 
-  function loadItem(load, i) {
+  function load(i) {
+    const held = lc().load?.[i] ?? {};
     const p = `load.${i}`;
-    const body = bodies().find((b) => b.name === load.body);
-    const kind = "moment" in load ? "moment" : "force";
-    const at = Array.isArray(load.at) ? "point" : (load.at ?? "");
+    const body = bodies().find((b) => b.name === held.body);
+    const kind = "moment" in held ? "moment" : "force";
+    const at = Array.isArray(held.at) ? "point" : (held.at ?? "");
     const frames = (body?.frames ?? []).map((f) => [f.name, `At ${nice(f.name)}`]);
-    const title = cap(load.name ?? `load ${i + 1}`);
-    return `<div class="su-item" data-key="${p}" data-card="${p}">
-      <div class="su-head">
-        <input class="su-name" id="su-${p}.name" data-path="${p}.name" data-text value="${esc(load.name && cap(load.name))}"
-          placeholder="Load ${i + 1}" aria-label="Name of load ${i + 1}" title="${esc(title)}" autocomplete="off" spellcheck="false">
-        ${remove("remove-load", i, `Remove ${title}`)}</div>
-      ${fault(`${p}.name`)}${fault(p)}
-      ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, named(b.name)]), load.body,
-        "Choose a part", "load-body")}
-      ${row(`${p}.at`, "Where", choice(`${p}.at`, [...frames, ["point", "A point"]], at, "Part's origin",
-        'data-act="load-at"'), { under: at ? source(`${p}.at`, false) : small("assumed") })}
-      ${at === "point" ? triple(`${p}.at`, "Point", load.at, "mm") : ""}
-      <div class="su-row" data-key="${p}.kind"><span class="su-label">Kind</span><div class="su-val">
-        ${seg("Force or moment", "load-kind", [["force", "Force"], ["moment", "Moment"]], kind, `data-load="${i}"`)}</div></div>
-      ${quantity(`${p}.${kind}`, cap(kind), kind === "force" ? "N" : "N*m", { range: true })}
-      ${directionRows(load, i)}
-      ${load.schedule ? courseRow(load, i) : ""}
-    </div>`;
+    return `${fault(p)}${row(`${p}.name`, "Name", `<input class="input" id="pf-${p}.name" data-path="${p}.name" data-text value="${esc(held.name && cap(nice(held.name)))}"
+        placeholder="Load ${i + 1}" autocomplete="off" spellcheck="false">`)}
+      ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, named(b.name)]), { blank: "Choose a part", attrs: 'data-act="load-body"' })}
+      ${select(`${p}.at`, "Where", [...frames, ["point", "A point"]], { value: at, attrs: 'data-act="load-at"' })}
+      ${at === "point" ? triple(`${p}.at`, "Point", held.at, "mm") : ""}
+      ${segRow(`${p}.kind`, "Kind", seg("Force or moment", "load-kind", [["force", "Force"], ["moment", "Moment", "A twisting moment"]], kind, `data-load="${i}"`))}
+      ${quantity(`${p}.${kind}`, cap(kind), kind === "force" ? "N" : "N*m", { range: true, either: "20%" })}
+      ${directionRows(held, i)}${held.schedule ? courseRow(held, i) : ""}`;
   }
 
   // A load that acts for part of the cycle only: the file says when, and here it can be seen.
-  function courseRow(load, i) {
-    const points = load.schedule.map(([at, scale]) => [Number(at), Number(scale)]);
+  function courseRow(held, i) {
+    const points = held.schedule.map(([at, scale]) => [Number(at), Number(scale)]);
     const most = Math.max(...points.map(([, scale]) => Math.abs(scale)), 1);
     const line = points.map(([at, scale]) => `${(100 * at).toFixed(1)},${(23 - (20 * Math.abs(scale)) / most).toFixed(1)}`);
-    return `<div class="su-row" data-key="load.${i}.schedule"><span class="su-label">Course</span><div class="su-val">
-      <span class="su-note">Changes through the cycle, ${points.length} points</span>
-      <svg class="su-course" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line.join(" ")}"/></svg>
-      ${button("steady", i, "Acts all the time", 'class="link su-note"')}</div></div>`;
+    return `<div class="pf" data-key="load.${i}.schedule"><span class="pf-label">Course</span><div class="pf-val pf-stack">
+      <svg class="pf-course" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="Changes through the cycle, ${points.length} points"><polyline points="${line.join(" ")}"/></svg>
+      <span class="small quiet">${points.length} points over the cycle</span>${button("steady", i, "Let it act all the time", 'class="link small"')}</div></div>`;
   }
 
-  function loadGroup() {
+  /** All loads as a list, with the two ways to answer: one is added, or nothing pushes on it. */
+  function loads(link) {
     const none = !!lc().no_external_load;
-    const items = none ? "" : (lc().load ?? []).map(loadItem).join("");
-    const add = none ? "" : `<div class="su-add" data-key="add">
-      ${adding("add-load", "Add a load", `data-path="load" ${missing.has("load") ? "data-missing" : ""}`)}</div>`;
-    return group("load", "load", "Loads", loadSummary(lc(), design()), `${items}${add}
-      ${toggle("no_external_load", "Nothing pushes on it", none, 'data-act="none"')}`);
+    const items = none ? "" : (lc().load ?? []).map((l, i) => link(`load.${i}`, "load", cap(nice(l.name ?? `load ${i + 1}`)), loadWords(l))).join("");
+    const wanted = missing.has("load");
+    return `${fault("load")}${wanted ? small("Say what pushes on it, or that nothing does", "near pf-lone") : ""}${items}
+      ${none ? "" : adding("add-load", "Add a load", `data-path="load" ${wanted ? "data-missing" : ""}`)}
+      ${toggle("no_external_load", "Nothing pushes on it", none, 'data-act="none"')}`;
   }
+  const loadWords = (l) => {
+    const kind = "moment" in l ? "moment" : "force";
+    return [said(l[kind], kind === "force" ? "N" : "N*m", design()), l.body && `on ${nice(l.body)}`].filter(Boolean).join(" ") || "not said yet";
+  };
 
-  // ---- How long ----
+  // ---------------------------------------------------------------- joints, gear pairs, parts
 
-  function dutyGroup() {
-    const unit = /min/.test(lc().duty?.life ?? "") ? "min" : (ui.lifeUnit ?? "h");
-    const rests = ui.runs || filled(lc().duty?.runs_for) || filled(lc().duty?.rests_for);
-    const runs = !rests ? "" : `${quantity("duty.runs_for", "Runs for", "s", { missing: !filled(lc().duty?.runs_for) })}
-      ${quantity("duty.rests_for", "Then rests for", "min", { missing: !filled(lc().duty?.rests_for) })}`;
-    const comes = rests ? runsSaid(lc().duty) : "";
-    return group("duty", "clock", "Running time", dutySummary(lc().duty), `
-      ${quantity("duty.life", "Time wanted", unit)}
-      <div class="su-row" data-key="unit"><span class="su-label">Unit</span><div class="su-val">
-        ${seg("Unit of running time", "life-unit", [["h", "Hours"], ["min", "Minutes"]], unit)}</div></div>
-      <div class="su-row" data-key="runs"><span class="su-label">How it runs</span><div class="su-val">
-        ${seg("How it runs", "runs", [["all", "All the time"], ["rests", "Runs and rests"]], rests ? "rests" : "all")}</div></div>
-      ${runs}
-      ${comes ? `<div class="su-row" data-key="comes"><span></span><div class="su-val"><span class="su-note">${esc(comes)}</span></div></div>` : ""}
-      ${quantity("duty.ambient", "Room temperature", "degC", { used: "25 degC", spread: "15 to 35", range: true })}`);
-  }
+  const allowed = (j) => Object.entries(schema().interfaces ?? {}).filter(([, s]) => s.joints?.includes(j.kind));
 
-  // ---- Joints ----
-
-  const allowed = (j) =>
-    Object.entries(schema().interfaces ?? {}).filter(([, s]) => s.joints?.includes(j.kind));
-
-  function materialSelect(path, title) {
+  /** The materials by family, those of a kind together. `words` names one. */
+  const materials = (words = nice) => (current) => {
+    const table = schema().materials ?? [];
     const families = {};
-    for (const m of schema().materials ?? []) (families[m.family] ??= []).push(m.name);
-    const current = getPath(lc(), path) ?? "";
-    const known = !current || (schema().materials ?? []).some((m) => m.name === current);
-    const blank = missing.has(path) ? "Needed" : "Choose a material";
-    return row(path, title,
-      `<select class="select ${missing.has(path) && !current ? "near" : ""} ${ui.flash.has(path) ? "su-flash" : ""}"
-        id="su-${esc(path)}" data-path="${esc(path)}" ${needs(path)} ${faults.has(path) ? 'aria-invalid="true"' : ""}>
-        ${option("", blank, current)}${known ? "" : option(current, current, current)}
-        ${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
-          ${names.map((n) => option(n, nice(n), current)).join("")}</optgroup>`).join("")}</select>`);
-  }
+    for (const m of table) (families[m.family] ??= []).push(m.name);
+    const strange = current && !table.some((m) => m.name === current) ? option(current, `${words(current)} (not in the table)`, current) : "";
+    return `${strange}${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
+      ${names.map((n) => option(n, words(n), current)).join("")}</optgroup>`).join("")}`;
+  };
 
   function optionField(path, key, spec, j) {
+    const title = SHORT[key] ?? spec.label ?? cap(nice(key));
+    const full = spec.label === title ? "" : spec.label;
     let current = getPath(lc(), path);
-    const title = spec.label ?? cap(nice(key));
-    const preset = filled(spec.default);
     if (!spec.choices) {
-      return row(path, title, `<input class="input ${preset ? "su-used" : ""}" id="su-${esc(path)}" data-path="${esc(path)}"
-        data-text value="${esc(current)}" placeholder="${esc(preset ? spec.default : "not given")}" ${needs(path)}>`,
-      { under: preset && !filled(current) ? small("assumed") : source(path, false) });
+      return row(path, title, `<input class="input" id="pf-${esc(path)}" data-path="${esc(path)}" data-text value="${esc(current)}"
+        placeholder="${esc(spec.default ?? "not given")}" ${needs(path)}>`, { hint: full });
     }
     // Only "yes" changes anything, so this is a switch.
-    if (key === "must_hold") {
-      return `${toggle(path, title, current === "yes", 'data-act="hold"')}${fault(path)}`;
-    }
-    let choices = spec.choices.map((c) => [c, cap(nice(c))]);
+    if (key === "must_hold") return `${toggle(path, "Must hold its place unpowered", current === "yes", 'data-act="hold"')}${fault(path)}`;
+    let options = spec.choices.map((c) => [c, WORDS[c] ?? cap(nice(c))]);
     if (key === "pin_fixed_to" && j) {
-      choices = [["parent", named(j.parent)], ["child", named(j.child)]];
+      options = [["parent", named(j.parent)], ["child", named(j.child)]];
       if (current === j.parent) current = "parent";
       if (current === j.child) current = "child";
     }
-    const short = choices.length <= 4 && choices.reduce((n, [, t]) => n + t.length, 0) <= 18;
-    const under = preset && !filled(current) ? small("assumed") : source(path, false);
-    const value = current ?? spec.default;
-    if (!short) return row(path, title, choice(path, choices, value, "not given"), { under });
-    return row(path, title, `<div id="su-${esc(path)}" data-path="${esc(path)}" ${needs(path)}>
-      ${seg(title, "option", choices, value, `data-path="${esc(path)}"`)}</div>`, { under });
+    return select(path, title, options, { value: current ?? "", blank: key === "pull" ? "Either way" : "not given", full });
   }
 
-  /** What an empty field that is not needed says: "optional" only where the test is the same without it. */
-  function blankWords(base, key) {
-    const [table, name] = splitPath(base);
-    const round = table === "part" && key === "d"; // only a round bar has one
-    const single = ["side", "gap"].includes(key) && lc().joint?.[name]?.support !== "double";
-    if (round || single) return "optional";
-    return TABLED.includes(key) ? "by material" : "not given";
-  }
-
-  // Required and drafted fields up front, the rest under "More".
-  function sizeFields(base, dims, options, roles, names, j, given = {}) {
-    const main = [], more = [];
-    let extra = 0;
-    const asked = (path) => (app.state.asks ?? []).some((a) => a.path === path);
-    const place = (path, html, required) => {
-      const front = required || asked(path) || (app.state.notes ?? []).some((n) => n.path === path);
-      (front ? main : more).push(html);
-      if (!front && getPath(lc(), path) !== undefined) extra += 1;
+  /**
+   * The sizes, materials and choices of a joint, a gear pair or a checked part. What is needed or was
+   * drafted stands in front; then the fit, then friction, wear and heat, then the rest.
+   */
+  function sizeFields(base, kind, spec, roles, names, j = null, given = {}) {
+    const [table] = splitPath(base);
+    const list = `pf-${base}`;
+    const parts = { front: [], fit: [], wear: [], more: [] };
+    const paths = { front: [], fit: [], wear: [], more: [] };
+    const drafted = (path) => [...(app.state.asks ?? []), ...(app.state.notes ?? [])].some((n) => n.path === path);
+    const put = (key, required, html) => {
+      const path = `${base}.${key}`;
+      const place = FIT.includes(key) ? "fit" : WEAR.includes(key) ? "wear"
+        : required || FRONT.includes(key) || drafted(path) ? "front" : "more";
+      parts[place].push([key, html]);
+      paths[place].push(path);
     };
-    const list = `su-${base}`;
-    for (const [key, dim] of Object.entries(dims ?? {})) {
+    for (const [key, dim] of Object.entries(spec.dims ?? {})) {
       const path = `${base}.${key}`;
-      const fromPart = key in given;
-      place(path, quantity(path, dim.label ?? cap(nice(key)), dim.unit ?? "", {
-        list: `${list}-${dim.unit ?? ""}`,
-        used: fromPart ? given[key] : dim.default,
-        how: fromPart ? "from the design" : "assumed",
-        fallback: fromPart ? "from the design" : dim.required ? "" : blankWords(base, key),
-      }), dim.required && !fromPart);
+      const label = dim.label ?? cap(nice(key));
+      const single = kind === "link" && key === "d"; // only a round bar has one
+      put(key, dim.required, quantity(path, SHORT[key] ?? label, dim.unit ?? "", {
+        list: `${list}-${dim.unit ?? ""}`, range: !/^teeth/.test(key), full: label, drawn: j?.measured?.[key],
+        ...(key in given ? { given: given[key] ?? "", missing: false, fallback: "from the parts" } : {}),
+        fallback: key in given ? "from the parts" : single ? "if it is round" : "not given",
+      }));
     }
-    const gear = base.startsWith("gear.") && { a: "First gear material", b: "Second gear material" };
-    for (const role of roles ?? []) {
-      main.push(materialSelect(`${base}.${role}`, gear ? gear[role] : `${cap(nice(role))} material`));
+    for (const role of roles) {
+      const title = table === "gear" ? { a: "First gear", b: "Second gear" }[role] : cap(nice(role));
+      parts.front.push([role, select(`${base}.${role}`, title, [], { inside: materials(), blank: "Choose a material", full: table === "gear" ? `Material of the ${role === "a" ? "first" : "second"} gear` : `Material of the ${nice(role)}` })]);
+      paths.front.push(`${base}.${role}`);
     }
-    for (const [key, spec] of Object.entries(options ?? {})) {
-      const path = `${base}.${key}`;
-      place(path, optionField(path, key, spec, j), spec.required);
+    const played = filled(getPath(lc(), `${base}.clearance`));
+    for (const [key, option_] of Object.entries(spec.options ?? {})) {
+      // How the clearance was found out is asked once there is one.
+      if (key !== "clearance_of" || played || filled(getPath(lc(), `${base}.${key}`))) put(key, option_.required, optionField(`${base}.${key}`, key, option_, j));
     }
-    const key = `more.${base}`;
-    const open = !!ui.open[key];
-    const rest = more.length
-      ? `<details class="su-more" data-key="${esc(key)}" ${open ? "open" : ""}>
-          <summary data-open="${esc(key)}" class="${ui.flash.has(key) ? "su-flash" : ""}">${icon("chevron")}More${extra ? `<span class="quiet">${extra} set</span>` : ""}</summary>
-          <div class="su-body">${more.join("")}</div></details>`
-      : "";
-    return `${main.join("")}${rest}
-      ${datalists(list, names, Object.values(dims ?? {}).map((d) => d.unit ?? ""))}`;
+    const html = (place, order = []) => [...parts[place]].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([, h]) => h).join("");
+    const fold = (place, title, text, opts = {}) => (parts[place].length
+      ? group(`${table}:${place}`, title, text, `${html(place, { fit: FIT, wear: WEAR }[place])}${opts.under ?? ""}`, { ...opts, paths: paths[place] }) : "");
+    const fit = said(getPath(lc(), `${base}.${table === "gear" ? "backlash" : "clearance"}`), "mm", design());
+    return `${html("front")}
+      ${fold("fit", "Fit", fit || (table === "gear" ? "no backlash" : "no clearance given"), { open: true, under: WHY[kind] ? why(kind) : "" })}
+      ${fold("wear", "Friction, wear and heat", phrase(paths.wear, given), { open: !!app.layout?.tall })}
+      ${fold("more", "More", phrase(paths.more, given))}
+      ${datalists(list, names, Object.values(spec.dims ?? {}).map((d) => d.unit ?? ""))}`;
   }
 
-  // ---- Which lines a choice elsewhere points at ----
-
-  /** The joint, gear pair or part that `ref` is about, as the key of its fold here. */
-  function target(ref) {
-    if (!ref) return null;
-    if (ref.kind === "joint") return joinPath(["joint", ref.name]);
-    if (ref.kind === "body") return joinPath(["part", ref.name]);
-    const place = ref.kind === "mode" ? app.state.result?.places?.[ref.name] : null;
-    if (!place) return null;
-    const table = { joint: "joint", drive: "joint", mesh: "gear", body: "part" }[place.kind];
-    return table ? joinPath([table, place.name]) : null;
-  }
-
-  const marks = (key) => [target(app.state.selected) === key ? "selected" : "",
-    ui.hovered === key ? "lit" : ""].join(" ");
-
-  function jointItem(j) {
+  function jointFields(j) {
     const base = joinPath(["joint", j.name]);
-    const table = lc().joint?.[j.name];
-    const spec = schema().interfaces?.[table?.type];
+    const held = lc().joint?.[j.name];
+    const spec = schema().interfaces?.[held?.type];
     const kinds = allowed(j);
-    const between = `Between ${mentioned(j.parent)} and ${mentioned(j.child)}`;
-    const kind = kinds.length
-      ? row(`${base}.type`, "Kind", choice(`${base}.type`,
-        kinds.map(([v, s]) => [v, KINDS[v] ?? s.label ?? cap(nice(v))]), table?.type, "Choose",
-        `data-act="type" data-joint="${esc(j.name)}"`),
-      { under: `${source(`${base}.type`, false)}${spec ? "" : small("Without a kind, this joint is not assessed")}` })
-      : small("This kind of joint cannot be assessed yet");
-    const stop = j.kind === "fixed"
-      ? `<div class="su-add">${button("remove", base, "Stop checking this joint", 'class="btn plain su-adding"')}</div>` : "";
-    const body = `<p class="su-note quiet" data-key="between">${esc(between)}</p>${fault(base)}${kind}
-      ${spec ? sizeFields(base, spec.dims, spec.options, spec.roles, [j.parent, j.child], j) : ""}${stop}`;
-    return folding({
-      key: base, cls: `su-fold ${marks(base)}`, image: JOINT_ICONS[j.kind] ?? "joint", title: cap(nice(j.name)),
-      summary: table?.type ? (KINDS[table.type] ?? nice(table.type)) : "not assessed", body, open: false,
-      attrs: `data-hover="joint" data-name="${esc(j.name)}"`,
-    });
+    if (!kinds.length) return small("This kind of joint cannot be assessed yet", "quiet pf-lone");
+    const fixed = j.kind === "fixed";
+    const kind = select(`${base}.type`, fixed ? "Held by" : "Kind", kinds.map(([v, s]) => [v, fixed ? { screw: "Screws", press_fit: "A press fit" }[v] ?? s.label : KINDS[v] ?? s.label ?? cap(nice(v))]),
+      { value: held?.type ?? "", blank: "Not said", attrs: `data-act="type" data-joint="${esc(j.name)}"`,
+        under: spec ? "" : small("Until this is said, the joint is not assessed", "quiet") });
+    return `${fault(base)}${kind}${spec ? sizeFields(base, held.type, spec, spec.roles ?? [], [j.parent, j.child], j) : ""}`;
   }
 
-  function jointList() {
-    const order = (app.state.asks ?? []).map((a) => splitPath(a.path))
-      .filter((p) => p[0] === "joint").map((p) => p[1]);
-    const rank = (j) => (order.includes(j.name) ? order.indexOf(j.name) : order.length);
-    return joints().filter((j) => j.kind !== "fixed" || lc().joint?.[j.name])
-      .sort((a, b) => rank(a) - rank(b));
-  }
-
-  /** A row whose list adds something: choosing from it is the whole action. */
-  const adder = (key, title, names, attrs) => `<div class="su-row" data-key="${esc(key)}">
-    <label for="su-${esc(key)}">${esc(title)}</label><div class="su-val">
-    <select class="select" id="su-${esc(key)}" ${attrs}>${option("", "Choose", "")}
-      ${names.map((n) => option(n, named(n), "")).join("")}</select></div></div>`;
-
-  function jointGroup() {
-    const spare = joints().filter((j) => j.kind === "fixed" && !lc().joint?.[j.name] && allowed(j).length);
-    const add = spare.length
-      ? adder("add-fixed", "Check a fixed joint", spare.map((j) => j.name), 'data-act="add-fixed"')
-      : "";
-    const list = jointList();
-    return group("joint", "joint", "Joints", `${list.length} ${list.length === 1 ? "joint" : "joints"}`,
-      `${list.map(jointItem).join("")}${add}`, true);
-  }
-
-  // ---- Gears, strength ----
-
-  const toothed = () => bodies().filter(isToothed);
-
-  // A gear pair or a checked part: a fold with a way to take it out again.
-  function item(key, image, title, summary, content, words) {
-    const body = `${fault(key)}${content}
-      <div class="su-add">${button("remove", key, words, 'class="btn plain su-adding"')}</div>`;
-    return folding({ key, cls: `su-fold ${marks(key)}`, image, title, summary, body, open: false,
-      attrs: key.startsWith("part.") ? `data-hover="body" data-name="${esc(splitPath(key)[1])}"` : "" });
-  }
-
-  function gearGroup() {
-    const spec = schema().gears;
-    const turning = joints().filter((j) => MOVABLE.includes(j.kind) && j.kind !== "prismatic")
-      .map((j) => [j.name, `${named(j.name)} (${mentioned(j.child)})`]);
-    const pairs = Object.entries(lc().gear ?? {});
-    const items = pairs.map(([name, table]) => {
-      const base = joinPath(["gear", name]);
-      const which = ["a", "b"].map((side) => {
-        const gears = gearsOn(design(), table[`joint_${side}`]);
-        if (gears.length < 2) return "";
-        return select(`${base}.part_${side}`, `Which gear, ${side === "a" ? "first" : "second"}`,
-          gears.map((b) => [b.name, named(b.name)]), table[`part_${side}`]);
-      }).join("");
-      const ends = cap([table.joint_a, table.joint_b].filter(Boolean).map(nice).join(" and "));
-      return item(base, "gear", /^mesh(_\d+)?$/.test(name) ? "Gear pair" : cap(nice(name)), ends, `
-        ${select(`${base}.joint_a`, "First gear turns with", turning, table.joint_a)}
-        ${select(`${base}.joint_b`, "Second gear turns with", turning, table.joint_b)}
-        ${which}
-        ${sizeFields(base, spec?.dims, spec?.options, ["a", "b"], toothed().map((b) => b.name), null,
-          // What the toothed parts say need not be typed again.
-          gearSizes(design(), table, name))}`, `Remove gear pair ${nice(name)}`);
+  function gearFields(name) {
+    const base = joinPath(["gear", name]);
+    const held = lc().gear[name];
+    const turning = joints().filter((j) => (MOVABLE.includes(j.kind) && j.kind !== "prismatic") || [held.joint_a, held.joint_b].includes(j.name))
+      .map((j) => [j.name, `${named(j.name)}, ${nice(j.child)}`]);
+    const ends = ["a", "b"].map((side) => {
+      const which = side === "a" ? "first" : "second";
+      const gears = gearsOn(design(), held[`joint_${side}`]);
+      const one = gears.length > 1 ? select(`${base}.part_${side}`, `${cap(which)} is`, gears.map((b) => [b.name, named(b.name)])) : "";
+      return `${select(`${base}.joint_${side}`, `${cap(which)} turns at`, turning, { full: `The joint that the ${which} gear turns with` })}${one}`;
     }).join("");
-    const summary = pairs.length ? `${pairs.length} ${pairs.length === 1 ? "pair" : "pairs"}` : "none";
-    return group("gear", "gear", "Gears", summary,
-      `${items}<div class="su-add" data-key="add">${adding("add-gear", "Add a gear pair")}</div>`);
+    const toothed = bodies().filter(isToothed).map((b) => b.name);
+    // What the toothed parts say need not be typed again.
+    return `${fault(base)}${ends}${sizeFields(base, "gear", schema().gears ?? {}, ["a", "b"], toothed, null, gearSizes(design(), held, name))}`;
   }
 
-  function partGroup() {
-    const kinds = schema().members ?? {};
-    const checked = Object.entries(lc().part ?? {}).filter(([, t]) => t.type);
-    const items = checked.map(([name, t]) => {
-      const base = joinPath(["part", name]);
-      const touching = joints().filter((j) => j.parent === name || j.child === name)
-        .map((j) => [j.name, named(j.name)]);
-      const spec = kinds[t.type] ?? {};
-      return item(base, "part", cap(nice(name)), KINDS[t.type] ?? nice(t.type), `
-        ${select(`${base}.from`, "Joint at one end", touching, t.from)}
-        ${select(`${base}.to`, "Joint at the other", touching, t.to)}
-        ${sizeFields(base, spec.dims, spec.options, [], [name])}`, `Stop checking ${nice(name)}`);
-    }).join("");
-    const spare = bodies().filter((b) => !lc().part?.[b.name]?.type).map((b) => b.name);
-    const add = spare.length ? Object.entries(kinds).map(([kind, spec]) => {
-      const word = (KINDS[kind] ?? spec.label ?? kind).toLowerCase();
-      return adder(`add-${kind}`, `Check a ${word}`, spare, `data-act="add-part" data-value="${esc(kind)}"`);
-    }).join("") : "";
-    const summary = cap(checked.map(([name]) => nice(name)).join(", ")) || "none";
-    return group("part", "part", "Parts to check", summary,
-      `${items}${add ? `<div class="su-adds" data-key="adds">${add}</div>` : ""}`);
+  /** How a part is checked for strength: as a bar, as a shaft, or not at all. */
+  function strength(name) {
+    const base = joinPath(["part", name]);
+    const held = lc().part?.[name] ?? {};
+    const spec = schema().members?.[held.type];
+    const kinds = Object.entries(schema().members ?? {});
+    if (!kinds.length) return "";
+    const touching = joints().filter((j) => j.parent === name || j.child === name).map((j) => [j.name, named(j.name)]);
+    const body = `${fault(base)}${select(`${base}.type`, "Checked as", kinds.map(([k, s]) => [k, KINDS[k] ?? s.label]),
+      { value: held.type ?? "", blank: "Not checked", attrs: `data-act="check" data-part="${esc(name)}"` })}
+      ${spec ? `${select(`${base}.from`, "From", touching, { full: "Joint at one end" })}${select(`${base}.to`, "To", touching, { full: "Joint at the other end" })}
+        ${sizeFields(base, held.type, spec, [], [name])}` : ""}`;
+    const paths = ["type", "from", "to", ...Object.keys(spec?.dims ?? {}), ...Object.keys(spec?.options ?? {})].map((k) => `${base}.${k}`);
+    return group("body:strength", "Strength", held.type ? `as a ${(KINDS[held.type] ?? held.type).toLowerCase()}` : "not checked", body, { open: true, paths });
   }
 
-  // ---- The sheet ----
+  // ---------------------------------------------------------------- each drawing
 
-  function placeFaults() {
+  /** Work out what is missing and wrong, before the fields of a page are drawn. Returns the counts. */
+  function begin() {
     faults = new Map();
     // What was refused when the motion was drawn counts until the setup changes.
     for (const text of [...(app.state.problems ?? []), ...ui.moving]) {
@@ -666,29 +658,8 @@ export function mount(root, app) {
     if (faults.has("drive.speed") && isSpread(lc().drive?.speed)) {
       faults.set("drive.speed", ["The speed takes one value, without a range or a spread"]);
     }
-    if (isSpread(lc().duty?.life)) {
-      faults.set("duty.life", ["The running time takes one value, without a range or a spread"]);
-    }
-  }
-
-  const head = (needed) => `<div class="pane-head" data-key="head"><h2 class="grow">Setup</h2>
-    <span role="status">${needed ? `<button type="button" class="link near" data-act="next">${needed} value${
-      needed > 1 ? "s" : ""} needed</button>` : ""}</span></div>`;
-
-  function render() {
-    clearTimeout(pending);
-    pending = null;
-    if (design()?.name !== ui.design) {
-      Object.assign(ui, fresh(), { design: design()?.name });
-      numbers.clear();
-    }
-    if (!design() || !app.state.schema) {
-      morph(root, `${head(0)}<p class="su-empty quiet" data-key="empty">Open a mechanism to set up a test.</p>`);
-      return;
-    }
-    const { open } = progress(app.state.asks, lc(), schema(), sweeping(), design());
-    missing = new Set(open);
-    placeFaults();
+    if (isSpread(lc().duty?.life)) faults.set("duty.life", ["The running time takes one value, without a range or a spread"]);
+    missing = new Set(progress(app.state.asks, lc(), schema(), sweeping(), design()).open);
     wrong = new Set(faults.keys());
     // An empty field is needed, not wrong; a word where a number belongs is to be corrected.
     for (const path of missing) {
@@ -698,134 +669,78 @@ export function mount(root, app) {
         faults.delete(path);
       } else if (!Array.isArray(value)) wrong.add(path);
     }
-    const gears = toothed().length > 1 || Object.keys(lc().gear ?? {}).length > 0;
-    const groups = [driveGroup(), loadGroup(), dutyGroup(), gravityGroup(), jointGroup(),
-      gears ? gearGroup() : "", Object.keys(schema().members ?? {}).length ? partGroup() : ""].join("");
-    morph(root, `${head(open.filter((p) => !wrong.has(p)).length)}
-      <div class="scroll su-sheet" data-key="scroll">${groups}</div>`);
+    return { missing: [...missing].filter((p) => !wrong.has(p)), wrong: [...wrong] };
   }
 
-  // ---- Coming to a field ----
+  // ---------------------------------------------------------------- actions
 
-  function show(el) {
-    const list = el.closest(".scroll");
-    // In one column the page scrolls, and the header lies over its top edge.
-    if (list && list.scrollHeight <= list.clientHeight) el.scrollIntoView({ block: "center" });
-    else reveal(el, true);
-  }
-
-  function goto(path, focus = true) {
-    const parts = splitPath(path);
-    // Open every group on the way to the field before looking for it.
-    const table = joinPath(parts.slice(0, 2));
-    for (const key of [parts[0], table, `more.${table}`]) ui.open[key] = true;
-    render();
-    let found = null;
-    for (let n = parts.length; n > 0 && !found; n--) {
-      const at = CSS.escape(joinPath(parts.slice(0, n)));
-      found = root.querySelector(`[data-path="${at}"], [data-card="${at}"]`);
-    }
-    if (!found) return;
-    if (!found.matches("input, select, button")) {
-      found = found.querySelector("input, select, button, summary") ?? found;
-    }
-    show(found);
-    if (focus) found.focus({ preventScroll: true });
-  }
-
-  function next() {
-    const first = root.querySelector("[data-missing]");
-    if (first) goto(first.dataset.path);
-  }
-
-  // With something still needed there is nothing to ask the server: go there instead.
-  const run = app.run;
-  app.run = () => {
-    const [first] = app.state.design && app.state.schema
-      ? progress(app.state.asks, lc(), schema(), sweeping(), design()).open : [];
-    if (!first) return run.call(app);
-    goto(first);
-    app.say(`${fieldName(first, design(), schema(), lc())}: needed before the test`);
-  };
-
-  // ---- What a change from elsewhere changed ----
-
-  // A button of a set of choices carries the path too; the set speaks for it.
-  const shownValues = () => new Map([...root.querySelectorAll("[data-path]:not(button)")].map((el) => [el.dataset.path,
-    el.type === "checkbox" ? String(el.checked)
-      : el.dataset.full !== undefined ? `${el.dataset.full} ${el.getAttribute("value")}`
-        : el.value ?? el.querySelector('[aria-pressed="true"]')?.dataset.value ?? ""]));
-
-  /** Light up once what differs from `before`: the field, or the heading that hides it. */
-  function flashChanged(before) {
-    render();
-    const changed = [...shownValues()].filter(([path, v]) => (before.get(path) ?? "") !== v);
-    for (const [path] of changed) {
-      const at = root.querySelector(`[data-path="${CSS.escape(path)}"]`);
-      let closed = null; // the outermost closed fold round the field
-      for (let fold = at.closest("details:not([open])"); fold; fold = fold.parentElement.closest("details:not([open])")) {
-        closed = fold;
-      }
-      ui.flash.add(closed ? closed.dataset.key : path);
-    }
-    if (!changed.length) return;
-    render();
-    setTimeout(() => {
-      ui.flash.clear();
-      later();
-    }, 1600);
-  }
-
-  // ---- Actions ----
-
-  const setLoads = (loads) => set("load", loads.length ? loads : undefined);
+  const setLoads = (list) => set("load", list.length ? list : undefined);
   const editLoad = (i, change) => setLoads((lc().load ?? []).map((l, k) => (k === i ? change(l) : l)));
   const loadIndex = (path) => Number(splitPath(path)[1]);
 
   function chooseType(name, type) {
     const spec = schema().interfaces[type];
     const old = lc().joint?.[name] ?? {};
-    const keep = new Set([...Object.keys(spec?.dims ?? {}), ...Object.keys(spec?.options ?? {}),
-      ...(spec?.roles ?? [])]);
+    const keep = new Set([...Object.keys(spec?.dims ?? {}), ...Object.keys(spec?.options ?? {}), ...(spec?.roles ?? [])]);
     const kept = Object.entries(old).filter(([k]) => keep.has(k));
-    const base = joinPath(["joint", name]);
-    set(base, spec ? { type, ...Object.fromEntries(kept) } : undefined);
-    ui.edited.add(`${base}.type`);
+    set(joinPath(["joint", name]), spec ? { type, ...Object.fromEntries(kept) } : undefined);
+  }
+
+  /** Start or stop checking a part. Its mass, material and print direction are not about that. */
+  function check(name, type) {
+    const own = ["mass", "com", "inertia", "material", "layers"];
+    const held = lc().part?.[name] ?? {};
+    const spec = schema().members?.[type];
+    const keep = new Set([...own, ...(spec ? ["from", "to", ...Object.keys(spec.dims), ...Object.keys(spec.options)] : [])]);
+    const rest = Object.fromEntries(Object.entries(held).filter(([k]) => keep.has(k)));
+    if (spec) {
+      rest.type = type;
+      // A part with two joints leaves no choice of its ends.
+      const ends = joints().filter((j) => j.kind !== "fixed" && (j.parent === name || j.child === name)).map((j) => j.name);
+      if (ends.length === 2) [rest.from, rest.to] = [rest.from ?? ends[0], rest.to ?? ends[1]];
+    }
+    set(joinPath(["part", name]), Object.keys(rest).length ? rest : undefined);
   }
 
   function driveJoint(name) {
-    const slides = joint(name)?.kind === "prismatic";
+    const straight = joint(name)?.kind === "prismatic";
     const was = joint(lc().drive?.joint);
-    // Speeds and efforts of a turning joint mean nothing on a sliding one.
-    if (was && slides !== (was.kind === "prismatic")) {
-      for (const key of ["speed", "sweep", "motor_torque", "motor_force", "motor_speed", "motor_travel"]) {
-        if (lc().drive?.[key] !== undefined) set(`drive.${key}`, undefined);
-      }
+    const places = [];
+    // Speeds and efforts of a turning joint mean nothing on a sliding one, nor a point on another part.
+    const gone = was && straight !== (was.kind === "prismatic") ? ["speed", "sweep", "motor_torque", "motor_force", "motor_speed", "motor_travel"] : [];
+    for (const key of [...gone, ...(was?.name !== name ? ["at"] : [])]) {
+      if (lc().drive?.[key] !== undefined) places.push({ path: ["drive", key], value: undefined });
     }
-    set("drive.joint", name || undefined);
+    if (!places.length) return set("drive.joint", name || undefined);
+    ui.edited.add("drive.joint");
+    app.change([{ path: ["drive", "joint"], value: name || undefined }, ...places], name ? `${named(name)} driven` : "Nothing driven", "drive.joint");
+    draw();
+  }
+
+  /** Several values of one table as one step. Those that are undefined are taken out. */
+  function setAll(table, values, label) {
+    const places = Object.entries(values).filter(([k, v]) => JSON.stringify(lc()[table]?.[k]) !== JSON.stringify(v)).map(([k, value]) => ({ path: [table, k], value }));
+    if (places.length) app.change(places, label, table);
+    draw();
   }
 
   function direct(i, choose) {
     ui.custom.delete(i);
-    editLoad(i, ({ direction, ...load }) => {
+    editLoad(i, ({ direction, ...rest }) => {
       const onPart = !!direction?.part;
       const vector = direction?.part ?? (Array.isArray(direction) ? direction : null);
-      return { ...load, direction: choose(vector, onPart) };
+      return { ...rest, direction: choose(vector, onPart) };
     });
   }
 
   const clicks = {
-    next,
-    "choose-motor": () => chooseMotor(app),
+    back: (el) => back(el.dataset.value),
     motor: (el) => {
-      const drive = lc().drive ?? {};
-      const turns = joint(drive.joint)?.kind !== "prismatic";
+      const held = lc().drive ?? {};
       ui.motor = el.dataset.value;
-      // Kept for the way back.
-      ui.travel = drive.motor_travel ?? ui.travel;
-      set("drive", asMotor(drive, ui.motor, turns, ui.travel));
+      ui.travel = held.motor_travel ?? ui.travel; // kept for the way back
+      set("drive", asMotor(held, ui.motor, !slides(), ui.travel));
     },
-    down: (el) => set("gravity.direction", axisVector(el.dataset.value)),
     // Asked a second time, the stage drops the question and calls the first `done`.
     pick: () => {
       ui.pick = true;
@@ -834,78 +749,26 @@ export function mount(root, app) {
         done: (ref) => {
           ui.pick = false;
           if (ref && MOVABLE.includes(joint(ref.name)?.kind)) driveJoint(ref.name);
-          later();
+          draw();
         },
       });
     },
     mode: (el) => {
       ui.sweep = el.dataset.value === "sweep";
-      for (const key of ui.sweep ? ["speed"] : ["sweep", "stroke_time"]) {
-        if (lc().drive?.[key] !== undefined) set(`drive.${key}`, undefined);
-      }
+      setAll("drive", ui.sweep ? { speed: undefined } : { sweep: undefined, stroke_time: undefined }, ui.sweep ? "Back and forth" : "One way");
     },
     runs: (el) => {
       ui.runs = el.dataset.value === "rests";
-      if (!ui.runs) for (const key of ["runs_for", "rests_for"]) {
-        if (lc().duty?.[key] !== undefined) set(`duty.${key}`, undefined);
-      }
+      if (!ui.runs) setAll("duty", { runs_for: undefined, rests_for: undefined }, "Runs all the time");
     },
-    "life-unit": (el) => {
-      ui.lifeUnit = el.dataset.value;
-      const read = parseQuantity(lc().duty?.life, "h");
-      // The number stays as typed and takes the newly chosen unit.
-      if (read.kind === "number") set("duty.life", `${read.number} ${ui.lifeUnit}`);
-    },
-    "load-kind": (el) => editLoad(Number(el.dataset.load), (load) =>
-      switchKind(load, el.dataset.value, (ui.kinds[load.name ?? el.dataset.load] ??= {}))),
-    axis: (el) => direct(Number(el.dataset.load), (_, onPart) => {
-      const vector = axisVector(el.dataset.value);
-      return onPart ? { part: vector } : vector;
-    }),
-    direction: (el) => {
-      const i = Number(el.dataset.load);
-      const free = el.dataset.value === "custom";
-      direct(i, (vector, onPart) => {
-        if (!free) return "against_motion";
-        const start = vector ?? [0, 0, -1];
-        return onPart ? { part: start } : start;
-      });
-      if (free) ui.custom.add(i);
-    },
-    option: (el) => {
-      const path = el.dataset.path;
-      set(path, getPath(lc(), path) === el.dataset.value ? undefined : el.dataset.value);
-    },
+    "load-kind": (el) => editLoad(Number(el.dataset.load), (held) =>
+      switchKind(held, el.dataset.value, (ui.kinds[held.name ?? el.dataset.load] ??= {}))),
     range: (el) => {
       const path = el.dataset.value;
       if (!ui.ranges.delete(path)) ui.ranges.add(path);
     },
-    steady: (el) => editLoad(Number(el.dataset.value), ({ schedule, ...load }) => load),
-    "add-load": () => {
-      const loads = lc().load ?? [];
-      let n = loads.length + 1;
-      while (loads.some((l) => l.name === `load ${n}`)) n++;
-      setLoads([...loads, { name: `load ${n}` }]);
-    },
-    "remove-load": (el) => {
-      ui.custom.clear();
-      ui.ranges.clear();
-      setLoads((lc().load ?? []).filter((_, k) => k !== Number(el.dataset.value)));
-    },
-    "add-gear": () => {
-      let name = "mesh";
-      for (let n = 2; lc().gear?.[name]; n++) name = `mesh_${n}`;
-      set(`gear.${name}`, {});
-      ui.open[`gear.${name}`] = true;
-    },
-    remove: (el) => {
-      const [head, name] = splitPath(el.dataset.value);
-      if (head !== "part") return set(el.dataset.value, undefined);
-      // Mass, material and print direction of the part are not about this check.
-      const own = ["mass", "com", "inertia", "material", "layers"];
-      const rest = Object.entries(lc().part[name]).filter(([k]) => own.includes(k));
-      set(el.dataset.value, rest.length ? Object.fromEntries(rest) : undefined);
-    },
+    steady: (el) => editLoad(Number(el.dataset.value), ({ schedule, ...rest }) => rest),
+    "add-load": () => app.do("load"),
   };
 
   const changes = {
@@ -914,14 +777,43 @@ export function mount(root, app) {
       const stored = lc().drive?.motor_torque;
       if (stored !== undefined) set("drive.motor_torque", retorqued(stored, ui.torque));
     },
+    "life-unit": (el) => {
+      ui.lifeUnit = el.value;
+      const read = parseQuantity(lc().duty?.life, "h");
+      // The number stays as typed and takes the newly chosen unit.
+      if (read.kind === "number") set("duty.life", `${parseFloat(lc().duty.life)} ${ui.lifeUnit}`);
+    },
     "drive-joint": (el) => driveJoint(el.value),
-    weightless: (el) => {
-      if (el.checked) {
+    "push-at": (el) => set("drive.at", el.value === "point" ? ["0 mm", "0 mm", "0 mm"] : el.value || undefined),
+    "output-joint": (el) => {
+      const was = joint(lc().output?.joint)?.kind === "prismatic";
+      // A travel in degrees means nothing on a slide.
+      const travel = joint(el.value) && was === (joint(el.value).kind === "prismatic") ? lc().output?.travel : undefined;
+      set("output", el.value ? { joint: el.value, ...(travel === undefined ? {} : { travel }) } : undefined);
+    },
+    down: (el) => {
+      // What was said before the weight was taken away comes back with it.
+      const held = lc().gravity || (lc().gravity === false && ui.gravity) || {};
+      const custom = el.value === "custom";
+      if (el.value === "none") {
         ui.gravity = lc().gravity;
         set("gravity", false);
-      } else set("gravity", ui.gravity);
+      } else if (!el.value) set("gravity", undefined);
+      // An own direction starts a little off the axis it had, or it would be read as that axis.
+      else set("gravity", { ...held, direction: custom ? (held.direction ?? [0, 0, -1]).map((x, k) => (k === 0 && !Number(x) ? 0.1 : Number(x))) : axisVector(el.value) });
+    },
+    direction: (el) => {
+      const i = Number(el.dataset.load);
+      const value = el.value;
+      direct(i, (vector, onPart) => {
+        if (!value || value === "against_motion") return value || undefined;
+        const v = value === "custom" ? vector ?? [0, 0, -1] : axisVector(value);
+        return onPart ? { part: v } : v;
+      });
+      if (value === "custom") ui.custom.add(i);
     },
     type: (el) => chooseType(el.dataset.joint, el.value),
+    check: (el) => check(el.dataset.part, el.value),
     hold: (el) => set(el.dataset.path, el.checked ? "yes" : undefined),
     frame: (el) => {
       const i = Number(el.dataset.load);
@@ -930,37 +822,16 @@ export function mount(root, app) {
       if (custom) ui.custom.add(i);
     },
     none: (el) => {
-      if (el.checked) {
-        ui.loads = lc().load ?? null;
-        if (lc().load) set("load", undefined);
-        set("no_external_load", true);
-      } else {
-        set("no_external_load", undefined);
-        if (ui.loads) set("load", ui.loads);
-      }
-    },
-    "add-fixed": (el) => {
-      const j = joint(el.value);
-      if (j) {
-        const path = joinPath(["joint", j.name]);
-        set(path, {});
-        ui.open[path] = true;
-      }
-      el.value = "";
-    },
-    "add-part": (el) => {
-      if (el.value) {
-        set(joinPath(["part", el.value, "type"]), el.dataset.value);
-        ui.open[joinPath(["part", el.value])] = true;
-      }
-      el.value = "";
+      if (el.checked) ui.loads = lc().load ?? null;
+      const list = el.checked ? undefined : ui.loads ?? undefined;
+      app.change([{ path: ["load"], value: list }, { path: ["no_external_load"], value: el.checked || undefined }],
+        el.checked ? "Nothing pushes on it" : "Loads are back");
     },
     // Frames belong to one part, so a new part starts again at its origin.
-    "load-body": (el) => editLoad(loadIndex(el.dataset.path), ({ at, ...load }) =>
-      ({ ...load, body: el.value || undefined })),
-    "load-at": (el) => editLoad(loadIndex(el.dataset.path), ({ at, ...load }) => {
-      if (el.value === "point") return { ...load, at: ["0 mm", "0 mm", "0 mm"] };
-      return el.value ? { ...load, at: el.value } : load;
+    "load-body": (el) => editLoad(loadIndex(el.dataset.path), ({ at, ...rest }) => ({ ...rest, body: el.value || undefined })),
+    "load-at": (el) => editLoad(loadIndex(el.dataset.path), ({ at, ...rest }) => {
+      if (el.value === "point") return { ...rest, at: ["0 mm", "0 mm", "0 mm"] };
+      return el.value ? { ...rest, at: el.value } : rest;
     }),
   };
 
@@ -974,16 +845,12 @@ export function mount(root, app) {
   function commit(el) {
     const path = el.dataset.path;
     // A strength alone is refused: without a direction the usual one is written with it.
-    if (path === "gravity.strength" && !lc().gravity?.direction && el.value.trim()) {
-      set("gravity.direction", [0, 0, -1]);
-    }
+    if (path === "gravity.strength" && !lc().gravity?.direction && el.value.trim()) set("gravity.direction", [0, 0, -1]);
     const unit = el.dataset.unit;
     let value = el.value.trim() || undefined;
     if (unit !== undefined) value = storedText(el.value, unit);
     // Vector parts are plain numbers in a list.
-    if (value !== undefined && unit === "" && el.dataset.bare !== undefined && !Number.isNaN(Number(value))) {
-      value = Number(value);
-    }
+    if (value !== undefined && unit === "" && el.dataset.bare !== undefined && !Number.isNaN(Number(value))) value = Number(value);
     const sweep = path.match(/^drive\.sweep\.([01])$/);
     if (sweep) {
       const ends = [...(lc().drive?.sweep ?? ui.ends ?? [])];
@@ -1000,7 +867,7 @@ export function mount(root, app) {
   function bound(el) {
     const { of: path, bound: side, unit } = el.dataset;
     const stored = getPath(lc(), path);
-    const range = typeof stored === "object" && stored ? { ...stored } : { value: stored };
+    const range = typeof stored === "object" && stored ? { ...stored } : { value: stored ?? storedText(usual(app.state, path)?.used, unit) };
     if (!range.value) return;
     range[side] = storedText(el.value, unit);
     for (const key of ["low", "high"]) if (range[key] === undefined) delete range[key];
@@ -1012,99 +879,56 @@ export function mount(root, app) {
     if (summary) {
       // The fold is drawn from here, so that a redraw cannot shut what was just opened.
       event.preventDefault();
-      const key = summary.dataset.open;
-      ui.open[key] = !summary.parentElement.open;
-      const fold = summary.parentElement.dataset;
-      const { selected } = app.state;
-      const chosen = !!selected && selected.kind === fold.hover && selected.name === fold.name;
-      if (fold.hover && ui.open[key] !== chosen) app.select(chosen ? null : { kind: fold.hover, name: fold.name });
-      render();
-      return;
+      ui.open[summary.dataset.open] = !summary.parentElement.open;
+      return draw();
     }
     const el = event.target.closest("button[data-act]");
-    if (!el || el.disabled) return;
-    clicks[el.dataset.act]?.(el);
-    later();
+    if (!el || el.disabled || !clicks[el.dataset.act]) return;
+    clicks[el.dataset.act](el);
+    draw();
   });
   const numbers = numberFields(root, (el) => {
+    if (size(el)) return;
     if (el.dataset.bound) bound(el);
     else commit(el);
-    render();
-  }, () => later());
+    draw(true);
+  }, () => draw());
   root.addEventListener("change", (event) => {
     const el = event.target;
     if (el.dataset.number !== undefined) return; // number-field.js takes these
     if (changes[el.dataset.act]) changes[el.dataset.act](el);
     else if (el.dataset.path) commit(el);
-    later();
+    else return;
+    draw();
   });
-  const refOf = (el) => (el ? { kind: el.dataset.hover, name: el.dataset.name } : null);
-  let hovering = null;
-  const hover = (event) => {
-    const el = event.target.closest?.("[data-hover]") ?? null;
-    if (el === hovering) return;
-    hovering = el;
-    app.hover(refOf(el));
-  };
-  root.addEventListener("pointerover", hover);
-  root.addEventListener("focusin", hover);
-  root.addEventListener("pointerleave", () => {
-    if (hovering) app.hover(null);
-    hovering = null;
+  root.addEventListener("keydown", (event) => {
+    if (event.key !== "Backspace" || !event.altKey) return;
+    const undo = event.target.closest(".field, .pick")?.querySelector(".from.back");
+    if (!undo) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const at = event.target.id;
+    undo.click();
+    // What is shown now is what the field holds, for Escape and for the next change.
+    setTimeout(() => {
+      const el = document.getElementById(at);
+      if (el?.dataset.full !== undefined && document.activeElement === el) el.value = el.dataset.full;
+    });
   });
 
-  app.on("hover", (ref) => {
-    ui.hovered = target(ref);
-    for (const el of root.querySelectorAll(".su-fold")) {
-      el.classList.toggle("lit", ui.hovered === el.dataset.card);
-    }
-  });
-  // What is picked in the model or the results is brought into sight.
-  app.on("select", (ref) => {
-    const key = target(ref);
-    if (key) {
-      ui.open[splitPath(key)[0]] = true;
-      // Only a joint picked itself unfolds; a chosen failure marks the line.
-      if (ref.kind === "joint") ui.open[key] = true;
-    }
-    render();
-    const marked = root.querySelector(".su-fold.selected > summary");
-    const list = marked?.closest(".scroll");
-    // In one column the page would jump away from the model, so only the list moves.
-    if (list && list.scrollHeight > list.clientHeight) reveal(marked);
-  });
-  app.on("design", (change) => {
-    if (change?.fresh) {
-      ui.design = null;
-      ui.fresh = true;
-    }
-    later();
-  });
-  app.on("loadcase", (change) => {
-    // A change that names no field came from elsewhere: Apply, undo or redo.
-    ui.moving = [];
-    if (!change && !ui.fresh && ui.design) {
-      const before = shownValues();
-      // What was chosen here and not yet written would hide what the setup says now.
-      Object.assign(ui, { sweep: null, ends: null, motor: null, torque: null });
+  return {
+    ui, numbers, begin, clicks, changes, row, fact, quantity, select, choice, group, mark, small, materials, option, tip, fault,
+    drive, output, load, loads, loadWords, duty, life, room, ambient, down, joint: jointFields, gear: gearFields, strength,
+    sweeping, allowed, check, driveJoint, setLoads,
+    /** What was chosen here and not yet written would hide what the setup says now. */
+    forget() {
+      Object.assign(ui, { sweep: null, ends: null, motor: null, torque: null, runs: false });
       ui.custom.clear();
-      flashChanged(before);
-    } else later();
-    ui.fresh = false;
-  });
-  app.on("result", later);
-  app.on("motion", (motion) => {
-    if (motion) ui.moving = [];
-    later();
-  });
-  app.on("error", (error) => {
-    if (!app.state.problems?.length) ui.moving = error?.problems ?? [];
-    if (app.state.errorIn !== "test") return later();
-    const first = (app.state.problems ?? []).map(linkProblem).find(Boolean);
-    if (first) goto(first, false);
-    else later();
-  });
-  app.on("ask", ({ path }) => goto(path));
-  for (const event of ["busy", "view"]) app.on(event, later);
-  render();
+    },
+    /** Another design. */
+    restart() {
+      Object.assign(ui, fresh());
+      numbers.clear();
+    },
+  };
 }

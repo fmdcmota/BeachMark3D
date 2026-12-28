@@ -1,127 +1,118 @@
-/* The test setup: a property sheet. Group headings stand 16 px in, all that is under them 24 px
-   further: labels in one column, controls in the other. */
-.su { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.su-sheet { padding-bottom: 24px; }
-.su-sheet > * { flex: none; }
-.su-empty { padding: 0 16px; }
-.su summary { cursor: pointer; }
+/* The fields of the setup: labels in one column, wells in the other, the numbers ending on one line
+   and their units in a column of their own. Rows stand 28 px apart. */
+.pf { --label: 104px; --mark: 22px; --unit: 48px; position: relative; display: grid; grid-template-columns: var(--label) minmax(0, 1fr); align-items: start; min-height: 28px; padding: 2px 12px; }
+.pf > label, .pf-label { padding: 3px 8px 3px 0; color: var(--text-2); }
+.pf > label[data-scrub]:hover { color: var(--text); }
+.pf-val { display: flex; gap: 4px; min-width: 0; min-height: 24px; }
+.pf-val > :is(.field, .pick, .input, .seg) { flex: 1; }
+.pf.fact .pf-val { align-items: center; }
+.pf :is(.field, .select, .input) { height: 24px; }
+.pf .input { padding-left: var(--mark); }
 
-/* One column of labels for the setup and the sizes in the model list. */
-.su, .tree { --label: 118px; }
-@media (max-width: 1040px) { .su, .tree { --label: 96px; } }
+@media (min-width: 1900px) { .pf { --label: 124px; } }
 
-/* Headings: what is set stands in the column of the controls while the group is closed. */
-.su summary > .su-title { flex: none; width: var(--label); }
-.su .su-sum { flex: 1; min-width: 0; font-size: 12px; font-weight: 400; }
-.su details[open] > summary > .su-sum { visibility: hidden; }
-.su summary > :is(.near, .fails) { flex: none; font-size: 12px; font-weight: 500; }
-.su .group > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 16px 12px 40px; }
+/* What is said under a field has the whole width of the row. */
+.pf-line, .pf .nf-said { grid-column: 1 / -1; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.pf > .pf-line { padding: 1px 0 3px; }
+.pf-line:empty, .pf .nf-said:empty { display: none; }
+.nf-said, .pf-error { color: var(--bad); }
+.pf .nf-said { padding: 1px 0 3px; }
+/* A mistake is the only thing said while it shows. */
+.pf:has(> .nf-said:not(:empty)) > .pf-line { display: none; }
+.pf-lone { display: block; padding: 6px 12px; font-size: 13px; line-height: 18px; }
+.pf-why { padding: 2px 12px 8px; color: var(--text-2); font-size: 12px; line-height: 16px; text-wrap: pretty; }
 
-/* One line per value */
-.su-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); column-gap: 8px; align-items: start; }
-.su-row > label:first-child, .su-label { padding: 5px 0; color: var(--text-2); overflow-wrap: break-word; }
-.su-row > label[data-scrub]:hover { color: var(--text); }
-.su-val { display: flex; flex-direction: column; min-width: 0; }
-.su-note { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.su-val > .su-note { padding: 2px 0; }
-.su-guess { color: var(--warn); }
-.su-error { color: var(--bad); }
-.su-error:empty, .nf-said:empty { display: none; }
-.nf-said { font-size: 12px; line-height: 16px; color: var(--bad); overflow-wrap: anywhere; }
-/* A mistake has the whole width of its row, and is the only thing said while it shows. */
-.su-val > .nf-said { margin-left: calc(-1 * var(--label) - 8px); }
-.su-val:has(> .nf-said:not(:empty)) > .su-note:not(.nf-said) { display: none; }
-.su .field > .su-unit { flex: none; width: auto; height: 24px; margin-right: 2px; padding: 0 18px 0 4px; border-radius: 4px; background-color: transparent; background-position: right 5px center; box-shadow: none; color: var(--text-2); font-size: 12px; font-weight: 400; }
-@media (max-width: 1040px) {
-  .su .su-pick { gap: 2px; }
-  .su .su-pick-button { width: 24px; }
-  .su .su-pick > .select { padding: 0 16px 0 6px; background-position: right 4px center; }
-}
-.su-why { display: none; }
-.su-row:focus-within .su-why { display: block; }
+/* The mark in front of a value says where it comes from. */
+.from { flex: none; display: grid; place-items: center; width: var(--mark); height: 24px; padding: 0; border: 0; background: none; color: var(--text-2); font-size: 13px; line-height: 24px; cursor: default; }
+.from.of-assumed { color: var(--warn); }
+.from.of-missing { color: var(--warn); font-weight: 700; }
+.from.back { border-radius: 3px; cursor: pointer; }
+.from.back > .icon { width: 13px; height: 13px; }
+.from.back:hover { background: var(--selected); color: var(--text); }
+.pick { position: relative; display: flex; min-width: 0; }
+.pick > .from { position: absolute; left: 0; top: 0; z-index: 1; }
+.pick > .select { flex: 1; padding: 0 22px 0 var(--mark); background-position: right 7px center; }
 
-/* Numbers end in one column, their units start in the next. */
-.su .field > input { overflow: hidden; text-overflow: ellipsis; text-align: right; }
-.su .field > .unit { min-width: 44px; }
-.su input.su-used::placeholder { color: var(--text); opacity: 1; }
-.su .field > input::-webkit-calendar-picker-indicator { display: none !important; }
-.su .field > input[data-ref]:focus ~ .unit { display: none; }
-.su-axis { flex: none; padding-left: 6px; color: var(--text-2); font-size: 11px; }
-.su-range { flex: none; width: 22px; height: 22px; margin-left: 3px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-2); opacity: 0; }
-.su .field:is(:hover, :focus-within) > .su-range, .su-range:is([aria-expanded="true"], :focus-visible) { opacity: 1; }
-.su-range:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--text); }
-.su .input[aria-required="true"]::placeholder, .su .field > input[aria-required="true"]::placeholder { color: var(--warn); opacity: 1; font-weight: 600; }
+.pf .field > input { padding: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; }
+.pf .field > .unit { min-width: var(--unit); padding: 0 6px 0 5px; white-space: nowrap; }
+.pf .field > input[data-ref]:focus ~ .unit { display: none; }
+.pf .field > input::-webkit-calendar-picker-indicator { display: none !important; }
+.pf input.pf-used::placeholder { color: var(--text); }
+.pf :is(.input, .field > input)[data-missing]::placeholder { color: var(--warn); font-weight: 600; }
+.pf-spread { flex: 0 1 auto; min-width: 0; margin-right: 6px; color: var(--text-2); font-size: 12px; }
+.pf .field:focus-within > .pf-spread { display: none; }
+.pf-axis { flex: none; padding-left: 7px; color: var(--text-2); font-size: 12px; }
+.pf-range { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--text-2); opacity: 0; }
+.pf .field:is(:hover, :focus-within) > .pf-range, .pf-range[aria-expanded="true"] { opacity: 1; }
+.pf-range:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--text); }
+.pf .field > .pf-unit { flex: none; width: var(--unit); height: 22px; margin-right: 1px; padding: 0 14px 0 5px; background-color: transparent; background-position: right 4px center; background-size: 9px; box-shadow: none; color: var(--text-2); font-size: 12px; font-weight: 400; }
+.pf .field > .pf-unit:focus-visible { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.pf :is(.pf-two, .pf-three) .field > input { padding: 0 7px 0 4px; }
+.pf-two .unit { display: none; }
+
 /* A long name stops short of the arrow. */
-.su .select { overflow: clip; overflow-clip-margin: content-box; text-overflow: ellipsis; white-space: nowrap; }
-.su .select.near { color: var(--warn); font-weight: 600; }
-.su .select[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--bad); }
-.su-two, .su-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.su-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.su-pick { display: flex; gap: 4px; }
-.su-pick-button[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); }
-.su-pick-button[aria-pressed="true"]:hover { background: var(--ink); }
-.su .seg > button { min-width: 0; padding: 0 4px; }
-.su-wide { display: grid; }
-.su-course { width: 100%; height: 24px; fill: none; stroke: var(--text-2); }
-.su-course polyline { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.su-val > button.su-note { align-self: start; }
-.su-motor { margin-top: 8px; }
-.su-axes { display: grid; gap: 4px; border-radius: 6px; }
-/* The six axes in two rows, each under its opposite. */
-.su .su-axes > .seg:not(:first-child) { flex-wrap: wrap; }
-.su .su-axes > .seg:not(:first-child) > button { flex: 1 0 auto; width: auto; padding: 0 8px; }
-.su-axes > .seg:first-child { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: minmax(0, 1fr); }
-.su .su-axes > .seg > button { flex: auto; padding: 0 2px; font-size: 12px; }
-.su-axes.wanted { box-shadow: 0 0 0 1px var(--warn); }
-.su-row .check { gap: 8px; font-size: 12px; }
-.su-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; cursor: pointer; }
-.su-add { display: flex; }
-.su-adding { margin-left: -12px; color: var(--text-2); } /* its mark stands on the left edge */
-.su-adding:not(:has(svg)) { margin-left: -10px; }
-.su-adding:hover { color: var(--text); }
-.su-adds { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.pf .select { overflow: clip; overflow-clip-margin: content-box; text-overflow: ellipsis; white-space: nowrap; }
+.pf .select.none { color: var(--text-2); font-weight: 400; }
+.pf .select.near { color: var(--warn); font-weight: 600; }
+.pf .select[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--bad); }
 
-/* A load: its name is its heading, and can be typed over. */
-.su-item { display: flex; flex-direction: column; gap: 4px; }
-.su-item + .su-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
-.su-head { display: flex; align-items: center; gap: 2px; min-height: 28px; }
-.su-name { flex: 1; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font-weight: 600; text-overflow: ellipsis; }
-.su-name:hover { box-shadow: inset 0 0 0 1px var(--edge-2); }
-.su-name:focus { outline: 0; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.su-name::placeholder { color: var(--text); }
-.su-remove { opacity: 0; }
-.su-item:is(:hover, :focus-within) .su-remove { opacity: 1; }
-@media (hover: none) { .su-remove { opacity: 1; } }
+/* A slider on the lower edge of its field, for a size that has limits. */
+.pf .field.slides { position: relative; }
+.pf .field > .pf-slide { position: absolute; left: 3px; right: 3px; bottom: -5px; flex: none; width: auto; height: 11px; opacity: 0.45; }
+.pf .field.slides:is(:hover, :focus-within) > .pf-slide { opacity: 1; }
+.pf-slide::-webkit-slider-runnable-track { height: 2px; }
+.pf-slide::-moz-range-track { height: 2px; }
+.pf-slide::-webkit-slider-thumb { width: 9px; height: 9px; margin-top: -3.5px; box-shadow: none; opacity: 0; }
+.pf-slide::-moz-range-thumb { width: 9px; height: 9px; box-shadow: none; opacity: 0; }
+.pf .field.slides:is(:hover, :focus-within) > .pf-slide::-webkit-slider-thumb { opacity: 1; }
+.pf .field.slides:is(:hover, :focus-within) > .pf-slide::-moz-range-thumb { opacity: 1; }
 
-/* A joint, a gear pair or a part: a fold inside its group. Its line runs the width of the panel. */
-.su-fold > summary { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0 -16px 0 -40px; padding: 0 16px 0 40px; }
-.su-fold > summary > .icon { color: var(--text-2); }
-.su-fold > summary > .su-title { flex: 0 1 auto; width: auto; min-width: calc(var(--label) - 24px); font-weight: 500; }
-.su-fold > summary > .su-sum { flex-basis: 0; }
-.su-fold > summary::after, .su-more > summary > .icon { transition: transform 0.15s; }
-.su-fold > summary::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 3px 0 auto; border: solid var(--text-2); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
-.su-fold:not([open]) > summary::after { margin-top: 0; transform: rotate(-45deg); }
-.su-fold > summary:hover, .su-fold.lit > summary { background: var(--hover); }
-.su-fold.selected > summary { background: var(--selected); }
-.su-fold > summary:focus-visible { outline-offset: -2px; }
-.su-fold > .su-body { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 12px; }
-.su-more > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; font-weight: 500; }
-.su-more > summary > .quiet { font-size: 12px; font-weight: 400; }
-.su-more:not([open]) > summary > .icon { transform: rotate(-90deg); }
-.su-more > .su-body { display: flex; flex-direction: column; gap: 4px; }
+.pf .seg { height: 24px; gap: 1px; }
+.pf .seg > button { min-width: 0; height: 20px; padding: 0 3px; font-size: 12px; }
+.pf-pick { flex: none; width: 24px; height: 24px; }
+.pf-pick[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); }
+.pf-go > .icon { width: 10px; height: 10px; color: var(--text-2); transform: rotate(-90deg); }
+.pf .check { min-height: 24px; }
+.check > input { width: 13px; height: 13px; border-radius: 2px; }
+.check > input::before { width: 7px; height: 4px; }
+.pf-toggle { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 12px; cursor: pointer; }
+.pf-add { padding: 4px 6px; }
+.pf-add > .btn { height: 24px; padding: 0 8px 0 6px; color: var(--text-2); }
+.pf-add > .btn:hover { color: var(--text); }
+.pf-add.last { margin-top: 4px; padding-top: 6px; box-shadow: inset 0 1px 0 var(--hair); }
+.pf-stack { flex-direction: column; align-items: flex-start; gap: 2px; }
+.pf-course { width: 100%; height: 24px; fill: none; stroke: var(--text-2); }
+.pf-course polyline { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.pf-part { margin-top: 4px; padding-top: 2px; box-shadow: inset 0 1px 0 var(--hair); }
+
+/* A group that folds, and says in a few words what it holds. */
+.pf-group { margin-top: 2px; box-shadow: inset 0 1px 0 var(--hair); }
+.pf-group > summary { display: flex; align-items: center; gap: 8px; height: 28px; padding: 1px 12px 0; font-weight: 600; }
+.pf-group > summary:hover { background: var(--hover); }
+.pf-group > summary:focus-visible { outline-offset: -2px; }
+.pf-group > summary > span:first-child { flex: none; }
+.pf-phrase { flex: 1; min-width: 0; color: var(--text-2); font-size: 12px; font-weight: 400; text-align: right; }
+.pf-phrase > span + span { margin-left: 8px; }
+.pf-group[open] > summary > .pf-phrase:not(:has(*)) { visibility: hidden; }
+.pf-group > summary > .icon { width: 10px; height: 10px; color: var(--text-2); transition: transform 0.12s; }
+.pf-group:not([open]) > summary > .icon { transform: rotate(-90deg); }
+.pf-group > .pf-body { padding-bottom: 4px; }
 
 /* What Apply or undo changed lights up once. */
-.su-flash { animation: su-flash 1.5s ease-out; }
-@keyframes su-flash { 0%, 30% { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
+.pf-flash { animation: pf-flash 1.5s ease-out; }
+@keyframes pf-flash { 0%, 30% { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
 
 @media (max-width: 860px) {
-  .su, .su-sheet { flex: none; } /* as tall as what is in them, so that the page scrolls */
-  .su-row > label:first-child, .su-label { padding: 11px 0; }
-  .su-toggle, .su-head, .su-more > summary, .su-row .check { min-height: 40px; }
-  .su-fold > summary { height: 40px; }
-  .su-name { height: 40px; font-size: 16px; }
-  .su-range { width: 36px; height: 36px; opacity: 1; }
-  .su-remove { opacity: 1; }
+  .pf { min-height: 44px; }
+  .pf :is(.field, .select, .input), .pf .seg { height: 40px; }
+  .pf .seg > button { height: 36px; font-size: 13px; }
+  .pf > label, .pf-label { padding: 11px 8px 11px 0; }
+  .pf-val { min-height: 40px; }
+  .from { height: 40px; line-height: 40px; width: 28px; }
+  .pf { --mark: 28px; --unit: 60px; }
+  .pf-range { width: 32px; height: 32px; opacity: 1; }
+  .pf .field > .pf-unit { height: 38px; }
+  .pf-pick { width: 40px; height: 40px; }
+  .pf-group > summary, .pf-toggle, .pf .check { min-height: 40px; }
+  .pf-add > .btn { height: 40px; }
 }
-/* The styled kind of list cuts a long name at the arrow; these end in an ellipsis. */
-.su .select:is([data-path*=".joint_"], [data-path$=".from"], [data-path$=".to"]) { appearance: none; }
