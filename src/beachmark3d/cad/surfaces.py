@@ -501,14 +501,16 @@ def surface(f: File, key: int, scale: float, angle: float, chord: float, depth: 
         way = np.array(f.triple(f[args[2]][1][1]))
         way = way / np.linalg.norm(way)
         made = _swept(curve, way)
-        return made, _agrees(made, Swept(curve, way), curve)
+        # A curve trimmed the other way round turns the surface's outside round with it.
+        return made, _agrees(made, Swept(curve, way), curve) != curves.turned(f, args[1])
     if kind == "SURFACE_OF_REVOLUTION":
         curve = curves.curve(f, args[1], scale)
         at, rot = frame(f, args[2], scale)
         made = _turned(curve, at, rot)
+        back = curves.turned(f, args[1])
         if isinstance(made, Turned):
-            return made, True
-        return made, _agrees(made, Turned(curve, at, rot), curve)
+            return made, not back
+        return made, _agrees(made, Turned(curve, at, rot), curve) != back
     return _spline_surface(f, kind, args, scale)
 
 

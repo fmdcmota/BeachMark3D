@@ -79,6 +79,18 @@ def test_circles_written_as_trimmed_curves_that_run_the_other_way():
     check(read(w.text())["part"], exact)
 
 
+@pytest.mark.parametrize(
+    "build, args", [(ws.vase, ([5, 8, 4, 6], 10)), (ws.oval, (8, 5, 6))], ids=["turned", "drawn"]
+)
+def test_a_surface_over_a_curve_that_is_trimmed_the_other_way_round(build, args):
+    w = ws.Writer()
+    w.trimmed = True
+    part, exact = build(w, "part", *args)
+    w.assembly("all", [(part, np.zeros(3), (0, 0, 1), (1, 0, 0))])
+    assert "SURFACE_OF_" in w.text() and ".F., .PARAMETER." in w.text()
+    check(read(w.text())["part"], exact)
+
+
 def small_block(*extra):
     """A cube of side 10, with more lines written in and named in its representation."""
     w = ws.Writer()

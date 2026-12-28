@@ -844,6 +844,14 @@ def bent_rod(w: Writer, name, big, r, whole=False, **more):
     return w.solid(name, faces, **more), volume
 
 
+def backwards(w: Writer, curve: int) -> int:
+    """`curve`, which runs the other way, written as a piece of it that is turned round."""
+    return w.add(
+        f"TRIMMED_CURVE ( 'NONE', #{curve}, ( PARAMETER_VALUE( 0.0 ) ), "
+        "( PARAMETER_VALUE( 1.0 ) ), .F., .PARAMETER. )"
+    )
+
+
 def vase(w: Writer, name, radii, h, **more):
     """A spline (or, with two radii, a straight line) turned about z."""
     n = len(radii) - 1
@@ -858,7 +866,11 @@ def vase(w: Writer, name, radii, h, **more):
 
     def side():
         axis = w.add(f"AXIS1_PLACEMENT ( 'NONE', #{w.point((0, 0, 0))}, #{w.way((0, 0, 1))} )")
-        return w.add(f"SURFACE_OF_REVOLUTION ( 'NONE', #{profile()}, #{axis} )")
+        curve = profile()
+        if w.trimmed:
+            back = [(r, 0, z) for r, z in poles[::-1]]
+            curve = backwards(w, spline_curve(w, back, n, [n + 1, n + 1], [0, 1]))
+        return w.add(f"SURFACE_OF_REVOLUTION ( 'NONE', #{curve}, #{axis} )")
 
     low, high = w.ring((0, 0, 0), (0, 0, 1), radii[0]), w.ring((0, 0, h), (0, 0, 1), radii[-1])
     join = lambda a, b: w.edge(a, b, profile(math.atan2(a[1][1], a[1][0])))  # noqa: E731
@@ -882,7 +894,11 @@ def oval(w: Writer, name, a, b, h, **more):
 
     def side():
         vec = w.add(f"VECTOR ( 'NONE', #{w.way(z)}, 1.0 )")
-        return w.add(f"SURFACE_OF_LINEAR_EXTRUSION ( 'NONE', #{ellipse((0, 0, 0))}, #{vec} )")
+        curve = ellipse((0, 0, 0))
+        if w.trimmed:
+            turned = w.place((0, 0, 0), (0, 0, -1), (1, 0, 0))
+            curve = backwards(w, w.add(f"ELLIPSE ( 'NONE', #{turned}, {a:.18f}, {b:.18f} )"))
+        return w.add(f"SURFACE_OF_LINEAR_EXTRUSION ( 'NONE', #{curve}, #{vec} )")
 
     faces = w.tube(ends[0], ends[1], side, True) + caps(w, ends[0], ends[1], h)
     return w.solid(name, faces, **more), math.pi * a * b * h
