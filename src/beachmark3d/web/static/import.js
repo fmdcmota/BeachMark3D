@@ -343,12 +343,13 @@ export function createImport(app, root) {
     joints: Boolean(ground()) && proposals().length > 0 && proposals().every((p) => state(p) !== "open"),
     loose: Boolean(ground()) && !loose().length,
     materials: !bare().length,
-    drive: Boolean(driven()),
+    drive: Boolean(driven()) && app.state.typed.has("drive.joint"),
   });
   const next = (from = null) => {
     const is = done();
     const order = STEPS.map(([id]) => id);
-    return order.slice(from ? order.indexOf(from) + 1 : 1).find((id) => !is[id]) ?? null;
+    const later = order.slice(from ? order.indexOf(from) + 1 : 1);
+    return [...later, ...order.slice(1)].find((id) => !is[id] && id !== from) ?? null;
   };
 
   // ------------------------------------------------------------ the steps
@@ -356,13 +357,13 @@ export function createImport(app, root) {
   const partsStep = () => {
     const gaps = design().bodies.flatMap((b) => (meshes[b.name]?.gaps ?? []).map((g, i) => ({ part: b.name, i, ...g })));
     const { remarks = [], left_out: gone = [] } = design().imported ?? {};
-    const notes = [...remarks, ...gone.map((n) => `${nice(n)} was left out`)];
+    const notes = [...remarks.map(nice), ...gone.map((n) => `${nice(n)} was left out`)];
     return `
       <p class="im-lead">${esc(count(design().bodies.length, "part"))} read from
         <strong>${esc(design().imported?.file ?? design().name)}</strong>. Mates are not in a STEP file, so you decide what moves.</p>
       ${gaps.length ? `<h3>Could not be read</h3><ul class="im-list">${gaps.map((g) => `
         <li data-key="gap ${esc(g.part)} ${g.i}"><button type="button" class="im-item" data-gap="${esc(g.part)}|${g.i}" aria-pressed="${ui.gap === `${g.part}|${g.i}`}">
-          <span><strong>${esc(g.what)}</strong> of ${esc(nice(g.part))}</span>
+          <span><strong>${esc(cap(nice(g.part)))}</strong>: ${esc(g.what)}</span>
           <span class="small quiet">${esc(cap(g.effect))}. Show</span></button></li>`).join("")}</ul>
         <p class="small quiet">A part with a face missing has no weight of its own: give its mass under Parts, or
           drop an STL of it on the window.</p>`
@@ -413,7 +414,7 @@ export function createImport(app, root) {
       : p.kind ? `<button type="button" class="btn" data-do="accept" data-tip="Accept" data-keys="Enter"${off}>Accept</button>` : "";
     return `<div class="im-detail">
       <p class="im-pair"><span>${swatch(1)}${esc(nice(moves))}</span><span>${swatch(0)}${esc(nice(other))}</span></p>
-      <p class="small">${esc(cap(p.why ?? ""))}</p>
+      <p class="small">${esc(cap(nice(p.why ?? "")))}</p>
       <p class="small quiet">${esc(TRUST[p.trust] ?? "")}.</p>
       <div class="im-acts">
         ${is === "open"
@@ -530,6 +531,8 @@ export function createImport(app, root) {
       ${moving.length ? `<p class="quiet">One joint is driven. Speed, loads and life are set in the setup.</p>
         <select class="select" aria-label="Driven joint" data-drive>${driven() ? "" : '<option value="">choose a joint</option>'}
           ${moving.map((j) => `<option value="${esc(j.name)}"${j.name === driven() ? " selected" : ""}>${esc(jointWords(j))}</option>`).join("")}</select>
+        ${driven() && !app.state.typed.has("drive.joint") ? `<p class="small near">A guess: choose it to confirm.</p>
+        <button type="button" class="btn" data-do="drive">Use this joint</button>` : ""}
         <button type="button" class="btn" data-do="setup"${driven() ? "" : " disabled"}>Open the setup</button>`
       : `<p class="near">No joint that moves has been accepted. <button type="button" class="link near" data-step="joints">Look at the joints</button></p>`}`;
   };
@@ -597,7 +600,7 @@ export function createImport(app, root) {
       const p = rows().find((q) => q.id === ui.hover) ?? current();
       if (!p) return null;
       const moves = moverOf(design(), ground(), p.parts, p.holder, p.kind);
-      const axis = p.at && p.axis ? { at: p.at.map((v) => 1000 * v), axis: p.axis } : null;
+      const axis = p.kind && p.at && p.axis ? { at: p.at.map((v) => 1000 * v), axis: p.axis } : null;
       return pair(moves, p.parts.find((q) => q !== moves), p.kind, axis);
     }
     const one = (name, colour = 1) => (name ? { parts: [name], colours: [COLOURS[colour]], moving: [] } : null);
@@ -780,6 +783,7 @@ export function createImport(app, root) {
     add: () => edit(null),
     join: (button) => edit(null, button.dataset.part),
     leave: (button) => decide({}, `Left out ${nice(button.dataset.part)}`, { leave_out: [button.dataset.part] }),
+    drive: () => app.setLoadcase("drive.joint", driven()),
     cancel: () => (stopPick(), (ui.edit = null), render(), focusRow()),
     save,
     same,
