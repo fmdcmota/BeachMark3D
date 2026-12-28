@@ -29,6 +29,12 @@ const TRUST = {
   ask: "The shapes do not say",
 };
 
+const MATE_TRUST = {
+  likely: "The mates say this",
+  check: "Something is not settled",
+  ask: "The mates and the shapes do not settle it",
+};
+
 // ---------------------------------------------------------------- what follows from the answers
 
 /** The sides of joints and gear pairs that have no material and whose part has one: {path, value}.
@@ -192,6 +198,14 @@ function box(label, className = "") {
   return dialog;
 }
 
+function saveText({ name, text }) {
+  const link = Object.assign(document.createElement("a"), {
+    href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name,
+  });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 /** What to do in SolidWorks, and what comes across. */
 export function showFromSolidWorks(open) {
   const dialog = box("From SolidWorks", "im-help");
@@ -201,17 +215,29 @@ export function showFromSolidWorks(open) {
       <li>Choose <strong>File, Save As</strong>, and as the type <strong>STEP AP214 (*.step, *.stp)</strong>.</li>
       <li>Save it as one file, and open that file here.</li>
     </ol>
+    <section class="im-macro"><h3>For the mates, materials and masses too</h3>
+      <p>A macro writes them to <span class="mono">name.mates.json</span> beside your assembly. It changes nothing in the model.</p>
+      <ol class="im-how">
+        <li><button type="button" class="btn" data-im="macro">Save the macro</button></li>
+        <li>In SolidWorks, with the assembly open and saved: <strong>Tools, Macro, Run</strong>, and pick <span class="mono">beachmark3d-mates.swb</span>.</li>
+        <li>Open the STEP file and the .mates.json here together: pick both, or drop both.</li>
+      </ol>
+      <p class="small near">The macro has not yet been run in SolidWorks. It was written from SolidWorks' API help, and what
+        it writes is checked against the shapes. A .swb file is plain text: you can read it before you run it.</p></section>
     <div class="im-cross">
       <section><h3>Comes across</h3><ul>
         <li>The tree of parts and their names</li><li>Where each part is</li><li>Units</li>
         <li>Exact holes, shafts and flat faces</li><li>Colours</li></ul></section>
       <section><h3>Does not</h3><ul>
-        <li><strong>Mates.</strong> Joints are proposed from the shapes, and you decide each one.</li>
-        <li>Materials: you choose them here</li><li>Sizes that can be changed</li><li>Motors and loads</li></ul></section>
+        <li><strong>Mates.</strong> Without the macro, joints are proposed from the shapes.</li>
+        <li>Materials, without the macro</li><li>Sizes that can be changed</li><li>Motors and loads</li></ul></section>
     </div>
     <p class="quiet small">.sldasm and .sldprt files cannot be read. The file stays on this computer.</p>
     <div class="actions"><button class="btn plain" value="">Close</button>${
       open ? '<button class="btn primary" value="open">Choose a STEP file</button>' : ""}</div></form>`;
+  dialog.addEventListener("click", async ({ target }) => {
+    if (target.closest("[data-im=macro]")) saveText(await post("solidworks_macro", {}));
+  });
   dialog.addEventListener("close", () => dialog.returnValue === "open" && open());
   dialog.showModal();
 }
@@ -228,7 +254,7 @@ export function sameAssembly(design, name, parts) {
 }
 
 /** The list of parts, then the reading of their shapes, which can be stopped. */
-function readStep(app, name, text) {
+function readStep(app, name, text, mates = null) {
   const dialog = box(`Open ${name}`, "im-read");
   const out = new Set(); // the parts to leave out
   // With an imported design open, this file may be a newer one of the same assembly.
@@ -267,6 +293,9 @@ function readStep(app, name, text) {
         <tbody>${parts.map((p) => `<tr data-key="${esc(p.name)}"><td><label class="check"><input type="checkbox" data-part="${esc(p.name)}"${
           out.has(p.name) ? "" : " checked"}><span>${esc(cap(p.name))}</span></label></td><td class="num">${p.count}</td><td class="num">${
           p.faces.toLocaleString("en-GB")}</td></tr>`).join("")}</tbody></table></div>
+      ${mates ? `<p>Mates, materials and masses from <strong>${esc(mates.name)}</strong>.</p>`
+      : `<label class="small quiet im-mates">Mates file from the SolidWorks macro, if you have one
+        <input type="file" data-mates accept=".json"></label>`}
       ${notes.map((n) => `<p class="small near">${esc(cap(n))}</p>`).join("")}
       <p class="quiet small" role="status">${stopped ? "Stopped. Nothing was opened." : `${count(faces, "face")} to read.`}</p>`,
     alikeOld()
@@ -302,9 +331,9 @@ function readStep(app, name, text) {
     const before = keep ? { files: app.state.files, main: app.state.main, loadcase: app.state.loadcase } : null;
     const answer = await (before
       // What was left out before stays out, along with anything unticked now.
-      ? post("reimport", { name, text, ...before, job: id,
+      ? post("reimport", { name, text, mates, ...before, job: id,
         leave_out: out.size ? [...(old.imported.left_out ?? []), ...out] : null })
-      : post("import", { name, text, leave_out: [...out], job: id })).catch(() => null);
+      : post("import", { name, text, mates, leave_out: [...out], job: id })).catch(() => null);
     clearInterval(follow);
     if (closed || job !== id) return;
     job = null;
@@ -313,7 +342,7 @@ function readStep(app, name, text) {
     dialog.close();
     if (!before) return void await app.openImported(answer.files, answer.main);
     if (!await app.updateImported(answer.files, answer.loadcase, `Update from ${name}`)) return;
-    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before });
+    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, mates, before });
   }
 
   dialog.addEventListener("click", ({ target }) => {
@@ -332,6 +361,13 @@ function readStep(app, name, text) {
     }
   });
   dialog.addEventListener("change", ({ target }) => {
+    if (target.dataset.mates !== undefined && target.files[0]) {
+      const file = target.files[0];
+      return void file.text().then((found) => {
+        mates = { name: file.name, text: found };
+        list();
+      });
+    }
     if (!target.dataset.part) return;
     if (target.checked) out.delete(target.dataset.part);
     else out.add(target.dataset.part);
@@ -395,13 +431,26 @@ export function createImport(app, root) {
 
   // ------------------------------------------------------------ the steps
 
+  /** What the SolidWorks file gave, and everything in it that was not used. */
+  const fromMates = () => {
+    const said = design().imported?.mates;
+    if (!said) return "";
+    const fixed = said.fixed.map(nice).join(", ");
+    return `<h3>From SolidWorks</h3>
+      <p>${esc(count(said.read, "mate"))} read from <strong>${esc(said.file)}</strong>.${fixed ? ` Fixed there: ${esc(fixed)}.` : ""}</p>
+      ${said.notes.length ? `<ul class="im-notes">${said.notes.map((n) => `<li>${esc(cap(nice(n)))}</li>`).join("")}</ul>`
+      : '<p class="quiet">Every mate was used.</p>'}`;
+  };
+
   const partsStep = () => {
     const gaps = design().bodies.flatMap((b) => (meshes[b.name]?.gaps ?? []).map((g, i) => ({ part: b.name, i, ...g })));
     const { remarks = [], left_out: gone = [] } = design().imported ?? {};
     const notes = [...remarks.map(nice), ...gone.map((n) => `${nice(n)} was left out`)];
     return `
-      <p class="im-lead">${esc(count(design().bodies.length, "part"))} read from
-        <strong>${esc(design().imported?.file ?? design().name)}</strong>. Mates are not in a STEP file, so you decide what moves.</p>
+      ${fromMates()}<p class="im-lead">${esc(count(design().bodies.length, "part"))} read from
+        <strong>${esc(design().imported?.file ?? design().name)}</strong>. ${design().imported?.mates
+          ? "The joints are proposed from your mates: you accept each one."
+          : "Mates are not in a STEP file, so you decide what moves."}</p>
       ${gaps.length ? `<h3>Could not be read</h3><ul class="im-list">${gaps.map((g) => `
         <li data-key="gap ${esc(g.part)} ${g.i}"><button type="button" class="im-item" data-gap="${esc(g.part)}|${g.i}" aria-pressed="${ui.gap === `${g.part}|${g.i}`}">
           <span><strong>${esc(cap(nice(g.part)))}</strong>: ${esc(g.what)}</span>
@@ -462,7 +511,7 @@ export function createImport(app, root) {
     return `<div class="im-detail">
       <p class="im-pair"><span>${swatch(1)}${esc(nice(moves))}</span><span>${swatch(0)}${esc(nice(other))}</span></p>
       <p class="small">${esc(cap(nice(p.why ?? "")))}</p>
-      <p class="small quiet">${esc(TRUST[p.trust] ?? "")}.</p>
+      <p class="small quiet">${esc((design().imported?.mates ? MATE_TRUST : TRUST)[p.trust] ?? "")}.</p>
       <div class="im-acts">
         ${is === "open"
           ? `${accept}
@@ -562,17 +611,17 @@ export function createImport(app, root) {
   /** The newer file read again, with a part said to be an old one under a new name. It takes
    *  the place of the update before, so that one Undo still takes back the whole. */
   async function match(button) {
-    const { name, text, before, matches, said = {} } = ui.newer;
+    const { name, text, mates, before, matches, said = {} } = ui.newer;
     const one = matches[button.dataset.match];
     const all = { ...said, [one.old]: one.new };
     [ui.waiting, ui.said] = [true, null];
     render();
-    const answer = await post("reimport", { name, text, ...before, matches: all }).catch(() => null);
+    const answer = await post("reimport", { name, text, mates, ...before, matches: all }).catch(() => null);
     ui.waiting = false;
     if (!answer?.ok) return render(),  app.say(answer?.error ?? "The program behind this page does not answer");
     app.undo();
     if (!await app.updateImported(answer.files, answer.loadcase, `Update from ${name}`)) return;
-    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, said: all });
+    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, mates, before, said: all });
   }
 
   const looseStep = () => {
@@ -968,7 +1017,7 @@ export function createImport(app, root) {
 
   // ------------------------------------------------------------ what happens elsewhere
 
-  app.importStep = (name, text) => readStep(app, name, text);
+  app.importStep = (name, text, mates) => readStep(app, name, text, mates);
   app.reopened = (answer) => {
     ui.newer = { ...answer, sha1: design().imported?.sha1, files: app.state.files };
     say(`Updated from ${answer.name}`);

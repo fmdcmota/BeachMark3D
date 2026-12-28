@@ -1,0 +1,180 @@
+' BeachMark3D mates: writes <assembly name>.mates.json beside the open assembly.
+' It holds the parts and where they are, which are fixed, the mates, materials and masses.
+' It changes nothing in the model and sends nothing anywhere.
+' NOT YET RUN IN SOLIDWORKS: written from the API help. Please report what goes wrong.
+' In SolidWorks: open the assembly, save it, then Tools > Macro > Run and pick this file.
+' Lengths are written in metres, angles in radians, masses in kilograms (the API's own units).
+
+Dim swApp As Object
+Dim doc As Object
+
+Sub main()
+    Set swApp = Application.SldWorks
+    Set doc = swApp.ActiveDoc
+    If doc Is Nothing Then
+        MsgBox "Open the assembly first."
+        Exit Sub
+    End If
+    If doc.GetType <> 2 Then
+        MsgBox "This is not an assembly. Open the assembly first."
+        Exit Sub
+    End If
+    Dim path As String
+    path = doc.GetPathName
+    If path = "" Then
+        MsgBox "Save the assembly first, so that there is a folder to write to."
+        Exit Sub
+    End If
+    On Error Resume Next
+    doc.ResolveAllLightWeightComponents True
+    On Error GoTo failed
+
+    Dim target As String
+    target = Left(path, InStrRev(path, ".") - 1) & ".mates.json"
+    Open target For Output As #1
+    Print #1, "{""format"": ""beachmark3d-mates"", ""version"": 1,"
+    Print #1, """solidworks"": " & Q(swApp.RevisionNumber) & ", ""assembly"": " & Q(Mid(path, InStrRev(path, "\") + 1)) & ","
+    Print #1, """components"": ["
+    Components
+    Print #1, "],"
+    Print #1, """mates"": ["
+    Mates
+    Print #1, "]}"
+    Close #1
+    MsgBox "Written: " & target & vbCrLf & "Save the STEP file too, and open both in BeachMark3D."
+    Exit Sub
+failed:
+    Close #1
+    MsgBox "It stopped: " & Err.Description
+End Sub
+
+Sub Components()
+    Dim list As Variant, c As Object, i As Long, sep As String, row As String
+    list = doc.GetComponents(False)
+    If IsEmpty(list) Then Exit Sub
+    For i = 0 To UBound(list)
+        Set c = list(i)
+        row = "{""name"": " & Q(c.Name2)
+        On Error Resume Next
+        row = row & ", ""file"": " & Q(Mid(c.GetPathName, InStrRev(c.GetPathName, "\") + 1))
+        row = row & ", ""suppressed"": " & B(c.IsSuppressed)
+        row = row & ", ""fixed"": " & B(c.IsFixed)
+        row = row & ", ""transform"": " & Numbers(c.Transform2.ArrayData)
+        row = row & Physical(c)
+        On Error GoTo 0
+        Print #1, sep & row & "}"
+        sep = ","
+    Next i
+End Sub
+
+' Of a part: material and mass. Of a sub-assembly: whether it moves as one piece.
+Function Physical(c As Object) As String
+    Dim part As Object, props As Object, out As String, db As String, mat As String
+    On Error Resume Next
+    Set part = c.GetModelDoc2
+    If part Is Nothing Then Exit Function
+    If part.GetType = 2 Then
+        Physical = ", ""assembly"": true, ""flexible"": " & B(c.Solving = 1)
+        Exit Function
+    End If
+    mat = part.GetMaterialPropertyName2(c.ReferencedConfiguration, db)
+    out = ", ""material"": " & Q(mat)
+    Set props = part.Extension.CreateMassProperty
+    out = out & ", ""mass"": " & N(props.Mass) & ", ""volume"": " & N(props.Volume)
+    Physical = out
+End Function
+
+Sub Mates()
+    Dim f As Object, s As Object, sep As String, row As String
+    Set f = doc.FirstFeature
+    Do While Not f Is Nothing
+        If f.GetTypeName2 = "MateGroup" Then
+            Set s = f.GetFirstSubFeature
+            Do While Not s Is Nothing
+                row = OneMate(s)
+                If row <> "" Then
+                    Print #1, sep & row
+                    sep = ","
+                End If
+                Set s = s.GetNextSubFeature
+            Loop
+        End If
+        Set f = f.GetNextFeature
+    Loop
+End Sub
+
+Function OneMate(s As Object) As String
+    Dim m As Object, e As Object, d As Object, row As String, sep As String, i As Integer
+    Dim off As Boolean
+    On Error Resume Next
+    Set m = s.GetSpecificFeature2
+    If m Is Nothing Then Exit Function
+    off = s.IsSuppressed
+    row = "{""name"": " & Q(s.Name) & ", ""type"": " & N(m.Type) & ", ""suppressed"": " & B(off)
+    row = row & ", ""entities"": ["
+    For i = 0 To m.GetMateEntityCount - 1
+        Set e = Nothing
+        Set e = m.MateEntity(i)
+        If Not e Is Nothing Then
+            row = row & sep & "{""component"": "
+            If e.ReferenceComponent Is Nothing Then
+                row = row & """"""
+            Else
+                row = row & Q(e.ReferenceComponent.Name2)
+            End If
+            row = row & ", ""kind"": " & N(e.ReferenceType2) & ", ""params"": " & Numbers(e.EntityParams) & "}"
+            sep = ","
+        End If
+    Next i
+    row = row & "]"
+    If m.Type = 5 Or m.Type = 6 Then
+        row = row & ", ""minimum"": " & N(m.MinimumVariation) & ", ""maximum"": " & N(m.MaximumVariation)
+    End If
+    If m.Type = 10 Then
+        Dim top As Double, bottom As Double
+        Set d = s.GetDefinition
+        top = d.GearRatioNumerator
+        bottom = d.GearRatioDenominator
+        row = row & ", ""ratio"": [" & N(top) & ", " & N(bottom) & "]"
+    End If
+    OneMate = row & "}"
+End Function
+
+' Text for JSON. Everything outside plain ASCII is written as \uXXXX.
+Function Q(ByVal s As String) As String
+    Dim i As Long, k As Long, out As String
+    For i = 1 To Len(s)
+        k = AscW(Mid(s, i, 1)) And &HFFFF&
+        If k = 34 Or k = 92 Then
+            out = out & "\" & ChrW(k)
+        ElseIf k < 32 Or k > 126 Then
+            out = out & "\u" & Right("000" & Hex(k), 4)
+        Else
+            out = out & ChrW(k)
+        End If
+    Next i
+    Q = """" & out & """"
+End Function
+
+' A number for JSON, with a point whatever the computer's settings.
+Function N(ByVal x As Double) As String
+    Dim s As String
+    s = Trim(Str(x))
+    If Left(s, 1) = "." Then s = "0" & s
+    If Left(s, 2) = "-." Then s = "-0" & Mid(s, 2)
+    N = s
+End Function
+
+Function B(ByVal x As Boolean) As String
+    If x Then B = "true" Else B = "false"
+End Function
+
+Function Numbers(v As Variant) As String
+    Dim i As Integer, out As String
+    For i = LBound(v) To UBound(v)
+        If i > LBound(v) Then out = out & ", "
+        out = out & N(v(i))
+    Next i
+    Numbers = "[" & out & "]"
+End Function
+

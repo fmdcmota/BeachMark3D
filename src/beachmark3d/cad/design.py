@@ -96,11 +96,13 @@ def read_step(
     tell: Callable[[float, str], None] | None = None,
     keep: dict | None = None,
     rename: Callable[[list, dict], None] | None = None,
+    mates: tuple[str, str] | None = None,
 ) -> tuple[Mechanism, dict[str, str], list[dict]]:
     """(the design with every joint still open, its files, its parts) from a STEP file.
 
     `keep` is filled with the uses of the parts and the shapes that were read, by name.
-    `rename` may give the uses other names before anything is made of them."""
+    `rename` may give the uses other names before anything is made of them. `mates` is the
+    (name, text) of the file that the SolidWorks macro wrote (see mates.py)."""
     tell = tell or (lambda share, words: None)
     tell(0.0, "Reading the file")
     tree = _outline(name, text, tell)
@@ -162,6 +164,11 @@ def read_step(
         "likely_ground": ground,
         "ground": "",
     }
+    if mates:
+        from . import mates as from_solidworks
+
+        data = from_solidworks.read(mates[1])
+        from_solidworks.apply(mech, data, uses, parts, mates[0])
     files = {f"{stem}.json": to_text(mech), **files}
     tell(1.0, "Done")
     return mech, files, listed
@@ -276,7 +283,7 @@ def _answer(mech: Mechanism, key: str, answer: dict) -> None:
     if kind and kind != found.kind:
         if kind not in KINDS:
             raise InputError(f"{key}: the kind must be one of {', '.join(KINDS)}")
-        found.kind, changed = kind, True
+        found.kind, found.limit, changed = kind, None, True
     if parts is not None:
         changed |= set(parts) != set(found.parts)
         found.parts = list(parts)
@@ -298,6 +305,8 @@ def _answer(mech: Mechanism, key: str, answer: dict) -> None:
             raise InputError(f"{key}: the axis has no direction")
         changed |= was is None or not np.allclose(given, was, atol=1e-5)
         setattr(found, name, given)
+        if changed:
+            found.limit = None
     if state in ("accepted", "changed") and not found.kind:
         raise InputError(f"choose what kind of joint {said(found)} is before accepting it")
     if state == "accepted" and (changed or found.state == "changed"):
@@ -408,6 +417,10 @@ def settle(mech: Mechanism, ground: str, answers: dict) -> Mechanism:
         if found.bearing and found.kind == "revolute":
             source = f"ball bearing {found.bearing}, {source}"
         joint(names[found.id], found.kind, parent, child, world, source, closure)
+        if found.limit:  # from a mate, measured from the holder to the other part
+            low, high = found.limit
+            turned = found.parts[0] != parent
+            mech.joints[names[found.id]].limit = (-high, -low) if turned else (low, high)
 
     while True:
         edge = [p for p in left if (p.parts[0] in reached) != (p.parts[1] in reached)]

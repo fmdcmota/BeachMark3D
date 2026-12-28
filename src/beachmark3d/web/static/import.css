@@ -79,3 +79,6 @@ button.im-item { display: grid; gap: 1px; }
 @media (max-width: 860px) {
   .im-steps button { height: 40px; }
 }
+.im-macro { display: grid; gap: 6px; }
+.im-macro p { margin: 0; }
+.im-mates { display: grid; gap: 4px; }

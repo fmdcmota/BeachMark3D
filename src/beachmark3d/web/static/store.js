@@ -12,6 +12,14 @@ import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml|mesh)$/i;
 const STEP = /\.(step|stp)$/i;
+const MATES = /\.mates\.json$/i;
+/** The mates file given with a STEP file: the one of its name, or the only one. */
+async function matesFor(given, step) {
+  const all = given.filter(([name]) => MATES.test(name));
+  const bare = (name) => name.toLowerCase().replace(MATES, "").replace(STEP, "");
+  const [name, file] = all.find(([n]) => bare(n) === bare(step)) ?? (all.length === 1 ? all[0] : []);
+  return name ? { name, text: typeof file === "string" ? file : await file.text() } : null;
+}
 const NATIVE = /\.(sldasm|sldprt)$/i;
 export const NATIVE_WORDS = "SolidWorks files cannot be read here. In SolidWorks: File, Save As, STEP AP214. Then open that file.";
 // What a .toml file holds when it is meant as a setup.
@@ -169,10 +177,12 @@ export function createApp() {
       if (step && app.importStep) {
         if (given.length > 1) app.say(`Only ${step[0]} is opened: a STEP file is a whole design`);
         const [name, file] = step;
-        return app.importStep(name, typeof file === "string" ? file : await file.text());
+        const mates = await matesFor(given, name);
+        return app.importStep(name, typeof file === "string" ? file : await file.text(), mates);
       }
       const job = begin("Reading your files");
       try {
+        if (given.some(([name]) => MATES.test(name))) throw new Error("That is a mates file. Open it together with its STEP file.");
         const native = given.find(([name]) => NATIVE.test(name));
         if (native) throw new Error(NATIVE_WORDS);
         for (const [name, file] of given) {

@@ -508,7 +508,14 @@ def _parts(case, old, new, shapes_old, shapes_new, to, offered, changes) -> None
 
 
 def update(
-    main: Path, name: str, text: str, case: dict, leave_out=None, matches=None, tell=None
+    main: Path,
+    name: str,
+    text: str,
+    case: dict,
+    leave_out=None,
+    matches=None,
+    tell=None,
+    mates=None,
 ) -> tuple[Mechanism, dict[str, str], dict]:
     """(new design, its files, {loadcase, changes, matches, parts}) from the design file at
     `main` and a newer STEP file of the same assembly."""
@@ -527,7 +534,7 @@ def update(
     def numbered(uses, parts):
         _keep_names(old, shapes_old, uses, parts, matches or {})
 
-    new, files, listed = design.read_step(name, text, [], tell, keep, numbered)
+    new, files, listed = design.read_step(name, text, [], tell, keep, numbered, mates)
     # Parts that were left out before: by the reader's name, or by name and place.
     left = old.imported.get("left_at", {})
     gone = {n for n in given if n not in left and n in {u.part for u in keep["uses"]}}

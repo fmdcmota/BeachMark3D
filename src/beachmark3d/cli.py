@@ -82,7 +82,18 @@ def _step(path: str):
         text = file.read_bytes().decode("utf-8", "replace")
     except OSError as error:
         raise InputError(f"cannot read {file}: {error.strerror}") from error
-    return design.read_step(file.name, text, tell=None)
+    return design.read_step(file.name, text, tell=None, mates=_mates_beside(file))
+
+
+def _mates_beside(file: Path) -> tuple[str, str] | None:
+    """What the SolidWorks macro wrote beside a STEP file, found by its name."""
+    beside = file.with_name(f"{file.stem}.mates.json")
+    if not beside.is_file():
+        return None
+    try:
+        return beside.name, beside.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as error:
+        raise InputError(f"cannot read {beside}: {error.strerror}") from error
 
 
 def _say_proposals(mech) -> None:
@@ -131,7 +142,7 @@ def _update(args, out: Path) -> int:
         case = read(setup) if setup.is_file() else {}
     except LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
-    mech, files, found = update.update(main, file.name, text, case)
+    mech, files, found = update.update(main, file.name, text, case, mates=_mates_beside(file))
     try:
         for old in [main, *([setup] if case else [])]:
             _write(old.with_name(f"{old.name}.before"), old.read_text(encoding="utf-8"))
@@ -170,6 +181,10 @@ def _import(args) -> int:
         raise InputError(f"cannot write in {out}: {error.strerror}") from error
     main = out / next(iter(files))
     print(f"Wrote {main} and {len(files) - 1} mesh files. No joint is confirmed yet.")
+    if said := mech.imported.get("mates"):
+        print(f"Read {said['read']} mates from {said['file']}.")
+        for note in said["notes"]:
+            print(f"  ! {note}")
     _say_proposals(mech)
     print(f"Confirm them in the app:\n  beachmark ui {_quoted(main)}")
     return 0

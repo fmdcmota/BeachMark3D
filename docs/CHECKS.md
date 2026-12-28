@@ -1189,6 +1189,20 @@ A load `against_motion` at a point that never moves, or a moment on a part that 
 
 A safety net for loads that are lost on the way. A pin, bearing, guide or press fit is listed as not assessed if it carries no force or moment across it at any time, but something should load it: a torque or drive force passes through it, or a `[[load]]` is typed on the part that moves on it. Its passing results are left out and the confidence is not "clear". A joint with neither, such as an idler that nothing touches, is taken to be unloaded and is not mentioned. The bearing of a screw is not looked at, as two nuts that push against each other rightly leave it unloaded. A shaft under a pure couple is listed too: on paper its bearings carry nothing, but a real torque mostly comes from a force at a radius, and that force loads them.
 
+## Joints from SolidWorks mates
+
+`solidworks/beachmark3d-mates.swb` is a macro that writes `<assembly>.mates.json`. **It has not been run in SolidWorks**: it was written from the API help ([mate entities](https://help.solidworks.com/2018/english/api/sldworksapi/Get_Mates_and_Mate_Entities_Example_VB.htm), [macro types](https://www.codestack.net/solidworks-api/getting-started/macros/types/)), whose pages could be read only in part. The reader has been tested on files written as the macro should write them.
+
+The file: `{"format": "beachmark3d-mates", "version": 1, "solidworks", "assembly", "components": [...], "mates": [...]}`. A component: `name`, `file`, `suppressed`, `fixed`, `transform` (16 numbers of IMathTransform: rotation by rows of axis images, then translation in m), `material`, `mass` (kg), `volume` (m3); a sub-assembly has `assembly` and `flexible` instead. A mate: `name`, `type` (swMateType_e), `suppressed`, `entities` of `component`, `kind` (0 point, 1 line, 2 circle, 3 plane, 4 cylinder) and `params` (point in m, direction, two radii), with `minimum` and `maximum` for distance and angle mates and `ratio` for gear mates.
+
+- Each mate stops some motions of one part against another; the motions left to a pair give the joint (turning, sliding, both, ball, none). Concentric with a coincident face is turning.
+- A round pin that can only spin in one part is taken as held there, in the part the shapes say where they say one.
+- Read: coincident, concentric, parallel, perpendicular, distance, angle, width, lock, hinge. Named and not turned into a joint: slot, tangent, gear (its ratio is given), cam, rack and pinion, screw and every other kind.
+- Assumed: entities are given in the axes of the assembly (if more cylinders fit in the component's axes, those are used). The numbers of mate types 11 to 13 are not confirmed by what could be read.
+- An axis that lies on no round face of both parts, or a kind that differs from what the shapes say, is marked to be asked.
+- A material is taken only where its name means one material of the library. A mass is taken only where the part has a material in SolidWorks and its volume agrees within 1% with the STEP file.
+- Limits of a distance mate become the travel of a slide. Angle limits are named and not taken over, as their sense cannot be told from the mate.
+
 ## Ranking
 
 Results of the kind `works` are not ranked. A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.

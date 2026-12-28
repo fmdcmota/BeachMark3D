@@ -307,6 +307,7 @@ class Proposal:
     holder: str = ""  # the part that holds it
     like: str = ""  # the id of the first proposal that is a copy of this one
     bearing: str = ""  # the size of the ball bearing that turns here
+    limit: tuple[float, float] | None = None  # as for a joint, where a mate gave one
 
 
 @dataclass

@@ -796,6 +796,25 @@ def _text(payload: dict) -> tuple[str, str]:
     return name, text
 
 
+def _mates(payload: dict) -> tuple[str, str] | None:
+    """The (name, text) of the file the SolidWorks macro wrote, where one was given."""
+    given = payload.get("mates")
+    if given is None:
+        return None
+    if not isinstance(given, dict) or not all(
+        isinstance(given.get(k), str) for k in ("name", "text")
+    ):
+        raise InputError("mates must be the mates file: {name, text}")
+    if len(given["text"]) > _MOST_TEXT:
+        raise InputError("the mates file is too large")
+    return given["name"], given["text"]
+
+
+def _macro(payload: dict) -> dict:
+    path = Path(__file__).resolve().parents[1] / "solidworks" / "beachmark3d-mates.swb"
+    return {"name": path.name, "text": path.read_text(encoding="ascii")}
+
+
 def _import_list(payload: dict) -> dict:
     return scene.clean(cad.list_step(*_text(payload)))
 
@@ -808,7 +827,7 @@ def _import(payload: dict) -> dict:
     job = _named(payload)
     try:
         mech, files, parts = cad.read_step(
-            name, text, leave_out, jobs.job(job).tell if job else None
+            name, text, leave_out, jobs.job(job).tell if job else None, mates=_mates(payload)
         )
     finally:
         if job:
@@ -871,7 +890,7 @@ def _reimport(payload: dict) -> dict:
                 case = loadcases.read(saved) if saved else {}
             new, made, found = update.update(
                 folder / main, name, text, case, leave_out, matches,
-                jobs.job(job).tell if job else None,
+                jobs.job(job).tell if job else None, _mates(payload),
             )  # fmt: skip
             saved = saved and saved.relative_to(folder).as_posix()
     finally:
@@ -928,6 +947,7 @@ def _about(payload: dict) -> dict:
 
 _ACTIONS = {
     "about": _about,
+    "solidworks_macro": _macro,
     "import_list": _import_list,
     "import": _import,
     "decide": _decide,
