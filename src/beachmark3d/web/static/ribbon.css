@@ -100,3 +100,23 @@
   .find > :not(svg) { display: none; }
   .spaces button { padding-inline: 11px; }
 }
+
+/* The search, over its own field */
+.search { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); box-shadow: var(--float); overflow: hidden; }
+.search:popover-open { display: flex; flex-direction: column; max-height: min(620px, calc(100vh - 40px)); }
+.search-field { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-bottom: 1px solid var(--hair-2); color: var(--text-2); }
+.search-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); }
+.search kbd { font: inherit; font-size: 12px; color: var(--text-2); }
+.search-list { min-height: 0; padding: 3px; overflow: auto; }
+.search .label { padding: 6px 8px 2px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.search [role="option"] { display: flex; align-items: center; gap: 9px; min-height: 26px; padding: 3px 9px 3px 7px; border-radius: 2px; cursor: default; }
+.search [role="option"] > .icon { flex: none; color: var(--text-2); }
+.search [role="option"] > :not(.icon, .grow) { flex: none; font-size: 12px; line-height: 16px; }
+.search [role="option"] > kbd { min-width: 62px; text-align: right; }
+.search [role="option"] > kbd:empty { display: none; }
+.search [aria-selected="true"] { background: var(--selected); }
+.search [aria-disabled="true"] { color: var(--text-2); }
+.search small { display: block; font-size: 11px; line-height: 14px; }
+.search mark { background: none; color: inherit; font-weight: 700; }
+.search-foot { flex: none; display: flex; gap: 14px; padding: 5px 10px 6px; border-top: 1px solid var(--hair); color: var(--text-2); font-size: 11px; line-height: 14px; }
+.search-foot b { font-weight: 600; }

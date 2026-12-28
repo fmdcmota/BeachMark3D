@@ -10,6 +10,7 @@ import { mountKeys } from "./keys.js";
 import { mountLayout } from "./layout.js";
 import { mountMenus } from "./menus.js";
 import { mountRibbon } from "./ribbon.js";
+import { mountSearch } from "./search.js";
 import { mountStage } from "./stage.js";
 import * as recent from "./recent.js";
 import { createApp } from "./store.js";
@@ -378,6 +379,7 @@ provideCommands(app, {
 });
 mountButtons(app);
 mountRibbon(app);
+mountSearch(app);
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
 tree.mount($(".tree-pane"), app);
 setup.mount($(".setup-pane"), app);
