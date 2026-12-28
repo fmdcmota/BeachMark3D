@@ -230,7 +230,9 @@ def save(payload: dict, files: dict[str, str]) -> bytes:
     try:
         return pack(project, files)
     except (TypeError, KeyError, AttributeError, binascii.Error) as error:
-        raise ProjectError("the project cannot be saved: a part of it is not as expected") from error
+        raise ProjectError(
+            "the project cannot be saved: a part of it is not as expected"
+        ) from error
     except RecursionError as error:
         raise ProjectError("the project is nested too deeply to save") from error
     except ValueError as error:
