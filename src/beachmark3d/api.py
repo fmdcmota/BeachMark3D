@@ -568,14 +568,24 @@ def _say_unconfirmed(mech: Mechanism, notes: list[str], missed: list[NotAssessed
     open_ = unconfirmed(mech)
     if not open_:
         return
-    listed = "; ".join(said(p) for p in open_[:8])
-    listed += f"; and {len(open_) - 8} more" * (len(open_) > 8)
-    count = f"{len(open_)} proposed joint{'s' * (len(open_) > 1)}"
-    reason = f"nobody has confirmed {count}, so the test is without them: {listed}"
-    notes.append(reason[0].upper() + reason[1:] + ".")
-    names = tuple(dict.fromkeys(n for p in open_ for n in p.parts))
-    missed.append(
-        NotAssessed("joints", "whether every joint is there", reason, names=names, works=True)
+    listed = ", ".join(said(p) for p in open_[:4])
+    listed += f" and {len(open_) - 4} more" * (len(open_) > 4)
+    many = len(open_) > 1
+    them = "them" if many else "it"
+    count = f"{len(open_)} joints are" if many else "1 joint is"
+    reason = f"{count} undecided, so the test is without {them}: {listed}"
+    notes.append(f"{reason}.")
+    missed.insert(
+        0,
+        NotAssessed(
+            "joints",
+            "whether every joint is there",
+            reason,
+            tuple(f"proposal.{p.id}" for p in open_),
+            tuple(dict.fromkeys(n for p in open_ for n in p.parts)),
+            works=True,
+            undecided=them,
+        ),
     )
 
 

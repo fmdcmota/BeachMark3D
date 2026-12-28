@@ -441,7 +441,7 @@ def _names(inputs: list[dict], changes: list[dict], missing: list[NotAssessed]) 
     """What each input that the report mentions is called, by its key."""
     keys = [i["key"] for i in inputs] + [c["parameter"] for c in changes]
     for need in (need for n in missing for need in n.needs):
-        keys += re.findall(r"^[\w-]+(?:\.[\w-]+)+$", need)
+        keys += re.findall(r"^(?!proposal\.)[\w-]+(?:\.[\w-]+)+$", need)
     return {key: names.of_input(key) for key in keys}
 
 
@@ -508,9 +508,12 @@ _FALLBACKS = {
 def _first_change(works: Works) -> str:
     """One sentence on what to do about the verdict, empty where there is nothing to do."""
     if works.state == "unknown":
-        need = next((g.needs[0] for g in works.gaps if not g.minor and g.needs), "")
-        if not need:
+        gap = next((g for g in works.gaps if not g.minor and g.needs), None)
+        if not gap:
             return ""
+        if gap.undecided:
+            return f"To find out, accept or refuse {gap.undecided} in the app."
+        need = gap.needs[0]
         if re.fullmatch(r"[\w-]+(\.[\w-]+)+", need):
             need = f"the {_input_words(need)}"
         return f"To find out, give {need}."
@@ -933,7 +936,9 @@ def to_text(d: dict) -> str:
     out += ["", "COULD NOT BE ASSESSED (these have not passed)"]
     for n in d["not_assessed"]:
         out += _wrap(f"{n['where']}: {n['title']}. {n['reason']}.")
-        if n["needs"]:
+        if _undecided(n):
+            out += _wrap("accept or refuse in the app", "    ", "      ")
+        elif n["needs"]:
             out += _wrap(f"give: {', '.join(n['needs'])}", "    ", "      ")
     if not d["not_assessed"]:
         out.append("  Nothing was reported as not assessed.")
@@ -1347,6 +1352,11 @@ def _need(need: str) -> str:
     return _e(names.cap(_words(need)))
 
 
+def _undecided(gap: dict) -> bool:
+    """Whether what is missing is a yes or no to joints of an import, which its reason names."""
+    return any(need.startswith("proposal.") for need in gap["needs"])
+
+
 def _missing_section(d: dict) -> list[str]:
     out = ["<h2>Could not be assessed</h2>"]
     if not d["not_assessed"]:
@@ -1357,7 +1367,9 @@ def _missing_section(d: dict) -> list[str]:
             _e(_where(n["where"])),
             _e(names.cap(_words(n["title"]))),
             _e(names.cap(_words(n["reason"]))),
-            "<br>".join(_need(need) for need in n["needs"]),
+            "Accept or refuse in the app"
+            if _undecided(n)
+            else "<br>".join(_need(need) for need in n["needs"]),
         ]
         for n in d["not_assessed"]
     ]

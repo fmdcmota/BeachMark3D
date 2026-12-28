@@ -522,6 +522,17 @@ test("where it cannot be said, the second line is what to give", () => {
   assert.deepEqual([h.title, h.reason, h.ask], ["Can't say whether it works", "No load is given", "drive.motor_torque"]);
 });
 
+test("a joint that nobody settled leads the answer, with the way to it", () => {
+  const gap = { minor: false, title: "whether every joint is there", needs: ["proposal.p7"],
+    reason: "1 joint is undecided, so the test is without it: crank on pin b (turning)" };
+  const report = works("unknown", { checks: [], not_assessed: [gap] });
+  const h = headline(report);
+  assert.equal(h.reason, "1 joint is undecided, so the test is without it: crank on pin b (turning)");
+  assert.equal(h.ask, "proposal.p7");
+  const app = { state: { design: { proposals: [{ id: "p7", parts: ["pin_b", "crank"] }] }, loadcase: {}, schema: {} } };
+  assert.match(checksHtml(report, null, new Set(), app), /data-ask="proposal\.p7"[^>]*>Pin b and crank: is this a joint\?</);
+});
+
 test("each check is a line, and what was not checked follows", () => {
   const check = {
     id: "drive.jam", title: "Friction lock", state: "fails", say: "friction locks it at 72 deg",

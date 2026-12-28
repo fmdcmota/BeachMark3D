@@ -13,7 +13,7 @@ import * as setup from "./setup.js";
 import * as tests from "./tests.js";
 import * as tree from "./tree.js";
 import { cap, duration, esc, fmt, nice, percent, prose, quantity, times } from "./text.js";
-import { fieldName } from "./words.js";
+import { fieldName, isJointQuestion } from "./words.js";
 import { riskLevel, stateClass } from "./theme.js";
 
 const { joinPath, quotePath } = setup;
@@ -289,7 +289,7 @@ export function fieldPath(key, loadcase = {}, design = {}) {
     const joint = design.joints?.find((j) => j.name === loadcase.drive?.joint);
     return `drive.motor_${joint?.kind === "prismatic" ? "force" : "torque"}`;
   }
-  if (/^(joint|gear|part|contact|drive|duty)\./.test(key)) return quotePath(key);
+  if (/^(joint|gear|part|contact|drive|duty|proposal)\./.test(key)) return quotePath(key);
   const dot = key.lastIndexOf(".");
   const [where, name] = [key.slice(0, dot), key.slice(dot + 1)];
   if (dot < 0 || name === "mass") return null;
@@ -368,7 +368,7 @@ function answerHtml(app, report, testing, gauge) {
       (fix ? applyHtml(app, fix, h.fix, changeText(report, fix), "apply") : "") +
       `</div>${fix ? against(fix) : ""}`
     : "";
-  const reason = h.ask ? `${tied(h.reason)}. ${link("ask", h.ask, "Give it")}` : tied(h.reason);
+  const reason = h.ask ? `${tied(h.reason)}. ${link("ask", h.ask, isJointQuestion(h.ask) ? "Decide" : "Give it")}` : tied(h.reason);
   const later = h.state === "no" && report.works.once;
   const under = h.then && h.state !== "yes"
     ? `<div class="under${later ? " later" : ""}" data-key="under"><h3>${later ? "Once it moves, what fails first" : "What fails first"}</h3>` +
@@ -711,7 +711,7 @@ export function checksHtml(report, selected, open = new Set(), app = null, said 
     return (
       `<li data-key="${esc(`gap ${n.title}`)}"><div class="aspect">` +
       line("question", "quiet", "Not checked", cap(plain(n.title)), "",
-        `${words(why)}${give.length ? `. Give ${give.join(", ")}` : ""}`) +
+        `${words(why)}${!give.length ? "" : isJointQuestion(n.needs[0]) ? `. ${give.join(" ")}` : `. Give ${give.join(", ")}`}`) +
       `</div></li>`
     );
   };
@@ -1424,7 +1424,7 @@ export function mount(root, app) {
     } else if (on("button[data-mode]")) {
       app.select({ kind: "mode", name: on("button[data-mode]").dataset.mode });
     } else if (on("[data-ask]")) {
-      app.emit("ask", { path: on("[data-ask]").dataset.ask });
+      app.toAnswer(on("[data-ask]").dataset.ask);
     } else if (on("[data-add]")) {
       app.emit("add");
     } else if (on("[data-run]")) {

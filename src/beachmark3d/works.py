@@ -85,12 +85,16 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     ]
     checks.sort(key=_first)
     checks = _together(checks)
-    gaps = sorted((g for g in missed if g.works), key=lambda g: g.minor)
+    gaps = sorted((g for g in missed if g.works), key=lambda g: (not g.undecided, g.minor))
     known = [m for m in found if not m.guessed]
     share = _share(known, use)
     # With something that matters not looked at, "it works, but only just" cannot be said either.
     blind = any(not g.minor for g in gaps)
-    if share >= MOST:
+    # With a joint left out, the machine tested is not the one drawn. What was found, for it or
+    # against it, may be there only because that joint is not.
+    if any(g.undecided for g in gaps):
+        state = "unknown"
+    elif share >= MOST:
         state = "no"
     # A default nobody confirmed can only speak where it fails at its typical value. Short of
     # that it is one thing to try, not the answer.
@@ -258,6 +262,8 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
             return "Can't say whether it works: nothing that could stop it was checked."
         text = f"Can't say whether it works: {_why(major[0])}."
         open_ -= 1
+        if major[0].undecided and checks and checks[0].state == "fails":
+            text += f" Without {major[0].undecided}, {checks[0].said}."
     elif state == "yes":
         text = "It works, by this estimate"
         if takes:

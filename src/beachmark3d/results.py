@@ -297,6 +297,7 @@ class NotAssessed:
     # for the first sentence of a verdict to say.
     unseen: str = ""
     lacks: str = ""  # the file of a part that the design lacks
+    undecided: str = ""  # "it" or "them": joints that nobody settled, so the test is without them
     # Set where something about the motor was not given: what a verdict that says it works
     # has to take for granted, "is fast enough".
     cond: str = ""

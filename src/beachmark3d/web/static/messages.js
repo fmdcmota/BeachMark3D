@@ -262,7 +262,7 @@ export function mount(root, app) {
     last = m.text;
     const { ref, path, run } = m.place;
     if (ref) app.select(ref);
-    else if (path) app.emit("ask", { path });
+    else if (path) app.toAnswer(path);
     else app.do(run);
     render();
   }

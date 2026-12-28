@@ -188,17 +188,30 @@ def test_a_part_that_nothing_holds_stops_the_test(reader):
     assert "nothing holds: pin c" in why
 
 
-def test_open_proposals_are_named_and_the_test_cannot_say_it_works(bars):
+@pytest.mark.parametrize("torque", ["1 N*m", "0.0005 N*m"])
+def test_with_a_joint_undecided_it_cannot_be_said_whether_it_works(bars, torque):
+    """Without the joint nothing drives the output, which is no fault of the machine."""
     mech = json.loads(bars["files"]["bars.json"])
-    one = next(p for p in mech["proposals"] if "rocker" in p["parts"] and p["kind"] == "revolute")
+    one = next(p for p in mech["proposals"] if p["parts"] == ["pin b", "crank"])
     done = decide(bars, "frame", {one["id"]: {"state": "open"}})
     assert done["loose"] == []
-    _, case = setup(done)
+    joints = json.loads(done["files"]["bars.json"])["joints"]
+    output = next(j for j in joints if "pin q" in j and "frame" in j)
+    pins = {n: {"material": "stainless 304"} for n in ("pin p", "pin q", "pin b", "pin c")}
+    _, case = setup(done, output={"joint": output})
+    case["part"] |= pins
+    case["drive"] = case["drive"] | {"motor_torque": torque}
     ran = ask("run", {"files": done["files"], "main": "bars.json", "loadcase": case,
                       "samples": 100})  # fmt: skip
-    text = json.dumps(ran["report"])
-    assert "nobody has confirmed 1 proposed joint" in text.lower()
-    assert ran["report"]["works"]["state"] in ("unknown", "no", "barely")
+    works = ran["report"]["works"]
+    assert works["state"] == "unknown"
+    assert works["verdict"].startswith(
+        "Can't say whether it works: 1 joint is undecided, so the test is without it: "
+        "crank on pin b (turning). Without it, nothing drives"
+    )
+    assert works["change"] == "To find out, accept or refuse it in the app."
+    assert works["not_assessed"][0]["needs"] == [f"proposal.{one['id']}"]
+    assert "accept or refuse in the app" in ran["html"].lower()
 
 
 def test_sizes_are_not_changed_here(reader):
