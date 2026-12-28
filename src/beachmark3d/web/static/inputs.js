@@ -304,7 +304,7 @@ export function valueText(state, path, unit = unitAt(state, path)) {
   if (Array.isArray(value)) return value.map((v) => said(v, "mm", state.design)).join(", ");
   if (key === "type") return KINDS[value] ?? nice(value);
   if (key === "support") return HELD[value] ?? value;
-  if (key === "pin_fixed_to") return nice(design(state).joints.find((j) => j.name === name)?.[value] ?? value);
+  if (key === "pin_fixed_to") return cap(nice(design(state).joints.find((j) => j.name === name)?.[value] ?? value));
   if (typeof value === "string" && !unit && !/^[=\d.+-]/.test(value)) return cap(nice(value));
   return spoken(value, unit, state.design);
 }
@@ -352,9 +352,18 @@ export function worth(state, called = usualName) {
   const blank = (key, kinds) => joints.filter(([, t]) => kinds.includes(t.type) && !filled(t[key])).map(([n]) => n);
   const at = (name, key) => joinPath(["joint", name, key]);
 
+  // What was guessed for one joint is one thing to look at.
+  const guesses = new Map();
   for (const n of state.notes ?? []) {
     if (n.from !== "guess" || origin(state, n.path).from !== "assumed") continue;
-    say(n.path, fieldName(n.path, d, schema, loadcase), [valueText(state, n.path), n.why].filter(Boolean).join(". "));
+    const [table, name, key] = splitPath(n.path);
+    const about = key ? joinPath([table, name]) : n.path;
+    guesses.set(about, [...(guesses.get(about) ?? []), n]);
+  }
+  for (const [about, [first, ...more]] of guesses) {
+    const [table, name] = splitPath(about);
+    if (!more.length) say(first.path, fieldName(first.path, d, schema, loadcase), [valueText(state, first.path), cap(first.why ?? "")].filter(Boolean).join(". "));
+    else say(first.path, `${table === "joint" ? cap(called("joint", name)) : fieldName(about, d, schema, loadcase)}, ${more.length + 1} guesses`, cap(first.why ?? "Guessed from the drawing"));
   }
   if (sliding(state) && !filled(loadcase.drive?.at)) {
     say("drive.at", "Where the motor pushes", "On the joint's axis. Beside it the slide could jam");
