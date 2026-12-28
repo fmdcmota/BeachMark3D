@@ -84,9 +84,10 @@ function header() {
     const testing = busy === "Testing";
     // Not `disabled`, which would throw the keyboard out of the button.
     run.setAttribute("aria-disabled", String(Boolean(busy) && !testing));
-    if (run.dataset.shows !== String(testing)) {
-      run.dataset.shows = String(testing);
-      run.innerHTML = `${icon(testing ? "stop" : "play")}<span>${testing ? "Stop" : "Run test"}</span>`;
+    const word = !testing ? "Run test" : app.stopping() ? "Stopping" : "Stop";
+    if (run.dataset.shows !== word) {
+      run.dataset.shows = word;
+      run.innerHTML = `${icon(testing ? "stop" : "play")}<span>${word}</span>`;
       run.dataset.tip = testing ? "Stop the test" : "Test the mechanism";
       if (testing) delete run.dataset.keys;
       else run.dataset.keys = keyOf("run");
@@ -101,6 +102,8 @@ function header() {
     head.classList.toggle("working", Boolean(busy));
     const share = app.progress?.share;
     const far = share === null || share === undefined ? "" : `${Math.round(100 * share)}% `;
+    head.classList.toggle("told", Boolean(far));
+    head.style.setProperty("--share", far ? String(share) : "0");
     document.title = design ? `${far}${design.name}${differs ? "*" : ""} - BeachMark3D` : "BeachMark3D";
     page.classList.toggle("empty", !design);
   };
@@ -295,7 +298,9 @@ const filmDialog = () =>
 /** While a film is made the page is covered, so that nothing can be changed. */
 function holdStill() {
   const cover = Object.assign(document.createElement("div"), { className: "film-cover", hidden: true });
-  cover.dataset.tip = "Nothing can be changed while the film is made";
+  cover.innerHTML = `<button type="button" class="btn" data-tip="Nothing can be changed while the film is made"
+    data-keys="Escape">Cancel the film</button>`;
+  cover.firstChild.addEventListener("click", () => app.cancelFilm());
   document.body.append(cover);
   app.on("filming", (on) => {
     page.inert = on;

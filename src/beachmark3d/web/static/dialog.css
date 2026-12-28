@@ -1,5 +1,5 @@
 /* Save a picture or a film, and the designs opened lately */
-.film-cover { position: fixed; inset: 0; z-index: 10; cursor: not-allowed; }
+.film-cover { position: fixed; inset: 0; z-index: 10; display: grid; place-items: end center; padding: 40px; cursor: not-allowed; }
 
 .save-dialog { width: 360px; max-width: calc(100vw - 24px); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
 .save-dialog::backdrop { background: rgb(0 0 0 / 35%); }
