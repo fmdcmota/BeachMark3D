@@ -98,7 +98,7 @@ export const COMMANDS = [
   ["notes", "Title and notes", "Title and notes of the report", "text", { needs: "sheet fresh" }],
   ["reportagainst", "Compare with", "Put an earlier test beside it in the report", "compare", { needs: "sheet two-tests fresh" }],
   ["print", "Print", "Print, or save as PDF", "print", { key: "Ctrl+P", needs: "sheet fresh" }],
-  ["json", "Results as data", "Save the results as data", "data", { needs: "data fresh", tip: "JSON, the same as the command line writes" }],
+  ["json", "Results as data", "Save the results as data", "data", { needs: "fresh", tip: "JSON, as the command line writes it" }],
   ["picture", "Picture", "Save a picture", "picture", { needs: "drawn", tip: "As on screen, square, wide or 4K. The background can go" }],
   ["film", "Film", "Save a film", "film", { needs: "film drawn quiet", tip: "8 seconds, once round the mechanism while it moves" }],
   ["apart", "Coming apart", "Film of it coming apart", "explode", { needs: "filmapart film drawn quiet", tip: "The exploded view as a moving picture" }],
@@ -230,7 +230,7 @@ export const MODULES = {
   solidworks: "opening SolidWorks files", units: "inch units", library: "the materials library",
   mass: "weighing a part", move: "moving by hand", clashes: "looking for clashes without a test",
   designs: "comparing two designs", export: "exporting shapes", study: "the Study workspace",
-  filmapart: "filming it coming apart", sheet: "the report on screen", data: "saving results as data",
+  filmapart: "filming it coming apart", sheet: "the report on screen",
   labels: "switching the numbers off", wanted: "saying what should move", measure: "measuring", rename: "own names", alike: "alike joints together",
 };
 

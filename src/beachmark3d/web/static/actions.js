@@ -39,6 +39,7 @@ export function provideCommands(app, files) {
   provide("saveas", () => app.exportToml({ ask: true }));
   provide("savedparts", () => app.exportChanged());
   provide("html", files.report);
+  provide("json", () => app.exportJson());
   provide("picture", files.picture);
   provide("film", files.film);
   provide("cancelfilm", () => app.cancelFilm());

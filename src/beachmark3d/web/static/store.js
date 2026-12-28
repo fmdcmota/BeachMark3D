@@ -773,6 +773,21 @@ export function createApp() {
       }
     },
 
+    /** The result as data, as `beachmark run --json` writes it, with the pairs of parts that each
+     *  change would push into each other where that was looked at. */
+    async exportJson() {
+      const { result, stale, design: drawn } = app.state;
+      if (!result || stale) return;
+      const changes = result.report.changes.map(({ edits, collides, ...change }) => ({ ...change, runs_into: collides ?? null }));
+      try {
+        const saved = await save(`${nameWithTest(app.state, drawn?.name)} results.json`,
+          `${JSON.stringify({ ...result.report, changes }, null, 2)}\n`, "application/json");
+        if (saved) app.say(`Saved ${saved.name}`);
+      } catch (error) {
+        fail(error);
+      }
+    },
+
     /** Save the film that `make(progress, signal)` gives as a Blob. */
     async exportFilm(make) {
       const job = begin("Making the film");

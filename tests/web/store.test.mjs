@@ -133,6 +133,27 @@ test("the saved report is the test on the screen, or none", async () => {
   assert.match(app.state.error, /out of date/);
 });
 
+test("the results are saved as data, with what the page found about each change", async () => {
+  const app = await start();
+  await app.run();
+  saved.length = 0;
+  let written;
+  const { createObjectURL } = URL;
+  URL.createObjectURL = (blob) => ((written = blob), "blob:");
+  app.state.result.report.changes = [
+    { parameter: "pin.length", edits: [{ part: "arm" }], collides: [["arm", "base"]] },
+    { parameter: "pin.d", edits: [] },
+  ];
+  await app.exportJson();
+  URL.createObjectURL = createObjectURL;
+  assert.deepEqual(saved, ["Thing, test 1 results.json"]);
+  const { changes } = JSON.parse(await written.text());
+  assert.deepEqual(changes, [
+    { parameter: "pin.length", runs_into: [["arm", "base"]] },
+    { parameter: "pin.d", runs_into: null }, // nobody looked, which is not the same as none
+  ]);
+});
+
 test("only the action that is under way clears its own state", async () => {
   const app = await start();
   const first = later();
