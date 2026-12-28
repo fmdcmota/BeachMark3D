@@ -29,7 +29,7 @@ from .kinematics import (
     thread_problem,
 )
 from .model import GROUND, Mechanism, Origin, Value
-from .results import Applied, Determinacy, Lock, MissingInput, Motion, Pull, Side
+from .results import Applied, Determinacy, Lock, MissingInput, Motion, Pull, Side, first_peak
 from .sampling import Sampler
 
 __all__ = ["Path", "SolveError", "Stuck", "Undriven", "blocked", "solve", "trace"]
@@ -226,7 +226,7 @@ def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
             low, free = factor, run
     if free is None:  # it locks however smooth the joints are: friction is not the cause
         return None
-    t = int(np.argmax(np.abs(free.effort[0])))
+    t = first_peak(np.abs(free.effort[0]))
     rubbed = {
         k.removeprefix("friction at "): abs(v[t])
         for k, v in free.parts.items()
@@ -435,7 +435,7 @@ def _past_limits(motion: Motion, path: Path, mech: Mechanism) -> None:
         low, high = sorted(joint.limit)
         coordinate = coordinates[:, i]
         over = np.maximum(coordinate - high, low - coordinate)
-        t = int(np.argmax(over))
+        t = first_peak(over)
         if over[t] <= _slack(joint):
             continue
         motion.beyond[joint.name] = (

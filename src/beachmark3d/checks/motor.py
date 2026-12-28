@@ -12,7 +12,7 @@ import numpy as np
 
 from ..kinematics import nut_lead, screw_nuts, thread_problem
 from ..names import plain
-from ..results import Lock, MissingInput, Mode, NotAssessed, Suggestion
+from ..results import Lock, MissingInput, Mode, NotAssessed, Suggestion, first_peak
 from ..units import parse_unit
 from .base import Context, overload_cycles
 from .gear import tooth_friction
@@ -397,7 +397,7 @@ class _Torque:
         with np.errstate(divide="ignore", invalid="ignore"):
             # A jam is its own failure, so it is not counted as a stall as well.
             reserve = np.where(jammed | (need == 0), np.inf, self.have / need)
-        t = int(np.argmax(effort[0] / derate[0]))
+        t = first_peak(effort[0] / derate[0])
         have, demand = self.have[0], effort[0].max()
         if drive.no_load:  # what is left at the speed there, against the need there
             have, demand = self.have[0] * derate[0, t], effort[0, t]
@@ -409,7 +409,7 @@ class _Torque:
             say += f" {there}"
         figures["peak demand"] = (float(effort[0].max()), self.unit)
         figures["available"] = (self.have[0], self.unit)
-        t = int(np.argmax(effort[0]))
+        t = first_peak(effort[0])
         self.peak = self._parts(peaks, t, {name: v[t] for name, v in self.teeth.items()})
         figures |= self._part_figures(self.peak)
         method = "available motor effort / peak effort over one cycle (solver)"
@@ -461,7 +461,7 @@ class _Torque:
             reserve = np.where(
                 stuck, 0.0, np.where(running | (need == 0), np.inf, self.have / need)
             )
-        t = int(np.argmax(start.jammed[0] if stuck[0] else effort[0]))
+        t = first_peak(start.jammed[0] if stuck[0] else effort[0])
         figures = {"available": (self.have[0], self.unit)}
         if not start.jammed[0, t]:
             figures["demand to start"] = (float(effort[0, t]), self.unit)

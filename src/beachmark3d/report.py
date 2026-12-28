@@ -17,7 +17,16 @@ import numpy as np
 from . import __version__, names
 from .checks.base import Context
 from .model import Origin, Value
-from .results import Check, Influence, Mode, NotAssessed, Ranking, Standing, Works
+from .results import (
+    Check,
+    Influence,
+    Mode,
+    NotAssessed,
+    Ranking,
+    Standing,
+    Works,
+    first_peak,
+)
 from .units import UnitError, parse_unit
 
 LEGEND = (
@@ -325,7 +334,7 @@ def _drive(ctx: Context) -> dict | None:
     unit, at_unit = ("N", "mm") if linear else ("N*m", "deg")
     peaks = motion.peaks
     effort = np.abs(peaks.effort[0])
-    step = int(np.argmax(np.where(np.isfinite(effort), effort, -1.0)))
+    step = first_peak(np.where(np.isfinite(effort), effort, -1.0))
     return {
         "joint": drive.joint,
         "peak": _peak(effort),

@@ -13,6 +13,16 @@ import numpy as np
 from .model import Value
 
 
+def first_peak(values) -> int:
+    """Where the largest value first comes. The two ends of a cycle are the same moment, and
+    rounding, which differs from one processor to the next, must not choose between them."""
+    top = np.max(values)
+    if not np.isfinite(top):
+        return int(np.argmax(values))
+    size = np.max(np.abs(np.where(np.isfinite(values), values, 0.0)))
+    return int(np.argmax(values >= top - 1e-9 * size))
+
+
 class MissingInput(Exception):
     """A check needs something that neither the design nor the load case gives."""
 

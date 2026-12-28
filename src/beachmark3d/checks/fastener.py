@@ -10,7 +10,7 @@ import numpy as np
 from ..kinematics import CORE_PITCHES, nut_lead, own_nuts, screw_nuts, thread_problem
 from ..model import Interface
 from ..names import plain
-from ..results import MissingInput, Mode, NotAssessed, Suggestion
+from ..results import MissingInput, Mode, NotAssessed, Suggestion, first_peak
 from .base import Context, default, goodman, overload_cycles, stress_cycles
 
 # ISO 261 coarse series: nominal diameter and pitch, mm.
@@ -125,7 +125,7 @@ def _sense(ctx: Context, item: Interface, tension: np.ndarray) -> list[str]:
         f"{joint.parent} along [{', '.join(f'{round(x, 3) + 0:g}' for x in axis)}] (as at the "
         "start). A load the other way presses the two together."
     )
-    at = int(np.argmax(tension[0]))
+    at = first_peak(tension[0])
     if tension[0, at] > 0:
         share = ctx.motion.time[at] / ctx.motion.period
         said += f" Most tension: {tension[0, at]:.3g} N a screw, {share:.0%} into the cycle."
