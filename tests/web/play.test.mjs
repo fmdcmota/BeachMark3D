@@ -11,6 +11,6 @@ test("the line breaks off where nothing can be said, and what is missing is name
   };
   assert.equal(chart(found).match(/<polyline/g).length, 2);
   const text = limits(found).join(" ");
-  assert.match(text, /crank pin/);
+  assert.match(text, /Crank pin/);
   assert.match(text, /dead point/);
 });
