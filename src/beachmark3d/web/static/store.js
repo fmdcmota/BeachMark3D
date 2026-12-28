@@ -187,10 +187,15 @@ export function createApp() {
           const lost = strangers(meshes);
           const known = Object.entries(meshes).filter(([name]) => !lost.includes(name));
           if (known.length) {
-            forget(); // the results of before are not of these shapes
+            // A step of its own: the shapes and the results of before can be had back.
+            const replaced = app.state.design.bodies.filter((body) => meshOf(body, Object.fromEntries(known)))
+              .map((body) => cap(nice(body.name)));
+            const words = `${replaced.join(", ")} now drawn from the STL file`;
+            remember(null, words);
             app.state.meshes = { ...app.state.meshes, ...Object.fromEntries(known) };
             judge(); // a new shape has a new weight
             await (drawing = draw(app.state.design, true));
+            app.say(`${words}. Undo brings back the shape of before`);
           }
           if (lost.length) {
             throw new Error(`No part is called ${lost.join(" or ")}. Give the STL file the name of the part it shows.`);
@@ -689,6 +694,8 @@ export function createApp() {
       goTo(kept.setup);
       touched();
     },
+    /** The step that Undo would take back now, to know it again by. */
+    lastStep: () => history.past.at(-1) ?? null,
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
     undo: (count) => travel(history.past, history.future, count),
@@ -1031,8 +1038,8 @@ export function createApp() {
 
   /** What can be set, and the test that belongs to it. The load case is replaced, never changed. */
   function moment() {
-    const { files, loadcase, params, typed, names, result, before } = app.state;
-    return { files, loadcase, params, typed: new Set(typed), names, result, before };
+    const { files, meshes, loadcase, params, typed, names, result, before } = app.state;
+    return { files, meshes, loadcase, params, typed: new Set(typed), names, result, before };
   }
 
   /** Keep how things are before a change of `what`. Quick changes of one thing are one step.
@@ -1099,6 +1106,7 @@ export function createApp() {
     if (now.result !== then.result || was !== app.state.stale) app.emit("result", { stale: app.state.stale });
     app.emit("history");
     if (changed) readSoon();
+    if (now.meshes !== app.state.meshes) drawing = draw(app.state.design, true);
     preview();
   }
 

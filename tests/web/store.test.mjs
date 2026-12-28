@@ -221,6 +221,22 @@ test("a good STL is drawn although another one fits no part", async () => {
   assert.equal(app.solids.get("arm").watertight, false);
 });
 
+test("an STL over a part can be taken back, and the steps before it stay", async () => {
+  const app = await start();
+  app.setLoadcase("joint.pin.d", "6 mm");
+  let said;
+  app.on("said", (words) => (said = words));
+  await app.openFiles({ "arm.stl": new File([stl], "arm.stl") });
+  assert.match(said, /Arm now drawn from the STL file/);
+  app.undo();
+  await wait(50);
+  assert.deepEqual(Object.keys(app.state.meshes), []);
+  assert.equal(Math.round(app.solids.get("arm").volume), 500);
+  assert.equal(d(app), "6 mm");
+  app.undo();
+  assert.equal(d(app), "5 mm");
+});
+
 test("a part that a new size leaves undrawn is named, and not tested", async () => {
   const app = await start();
   app.setParam("arm", "width", "0 mm");

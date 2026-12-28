@@ -160,3 +160,14 @@ test("a joint takes the materials of its parts where none is given for it", () =
   loadcase.joint["pin on base"] = { type: "plain_pin", pin: "stainless 304", bush: "PLA" };
   assert.deepEqual(fromParts(made, loadcase), []); // what was said stays
 });
+
+test("the step a line names is known again only while it is the last", async () => {
+  server = { open: ({ files }) => answer(files), decide: () => ({ files: { "a.json": '{"joints": []}' }, loose: [] }) };
+  const app = createApp();
+  await app.openImported({ "a.json": '{"joints": []}' }, "a.json");
+  await app.decide({}, "Accepted 4 likely joints");
+  const named = app.lastStep();
+  assert.equal(named.label, "Accepted 4 likely joints");
+  app.setLoadcase("drive.joint", "arm on base");
+  assert.notEqual(app.lastStep(), named); // so the line and its Undo go
+});

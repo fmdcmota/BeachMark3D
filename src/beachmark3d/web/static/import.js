@@ -288,7 +288,7 @@ function readStep(app, name, text) {
     if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
     listed = answer;
     list();
-    dialog.querySelector("[data-im=update], [data-im=read]")?.focus();
+    (dialog.querySelector("[data-im=update]") ?? dialog.querySelector("[data-im=read]"))?.focus();
   }
 
   async function read() {
@@ -638,7 +638,6 @@ export function createImport(app, root) {
     const is = done();
     if (!ui.open) return empty();
     const following = next(ui.step);
-    if (ui.newer && !newer() && ui.said === `Updated from ${ui.newer.name}`) ui.said = null; // undone
     morph(el, `
       <div class="pane-head"><h2 class="grow clip">Joints from SolidWorks</h2>
         <button type="button" class="btn plain" data-im="close">Close</button></div>
@@ -734,7 +733,7 @@ export function createImport(app, root) {
     render();
     const ok = await app.decide(answers, label, { ground: ground(), ...more });
     ui.waiting = false;
-    if (ok) ui.said = label;
+    if (ok) say(label);
     render();
     return ok;
   }
@@ -972,7 +971,7 @@ export function createImport(app, root) {
   app.importStep = (name, text) => readStep(app, name, text);
   app.reopened = (answer) => {
     ui.newer = { ...answer, sha1: design().imported?.sha1, files: app.state.files };
-    ui.said = `Updated from ${answer.name}`;
+    say(`Updated from ${answer.name}`);
     [ui.step, ui.open] = ["joints", true];
     render();
     reveal();
@@ -1017,8 +1016,17 @@ export function createImport(app, root) {
   }
 
   app.on("loadcase", () => design()?.imported && !follow() && render());
+  /** The line at the foot, with its Undo, stands only while its step is the last one. */
+  function say(words) {
+    [ui.said, ui.saidStep] = [words, app.lastStep()];
+    render();
+  }
+
   app.on("history", () => {
-    if (ui.said && !app.canUndo()) ui.said = null;
+    if (ui.said && ui.saidStep !== app.lastStep()) {
+      ui.said = null;
+      render();
+    }
   });
   app.on("error", (error) => {
     if (!design()?.imported) return;
