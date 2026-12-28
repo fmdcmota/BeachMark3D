@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 from bisect import insort
 
+import numpy as np
+
 
 def turn(a, b, c) -> float:
     """Twice the area of the triangle abc, positive where it runs anticlockwise."""
@@ -26,7 +28,7 @@ def area(points, loop) -> float:
     return total / 2
 
 
-def triangles(points, loops) -> list[tuple[int, int, int]]:
+def triangles(points, loops, tick=lambda: None) -> list[tuple[int, int, int]]:
     """Anticlockwise triangles of the outline loops[0] less the holes. ValueError if the
     loops cross."""
     out_of: dict[int, int] = {}  # the next corner, with the inside on the left
@@ -42,16 +44,18 @@ def triangles(points, loops) -> list[tuple[int, int, int]]:
             if a in out_of:
                 raise ValueError("its outline touches itself")
             out_of[a], into[b] = b, a
-    cuts = _cuts(points, out_of, into)
+    cuts = _cuts(points, out_of, into, tick)
     result: list[tuple[int, int, int]] = []
-    for piece in _pieces(points, out_of, cuts):
+    for n, piece in enumerate(_pieces(points, out_of, cuts)):
+        if not n % 256:
+            tick()
         _fill(points, piece, result)
     if len(result) != len(out_of) + 2 * (sum(len(lo) >= 3 for lo in loops) - 1) - 2:
         raise ValueError("its outline crosses itself")
     return result
 
 
-def _cuts(points, out_of, into) -> list[tuple[int, int]]:
+def _cuts(points, out_of, into, tick) -> list[tuple[int, int]]:
     """The cuts that leave only pieces with two sides going down (de Berg et al.)."""
     order = sorted(out_of, key=lambda i: (-points[i][1], points[i][0]))
     key = {v: n for n, v in enumerate(order)}
@@ -90,7 +94,9 @@ def _cuts(points, out_of, into) -> list[tuple[int, int]]:
         edges.insert(place(points[v]), v)
         helper[v] = v
 
-    for v in order:
+    for n, v in enumerate(order):
+        if not n % 1024:
+            tick()
         u, w = into[v], out_of[v]
         above_u, above_w = key[u] < key[v], key[w] < key[v]
         if above_u != above_w:
@@ -249,8 +255,11 @@ class Net:
     """Triangles that can take more points and be made Delaunay between them, without ever
     crossing the edges of the outline."""
 
-    def __init__(self, points, tris, loops):
+    def __init__(self, points, tris, loops, tick=lambda: None):
         self.p = list(points)
+        self.tick = tick  # called now and then, to stop a long job
+        ends = [(points[a], points[b]) for loop in loops for a, b in zip(loop, loop[1:] + loop[:1], strict=True)]
+        self.sides = np.array(ends, float).reshape(-1, 4).T
         self.fixed = {
             (a, b) if a < b else (b, a)
             for loop in loops
@@ -276,6 +285,34 @@ class Net:
         for edge in ((a, b), (b, c), (c, a)):
             self.owner.pop(edge, None)
 
+    def _inside(self, q):
+        """Whether q is within the outline and outside every hole."""
+        ax, ay, bx, by = self.sides
+        x, y = q
+        over = (ay > y) != (by > y)
+        ax, ay, bx, by = ax[over], ay[over], bx[over], by[over]
+        return np.count_nonzero(ax + (y - ay) / (by - ay) * (bx - ax) > x) % 2 == 1
+
+    def _holder(self, q, near):
+        """The triangle that holds q, looked for outwards from `near`; None if there is none."""
+        if not self._inside(q):
+            return None
+        p, seen, ring = self.p, {near}, [near]
+        while ring:  # each triangle is looked at once
+            self.tick()
+            after = []
+            for i in ring:
+                t = self.tris[i]
+                if min(turn(p[t[k]], p[t[k - 2]], q) for k in range(3)) >= -1e-12:
+                    return i
+                for k in range(3):
+                    j = self.owner.get((t[k - 2], t[k]))
+                    if j is not None and j not in seen:
+                        seen.add(j)
+                        after.append(j)
+            ring = after
+        return None
+
     def insert(self, q, start):
         """Put q in the triangle that holds it, found by walking from `start`."""
         p, qx, qy = self.p, q[0], q[1]
@@ -292,8 +329,14 @@ class Net:
             if worst >= -1e-12:
                 break
             j = self.owner.get((t[at - 2], t[at]))
-            if j is None:
-                return start  # past the outline
+            if j is None:  # the straight way there leaves the outline: it may come back
+                i = self._holder(q, i)
+                if i is None:
+                    return start
+                t = self.tris[i]
+                at = min(range(3), key=lambda k: turn(p[t[k]], p[t[k - 2]], q))
+                worst = turn(p[t[at]], p[t[at - 2]], q)
+                break
             i = j
         else:
             return start
@@ -324,9 +367,14 @@ class Net:
         """Flip edges until each pair of triangles is Delaunay."""
         todo = list(self.owner) if edges is None else list(edges)
         owner, tris, p, fixed = self.owner, self.tris, self.p, self.fixed
-        spent, most = 0, 100 * (len(p) + 10)
-        while todo and spent < most:
+        # Flipping ends by itself, after at most some n * n / 2 flips; this is above that.
+        spent, most = 0, 100 * (len(p) + 10) + 2 * len(p) ** 2
+        while todo:
             spent += 1
+            if spent > most:
+                raise ValueError("its triangles did not settle")
+            if not spent % 4096:
+                self.tick()
             a, b = todo.pop()
             i, j = owner.get((a, b)), owner.get((b, a))
             if i is None or j is None or ((a, b) if a < b else (b, a)) in fixed:

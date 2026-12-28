@@ -42,6 +42,8 @@ def _text(raw: str) -> str:
     if "\\" in raw:
         wide = lambda m: bytes.fromhex(m[1]).decode("utf-16-be", "replace")  # noqa: E731
         raw = re.sub(r"\\X2\\((?:[0-9A-Fa-f]{4})+)\\X0\\", wide, raw)
+        long = lambda m: bytes.fromhex(m[1]).decode("utf-32-be", "replace")  # noqa: E731
+        raw = re.sub(r"\\X4\\((?:[0-9A-Fa-f]{8})+)\\X0\\", long, raw)
         raw = re.sub(r"\\X\\([0-9A-Fa-f]{2})", lambda m: chr(int(m[1], 16)), raw)
         raw = re.sub(r"\\S\\(.)", lambda m: chr(ord(m[1]) + 128), raw)
         raw = raw.replace("\\\\", "\\")
@@ -94,7 +96,8 @@ class File:
                 f"The file is {len(text) // 1_000_000} MB, more than can be read here. "
                 "Save a smaller part of the assembly."
             )
-        if "END-ISO-10303-21" not in text[-2000:]:
+        end = text.rfind("END-ISO-10303-21")
+        if end < 0 or len(text[end + 16 : end + 100_000].strip(" ;\t\r\n\x00\x1a")) > 2000:
             raise InputError(
                 "The file is cut off: it ends before its last line. Copy or save it again."
             )

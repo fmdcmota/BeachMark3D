@@ -17,10 +17,22 @@ MOST_POLES = 20_000
 MOST_SPANS = 1000  # straight pieces for one edge
 
 
+def turned(f, key: int) -> bool:
+    """Whether a curve is written as a piece of another that runs the other way."""
+    against = False
+    for _ in range(4):
+        if f.kind(key) != "TRIMMED_CURVE":
+            break
+        args = f[key][1]
+        against ^= args[4] == "F"
+        key = args[1]
+    return against
+
+
 def angle_step(radius: float, chord: float) -> float:
     """The turn of one straight piece that stays within `chord` of a circle."""
     s = 2 * math.acos(max(1 - chord / max(radius, 1e-9), 0.7))
-    return TURN / min(max(24, math.ceil(TURN / s - 1e-9)), 360)
+    return TURN / min(max(32, math.ceil(TURN / s - 1e-9)), 360)
 
 
 def nearest(at, low, high, periodic, targets, samples=256) -> np.ndarray:
@@ -35,16 +47,39 @@ def nearest(at, low, high, periodic, targets, samples=256) -> np.ndarray:
         ]
     )
     step = t[1] - t[0]
-    out = t[best]
-    offsets = np.linspace(-1, 1, 9)
-    for _ in range(9):
-        trial = out[:, None] + step * offsets
-        if not periodic:
-            trial = np.clip(trial, low, high)
-        q = at(trial.ravel()).reshape(len(out), 9, -1)
-        j = ((q - targets[:, None]) ** 2).sum(-1).argmin(1)
-        out = trial[np.arange(len(out)), j]
-        step /= 4
+
+    def closer(out, aim):
+        width = step
+        offsets = np.linspace(-1, 1, 9)
+        for _ in range(9):
+            trial = out[:, None] + width * offsets
+            if not periodic:
+                trial = np.clip(trial, low, high)
+            q = at(trial.ravel()).reshape(len(out), 9, -1)
+            found = ((q - aim[:, None]) ** 2).sum(-1).argmin(1)
+            out = trial[np.arange(len(out)), found]
+            width /= 4
+        return out
+
+    def miss(found, aim):
+        return ((at(found) - aim) ** 2).sum(-1)
+
+    out = closer(t[best], targets)
+    off = miss(out, targets)
+    # A curve that comes back near itself (a coil, a thread) can lead the search to the wrong
+    # turn: for points left off it, start again from each of the other near places.
+    poor = np.flatnonzero(off > 1e-4)
+    for i in range(0, len(poor), size):
+        some = poor[i : i + size]
+        d = ((targets[some, None] - p[None]) ** 2).sum(-1)
+        dip = (d <= np.roll(d, 1, 1)) & (d <= np.roll(d, -1, 1))
+        order = np.where(dip, d, np.inf).argsort(1)[:, :12]
+        for k in range(order.shape[1]):
+            trial = closer(t[order[:, k]], targets[some])
+            worth = miss(trial, targets[some])
+            better = worth < off[some]
+            out[some] = np.where(better, trial, out[some])
+            off[some] = np.where(better, worth, off[some])
     return out
 
 

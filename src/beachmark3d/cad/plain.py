@@ -73,9 +73,9 @@ def extrusion(faces, rot, world, triangles, turned, volume) -> dict | None:
             outer = int(np.argmax(sizes))
             shapes = []
             for n in [outer, *[n for n in range(len(loops)) if n != outer]]:
-                shape, size = _shape(loops[n])
-                shapes.append(shape)
-                area += size if n == outer else -size
+                shapes.append(_shape(loops[n])[0])
+                # The outline as the mesh has it, so that a coarse circle is not held against it.
+                area += sizes[n] if n == outer else -sizes[n]
             regions.append(shapes[0] if len(shapes) == 1 else {"op": "cut", "of": shapes})
         if not regions or not volume > 0 or abs(area * height / volume - 1) > 0.005:
             continue

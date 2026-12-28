@@ -8,6 +8,7 @@ cover from its own edges and named: nothing is left out in silence. Lengths are 
 
 from __future__ import annotations
 
+import gc
 import math
 import time
 from collections.abc import Callable
@@ -16,7 +17,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..api import InputError
-from . import curves, flat, plain
+from . import check, curves, flat, plain
+from .route import route
 from .curves import TURN
 from .step import Tree
 from .surfaces import Ball, Cone, Plane, surface
@@ -24,8 +26,9 @@ from .text import File, damaged
 
 CHORD = 0.01  # mm between a curve and the straight pieces put for it
 MOST_POINTS = 1_500_000  # in all the parts together
-MOST_SECONDS = 20.0  # for one part
-OFF_SURFACE = 0.1  # mm that an edge may miss its face by
+MOST_SECONDS = 60.0  # for one part
+OFF_SURFACE = 0.1
+AT_POLE = 0.01  # mm; exporters round to a thousandth  # mm that an edge may miss its face by
 _NAMES = {
     "OFFSET_SURFACE": "offset surface",
     "SURFACE_OF_REVOLUTION": "surface of revolution",
@@ -83,10 +86,34 @@ def open_edges(triangles, count: int) -> int:
         return 0
     a = triangles.ravel()
     b = triangles[:, [1, 2, 0]].ravel()
-    there, times = np.unique(a * count + b, return_counts=True)
+    there = np.sort(a * count + b)  # (np.unique is many times slower here)
     back = np.sort(b * count + a)
-    paired = np.isin(there, back, assume_unique=False)
-    return int((times != 1).sum() + (~paired).sum())
+    twice = int((there[1:] == there[:-1]).sum())
+    at = np.minimum(np.searchsorted(back, there), len(back) - 1)
+    return twice + int((back[at] != there).sum())
+
+
+class _Clock:
+    """The time one part may take. While it runs, `tell` is called a few times a second, so
+    that a press of Stop is heard."""
+
+    def __init__(self, tell, share: float, words: str):
+        self.tell, self.share, self.words = tell, share, words
+        self.deadline = time.monotonic() + MOST_SECONDS
+        self.next = 0.0
+        self.stopped = False
+
+    def late(self):
+        now = time.monotonic()
+        if now > self.next:
+            self.next = now + 0.3
+            try:
+                self.tell(self.share, self.words)
+            except BaseException:
+                self.stopped = True
+                raise
+        if now > self.deadline:
+            raise _Late
 
 
 class _Late(Exception):
@@ -95,10 +122,10 @@ class _Late(Exception):
 
 class _Face:
     __slots__ = ("key", "bounds", "where", "same", "loops", "surface", "kind", "why",
-                 "hollow", "start", "end", "uv", "world")  # fmt: skip
+                 "hollow", "shell", "start", "end", "uv", "world")  # fmt: skip
 
-    def __init__(self, key, hollow):
-        self.key, self.hollow = key, hollow
+    def __init__(self, key, hollow, shell=0):
+        self.key, self.hollow, self.shell = key, hollow, shell
         self.loops, self.surface, self.why = [], None, ""
         self.uv = None
         self.start = self.end = 0
@@ -107,9 +134,9 @@ class _Face:
 class _Mesher:
     """One solid."""
 
-    def __init__(self, f: File, body, chord: float, surfaces: dict, deadline: float):
+    def __init__(self, f: File, body, chord: float, surfaces: dict, clock: _Clock):
         self.f, self.scale, self.angle = f, body.scale, body.angle
-        self.chord, self.surfaces, self.deadline = chord, surfaces, deadline
+        self.chord, self.surfaces, self.clock = chord, surfaces, clock
         self.blocks: list[np.ndarray] = []
         self.count = 0
         self.corner: dict[int, int] = {}
@@ -118,8 +145,7 @@ class _Mesher:
         self.all = None
 
     def late(self):
-        if time.monotonic() > self.deadline:
-            raise _Late
+        self.clock.late()
 
     def add(self, block: np.ndarray) -> list[int]:
         start = self.count
@@ -151,7 +177,9 @@ class _Mesher:
         loops = []  # (face, forward, [(edge, along)] or a vertex or points)
         wanted: dict[int, tuple] = {}
         corners: dict[int, int] = {}  # vertex -> its point
-        for face in faces:
+        for n, face in enumerate(faces):
+            if not n % 64:
+                self.late()
             _, face.bounds, face.where, same = f[face.key][1]
             face.same = same == "T"
             for bound in face.bounds:
@@ -164,7 +192,7 @@ class _Mesher:
                         run.append((edge, along))
                         if edge not in wanted:
                             _, a, b, curve, same_way = f[edge][1]
-                            wanted[edge] = (a, b, curve, same_way == "T")
+                            wanted[edge] = (a, b, curve, (same_way == "T") != curves.turned(f, curve))
                             corners[a] = corners[b] = 0
                     loops.append((face, forward == "T", "edges", run))
                 elif kind == "VERTEX_LOOP":
@@ -178,8 +206,15 @@ class _Mesher:
         for v, i in zip(corners, self.add(at), strict=True):
             corners[v] = i
         self.corner = corners
-        self._cut(wanted, at)
+        # A straight edge beside a free-form face is cut up too, or the skin along it would be
+        # held to a chord across the whole side.
+        beside = set()
+        for face, _, what, run in loops:
+            if what == "edges" and f.kind(face.where) in ("", "B_SPLINE_SURFACE_WITH_KNOTS"):
+                beside.update(edge for edge, _ in run)
+        self._cut(wanted, at, beside)
         poly: dict[int, int] = {}
+        self.late()
         for face, forward, what, run in loops:
             if what == "vertex":
                 ids = [corners[run]]
@@ -198,16 +233,27 @@ class _Mesher:
                         face.why = self.bad_edges[edge]
             face.loops.append(ids if forward else ids[::-1])
 
-    def _cut(self, wanted: dict, corner_at: np.ndarray):
+    def _along(self, corner_at, a: int, b: int) -> list[int]:
+        """Points on the straight way between two corners, ends left out."""
+        way = corner_at[b] - corner_at[a]
+        many = min(max(int(np.linalg.norm(way) / 0.5), 1), 32)
+        t = np.arange(1, many)[:, None] / many
+        return self.add(corner_at[a] + t * way) if many > 1 else []
+
+    def _cut(self, wanted: dict, corner_at: np.ndarray, beside: set):
         f = self.f
         index = {v: n for n, v in enumerate(self.corner)}
         cache: dict[int, object] = {}
         circles = []  # (edge, i, j, curve, same way)
         others = []
-        for edge, (a, b, key, same) in wanted.items():
+        for n, (edge, (a, b, key, same)) in enumerate(wanted.items()):
+            if not n % 256:
+                self.late()
             i, j = self.corner[a], self.corner[b]
             if f.kind(key) == "LINE":
                 self.edges[edge] = [i, j]
+                if edge in beside:
+                    self.edges[edge] = [i, *self._along(corner_at, index[a], index[b]), j]
                 continue
             try:
                 found = cache.get(key)
@@ -218,6 +264,8 @@ class _Mesher:
                 continue
             if isinstance(found, curves.Line):
                 self.edges[edge] = [i, j]
+                if edge in beside:
+                    self.edges[edge] = [i, *self._along(corner_at, index[a], index[b]), j]
             elif isinstance(found, curves.Conic):
                 circles.append((edge, i, j, found, same, index[a], index[b]))
             else:
@@ -237,6 +285,8 @@ class _Mesher:
             t1 = np.where(same, ends[1], ends[0])
             sweep = (t1 - t0) % TURN
             for n, (edge, i, j, conic, forward, *_) in enumerate(circles):
+                if not n % 256:
+                    self.late()
                 turn = TURN if i == j or (wanted[edge][0] == wanted[edge][1]) else float(sweep[n])
                 between = conic.between(float(t0[n]), float(t0[n]) + turn, self.chord)
                 ids = self.add(between if forward else between[::-1]) if len(between) else []
@@ -374,7 +424,7 @@ class _Mesher:
                     )  # fmt: skip
                 )
                 try:
-                    return flat.triangles(on, loops)
+                    return flat.triangles(on, loops, self.late)
                 except (ValueError, KeyError):
                     pass
         out = []
@@ -400,13 +450,15 @@ class _Mesher:
                 raise ValueError("a flat face with no edges")
             outer = max(range(len(rings)), key=lambda n: abs(flat.area(points, rings[n])))
             rings.insert(0, rings.pop(outer))
-            return [(ids[a], ids[b], ids[c]) for a, b, c in flat.triangles(points, rings)]
+            return [(ids[a], ids[b], ids[c]) for a, b, c in flat.triangles(points, rings, self.late)]
         if not isinstance(s, Ball):
             return _Curved(self, s, face.same).lay(loops)
         # A ball is the same whichever way its axis points. Where the written axis is in the
         # way of the face, it is put somewhere better.
         problem = None
-        for rot in [None, *self.axes(s, [loop for loop, _ in loops])]:
+        every = [i for loop, _ in loops for i in loop]
+        clear = [s.clear_of(self.points()[every]).rot] if every else []
+        for rot in [*clear, None, *self.axes(s, [loop for loop, _ in loops])]:
             added = self.count
             turned, mine = s, loops
             if rot is not None:
@@ -462,7 +514,7 @@ class _Curved:
             areas = [_area(uv) for _, uv, _ in unrolled]
             sign = 1 if self.same else -1
             closed = (s.period[0] and len(s.poles) == 2) or (s.period[0] and s.period[1])
-            if closed and all(a * sign < 0 for a in areas):
+            if closed and all(a * sign < 1e-7 for a in areas):
                 return self.whole([unrolled[n][:2] for n in rest])
             if not rest:
                 raise ValueError("a face with no edges")
@@ -485,11 +537,13 @@ class _Curved:
         s = self.s
         pu, pv = s.period
         at_pole = []
-        if s.poles:
-            at_pole = [
-                next((p for p in s.poles if abs(v - p) < 1e-5 * max(1.0, abs(p))), None)
-                for _, v in uv
-            ]
+        if s.poles:  # a point within 0.01 mm of a tip or a pole is at it
+            at_pole = [None] * len(loop)
+            here = self.m.points()[loop]
+            for pole in s.poles:
+                tip = s.point(np.array([[0.0, pole]]))[0]
+                for i in np.flatnonzero(np.linalg.norm(here - tip, axis=1) < AT_POLE):
+                    at_pole[i] = pole
         if any(p is not None for p in at_pole):
             start = next((i for i, p in enumerate(at_pole) if p is None), None)
             if start is None:
@@ -575,7 +629,7 @@ class _Curved:
         def free(at):
             return all((at - low) % period > high - low for low, high in taken)
 
-        starts = [i for i in range(len(ids_a)) if free(w[i][k])] or [0]
+        starts = [i for i in range(len(ids_a)) if free(w[i][k])]
         tries = starts[:: max(1, len(starts) // 6)][:8]
         problem = None
         for i in tries:
@@ -608,7 +662,47 @@ class _Curved:
                 return self.fill([(line, uv), *holes])
             except ValueError as error:
                 problem = error
-        raise problem
+                self.m.late()
+        # No straight cut will do: lead one between the holes.
+        flip = [1, 0] if k else [0, 1]
+        if s.period[other]:
+            left = (1 if self.same else -1) * (1 if k == 0 else -1)
+            gap = (x[0][other] - w[0][other]) * left % s.period[other]
+            move = w[0][other] + left * gap - x[0][other]
+            x = [_on(p, other, move) for p in x]
+        found = route(
+            [[[p[n] for n in flip] for p in uv] for uv in (w, x, *[uv for _, uv in holes])],
+            period,
+            [[p[n] for n in flip] for p in w],
+            [[p[n] for n in flip] for p in x],
+        )
+        if found is None:
+            raise problem or ValueError("no way round its holes was found")
+        i, j, corners = found
+        cut_ids, cut, last = self.path([[c[n] for n in flip] for c in corners])
+        line_a, line_b = ids_a[i:] + ids_a[:i], ids_b[j:] + ids_b[:j]
+        uv_a = w[i:] + [_on(p, k, period) for p in w[:i]]
+        uv_b = x[j:] + [_on(p, k, -period) for p in x[:j]]
+        shift = [last[0] + (k == 0) * period - uv_b[0][0], last[1] + (k == 1) * period - uv_b[0][1]]
+        if not s.period[other]:
+            shift[other] = 0.0
+        uv_b = [[p[0] + shift[0], p[1] + shift[1]] for p in uv_b]
+        line = [*line_a, line_a[0], *cut_ids, *line_b, line_b[0], *cut_ids[::-1]]
+        over = [_on(p, k, period) for p in cut]
+        uv = [*uv_a, _on(uv_a[0], k, period), *over, *uv_b, last, *cut[::-1]]
+        return self.fill([(line, uv), *holes])
+
+    def path(self, corners):
+        """The points of a cut through `corners`, ends left out, and where it ends."""
+        ids, out = [], []
+        for n, (a, b) in enumerate(zip(corners, corners[1:], strict=False)):
+            if n:
+                ids += self.m.add(self.s.point(np.array([a])))
+                out.append(list(a))
+            more, between = self.seam(a, b)
+            ids += more
+            out += between
+        return ids, out, list(corners[-1])
 
     def cap(self, one, holes):
         """Between one loop that goes round and the pole on its inner side."""
@@ -626,16 +720,30 @@ class _Curved:
             i
             for i in range(len(ids))
             if all((w[i][0] - low) % period > high - low for low, high in taken)
-        ] or [0]
-        i = starts[0]
+        ]
+        step = period if forward else -period
+        if not starts:  # no straight cut will do: lead one between the holes
+            found = route([w, *[uv for _, uv in holes]], period, w, None, pole)
+            if found is None:
+                raise ValueError("no way round its holes was found")
+            i, _, corners = found
+            cut_ids, cut, last = self.path(corners)
+        else:
+            i = starts[0]
+            cut_ids = None
         ids = ids[i:] + ids[:i]
         w = w[i:] + [_on(p, 0, period if forward else -period) for p in w[:i]]
-        step = period if forward else -period
         end = _on(w[0], 0, step)
-        [tip] = self.m.add(s.point(np.array([[w[0][0], pole]])))
-        cut_ids, cut = self.seam(w[0], [w[0][0], pole])
+        if cut_ids is None:
+            cut_ids, cut = self.seam(w[0], [w[0][0], pole])
+            last = [w[0][0], pole]
+        else:  # the route was measured from the loop as it was before it was turned
+            move = period * round((corners[0][0] - w[0][0]) / period)
+            cut = [_on(p, 0, -move) for p in cut]
+            last = [last[0] - move, pole]
+        [tip] = self.m.add(s.point(np.array([last])))
         many = max(8, math.ceil(period / self.du - 1e-9))
-        row = [[end[0] - step * m / many, pole] for m in range(many + 1)]
+        row = [[last[0] + step - step * m / many, pole] for m in range(many + 1)]
         line = [*ids, ids[0], *cut_ids, *[tip] * len(row), *cut_ids[::-1]]
         uv = [*w, end, *[_on(p, 0, step) for p in cut], *row, *cut[::-1]]
         return self.fill([(line, uv), *holes])
@@ -682,12 +790,22 @@ class _Curved:
         s, m = self.s, self.m
         outline = loops[0][1]
         for k in (0, 1):  # a hole may have been measured from another turn
-            if s.period[k]:
+            if s.period[k] and len(loops) > 1:
                 middle = (min(p[k] for p in outline) + max(p[k] for p in outline)) / 2
+                ax, ay = np.array(outline, float).T
+                bx, by = np.roll(ax, -1), np.roll(ay, -1)
                 for n in range(1, len(loops)):
                     ids, uv = loops[n]
                     mine = (min(p[k] for p in uv) + max(p[k] for p in uv)) / 2
-                    shift = s.period[k] * round((middle - mine) / s.period[k])
+                    near = round((middle - mine) / s.period[k])
+                    shift = near * s.period[k]
+                    for turns in (near, near - 1, near + 1, near - 2, near + 2):
+                        x, y = _on(uv[0], k, turns * s.period[k])
+                        over = (ay > y) != (by > y)
+                        cross = ax[over] + (y - ay[over]) / (by[over] - ay[over]) * (bx - ax)[over]
+                        if np.count_nonzero(cross > x) % 2:
+                            shift = turns * s.period[k]
+                            break
                     if shift:
                         loops[n] = ids, [_on(p, k, shift) for p in uv]
         du, dv = self.du, self.dv
@@ -725,7 +843,7 @@ class _Curved:
     def general(self, scaled, rings):
         """(triangles, points made) of any outline with any holes."""
         s = self.s
-        tris = flat.triangles(scaled, rings)
+        tris = flat.triangles(scaled, rings, self.m.late)
         wide = any(
             abs(scaled[a][0] - scaled[b][0]) > 1.6
             or (not s.straight and abs(scaled[a][1] - scaled[b][1]) > 1.6)
@@ -734,7 +852,7 @@ class _Curved:
         )
         if not wide and s.straight:
             return tris, []
-        net = flat.Net(scaled, tris, rings)
+        net = flat.Net(scaled, tris, rings, self.m.late)
         net.settle()
         if wide:
             self.grid(net, scaled)
@@ -747,8 +865,8 @@ class _Curved:
         counts = [max(2, math.ceil(high[k] - low[k]) + 1) for k in (0, 1)]
         if self.s.straight:
             counts[1] = 3
-        if counts[0] * counts[1] > 6000:
-            shrink = math.sqrt(6000 / (counts[0] * counts[1]))
+        if counts[0] * counts[1] > 20000:
+            shrink = math.sqrt(20000 / (counts[0] * counts[1]))
             counts = [max(2, int(c * shrink)) for c in counts]
         xs, ys = (np.linspace(low[k], high[k], counts[k])[1:-1].tolist() for k in (0, 1))
         last = 0
@@ -783,24 +901,24 @@ def _area(uv) -> float:
 
 def _faces(f: File, body) -> list[_Face]:
     out = []
-    for shell, hollow in body.shells:
+    for n, (shell, hollow) in enumerate(body.shells):
         kind, args = f[shell]
         if kind == "ORIENTED_CLOSED_SHELL":
             args = f[args[2]][1]
-        out += [_Face(key, hollow) for key in args[1]]
+        out += [_Face(key, hollow, n) for key in args[1]]
     return out
 
 
-def _solid(f: File, body, chord: float, surfaces: dict, deadline: float):
+def _solid(f: File, body, chord: float, surfaces: dict, clock: _Clock):
     """(points, triangles, faces, faces that could not be read) of one solid."""
-    m = _Mesher(f, body, chord, surfaces, deadline)
+    m = _Mesher(f, body, chord, surfaces, clock)
     faces = _faces(f, body)
     m.gather(faces)
     m.place(faces)
     tris: list = []
     bad: list[_Face] = []
     for n, face in enumerate(faces):
-        if not n % 32:
+        if not n % 8:
             m.late()
         found = None
         if not face.why:
@@ -818,22 +936,38 @@ def _solid(f: File, body, chord: float, surfaces: dict, deadline: float):
         face.start = len(tris)
         tris += found
         face.end = len(tris)
-    return m.points(), np.array(tris, int).reshape(-1, 3), faces, bad
+    points, laid = m.points(), np.array(tris, int).reshape(-1, 3)
+    doubted = []
+    for face in faces:
+        if face.why or face.surface is None:
+            continue
+        m.late()
+        curved = None if face.surface.plane else _Curved(m, face.surface, face.same)
+        try:
+            agrees = check.face(m, face, curved, points, laid, chord)
+        except (ValueError, ArithmeticError, KeyError, IndexError):
+            agrees = False
+        if not agrees:
+            doubted.append(face)
+    return m.points(), laid, faces, bad, doubted
 
 
 def _oriented(points, triangles, faces) -> tuple[np.ndarray, bool]:
     """Make each shell face out of the material; also whether the outer one was inside out."""
-    hollow = np.repeat([f.hollow for f in faces], [f.end - f.start for f in faces]).astype(bool)
+    counts = [f.end - f.start for f in faces]
+    shells = np.repeat([f.shell for f in faces], counts)
+    hollow = np.repeat([f.hollow for f in faces], counts).astype(bool)
     out, turned = triangles.copy(), False
-    for wall in (False, True):
-        chosen = hollow == wall
-        if chosen.any() and (volume(points, out[chosen]) > 0) == wall:
+    for shell in np.unique(shells):
+        chosen = shells == shell
+        wall = bool(hollow[chosen][0])
+        if (volume(points, out[chosen]) > 0) == wall:
             out[chosen] = out[chosen][:, ::-1]  # the wall of a void looks inward, the rest out
             turned = turned or not wall
     return out, turned
 
 
-def _rounds(points, triangles, faces) -> list[Round]:
+def _rounds(points, triangles, faces, clock) -> list[Round]:
     """The cylinders of one solid, with the faces that are pieces of one put together."""
     round_ = [
         face
@@ -880,8 +1014,15 @@ def _rounds(points, triangles, faces) -> list[Round]:
     ]
     # Faces of one cylinder that overlap or touch along it are one.
     lines: list = []
-    for at, axis, radius, low, high, hole, size in found:
-        for line in lines:
+    alike: dict = {}  # the lines by size, direction and where they cross
+    for n, (at, axis, radius, low, high, hole, size) in enumerate(found):
+        if not n % 256:
+            clock.late()
+        way = axis * (1 if tuple(np.round(axis, 6)) > (0, 0, 0) else -1)
+        foot = at - (at @ way) * way
+        key = (hole, round(float(radius), 3), *np.round(way, 5).tolist(), *np.round(foot, 2).tolist())
+        near = alike.setdefault(key, [])
+        for line in near:
             o, z, r, h = line[:4]
             if h != hole or abs(r - radius) > 1e-4 or abs(z @ axis) < 1 - 1e-9:
                 continue
@@ -893,6 +1034,7 @@ def _rounds(points, triangles, faces) -> list[Round]:
             break
         else:
             lines.append([at, axis, radius, hole, [(low, high, size)]])
+            near.append(lines[-1])
     out = []
     for at, axis, radius, hole, spans in lines:
         spans.sort()
@@ -909,20 +1051,24 @@ def _rounds(points, triangles, faces) -> list[Round]:
     return out
 
 
-def _part(tree: Tree, name: str, chord: float, deadline: float) -> Part:
+def _part(tree: Tree, name: str, chord: float, clock: _Clock) -> Part:
     f = tree.file
     color = tree.colors.get(name)
     points, triangles, cylinders, flats, gaps = [], [], [], [], []
     count = sides = 0
     unread: dict[str, int] = {}
-    closed = True
+    closed, unsure = True, 0
     bodies = tree.bodies.get(name, [])
     if not bodies:
         gaps.append(("no solid was found for this part", "it is not drawn and not weighed"))
+    for kind in tree.unread.get(name, []):
+        gaps.append((f"a solid that cannot be read ({kind})", "the part is not weighed"))
     surfaces: dict = {}
     outlines = []
     for body in bodies:
-        local, tris, faces, bad = _solid(f, body, chord, surfaces, deadline)
+        local, tris, faces, bad, doubted = _solid(f, body, chord, surfaces, clock)
+        unsure += len(doubted)
+        clock.late()
         tris, turned = _oriented(local, tris, faces)
         for face in bad:
             why = face.why
@@ -932,10 +1078,12 @@ def _part(tree: Tree, name: str, chord: float, deadline: float) -> Part:
             elif kind and kind not in why and kind != "plane":
                 why = f"{kind}: {why}"
             unread[why] = unread.get(why, 0) + 1
+        clock.late()
         if open_edges(tris, len(local)):
             closed = False
         world = local @ body.rot.T + body.at
-        for r in _rounds(local, tris, faces):
+        clock.late()
+        for r in _rounds(local, tris, faces, clock):
             r.origin, r.axis = body.rot @ r.origin + body.at, body.rot @ r.axis
             cylinders.append(r)
         for face in faces:
@@ -969,6 +1117,9 @@ def _part(tree: Tree, name: str, chord: float, deadline: float) -> Part:
         gaps.append((what, effect))
     if bodies and not closed and not unread:
         gaps.append(("its faces do not meet all round", "it is not weighed"))
+    if unsure:
+        what = f"{unsure} face{'s' if unsure > 1 else ''} read, but not surely"
+        gaps.append((what, "drawn, but not weighed"))
     part = Part(name, points, triangles, cylinders, flats, gaps, color, closed)
     if closed and not gaps and len(bodies) == 1:
         faces, rot, world, tris, turned = outlines[0]
@@ -995,26 +1146,35 @@ def solids(
     total = sum(max(tree.faces[name], 1) for name in wanted) or 1
     done = count = 0
     parts: dict[str, Part] = {}
-    for n, name in enumerate(wanted, 1):
-        tell(done / total, f"Reading {name}, {n} of {len(wanted)}")
-        try:
-            part = _part(tree, name, chord, time.monotonic() + MOST_SECONDS)
-        except InputError:
-            raise
-        except _Late:
-            part = _none(tree, name, f"it took over {MOST_SECONDS:.0f} s to read")
-        except MemoryError:
-            raise InputError("The shapes need more memory than there is.") from None
-        except Exception as error:  # a file can be wrong in more ways than can be named
-            part = _none(tree, name, f"its data is damaged ({type(error).__name__})")
-        parts[name] = part
-        done += max(tree.faces[name], 1)
-        count += len(part.points)
-        if count > MOST_POINTS:
-            raise InputError(
-                "The shapes are too large to hold in memory. Leave out bought parts with real "
-                "threads or lettering, and open the file again."
-            )
+    collect = gc.isenabled()
+    gc.disable()  # it stops everything for most of a second at a time, and nothing here loops back
+    try:
+        for n, name in enumerate(wanted, 1):
+            clock = _Clock(tell, done / total, f"Reading {name}, {n} of {len(wanted)}")
+            clock.late()  # says which part, and may stop here
+            try:
+                part = _part(tree, name, chord, clock)
+            except InputError:
+                raise
+            except _Late:
+                part = _none(tree, name, f"it took over {MOST_SECONDS:.0f} s to read")
+            except MemoryError:
+                raise InputError("The shapes need more memory than there is.") from None
+            except Exception as error:  # a file can be wrong in more ways than can be named
+                if clock.stopped:
+                    raise
+                part = _none(tree, name, f"its data is damaged ({type(error).__name__})")
+            parts[name] = part
+            done += max(tree.faces[name], 1)
+            count += len(part.points)
+            if count > MOST_POINTS:
+                raise InputError(
+                    "The shapes are too large to hold in memory. Leave out bought parts with real "
+                    "threads or lettering, and open the file again."
+                )
+    finally:
+        if collect:
+            gc.enable()
     tell(1.0, "Read")
     return parts
 

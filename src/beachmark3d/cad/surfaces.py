@@ -95,6 +95,19 @@ class Ball(Placed):
         super().__init__(at, rot)
         self.radius = radius
 
+    def clear_of(self, points) -> Ball:
+        """The same ball with its axis turned away from the edges, where it can be integrated."""
+        on = (points - self.at) / self.radius
+        k = np.arange(48)
+        z = (k + 0.5) / 48  # half a ball of directions: the axis goes both ways
+        turn = k * math.pi * (3 - math.sqrt(5))
+        ways = np.column_stack([np.sqrt(1 - z * z) * np.cos(turn), np.sqrt(1 - z * z) * np.sin(turn), z])
+        near = np.concatenate([np.abs(on[i : i + 4000] @ ways.T).max(0)[None] for i in range(0, len(on), 4000)])
+        z = ways[np.argmin(near.max(0))]
+        x = np.cross(z, np.eye(3)[np.argmin(np.abs(z))])
+        x /= np.linalg.norm(x)
+        return Ball(self.at, np.column_stack([x, np.cross(z, x), z]), self.radius)
+
     def flat(self, p):
         q = self.local(p)
         return np.column_stack(
@@ -109,7 +122,7 @@ class Ball(Placed):
         )
 
     def steps(self, chord):
-        s = angle_step(self.radius, chord)
+        s = angle_step(self.radius, chord / 2)  # bent both ways: the two bows add up
         return s, s
 
 
@@ -307,6 +320,31 @@ class Spline(Surface):
                 ]
             )
         ]
+        w = self._close_in(w, p)
+        # A surface that comes back near itself (a coil, a thread) can lead the search to the
+        # wrong turn: for points left off it, start again from each of the other near places.
+        off = ((self.point(w) - p) ** 2).sum(1)
+        poor = np.flatnonzero(off > 1e-4)
+        for i in range(0, len(poor), size):
+            some = poor[i : i + size]
+            d = ((p[some, None] - on[None]) ** 2).sum(-1).reshape(len(some), *self.grid)
+            dip = np.ones(d.shape, bool)
+            for axis in (1, 2):
+                for by in (1, -1):
+                    dip &= d <= np.roll(d, by, axis)
+            order = np.where(dip, d, np.inf).reshape(len(some), -1).argsort(1)[:, :12]
+            for k in range(order.shape[1]):
+                left = np.flatnonzero(off[some] > 1e-4)
+                if not len(left):
+                    break
+                trial = self._close_in(g[order[left, k]], p[some[left]])
+                worth = ((self.point(trial) - p[some[left]]) ** 2).sum(1)
+                better = worth < off[some[left]]
+                w[some[left[better]]] = trial[better]
+                off[some[left[better]]] = worth[better]
+        return w
+
+    def _close_in(self, w, p):
         span = self.high - self.low
         h = 1e-6 * span
         for _ in range(16):
@@ -338,18 +376,23 @@ class Spline(Surface):
     def steps(self, chord):
         """From how far the surface bows between points of a grid."""
         out = []
+        # Looked at in every span between knots, so that no bump lies between the samples.
+        spans = [
+            max(len(np.unique(knots)) - 1, 1) for knots in (self.ku, self.kv)
+        ]
         for k in (0, 1):
-            n = 33
+            n = min(max(33, 8 * spans[k] + 1), 401)
+            m = min(max(5, 4 * spans[1 - k] + 1), 101)
             line = np.linspace(self.low[k], self.high[k], n)
-            w = np.empty((5, n, 2))
+            w = np.empty((m, n, 2))
             w[:, :, k] = line
-            w[:, :, 1 - k] = np.linspace(self.low[1 - k], self.high[1 - k], 5)[:, None]
-            q = self.point(w.reshape(-1, 2)).reshape(5, n, 3)
+            w[:, :, 1 - k] = np.linspace(self.low[1 - k], self.high[1 - k], m)[:, None]
+            q = self.point(w.reshape(-1, 2)).reshape(m, n, 3)
             bow = np.linalg.norm(q[:, 1:-1] - (q[:, :-2] + q[:, 2:]) / 2, axis=2).max()
             span = 2 * (line[1] - line[0])  # which bows by `bow`, and the bow goes with its square
             step = span * math.sqrt(chord / max(bow, 1e-12))
             size = self.high[k] - self.low[k]
-            out.append(min(max(step, size / 150), size / 4 if bow > 1e-6 else size))
+            out.append(min(max(step, size / 400), size / 4 if bow > 1e-6 else size))
         return out
 
 
@@ -439,8 +482,13 @@ def surface(f: File, key: int, scale: float, angle: float, chord: float, depth: 
         return Ring(at, rot, args[2] * scale, _size(args[3] * scale)), True
     if depth > 3:
         return None
-    if kind in ("RECTANGULAR_TRIMMED_SURFACE", "CURVE_BOUNDED_SURFACE"):
+    if kind == "CURVE_BOUNDED_SURFACE":
         return surface(f, args[1], scale, angle, chord, depth + 1)
+    if kind == "RECTANGULAR_TRIMMED_SURFACE":
+        made = surface(f, args[1], scale, angle, chord, depth + 1)
+        if made is None:
+            return None
+        return made[0], made[1] != ((args[6] == "F") != (args[7] == "F"))
     if kind == "OFFSET_SURFACE":
         base = surface(f, args[1], scale, angle, chord, depth + 1)
         if base is None:

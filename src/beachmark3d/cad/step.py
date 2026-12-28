@@ -13,6 +13,8 @@ from .text import File, Ref, damaged
 
 MOST_USES = 5000
 MOST_DEPTH = 60
+MOST_NESTING = 8  # copies inside copies
+MOST_VISITS = 1_000_000  # things looked at while finding solids
 _PREFIX = {
     None: 1000.0,
     "MILLI": 1.0,
@@ -57,6 +59,7 @@ class Tree:
     file: File | None = field(default=None, repr=False)
     bodies: dict[str, list[Body]] = field(default_factory=dict, repr=False)
     colors: dict[str, str] = field(default_factory=dict, repr=False)
+    unread: dict[str, list[str]] = field(default_factory=dict, repr=False)
 
 
 def units(f: File, rep: int) -> tuple[float, float]:
@@ -129,6 +132,9 @@ class _Reader:
             self.move_of[f[shape][1][2]] = f[tie][1]
         self.tree = Tree("", f.writer, [], {}, self.notes, f)
         self.part_of: dict[object, str] = {}
+        self.numbers: dict[str, int] = {}
+        self.parts_reps: set[int] = set()
+        self.visits = 0
         self.count = 0
 
     def reps(self, definition: int) -> list[int]:
@@ -150,28 +156,45 @@ class _Reader:
         """The solids of some representations, and how many things of other kinds they hold."""
         found: list[Body] = []
         other = 0
+        unread: list[str] = []
         for r in reps:
-            items = self.f[r][1]
-            items = items[1] if isinstance(items, list) else items.get("REPRESENTATION", [0, []])[1]
-            other += self._items(r, items, np.eye(3), np.zeros(3), found, 0)
-        return found, other
+            other += self._items(r, self.items(r), np.eye(3), np.zeros(3), found, (r,), unread)
+        # One solid named by two representations of the same thing is one solid.
+        once = {
+            (b.item, tuple(np.round(b.rot, 9).ravel()), tuple(np.round(b.at, 6))): b for b in found
+        }
+        return list(once.values()), other, unread
 
-    def _items(self, rep, items, rot, at, found, depth) -> int:
+    def items(self, rep) -> list:
+        args = self.f[rep][1]
+        return args[1] if isinstance(args, list) else args.get("REPRESENTATION", [0, []])[1]
+
+    def _items(self, rep, items, rot, at, found, above, unread) -> int:
         f, other, units_ = self.f, 0, None
+        self.visits += len(items)
+        if self.visits > MOST_VISITS or len(found) > MOST_USES:
+            raise InputError(
+                "The shapes are copied inside one another too many times to be read here. "
+                "Save a smaller part of the assembly."
+            )
         for item in items:
             kind = f.kind(item)
-            if kind in SOLIDS:
+            solid = _solid_of(f, item, kind)
+            if solid:
                 units_ = units_ or units(f, rep)
-                args = f[item][1]
-                shells = [(args[1], False)]
-                if kind == "BREP_WITH_VOIDS":
-                    shells += [(s, True) for s in args[2]]
-                found.append(Body(shells, *units_, rot, at, item))
+                found.append(Body(solid, *units_, rot, at, item))
             elif kind in SURFACES:
                 other += 1
-            elif kind == "MAPPED_ITEM" and depth < 8:
+            elif kind == "MAPPED_ITEM":
                 source, target = f[item][1][1:3]
                 origin, inner = f[source][1]
+                if inner in self.parts_reps:
+                    continue  # a part of an assembly: it is drawn where the assembly puts it
+                if inner in above:
+                    raise damaged("a shape holds a copy of itself")
+                if len(above) > MOST_NESTING:
+                    unread.append("copies nested too deep")
+                    continue
                 if f.kind(target) != "AXIS2_PLACEMENT_3D" or f.kind(origin) != "AXIS2_PLACEMENT_3D":
                     self.notes.append("a mirrored or scaled copy could not be placed: left out")
                     other += 1
@@ -180,18 +203,29 @@ class _Reader:
                 b = frame(f, target, units(f, rep)[0])
                 r = b[1] @ a[1].T
                 other += self._items(
-                    inner, f[inner][1][1], rot @ r, rot @ (b[0] - r @ a[0]) + at, found, depth + 1
+                    inner,
+                    self.items(inner),
+                    rot @ r,
+                    rot @ (b[0] - r @ a[0]) + at,
+                    found,
+                    (*above, inner),
+                    unread,
                 )
+            else:
+                name = _unread_solid(f, item, kind)
+                if name:
+                    unread.append(name)
         return other
 
-    def part(self, key, name: str, bodies: list[Body], other: int) -> str:
+    def part(self, key, name: str, bodies: list[Body], other: int, unread=()) -> str:
         """The part's key: one for each distinct definition, however often it is used."""
         if key in self.part_of:
             return self.part_of[key]
-        shown, n = name, 1
+        shown, n = name, self.numbers.get(name, 1)
         while shown in self.tree.faces:
             n += 1
             shown = f"{name} ({n})"
+        self.numbers[name] = n
         self.part_of[key] = shown
         faces = 0
         for body in bodies:
@@ -202,6 +236,8 @@ class _Reader:
                 faces += len(args[1])
         self.tree.faces[shown] = faces
         self.tree.bodies[shown] = bodies
+        if unread:
+            self.tree.unread[shown] = sorted(set(unread))
         if not bodies:
             why = "only surfaces" if other else "no solid"
             self.notes.append(f"no solid was found for {shown}: it has {why} in the file")
@@ -220,15 +256,47 @@ class _Reader:
             raise damaged("a place is not a number")
         self.tree.uses.append(Use(name, part, Frame(at * 1e-3, rot)))
 
-    def placement(self, use: int) -> tuple[np.ndarray, np.ndarray]:
+    def mapped(self, use: int, nth: int):
+        """The place of a use written as a mapped copy of its part, or None."""
+        f = self.f
+        parent, child = f[use][1][3:5]
+        reps = set(self.reps(child))
+
+        def of_child(rep):
+            for item in self.items(rep):
+                if f.kind(item) == "MAPPED_ITEM" and f[f[item][1][1]][1][1] in reps:
+                    yield rep, item
+
+        # Named for this use, or else the copies in the assembly's list, one for each in turn.
+        own = [
+            found
+            for shape in self.shape_of.get(use, [])
+            for rep in self.reps_of.get(shape, [])
+            for found in of_child(rep)
+        ]
+        if not own:
+            own = [found for rep in self.reps(parent) for found in of_child(rep)][nth:]
+        if not own:
+            return None
+        rep, item = own[0]
+        source, target = f[item][1][1:3]
+        origin, inner = f[source][1]
+        if f.kind(target) != "AXIS2_PLACEMENT_3D" or f.kind(origin) != "AXIS2_PLACEMENT_3D":
+            return None
+        above = self.reps(parent)
+        a = frame(f, origin, units(f, inner)[0])
+        b = frame(f, target, units(f, above[0] if above else rep)[0])
+        r = b[1] @ a[1].T
+        return r, b[0] - r @ a[0]
+
+    def placement(self, use: int, nth: int):
         """Where a use puts its part, in the assembly it is used in, in mm. Which of the two
         representations is the part's is read from the file and not from their order."""
         f = self.f
         parent, child = f[use][1][3:5]
         tie = self.move_of.get(use)
         if tie is None:
-            self.notes.append(f"no place is given for {self.name(child)}: left at the origin")
-            return np.eye(3), np.zeros(3)
+            return self.mapped(use, nth)
         r1, r2 = tie["REPRESENTATION_RELATIONSHIP"][2:4]
         move = tie["REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION"][0]
         if f.kind(move) != "ITEM_DEFINED_TRANSFORMATION":
@@ -248,12 +316,16 @@ class _Reader:
         return rot, b[0] - rot @ a[0]
 
     def walk(self, definition, path: str, shown: str, rot, at, above: tuple):
-        if definition in above or len(above) > MOST_DEPTH:
+        if definition in above:
             raise damaged(f"{self.name(definition)} is used inside itself")
+        if len(above) > MOST_DEPTH:
+            raise InputError(
+                f"The assembly is more than {MOST_DEPTH} levels deep, too deep to read here."
+            )
         uses = self.uses.get(definition, [])
-        bodies, other = self.bodies(self.reps(definition))
-        if bodies or other or not uses:
-            part = self.part(definition, self.name(definition), bodies, other)
+        bodies, other, unread = self.bodies(self.reps(definition))
+        if bodies or other or unread or not uses:
+            part = self.part(definition, self.name(definition), bodies, other, unread)
             self.use(shown, part, rot, at)
         names = [self.name(self.f[u][1][4]) for u in uses]
         total: dict[str, int] = {}
@@ -264,8 +336,12 @@ class _Reader:
             seen[own] = seen.get(own, 0) + 1
             label = own if total[own] == 1 else f"{own}[{seen[own]}]"
             label = f"{path}.{label}" if path else label
-            r, p = self.placement(u)
             child = self.f[u][1][4]
+            place = self.placement(u, seen[own] - 1)
+            if place is None:
+                self.notes.append(f"no place is given for {label}: left out")
+                continue
+            r, p = place
             self.walk(child, label, label, rot @ r, rot @ p + at, (*above, definition))
 
     def read(self) -> Tree:
@@ -275,7 +351,11 @@ class _Reader:
             *f.all("PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS"),
         ]
         used = {f[u][1][4] for uses in self.uses.values() for u in uses}
+        self.parts_reps = {r for d in used for r in self.reps(d)}
         tops = [d for d in definitions if d not in used]
+        # A product with no shape at all beside real parts is a note or a document.
+        shaped = [d for d in tops if self.reps(d) or d in self.uses]
+        tops = shaped or tops
         if definitions and not tops:
             raise damaged("an assembly is used inside itself")
         for top in tops:
@@ -300,10 +380,10 @@ class _Reader:
             *self.f.all("FACETED_BREP_SHAPE_REPRESENTATION"),
         ]
         for n, rep in enumerate(reps, 1):
-            bodies, other = self.bodies([rep])
+            bodies, other, unread = self.bodies([rep])
             if bodies:
                 name = str(self.f[rep][1][0] or f"part {n}")[:120]
-                self.use(name, self.part(rep, name, bodies, other), np.eye(3), np.zeros(3))
+                self.use(name, self.part(rep, name, bodies, other, unread), np.eye(3), np.zeros(3))
                 self.tree.name = self.tree.name or name
 
     def _outside(self):
@@ -346,16 +426,24 @@ class _Reader:
         if not styled:
             return
 
+        looked: dict[int, object] = {}
+
         def colour(refs, depth=0):
             for r in refs:
                 if isinstance(r, Ref):
+                    if r in looked:
+                        if looked[r]:
+                            return looked[r]
+                        continue
+                    looked[r] = None  # also stops a style that names itself
                     kind, args = f[r]
                     if kind == "COLOUR_RGB":
-                        return "#" + "".join(
+                        looked[r] = "#" + "".join(
                             f"{round(255 * min(max(float(c), 0), 1)):02x}" for c in args[1:4]
                         )
+                        return looked[r]
                     if depth < 20 and kind not in ("CURVE_STYLE", ""):
-                        found = colour(args, depth + 1)
+                        found = looked[r] = colour(args, depth + 1)
                         if found:
                             return found
                 elif isinstance(r, (list, tuple)) and depth < 20:
@@ -380,6 +468,37 @@ class _Reader:
                 found = max(votes, key=votes.get) if votes else None
             if found:
                 self.tree.colors[name] = found
+
+
+def _solid_of(f: File, item: int, kind: str) -> list:
+    """The shells of a solid that can be read, each with whether it walls a void."""
+    if kind in SOLIDS:
+        args = f[item][1]
+        outer, voids = args[1], args[2] if kind == "BREP_WITH_VOIDS" else []
+    elif kind == "" and "MANIFOLD_SOLID_BREP" in f[item][1]:  # written as several types
+        parts = f[item][1]
+        outer = parts["MANIFOLD_SOLID_BREP"][-1]
+        voids = parts["BREP_WITH_VOIDS"][-1] if "BREP_WITH_VOIDS" in parts else []
+    else:
+        return []
+    return [(outer, False), *[(s, True) for s in voids]]
+
+
+# What a representation may hold that is no solid.
+NO_SOLID = (
+    "AXIS", "CARTESIAN", "DIRECTION", "VECTOR", "LINE", "CIRCLE", "ELLIPSE", "B_SPLINE_CURVE",
+    "POLYLINE", "TRIMMED", "COMPOSITE", "VERTEX", "EDGE", "GEOMETRIC_CURVE", "GEOMETRIC_SET",
+    "DESCRIPTIVE", "MEASURE", "VALUE_REPRESENTATION", "INTEGER_REPRESENTATION",
+    "REAL_REPRESENTATION", "POINT", "PLACEMENT", "ANNOTATION", "DRAUGHTING", "COMPOUND",
+)  # fmt: skip
+
+
+def _unread_solid(f: File, item: int, kind: str) -> str:
+    """The name of what may be a solid that cannot be read, or ""."""
+    names = [kind] if kind else list(f[item][1])
+    if any(name.startswith(NO_SOLID) or name in SURFACES for name in names):
+        return ""
+    return " ".join(names).lower().replace("_", " ")[:60]
 
 
 def outline(text: str) -> Tree:
