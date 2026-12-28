@@ -162,7 +162,7 @@ const FAILURES = {
   surface_yield: "crush", tooth_surface: "crush", bearing_static: "crush",
   bearing_life: "pitting",
   stall: "stall", jam: "stall", speed: "stall", travel: "stall", start: "stall", heat: "overheat",
-  drives_back: "loosen", press_slip: "slip", thread_strip: "strip",
+  gearbox: "break", drives_back: "loosen", press_slip: "slip", thread_strip: "strip",
   mesh: "slip", fit: "stall", range: "stall", output: "stall", clash: "crush",
 };
 

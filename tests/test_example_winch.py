@@ -13,7 +13,7 @@ FOLDER = Path(__file__).parents[1] / "examples" / "geared_winch"
 # Inputs, SI
 CORD = 30.0  # N
 DRUM_R = 0.015
-MOTOR = 0.3  # N m
+MOTOR = 11 * 0.0980665 * (1 - 60 / 300)  # N m: 11 kg·cm, less at 60 of its 300 rpm
 MODULE, Z_PINION, Z_WHEEL, FACE = 0.002, 15, 45, 0.008
 ALPHA = np.radians(20)
 SHAFT_R = 0.004

@@ -148,7 +148,8 @@ def test_motion_shapes(ran):
 
 def test_the_pin_pushes_against_the_press(ran):
     loads = ran["loads"]
-    assert loads["unit"] == "N*m" and loads["available"] == 0.8 and len(loads["effort"]) == 72
+    assert loads["unit"] == "N*m" and loads["available"] == pytest.approx(2.648, abs=1e-3)
+    assert len(loads["effort"]) == 72
     on_ram = [a for a in loads["applied"] if a["body"] == "ram"]
     press = next(a for a in on_ram if a["name"] == "press force")
     pin = loads["joints"]["wrist_pin"]["force"]
