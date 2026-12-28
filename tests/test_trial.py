@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -279,3 +280,12 @@ def test_a_size_nobody_would_make_is_not_offered(sample):
     assert told.why.startswith(
         "no size alone is enough (about 167 mm would be needed, more than the 20 mm"
     )
+
+
+def test_a_tried_change_says_that_the_design_mass_was_kept():
+    arm = Body("arm", mass=Value(0.13, "g", Origin.DESIGN))
+    ctx = SimpleNamespace(mech=Mechanism("m", bodies={"arm": arm}))
+    said = _Trials._kept(SimpleNamespace(ctx=ctx), "arm.thickness")
+    assert said == "The 130 g that the design gives arm was kept."
+    arm.mass = Value(0.13, "g", Origin.USER)
+    assert _Trials._kept(SimpleNamespace(ctx=ctx), "arm.thickness") == ""

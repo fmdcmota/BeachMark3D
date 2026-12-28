@@ -591,7 +591,9 @@ def _changed_parts(payload: dict) -> dict:
 
 def _drawn(mech: Mechanism, main: str) -> dict:
     design = scene.clean(scene.design(mech, main, [main], Library.load()))
-    return {"bodies": design["bodies"], "joints": design["joints"]}
+    # How the sizes got there is not part of what the design is.
+    bodies = [{k: v for k, v in b.items() if k != "resized"} for b in design["bodies"]]
+    return {"bodies": bodies, "joints": design["joints"]}
 
 
 def _sets_sizes(text: str) -> bool:

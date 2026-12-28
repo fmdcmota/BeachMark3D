@@ -43,6 +43,9 @@ test("mass takes the density of the material chosen", () => {
   app.state.loadcase = { part: { rod: { material: "PETG" } } };
   assert.equal(massOf(app, design.bodies[1]), 1.27);
   assert.equal(massOf(app, { ...design.bodies[1], mass_g: 5 }), 5);
+  // Unless the drawn shape is asked for instead of the design's mass.
+  app.state.loadcase.part.rod.mass = "shape";
+  assert.equal(massOf(app, { ...design.bodies[1], mass_g: 5 }), 1.27);
 });
 
 test("fields are called by their names", () => {

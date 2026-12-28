@@ -46,6 +46,8 @@ A small gap (no clearance given for a joint, parts not tested for hitting) does 
 
 **Suggested changes.** A change is suggested only when the nominal reserve is below 1.5. It aims at 1.5 using a simple scaling rule and is then tried on the whole mechanism (see Trial of suggested changes).
 
+**Weights.** A mass written in the design stays when a size or the material of its part is changed, unless it is written from other values that change with them. The result says so. `mass = "shape"` under `[part.<name>]` weighs the drawn shape instead, which needs the app, or the `[measured]` table that it saves.
+
 ## Symbols and common rules
 
 - F force, T torque, M bending moment, SI units throughout.

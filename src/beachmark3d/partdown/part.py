@@ -45,6 +45,7 @@ class Part:
     material: str | None = None
     made_by: str | None = None
     mass: Value | None = None
+    mass_follows: bool = False  # written from other values, so a changed size changes it
     com: np.ndarray | None = None
     gaps: list[Gap] = field(default_factory=list)
 
@@ -246,6 +247,7 @@ def _read_part(
                 node = p.expr()
                 p.done()
                 mass = evaluate(node, part.env)
+                part.mass_follows = not _constant(node)
                 si_mass = float(mass.si if mass.dims == MASS else si(mass, NONE) * 1e-3)
                 if si_mass > 0:
                     part.mass = Value(si_mass, "g", Origin.DESIGN, source)
@@ -344,6 +346,15 @@ def _forget(part: Part, feature: str, step: str, stem: str, source: str) -> None
             "not read; give the frame in numbers, for example place(origin: [x, y, z])"
         )
         part.gaps.append(Gap(f"{stem} {name}", part.failed[name], "the frame is unknown", source))
+
+
+def _constant(node: tuple) -> bool:
+    """Whether an expression is a plain number, with no name in it."""
+    try:
+        evaluate(node, {})
+    except Exception:  # whatever it is that needs a name
+        return False
+    return True
 
 
 def _density(q: Quantity) -> float:

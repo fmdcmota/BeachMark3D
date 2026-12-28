@@ -110,7 +110,7 @@ export function materialEdits(design, loadcase, part, material) {
 
 /** Grams: as the design states, or what the drawn shape weighs in the material chosen. */
 export function massOf(app, body) {
-  if (body.mass_g != null) return body.mass_g;
+  if (body.mass_g != null && app.state.loadcase?.part?.[body.name]?.mass !== "shape") return body.mass_g;
   const chosen = materialOf(app.state.loadcase, body);
   const density = chosen === body.material ? body.density
     : app.state.schema?.materials?.find((m) => m.name === chosen)?.density;

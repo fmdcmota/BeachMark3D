@@ -118,6 +118,7 @@ def _body(body, library) -> dict:
         "color": body.color,
         "density": density.nominal if density else None,
         "mass_g": body.mass.nominal * 1000 if body.mass else None,
+        "resized": body.resized,
         "com": None if body.com is None else body.com * MM,
         "build_dir": body.build_dir,
         "placement": _pose(body.placement),

@@ -270,6 +270,20 @@ export function mount(root, app) {
     render();
   }
 
+  /** A mass written in the design does not follow a change: say so, and offer the shape's. */
+  function weight(body) {
+    if (body.mass_g == null) return "";
+    const typed = app.state.loadcase?.part?.[body.name]?.mass;
+    const stays = body.resized || materialOf(app.state.loadcase, body) !== body.material;
+    if (typed !== "shape" && (typed !== undefined || !stays)) return "";
+    const given = `${fmt(body.mass_g)} g`;
+    const [said, value, words] = typed === "shape"
+      ? [`Weighed from the drawn shape, not the design's ${given}.`, "", "Use the design's mass"]
+      : [`The design gives this part a mass of ${given}, which stays.`, "shape", "Use the mass of the shape"];
+    return `<p class="tree-facts tree-note quiet small" data-key="weight">${esc(said)}
+      <button type="button" class="link" data-weigh="${esc(body.name)}" data-mass="${value}">${words}</button></p>`;
+  }
+
   function sizes(body) {
     const made = materialOf(app.state.loadcase, body) !== body.material;
     const all = changed(body).length + made > 1
@@ -278,7 +292,7 @@ export function mount(root, app) {
     return `<div class="tree-detail" role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="detail">
       ${material(body)}${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${body.editable === false && body.params?.length
   ? `<p class="tree-facts quiet small" data-key="fixed">Fixed here: change these in the files of the sub-assembly ${
-    esc(nice(body.name.slice(0, body.name.lastIndexOf("."))))}.</p>` : ""}${measured(body)}</div>`;
+    esc(nice(body.name.slice(0, body.name.lastIndexOf("."))))}.</p>` : ""}${measured(body)}${weight(body)}</div>`;
   }
 
   // `first` for a name that starts its cell or line.
@@ -526,13 +540,17 @@ export function mount(root, app) {
   root.addEventListener("click", (event) => {
     const el = event.target.closest("button");
     if (!el) return;
-    const { eye, reset, undoAll, branch: key, go, setup, material: made } = el.dataset;
+    const { eye, reset, undoAll, branch: key, go, setup, material: made, weigh, mass } = el.dataset;
     if (eye !== undefined) {
       app.show([eye], hidden.has(eye));
     } else if (el.hasAttribute("data-all")) {
       app.show(design().bodies.map((b) => b.name), hidden.size > 0);
     } else if (reset !== undefined) {
       undo(el.dataset.body, [reset]);
+    } else if (weigh !== undefined) {
+      const path = ["part", weigh, "mass"];
+      app.change([{ path, value: mass || undefined }], `${cap(nice(weigh))}, mass`);
+      render();
     } else if (made !== undefined) {
       chooseMaterial(made, design().bodies.find((b) => b.name === made).material);
     } else if (undoAll !== undefined) {

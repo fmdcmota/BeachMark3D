@@ -76,6 +76,8 @@ class Body:
     frames: dict[str, Frame] = field(default_factory=dict)
     params: dict[str, Value] = field(default_factory=dict)
     source: str = ""
+    # Its sizes were changed, and a mass written in the design cannot follow them.
+    resized: bool = field(default=False, metadata={"drawn": True})
     # What the part looks like, for drawing it. No check reads these, and the JSON form
     # of a mechanism leaves them out.
     shape: dict | None = field(default=None, metadata={"drawn": True})

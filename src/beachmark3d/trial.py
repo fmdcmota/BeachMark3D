@@ -349,9 +349,30 @@ class _Trials:
             return None
         short = ", not enough on its own" if got < NEAR else ""
         also = self.also[fix.parameter, size]
+        also = f"{also} {self._kept(fix.parameter)}".strip()
         more = f"{short}{self._harm(mode, after)}. {also}".rstrip()
         result = f"With typical values the reserve goes from {_fmt(old)} to {_fmt(got)}{more}"
         return replace(fix, to=size, result=result, tried=(old, got, more.lstrip(",. ")))
+
+    def _kept(self, parameter: str) -> str:
+        """That a part which the change makes over keeps the mass the design gives it."""
+        mech = self.ctx.mech
+        where, _, name = parameter.rpartition(".")
+        parts = [where] if where in mech.bodies else []
+        if where in mech.gears and name in ("face_width", "module"):
+            mesh = mech.gears[where]
+            parts = [
+                getattr(mesh, f"part_{side}") or mech.joints[getattr(mesh, f"joint_{side}")].child
+                for side in "ab"
+            ]
+        said = []
+        for part in parts:
+            mass = mech.bodies[part].mass
+            if mass is not None and mass.origin == Origin.DESIGN:
+                said.append(
+                    f"The {mass.nominal * 1000:.4g} g that the design gives {part} was kept."
+                )
+        return " ".join(said)
 
     def _better(self, best, mode: Mode, fix: Suggestion, size: float):
         """The better of `best` and this size, each as (reserve, size, every mode)."""

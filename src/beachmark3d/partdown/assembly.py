@@ -247,6 +247,7 @@ class Reader:
                 frames=dict(part.frames),
                 params=_with_units(part),
                 source=path.name if path else source,
+                resized=bool(changes) and not part.mass_follows,
                 param_info=dict(part.declared),
             )
             if shape:

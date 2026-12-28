@@ -936,7 +936,9 @@ class _Reader:
         self.keys(t, ["type", "layers", "mass", "com", "inertia", "material", *member_keys], where)
 
         change: dict = {}
-        if "mass" in t:
+        # "shape" sets aside what the design says, so that the drawn shape is weighed.
+        weigh = t.get("mass") == "shape"
+        if "mass" in t and not weigh:
             change["mass"] = self.value(t["mass"], f"{where}.mass", units.MASS)
         if "com" in t:
             change["com"] = self.vector(t["com"], f"{where}.com", units.LENGTH)
@@ -948,6 +950,8 @@ class _Reader:
         if layers and self.known(layers, ("x", "y", "z"), f"{where}.layers", "direction"):
             change["build_dir"] = np.eye(3)["xyz".index(layers)]
         change = {k: v for k, v in change.items() if v is not None}
+        if weigh:
+            change = {"mass": None, "com": None, "inertia": None} | change
         if kind is None:
             return change, None
 

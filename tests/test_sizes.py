@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from beachmark3d import report
+from beachmark3d.api import InputError, analyse
 from beachmark3d.cli import main
 from beachmark3d.web import service
 
@@ -238,3 +240,60 @@ def test_a_weight_is_not_used_once_the_part_has_changed(design, tmp_path, capsys
     assert part.read_text(encoding="utf-8") != source
     assert main(command) == 0
     assert "saved weight of ram was not used" in " ".join(capsys.readouterr().out.split())
+
+
+LID = FOLDER.parent / "hinged_lid"
+STAYS = "the design gives lid a mass of 130 g, which stays although its {} changed"
+# What a lid drawn twice as thick could measure, as the app sends it.
+MEASURED = {
+    "volume_mm3": 200000,
+    "com": [0, 60, 0],
+    "inertia_mm5": [3e8, 0, 0, 0, 7e8, 0, 0, 0, 9e8],
+}
+
+
+def lid(tmp_path, *tables) -> dict:
+    folder = tmp_path / "lid"
+    if not folder.exists():
+        shutil.copytree(LID, folder)
+    text = (LID / "loadcase.toml").read_text(encoding="utf-8")
+    for old, new in tables:
+        assert old in text
+        text = text.replace(old, new)
+    (folder / "loadcase.toml").write_text(text, encoding="utf-8")
+    ctx, ranking = analyse(folder / "main.asm.txt", folder / "loadcase.toml", samples=20)
+    return report.to_dict(ctx, ranking)
+
+
+def test_a_mass_written_in_the_design_is_said_to_stay_when_its_part_changes(tmp_path):
+    assert not any("which stays" in n for n in lid(tmp_path)["loads"]["notes"])
+    thicker = lid(tmp_path, ("[part.lid]", '[size.lid]\nthick = "8 mm"\n\n[part.lid]'))
+    assert any(STAYS.format("size") in n for n in thicker["loads"]["notes"])
+    other = lid(tmp_path, ("[part.lid]", '[part.lid]\nmaterial = "PETG"'))
+    assert any(STAYS.format("material") in n for n in other["loads"]["notes"])
+
+
+def test_the_drawn_shape_can_be_weighed_instead_of_the_design_mass(tmp_path):
+    weighed = '[part.lid]\nmass = "shape"'
+    measured = "".join(f"{k} = {v}\n" for k, v in MEASURED.items())
+    changed = (
+        "[part.lid]",
+        f'[measured.lid]\n{measured}\n[size.lid]\nthick = "8 mm"\n\n{weighed}',
+    )
+    d = lid(tmp_path, changed)
+    assert not any("which stays" in n for n in d["loads"]["notes"])
+    (mass,) = [i for i in d["inputs"] if i["key"] == "lid.mass"]
+    assert mass["value"] == pytest.approx(248, rel=0.01)  # 200 cm3 of PLA
+
+
+def test_a_shape_that_nobody_weighed_does_not_become_a_part_without_weight(tmp_path):
+    with pytest.raises(InputError, match="nothing here has weighed the drawn shape"):
+        lid(tmp_path, ("[part.lid]", '[part.lid]\nmass = "shape"'))
+
+
+def test_the_app_is_told_which_parts_were_resized():
+    files, main_file = service.folder_files(LID / "main.asm.txt")
+    for params, resized in (({}, False), ({"lid": {"thick": "8 mm"}}, True)):
+        got = ask("open", {"files": files, "main": main_file, "params": params})
+        (body,) = [b for b in got["design"]["bodies"] if b["name"] == "lid"]
+        assert (body["mass_g"], body["resized"]) == (pytest.approx(130), resized)

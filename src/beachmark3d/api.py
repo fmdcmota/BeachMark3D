@@ -211,6 +211,7 @@ def analyse_mechanism(
     from .solver import SolveError, Stuck, Undriven, blocked, solve
     from .trial import try_changes
 
+    designed = {name: body.material for name, body in mech.bodies.items()}
     try:
         mech = loadcases.apply(mech, loadcase)
     except loadcases.LoadCaseError as error:
@@ -231,7 +232,8 @@ def analyse_mechanism(
             motion = solve(mech, sampler, library, steps, tell=loads)
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
-        motion.notes.extend([*(notes or []), *weighed, *warnings])
+        kept = _kept_masses(mech, designed)
+        motion.notes.extend([*(notes or []), *weighed, *kept, *warnings])
         ctx = Context(mech, motion, sampler, library)
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)
@@ -376,11 +378,18 @@ def _say_open(mech: Mechanism, missed: list[NotAssessed]) -> None:
 
 
 def _without_mass(mech: Mechanism, loadcase: dict | Path) -> None:
-    """Refuse a typed centre of mass or inertia that no mass goes with: neither is used."""
+    """Refuse a typed centre of mass or inertia that no mass goes with: neither is used.
+    And refuse to leave a part without weight where its drawn shape was to give it."""
     from . import loadcase as loadcases
 
     data = loadcase if isinstance(loadcase, dict) else loadcases.read(loadcase)
     problems = [
+        f'[part.{name}].mass = "shape": nothing here has weighed the drawn shape. Save the '
+        "setup from the app, which writes what it weighs, or give the mass"
+        for name, table in data.get("part", {}).items()
+        if table.get("mass") == "shape" and mech.bodies[name].mass is None
+    ]
+    problems = problems or [
         f"[part.{name}].{key} needs a mass too: add mass to the same table"
         for name, table in data.get("part", {}).items()
         for key in ("com", "inertia")
@@ -389,6 +398,24 @@ def _without_mass(mech: Mechanism, loadcase: dict | Path) -> None:
     if problems:
         error = loadcases.LoadCaseError("the load case", problems)
         raise InputError(str(error), error.errors)
+
+
+def _kept_masses(mech: Mechanism, designed: dict) -> list[str]:
+    """What to say of each part that was changed while the design's mass for it stayed."""
+    still = {GROUND, *mech.fixed_to(GROUND)}
+    out = []
+    for name, body in mech.bodies.items():
+        if name in still or body.mass is None or body.mass.origin != Origin.DESIGN:
+            continue
+        changed = ["size"] if body.resized else []
+        changed += ["material"] if body.material != designed[name] else []
+        if changed:
+            out.append(
+                f"the design gives {name} a mass of {body.mass.nominal * 1000:.4g} g, which "
+                f"stays although its {' and '.join(changed)} changed. To weigh the drawn shape "
+                f'instead, write mass = "shape" under [part.{name}] in the setup'
+            )
+    return out
 
 
 def _refuse_layers(mech: Mechanism, library) -> None:
