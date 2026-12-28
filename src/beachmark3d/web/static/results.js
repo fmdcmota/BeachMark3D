@@ -984,11 +984,12 @@ function idleHtml(app, width) {
   const joints = design.joints.filter((j) => j.kind !== "fixed");
   const open = withoutMissing(setup.progress(asks, loadcase, schema, undefined, design).open, design);
   const checks = [
+    ["stall", "A motor too weak, too slow or short of travel"],
+    ["crush", "Parts that jam or run into each other"],
     ["wear", "Wear of bushes, slides and teeth"],
     ["overheat", "Heating from friction"],
     ["crack", "Cracking from repeated load"],
     ["bend", "Bending, breaking and buckling"],
-    ["stall", "A motor that is too weak"],
   ];
   return (
     `<section class="answer" data-key="idle" aria-label="Before the test">` +
