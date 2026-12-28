@@ -27,14 +27,14 @@ test("every command has a place where it is seen", () => {
   const bars = ["search", "undo", "redo", "run", "stop", "samples", "theme", "save"];
   const elsewhere = { wsnext: "the tabs", wsback: "the tabs", area: "F6", areaback: "F6", none: "Escape", clearrecent: "the start page",
     cancelfilm: "over the page while it is made", units: "the status bar", play: "the lower pane", props: "a right click" };
-  const placed = new Set([...inBar.map((id) => id.replace("+", "")), ...inMenus, ...bars, ...Object.keys(elsewhere)]);
+  const placed = new Set([...inBar.map((id) => id.replace(/[+~]/, "")), ...inMenus, ...bars, ...Object.keys(elsewhere)]);
   for (const { id } of COMMANDS) assert.ok(placed.has(id), id);
   for (const id of placed) assert.ok(command(id), id);
   assert.deepEqual(Object.keys(BAR), WORKSPACES.map(([id]) => id));
 });
 
 test("a large button has a large icon", () => {
-  for (const id of inBar) if (id[0] === "+") assert.ok(largeNames.includes(command(id.slice(1)).icon), id);
+  for (const id of inBar) if ("+~".includes(id[0])) assert.ok(largeNames.includes(command(id.slice(1)).icon), id);
 });
 
 test("what is not there yet needs a part that is named, and all else is provided", () => {

@@ -60,8 +60,8 @@ test("copies of a part share a size, and a bought part has none to set", () => {
 test("a size takes a new value, in another unit too", () => {
   const app = program();
   const [first] = rows(app, "sun face 12");
-  assert.deepEqual(first.change, { part: "sun", param: "width", value: "12" });
-  assert.equal(rows(app, "sun face 1.2 cm")[0].change.value, "12");
+  assert.deepEqual(first.change, { part: "sun", param: "width", value: "12 mm" });
+  assert.equal(rows(app, "sun face 1.2 cm")[0].change.value, "1.2 cm");
   assert.ok(rows(app, "sun face 12 kg")[0].change.bad);
 });
 

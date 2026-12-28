@@ -144,27 +144,27 @@ export const WORKSPACES = [
 ];
 
 /** What stands in the command bar, tab by tab: [name of the group, how soon it gives way (4 first),
- *  commands]. "+" is a large button; the others stand three in a column. */
+ *  commands]. "+" is a large button, "~" one in a wide window; the others stand three in a column. */
 export const BAR = {
   design: [
-    ["Files", 2, "+open +solidworks example addfile savedparts"],
-    ["Part", 1, "+sizes +material hide hideothers showall"],
+    ["Files", 2, "+open +solidworks ~example ~addfile savedparts"],
+    ["Part", 1, "+sizes +material ~hide hideothers showall"],
     ["Look into", 3, "+measure mass clashes move"],
     ["Data", 4, "+library filter resetall rename units"],
     ["Beside another", 4, "+designs"],
     ["Take out", 4, "+export"],
   ],
   setup: [
-    ["Motion", 1, "+drive +life output drivethis room"],
-    ["Loads", 2, "+load gravity noload"],
-    ["Joints and parts", 3, "+joint +gears +check fasten uncheck alike"],
+    ["Motion", 1, "+drive +life ~room output drivethis"],
+    ["Loads", 2, "+load ~gravity noload"],
+    ["Joints and parts", 3, "+joint +gears +check ~fasten uncheck alike"],
     ["Answers", 4, "nextopen resetall kept"],
   ],
   results: [
-    ["Show", 1, "+reserve +first labels forces joints"],
-    ["Play", 3, "+cycle +wholelife plot"],
+    ["Show", 1, "+reserve +first ~forces ~joints labels"],
+    ["Play", 3, "+cycle +wholelife ~plot"],
     ["Read", 2, "works failures unassessed inputs how copytext"],
-    ["Improve", 1, "+changes +against goback"],
+    ["Improve", 1, "+changes +against ~goback"],
     ["Take away", 4, "+html picture film json"],
   ],
   study: [

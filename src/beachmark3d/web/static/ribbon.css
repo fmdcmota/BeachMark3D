@@ -75,6 +75,7 @@
 .under .words { overflow: hidden; text-overflow: ellipsis; }
 .under .ready { min-width: 0; }
 .under .ready.near { font-weight: 600; }
+.under .ready.near + .cmd .words { display: none; } /* what is needed goes before how often it is tested */
 
 /* One row, by choice or in a low window: the same commands beside each other */
 #app.slim .cmd.large { flex-direction: row; gap: 5px; min-width: 0; height: 26px; padding: 0 6px; line-height: 16px; }
@@ -95,6 +96,13 @@
 #app.slim .under .words { display: none; }
 #app.slim .under .cmd { padding: 0 4px; }
 
+@media (min-width: 1900px) {
+  .groups { padding-left: 6px; }
+  .group-of { gap: 3px; padding-inline: 12px; }
+  #app:not(.slim) .cmd.large { min-width: 66px; }
+  .column { margin-left: 3px; }
+  .find { width: 300px; }
+}
 @media (max-width: 1240px) {
   .find { width: 28px; padding: 0 6px; }
   .find > :not(svg) { display: none; }

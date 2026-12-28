@@ -2,11 +2,12 @@
 // units and grid, and the buttons that fold the panes.
 
 import { button } from "./buttons.js";
+import { keyOf } from "./commands.js";
 import { modeName } from "./results.js";
 import { reading } from "./ribbon.js";
 import { gearsOf } from "./stage.js";
 import { cap, fmt, nice, quantity } from "./text.js";
-import { massOf, materialOf } from "./words.js";
+import { fieldName, massOf, materialOf } from "./words.js";
 
 const JOINTS = {
   revolute: "turning joint",
@@ -48,10 +49,29 @@ export function inWords(app, ref) {
   return result.report.works.checks.find((c) => c.id === ref.name)?.title ?? "";
 }
 
+const lower = (words) => words.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+
+/** What to do next, in words, and the command that does it. It suggests, and never says that all is well. */
+export function nextStep(app) {
+  const { design, busy, result, stale } = app.state;
+  const { left } = app.progress ?? {};
+  if (!design) return null;
+  if (busy === "Testing") {
+    return { words: `Testing. ${left == null ? "Go on looking; changes wait for the next test" : `About ${left < 90 ? `${Math.max(1, Math.round(left))} s` : `${Math.round(left / 60)} min`} left`}` };
+  }
+  if (busy) return { words: busy };
+  const open = app.open();
+  if (open.length) return { words: `Next: ${lower(fieldName(open[0], design, app.state.schema, app.state.loadcase))} (${keyOf("nextopen")})`, id: "nextopen" };
+  if (!result) return { words: `Next: run the test (${keyOf("run")})`, id: "run" };
+  if (stale) return { words: `Next: test the change (${keyOf("run")})`, id: "run" };
+  if (result.report.changes?.length) return { words: "Next: see what would help most", id: "changes" };
+  return { words: "Point at a part or a joint to read what it is. A click chooses it" };
+}
+
 const SAID = 6000; // ms that a message stays
 
 export function mountStatus(root, app) {
-  root.innerHTML = `<span class="st-picked clip"></span><span class="st-said" role="status"></span>
+  root.innerHTML = `<span class="st-picked clip"></span><button type="button" class="st-next clip"></button><span class="st-said" role="status"></span>
     <span class="st-notes clip"></span><span class="grow"></span>
     <button type="button" class="st-answer num" data-see></button>
     <span class="st-units"></span>
@@ -68,11 +88,15 @@ export function mountStatus(root, app) {
     const { hovered, selected, design, result, view } = app.state;
     const words = inWords(app, hovered) || inWords(app, selected);
     write(".st-picked", words).title = words;
+    const next = words ? null : nextStep(app);
+    const step = write(".st-next", next?.words ?? "");
+    step.disabled = !next?.id;
+    step.dataset.id = next?.id ?? "";
     const told = reading(app);
     write(".st-answer", told ? `Test ${told.n ?? ""}${told.stale ? ", before the last change" : ""}: ${told.figure || told.title}` : design ? "Not tested yet" : "")
       .dataset.tip = told ? `${told.title}. From ${fmt(result.report.samples)} samples. Click for the results` : "The last answer";
-    const step = app.viewer?.step;
-    write(".st-grid", view.grid === false ? "Grid off" : step ? `Grid ${fmt(step)} mm` : "Grid");
+    const lines = app.viewer?.step;
+    write(".st-grid", view.grid === false ? "Grid off" : lines ? `Grid ${fmt(lines)} mm` : "Grid");
     if (app.has("units") && !$(".st-units button")) $(".st-units").innerHTML = button(app, "units", "small", "mm");
     else if (!app.has("units")) write(".st-units", "mm");
   };
@@ -98,7 +122,8 @@ export function mountStatus(root, app) {
     notes.append(link);
   });
   app.on("design", ({ fresh }) => fresh && $(".st-notes").replaceChildren());
+  $(".st-next").addEventListener("click", (e) => app.do(e.currentTarget.dataset.id));
   $(".st-answer").addEventListener("click", () => app.layout.open("results"));
-  for (const event of ["design", "solids", "result", "hover", "select", "view", "loadcase", "commands"]) app.on(event, update);
+  for (const event of ["design", "solids", "result", "hover", "select", "view", "loadcase", "commands", "progress"]) app.on(event, update);
   update();
 }

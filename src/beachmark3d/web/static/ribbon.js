@@ -51,11 +51,14 @@ export function mountRibbon(app) {
   // ---------------------------------------------------------------- the groups of a tab
 
   const groups = $(".groups", bar);
+  const wide = matchMedia("(min-width: 1900px)"); // room for more large buttons
+  wide.addEventListener("change", () => drawGroups());
   let drawn = "";
   function drawGroups() {
     const { workspace } = app.state;
     const html = BAR[workspace].map(([name, gives, ids]) => {
-      const there = ids.split(" ").filter((id) => app.has(id.replace("+", "")));
+      const all = ids.split(" ").map((id) => (wide.matches ? id.replace("~", "+") : id.replace("~", "")));
+      const there = all.filter((id) => app.has(id.replace("+", "")));
       if (!there.length) return "";
       const big = there.filter((id) => id[0] === "+").map((id) => id.slice(1));
       const small = there.filter((id) => id[0] !== "+");

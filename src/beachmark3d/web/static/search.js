@@ -16,7 +16,7 @@ const JOINTS = { revolute: "revolute", prismatic: "slider", slider: "slider", cy
 export const WHERE = new Map([
   ...Object.entries(MENUS).filter(([menu]) => ["file", "view", "help"].includes(menu)).flatMap(([menu, ids]) =>
     ids.split(" ").map((id) => [id.replace(":", ""), cap(menu)])),
-  ...[...WORKSPACES].reverse().flatMap(([space, name]) => BAR[space].flatMap(([, , ids]) => ids.split(" ").map((id) => [id.replace("+", ""), name]))),
+  ...[...WORKSPACES].reverse().flatMap(([space, name]) => BAR[space].flatMap(([, , ids]) => ids.split(" ").map((id) => [id.replace(/[+~]/, ""), name]))),
 ]);
 
 /** What was typed: its words, and the value at its end if there is one. "planet 1" is both a name
@@ -77,7 +77,7 @@ export function valuesOf(app) {
       now: typeof shown === "number" ? fmt(shown) : String(shown), unit: p.unit ?? "", ref: { kind: "body", name: body.name },
       edit(text) {
         const read = parseQuantity(text, p.unit ?? "");
-        return read.kind === "number" ? { part: use, param: p.name, value: String(read.number) } : { bad: read.message ?? "Needs a number" };
+        return read.kind === "number" ? { part: use, param: p.name, value: storedText(text, p.unit ?? "") } : { bad: read.message ?? "Needs a number" };
       },
     }];
   }));
@@ -113,7 +113,7 @@ export function found(app, text) {
   const there = COMMANDS.filter((c) => c.id !== "search" && app.has(c.id));
   if (!all.length) {
     const used = lately().filter((id) => there.some((c) => c.id === id)).slice(0, 4).map(command);
-    const bar = BAR[app.state.workspace].flatMap(([, , ids]) => ids.split(" ")).map((id) => command(id.replace("+", "")));
+    const bar = BAR[app.state.workspace].flatMap(([, , ids]) => ids.split(" ")).map((id) => command(id.replace(/[+~]/, "")));
     const able = (c) => app.has(c.id) && app.can(c.id) && !used.includes(c);
     const here = bar.filter(able).slice(0, 6);
     const [, open] = WORKSPACES.find(([id]) => id === app.state.workspace);
