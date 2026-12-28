@@ -121,7 +121,7 @@ export function mountLayout(app) {
     for (const name of ["design", "properties"]) pane(name).classList.toggle("closed", tabs.length > 1 && (layout.low
       ? name !== leftTab : leftTab === "right"));
     const right = rightPage();
-    for (const name of ["import", "before", "results", "study", "contents"]) pane(name).classList.toggle("closed", name !== right);
+    for (const name of ["import", "before", "results", "study", "contents", "jobs"]) pane(name).classList.toggle("closed", name !== right);
     $(".right").setAttribute("aria-label", pane(right).getAttribute("aria-label"));
     const dock = dockTab();
     for (const [name] of DOCK) pane(name).classList.toggle("closed", name !== dock && pane(name).parentElement !== $(".foot"));

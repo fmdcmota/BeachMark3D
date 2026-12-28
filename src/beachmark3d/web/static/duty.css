@@ -1,0 +1,22 @@
+/* Jobs: the pane at the right, and the failures against jobs in the results */
+
+.jobs-pane { display: flex; flex-direction: column; min-height: 0; }
+.jobs-pane .jb-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; font-size: 12px; line-height: 16px; }
+.jobs-pane p { margin: 4px 0 8px; }
+.jb-job { min-width: 0; margin: 0 0 8px; padding: 8px 0; border: 0; border-top: 1px solid var(--hair); }
+.jb-head { display: flex; gap: 4px; margin-bottom: 4px; }
+.jb-name { flex: 1; font-weight: 600; }
+.jb-row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; align-items: center; gap: 8px; margin: 2px 0; }
+.jb-off { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 4px; color: var(--text-2); }
+.jb-wrong { color: var(--fail); font-weight: 600; }
+
+.jb-scroll { overflow-x: auto; }
+.jobs-table table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.jobs-table th, .jobs-table td { padding: 4px; border-bottom: 1px solid var(--hair); text-align: right; vertical-align: top; }
+.jobs-table th:first-child { text-align: left; }
+.jobs-table tbody th { font-weight: 600; }
+.jobs-table th span { display: block; color: var(--text-2); font-size: 11px; font-weight: 400; line-height: 14px; }
+.jobs-table td { white-space: nowrap; }
+.jobs-table .jb-rules { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.jobs-table .jb-all { font-weight: 600; }
+.jobs-table .jb-fail { color: var(--fail); }

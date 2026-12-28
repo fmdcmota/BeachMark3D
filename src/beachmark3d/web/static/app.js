@@ -27,6 +27,7 @@ import * as recent from "./recent.js";
 import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
+import * as duty from "./duty.js";
 import * as study from "./study.js";
 import * as jam from "./jam.js";
 import * as play from "./play.js";
@@ -465,6 +466,8 @@ mountShift(app);
 mountProject(app);
 mountNotes(app, $(".notes-pane"));
 mountUnits(app);
+duty.mount($(".jobs-pane"), app);
+app.provide("jobs", () => app.layout.open("jobs"));
 mountDone(app);
 mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

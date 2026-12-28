@@ -316,7 +316,8 @@ the real ones.
 A `.step`, `.stp` or `.beach` file named at the start (a double click) reaches the page whole, in the
 answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`).
 
-`[case.<name>]` tables are the jobs of one machine (`cases.py`): each is a whole test of its own, and only the results are joined. See CHECKS.md.
+`[case.<name>]` tables are the jobs of one machine (`cases.py`): each is a whole test of its own, and only the results are joined. See CHECKS.md. In Set up the Jobs pane (`static/duty.js`) edits them and the starts in an hour; in Results the failures stand against the jobs below the list.
+
 **Parts, materials and the printer** (`library.js`, `standard.py`). Three dialogs: standard parts, the materials library and the printer's gauge. A setup writes the sizes of a chosen part and says `standard = "608"`; it carries its own materials as `[[material]]` tables and the gauge's reading as `[printer]`, so that it gives the same answer on another computer. Both are also kept in the data folder of this one.
 
 `beachmark check` and `scripting.py` run designs for scripts: what was not assessed ends with its own

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import units
+from . import names, units
 from .results import Mode, NotAssessed
 
 MOST_JOBS = 12
@@ -33,7 +33,7 @@ RULES = {
     "fatigue": "damage added up by Miner's rule",
     "bearing": "equivalent load over the jobs, by the bearing life rule",
     "overload": "the worst job",
-    "heat": "the worst job, run by itself: heat left over from another job is not carried",
+    "heat": "the worst job, run by itself",
     "worst": "the worst job",
 }
 
@@ -256,6 +256,12 @@ def _rule(mode: Mode) -> str:
     return mode.kind if mode.kind in ("wear", "fatigue", "overload", "heat") else "worst"
 
 
+def _middle(mode: Mode) -> float:
+    """The reserve as the list of failures shows it: the median of the samples."""
+    spread = mode.reserve[1:] if len(mode.reserve) > 1 else mode.reserve
+    return float(np.sort(spread)[round(0.5 * (len(spread) - 1))])
+
+
 def combine(jobs: list[Job], results: list[tuple], ref: int):
     """One list of failures and one of gaps from the (ctx, modes, missed) of every job."""
     from .checks.run import FAILS_ANYWAY
@@ -346,18 +352,18 @@ def combine(jobs: list[Job], results: list[tuple], ref: int):
                 continue
             mode.limits.append(f"{why[0].upper()}{why[1:]}.")
         out.append(mode)
-        cells = []
-        for i in range(len(jobs)):
-            m = found[i].get(ident)
-            cells.append(None if m is None else float(m.reserve[0]))
+        cells = [_middle(found[i][ident]) if ident in found[i] else None for i in range(len(jobs))]
+        if not any(x is not None and math.isfinite(x) for x in cells):
+            continue  # nothing that any job has a figure for
         rows.append(
             {
                 "id": ident,
+                "name": names.cap(names.of_failure(mode.where, mode.title, mode.id)),
                 "kind": mode.kind,
                 "rule": said,
                 "job": name,
                 "reserves": cells,
-                "reserve": float(mode.reserve[0]),
+                "reserve": _middle(mode),
             }
         )
     return out, missed, rows
@@ -442,6 +448,31 @@ def assess(one, mech, loadcase, sampler, steps: int, tell=None, **rest) -> tuple
     ctx.jobs = {
         "jobs": [{"name": j.name, "share": j.share} for j in jobs],
         "shown": jobs[ref].name,
-        "rows": rows,
+        "rows": sorted(rows, key=lambda r: r["reserve"]),
     }
     return ctx, modes, missed
+
+
+# For the report as text and as a page
+
+SAID = (
+    "Reserve if a job had the whole running time, and over all of them. "
+    "* does the most harm over its share."
+)
+
+
+def table(found: dict) -> list[tuple[str, ...]]:
+    """Failures against jobs, as rows of words with their head first."""
+
+    def times(x) -> str:
+        return "-" if x is None or not math.isfinite(x) else f"{x:.2f}x" if x < 100 else ">100x"
+
+    shares = [f"{j['name']} {j['share']:.0%}" for j in found["jobs"]]
+    out = [("Failure", *shares, "All", "Rule")]
+    for row in found["rows"]:
+        cells = [
+            times(r) + (" *" if job["name"] == row["job"] else "")
+            for job, r in zip(found["jobs"], row["reserves"], strict=True)
+        ]
+        out.append((row["name"], *cells, times(row["reserve"]), row["rule"]))
+    return out

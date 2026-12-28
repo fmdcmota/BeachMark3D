@@ -4,6 +4,7 @@
 
 import { reserveBar, RESERVE_MAX } from "./charts.js";
 import { compare, readings, testName, unassessed } from "./compare.js";
+import { jobsHtml } from "./duty.js";
 import { beforeAfter, beforeAfterHtml, isMeasured, offerButton, openExperiment } from "./experiment.js";
 import { morph } from "./dom.js";
 import { gaugeHtml } from "./gauge.js";
@@ -1273,7 +1274,7 @@ export function mount(root, app) {
     if (at === "changes") return changesHtml(app, r);
     if (at === "compare") return compareHtml(app, paired(app.state, later), open);
     if (at === "rests") return inputsHtml(app, r, open) + limitsHtml(r, open) + notesHtml(r, open) + keyHtml(r, open, !!pair);
-    return failuresHtml(app, r, diff, view);
+    return failuresHtml(app, r, diff, view) + jobsHtml(r);
   }
 
   function drawReport() {

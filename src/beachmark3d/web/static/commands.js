@@ -85,6 +85,7 @@ export const COMMANDS = [
   ["gears", "Gear pair", "Add a gear pair", "gear", { tip: "Two wheels that mesh: module, teeth and width" }],
   ["belts", "Belt", "Add a belt or chain", "gear", { tip: "A belt or chain between two shafts, one joint of which follows the other" }],
   ["check", "Check a part", "Check a part as a bar or a shaft", "check", { needs: "part", tip: "Adds bending, buckling and cracking of the part itself" }],
+  ["jobs", "Jobs", "Jobs and starts", "history", { tip: "Several uses of the one machine, each with its share of the running time, and starts and stops" }],
   ["life", "Running time", "How long it should last", "clock", {}],
   ["room", "Room", "Air temperature around it", "temperature", {}],
   ["nextopen", "What is needed", "Next answer that is missing", "warning", { key: "N", needs: "open", tip: "Goes to the next field the test cannot do without" }],
@@ -192,7 +193,7 @@ export const BAR = {
     ["Take out", 4, "+export"],
   ],
   setup: [
-    ["Motion", 1, "+drive +motors ~life ~room output drivethis"],
+    ["Motion", 1, "+drive +motors ~life ~room output drivethis jobs"],
     ["Loads", 2, "+load ~gravity noload"],
     ["Joints and parts", 3, "+joint +gears +belts +check stdparts ~fasten clutches printerfit uncheck alike"],
     ["Answers", 4, "nextopen resetall kept"],

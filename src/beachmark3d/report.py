@@ -14,7 +14,7 @@ from html import escape
 
 import numpy as np
 
-from . import __version__, experiments, names, printing, targets
+from . import __version__, cases, experiments, names, printing, targets
 from .checks.base import Context
 from .library import Library
 from .model import Origin, Value
@@ -624,7 +624,9 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
     changes = _joined(_changes([*failing, *ranked, *rest]))
     said = [works["verdict"], works["change"]] if works else []
     fails_mostly = ranking.survive_share is not None and ranking.survive_share <= 0.5
+    found = getattr(ctx, "jobs", None)  # several jobs for one machine, see cases.py
     return {
+        **({"jobs": found} if found else {}),
         "schema": 1,
         "tool": "beachmark3d",
         "version": __version__,
@@ -1026,6 +1028,9 @@ def to_text(d: dict) -> str:
     if len(d["ranking"]) > SHOWN:
         out += ["", "Everything else that was checked"]
         out += _text_rows(d["ranking"][SHOWN:])
+
+    if d.get("jobs"):
+        out += ["", "FAILURES AGAINST JOBS", *_wrap(cases.SAID), *_table(cases.table(d["jobs"]))]
 
     out += ["", "COULD NOT BE ASSESSED (these have not passed)"]
     for n in d["not_assessed"]:
@@ -1641,6 +1646,19 @@ def _method_section(d: dict, failures: dict) -> list[str]:
     return out if d["modes"] else []
 
 
+def _jobs_section(d: dict) -> list[str]:
+    if not d.get("jobs"):
+        return []
+    head, *rows = cases.table(d["jobs"])
+    cells = "".join(f"<tr>{''.join(f'<td>{_e(c)}</td>' for c in row)}</tr>" for row in rows)
+    heads = "".join(f"<th>{_e(c)}</th>" for c in head)
+    return [
+        "<h2>Failures against jobs</h2>",
+        _p(cases.SAID),
+        f"<table><thead><tr>{heads}</tr></thead><tbody>{cells}</tbody></table>",
+    ]
+
+
 def to_html(d: dict) -> str:
     failures = {r["mode"]: r["name"] for r in d["ranking"]} | _check_names(d)
     out = [
@@ -1653,6 +1671,7 @@ def to_html(d: dict) -> str:
         _answer(d),
         *_works_section(d),
         *_ranking(d),
+        *_jobs_section(d),
         *_missing_section(d),
         *_change_section(d, failures),
         *_inputs_section(d, failures),
