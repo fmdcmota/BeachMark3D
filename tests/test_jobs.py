@@ -14,6 +14,12 @@ from beachmark3d.web import jobs, service
 CLASHES = {"found": [], "untested": [{"part": "crank", "why": "open_mesh"}], "meshed": 0}
 
 
+@pytest.fixture(autouse=True)
+def _patient(monkeypatch):
+    """No page asks after these tests, and a busy computer is slow."""
+    monkeypatch.setattr(jobs, "UNHEARD", 600)
+
+
 @pytest.fixture(scope="module")
 def asked():
     folder = service.SAMPLES / "slider_crank"
