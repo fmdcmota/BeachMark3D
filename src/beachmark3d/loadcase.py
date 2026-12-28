@@ -614,7 +614,7 @@ class _Reader:
 
     def duty(self, raw) -> Duty | None:
         t = self.table({} if raw is None else raw, "[duty]")
-        self.keys(t, ("life", "ambient", "runs_for", "rests_for"), "[duty]")
+        self.keys(t, ("life", "ambient", "runs_for", "rests_for", "starts"), "[duty]")
         life = None
         if "life" in t:
             life = self.value(t["life"], "[duty].life", units.TIME)
@@ -629,7 +629,12 @@ class _Reader:
             why = "an ordinary room, 15 to 35 °C"
             ambient = Value(298.15, "degC", Origin.DEFAULT, why, 288.15, 308.15)
         runs, rests = self.runs(t, life)
-        return Duty(life, ambient, runs, rests) if life and ambient else None
+        starts = t.get("starts", 0)
+        number = isinstance(starts, int | float) and not isinstance(starts, bool)
+        if not number or not 0 <= starts <= 3600:
+            self.error("[duty].starts", "is the number of starts in an hour of running, 0 to 3600")
+            starts = 0
+        return Duty(life, ambient, runs, rests, starts) if life and ambient else None
 
     def runs(self, t: dict, life: Value | None) -> tuple[float | None, float | None]:
         """How long each run and each rest are, s, where the machine stands between runs."""
@@ -1130,7 +1135,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "contact",
         "pair",
     )
-    r.keys(data, [*top, "part", "size", "measured"], "top level")
+    r.keys(data, [*top, "part", "size", "measured", "case"], "top level")
     if isinstance(data.get("joint"), dict):
         r.checked = set(data["joint"])
     drive = r.drive(data.get("drive"))
@@ -1156,6 +1161,10 @@ def apply(mech: Mechanism, source) -> Mechanism:
     parts = {n: r.part(n, t) for n, t in tables("part")}
     pairs, wrong = experiments.read_pairs(data.get("pair", []), Library.load())
     r.errors.extend(wrong)
+    if "case" in data:
+        from . import cases
+
+        r.errors.extend(cases.split(data)[1])
     r.clashes(data)
     r.screws(interfaces)
     if r.errors:
@@ -1266,7 +1275,7 @@ def to_toml(data: dict) -> str:
         elif not isinstance(value, dict):
             plain.append(f"{name} = {_literal(value)}")
         elif (
-            key in ("joint", "gear", "contact", "part", "size", "measured")
+            key in ("joint", "gear", "contact", "part", "size", "measured", "case")
             and value
             and all(isinstance(v, dict) for v in value.values())
         ):
@@ -1466,6 +1475,7 @@ def schema() -> dict:
             "ambient": _field("Air temperature around it", "degC", default="25 degC"),
             "runs_for": _field("Runs for", "s"),
             "rests_for": _field("Then rests for", "min"),
+            "starts": _field("Starts in an hour"),
         },
         "load": {
             "name": _field("Name of the load"),

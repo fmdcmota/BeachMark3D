@@ -220,6 +220,7 @@ def analyse_mechanism(
     function that gives it once the rest is done. `tell(share, words)` hears how far the work
     is, from 0 to 1, and may raise to stop it.
     """
+    from . import cases
     from .ranking import answer
     from .solver import SolveError
     from .trial import try_changes
@@ -235,11 +236,13 @@ def analyse_mechanism(
     except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
     motion = ctx.motion
+    several = cases.given(loadcase) is not None
     ranking = answer(ctx, modes, missed)
     other = _stage(tell, "Lying another way", 0.57, 0.75)
-    down = "" if motion.blocked else _other_down(ctx, steps, other)
+    down = "" if motion.blocked or several else _other_down(ctx, steps, other)
     stops = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
-    try_changes(ctx, ranking.standings, steps, stops, _stage(tell, "Trying changes", 0.75, 1))
+    if not several:  # a change would be tried in one job and not the others
+        try_changes(ctx, ranking.standings, steps, stops, _stage(tell, "Trying changes", 0.75, 1))
     if callable(clashes):
         clashes = clashes()
     ranking = _with_clashes(ctx, ranking, modes, missed, clashes)
@@ -290,6 +293,12 @@ def assess(
 ) -> tuple[Context, list, list[NotAssessed]]:
     """The loads and every check, before anything is ranked: what a whole test and each point
     of a sweep share. The arguments are those of `analyse_mechanism` and `solver.solve`."""
+    from . import cases
+
+    if cases.given(loadcase):
+        given = {"folder": folder, "masses": masses, "notes": notes, "shapes": shapes}
+        given["compare"] = compare
+        return cases.assess(assess, mech, loadcase, sampler, steps, tell, **given)
     from . import experiments, partup
     from . import loadcase as loadcases
     from .checks.run import run_checks

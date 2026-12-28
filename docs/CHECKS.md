@@ -1257,6 +1257,38 @@ A new size does not change a part's mass or inertia.
 
 `beachmark sweep main.asm.txt loadcase.toml rod.thick 6 24 --csv out.csv`, with `--at-least 1.5` to search (`--only crank_pin` judges one place) or `--against drive.speed 30 120` for a map.
 
+## Several jobs for one machine (`[case.<name>]`)
+
+```toml
+[case.climbing]
+share = 0.3                       # or hours = "60 h", in every job
+drive = {speed = "30 rpm"}        # what differs from [drive]
+load.work.force = "60 N"          # the load called work; `off = true` leaves it out
+
+[case.cruising]
+share = 0.7
+```
+
+A job may change the drive, the loads (a new name with a `body` adds one) and `ambient`, `runs_for`, `rests_for` and `starts` of the duty. Shares add up to 1. Each job is solved and checked by itself for the whole running time wanted, with the same samples of every input, and each failure is then joined:
+
+| Failure | Rule |
+|---|---|
+| Wear | Depths add up by the hours of each job (Archard is linear): 1/t = sum of share/t_job |
+| Fatigue | Miner's sum, 1/t = sum of share/t_job; reserve = (sum of share r_job^-m)^(-1/m), m the slope of the S-N line |
+| Bearing life | The same with m = 3 (balls) or 10/3 (rollers), which is the equivalent load over the jobs |
+| Overload | The worst job, those with no share too |
+| Heat, and whether it works | The worst job that has a share |
+
+Source: Miner's rule, https://en.wikipedia.org/wiki/Fatigue_(material) ; mean equivalent load of a bearing, https://www.jtekt.co.jp/products/bearing/en/support/bearing-knowledge/5-4000.html (its equations are pictures there and were not read). Checked by hand sums in `tests/test_cases.py`.
+
+Limits: Miner's rule takes no account of the order of the loads. With a mean stress the joined fatigue reserve is close, not exact; the running time is the sum as written, and the reserve is kept on the same side of 1. A job with a steady stress does no harm and only sets a limit of its own on the reserve. Heat is that of the job run by itself: heat left over from the job before is not carried. Changes are not tried, another way down is not tried, and parts are tried against each other in one job's motion only. The motion and the loads shown are those of the job with the largest share.
+
+## Starts and stops (`[duty] starts`)
+
+The number of starts in an hour of running. Each is one stress cycle from the stress at rest (none; a screw keeps its preload) to the highest and lowest of the running machine, on the Goodman and Basquin lines of the fatigue check, added to the damage of running by Miner's rule, at each point of the part. A part whose stress is steady while it runs has no other swing.
+
+Assumed: the whole load goes off when it stops (a weight that stays on would make the swing smaller), and a start puts no more on the parts than running does. What a stalled motor can put on them is not counted here. Gear teeth and bearings get nothing more.
+
 ## What is not checked at all
 
 Nothing below appears as a failure. Most of it is not listed as "not assessed" either.

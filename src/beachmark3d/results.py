@@ -268,6 +268,8 @@ class Mode:
     fixes: list[Suggestion] = field(default_factory=list)
     # What was missing from the calculation. A pass is then not reported, only this.
     partial: NotAssessed | None = None
+    # For fatigue: the harm of a load goes with this power of it. It joins the jobs of a machine.
+    exponent: float | np.ndarray = 0.0
     # For the kind "works" only.
     say: str = ""  # its clause in the verdict, "friction locks it at 72 deg"
     at: tuple[float, str, str] | None = None  # where in the motion: SI value, unit, joint

@@ -278,6 +278,7 @@ class Duty:
     # Where it stands between runs: how long each run and each rest are, s.
     runs_for: float | None = None
     rests_for: float | None = None
+    starts: float = 0.0  # starts and stops in an hour of running
 
 
 @dataclass(frozen=True)

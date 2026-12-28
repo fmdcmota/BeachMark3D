@@ -424,6 +424,7 @@ def bending_fatigue(ctx: Context, mesh: GearMesh, side: str):
         },
         "A wider tooth carries the load with less stress.",
     )
+    mode.exponent = slope
     mode.partial = gap
     return mode
 

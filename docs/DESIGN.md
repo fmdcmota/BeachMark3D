@@ -292,6 +292,8 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 A `.step`, `.stp` or `.beach` file named at the start (a double click) reaches the page whole, in the
 answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`).
 
+`[case.<name>]` tables are the jobs of one machine (`cases.py`): each is a whole test of its own, and only the results are joined. See CHECKS.md.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

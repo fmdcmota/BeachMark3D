@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .. import starts
 from ..kinematics import CORE_PITCHES, nut_lead, own_nuts, screw_nuts, thread_problem
 from ..model import Interface
 from ..names import plain
@@ -296,7 +297,11 @@ def screw_fatigue(ctx: Context, item: Interface):
             ultimate / np.maximum(steady, 1e-9),
             _ratio(1 - steady / ultimate, amp / allowed + mean / ultimate),
         )
-        return reserve, life / per_cycle, amp
+        life = life / per_cycle
+        reserve, life = starts.added(
+            ctx, reserve, life, low, high, fatigue, slope, ultimate, rest=steady
+        )
+        return reserve, life, amp
 
     if item.options.get("pull"):
         reserve, life, amp = fatigued(tension)
@@ -331,6 +336,7 @@ def screw_fatigue(ctx: Context, item: Interface):
         + [f"{j}.thread_factor"]
         + [f"{mat.name}.{k}" for k in ("fatigue_1e6", "fatigue_slope", "ultimate")],
         _fix(reserve, f"{j}.d", d[0], bigger, "a larger screw lowers the stress"),
+        exponent=slope,
     )
 
 

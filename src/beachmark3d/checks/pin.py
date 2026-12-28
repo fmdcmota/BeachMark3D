@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .. import starts
 from ..results import Mode, NotAssessed, Suggestion
 from .base import (
     SLIDING,
@@ -379,8 +380,10 @@ def pin_fatigue(ctx: Context, item) -> Mode:
     swings = stress_cycles(np.moveaxis(along * scale[:, None], 1, 0), *strength[1:])
     count = np.maximum(swings, turns)  # (n, 36)
     wanted = ctx.cycles_wanted * count
-    reserve, life = goodman(along.min(axis=1) * scale, along.max(axis=1) * scale, *strength, wanted)
-    reserve, life = reserve.min(axis=1), (life / count).min(axis=1)
+    low, high = along.min(axis=1) * scale, along.max(axis=1) * scale
+    reserve, life = goodman(low, high, *strength, wanted)
+    reserve, life = starts.added(ctx, reserve, life / count, low, high, *strength)
+    reserve, life = reserve.min(axis=1), life.min(axis=1)
     amplitude = (np.ptp(along[0], axis=0) / 2).max() * scale[0, 0]
     r, d0 = reserve[0], d[0]
     return Mode(
@@ -396,6 +399,7 @@ def pin_fatigue(ctx: Context, item) -> Mode:
         assumed + notes + _printed(pin),
         keys + [f"{pin.name}.{n}" for n in ("fatigue_1e6", "fatigue_slope", "ultimate")],
         _bigger(item.joint, "d", d0, d0 * (1.5 / r) ** (1 / 3), r, "stress falls as d^3"),
+        exponent=strength[1][:, 0],
     )
 
 

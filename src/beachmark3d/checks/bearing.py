@@ -98,6 +98,7 @@ def fatigue_life(ctx: Context, item) -> Mode | None:
         notes,
         keys,
         _rating(item, reserve[0], "C", float(c[0]), 1.0),
+        exponent=exponent,
     )
 
 

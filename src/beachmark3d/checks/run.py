@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from .. import starts
 from ..kinematics import LOCKED, screw_nuts, turn_tie
 from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed
@@ -102,6 +103,7 @@ def run_checks(
     _geometry(ctx, modes, missed)
 
     _cooling(ctx, modes)
+    starts.noted(ctx, modes)
     for mode in modes:
         det = ctx.motion.determinate.get(mode.where)
         if det and det.matters and mode.kind != "works":

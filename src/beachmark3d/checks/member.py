@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .. import names
+from .. import names, starts
 from ..cad.cuts import Section, Solid
 from ..model import Member
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
@@ -374,6 +374,10 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
         ctx.cycles_wanted * count,
     )
     life = life / count
+    strong = ultimate[:, None, None] * weak
+    endurance = (fatigue * surface)[:, None, None] * weak
+    line = np.reshape(slope, (ctx.sampler.n, -1))[:, :1, None]
+    reserve, life = starts.added(ctx, reserve, life, low, high, endurance, line, strong)
     worst = np.unravel_index(np.argmin(reserve[0]), reserve[0].shape)
     reserve, life = reserve.min(axis=(1, 2)), life.min(axis=(1, 2))
     notes = loads.notes + _link_notes(ctx, member, loads) + finish_notes
@@ -403,6 +407,7 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
         limits=notes,
         inputs=keys,
         fixes=fixes,
+        exponent=np.reshape(slope, (ctx.sampler.n, -1))[:, 0],
     )
 
 
@@ -611,12 +616,15 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         reserve, life = goodman(
             low, high, fatigue * factor, slope, ultimate * factor, ctx.cycles_wanted * count
         )
+        reserve, life = starts.added(
+            ctx, reserve, life / count, low, high, fatigue * factor, slope, ultimate * factor
+        )
         share = side[0].max() / max(history[0].max(), 1e-30)
         # The reserve goes as the material beside the hole.
         gap = np.maximum(width - d, 1e-9)[0]
         needs.append(_wider_than_pin(gap * TARGET / reserve[0], d[0]))
         wide = width > d
-        reserve, life = np.where(wide, reserve, 0.0), np.where(wide, life / count, 0.0)
+        reserve, life = np.where(wide, reserve, 0.0), np.where(wide, life, 0.0)
         worst.append((reserve, life, low, high, d, share))
     reserve = np.min([w[0] for w in worst], axis=0)
     life = np.min([w[1] for w in worst], axis=0)
@@ -655,6 +663,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         limits=notes,
         inputs=keys,
         fixes=fixes,
+        exponent=np.reshape(slope, (ctx.sampler.n, -1))[:, 0],
     )
 
 
@@ -804,7 +813,12 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
         (ultimate * factor)[:, None, None],
         ctx.cycles_wanted * count,
     )
-    life = life / count
+    line = np.reshape(slope, (ctx.sampler.n, -1))[:, :1, None]
+    endurance = (fatigue * surface * factor)[:, None, None]
+    strong = (ultimate * factor)[:, None, None]
+    reserve, life = starts.added(
+        ctx, reserve, life / count, mean - alt, mean + alt, endurance, line, strong
+    )
     worst = np.unravel_index(np.argmin(reserve[0]), reserve[0].shape)
     reserve, life = reserve.min(axis=(1, 2)), life.min(axis=(1, 2))
     fixes = _shaft_fix(member, reserve)
@@ -827,6 +841,7 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
         limits=notes,
         inputs=keys,
         fixes=fixes,
+        exponent=np.reshape(slope, (ctx.sampler.n, -1))[:, 0],
     )
 
 
@@ -1310,14 +1325,14 @@ def shape_fatigue(ctx: Context, member: Member) -> Mode | None:
     def goodman_of(low, high, count):
         """(reserve, life) of swings low..high, each (n, points)."""
         weak = np.where(high > 0, factor[:, None], 1.0)
-        return goodman(
-            low,
-            high,
-            fatigue[:, None] * weak,
-            slope[:, None],
-            ultimate[:, None] * weak,
-            ctx.cycles_wanted * count,
+        endurance, strong = fatigue[:, None] * weak, ultimate[:, None] * weak
+        reserve, life = goodman(
+            low, high, endurance, slope[:, None], strong, ctx.cycles_wanted * count
         )
+        reserve, life = starts.added(
+            ctx, reserve, life / count, low, high, endurance, slope[:, None], strong
+        )
+        return reserve, life * count
 
     def history(i, rows=slice(None)):
         return _stress(shape, i, rows)[0] * raised[i][rows, None, None]  # (n, T, p)
@@ -1397,6 +1412,7 @@ def shape_fatigue(ctx: Context, member: Member) -> Mode | None:
         fixes=_shape_fixes(member, loads, shape, i, factor, reserve),
         said=said,
         cut=_drawn(member, loads, shape, i),
+        exponent=np.reshape(slope, (ctx.sampler.n, -1))[:, 0],
     )
 
 
