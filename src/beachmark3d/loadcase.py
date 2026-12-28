@@ -1000,6 +1000,14 @@ class _Reader:
             return change, None
 
         touching = [n for n, j in self.mech.joints.items() if name in (j.parent, j.child)]
+        # A pin held tight in the part turns with it, and its joints are ends of the part.
+        held = self.mech.fixed_to(name)
+        group = {name, *held}
+        touching += [
+            n
+            for n, j in self.mech.joints.items()
+            if j.kind != "fixed" and n not in touching and (j.parent in group) != (j.child in group)
+        ]
         ends = []
         for key in ("from", "to"):
             joint = self.text(t, key, where)

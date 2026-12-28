@@ -43,8 +43,38 @@ def _level_unknown(ctx: Context, mesh, shaft: str) -> bool:
     return shaft in turning and all(p in ("", *turning) for p in (mesh.part_a, mesh.part_b))
 
 
-def section_loads(ctx: Context, member: Member) -> Sections:
-    """Axial force, shears, bending moments and torque either side of every load."""
+@dataclass
+class Loads:
+    """Every load on a member, as forces at points, in member axes and N and m."""
+
+    forces: np.ndarray  # (n, T, m, 3)
+    points: np.ndarray  # (T, m, 3), from the start joint
+    moments: np.ndarray  # (n, T, m, 3), each load's moment about the start joint
+    length: float  # between the two joints
+    basis: np.ndarray  # (3, 3), columns are the member axes in the body's own
+    origin: np.ndarray  # the start joint in the body's axes
+    ends: dict[str, np.ndarray]
+    notes: list[str]
+    keys: list[str]
+
+    def at(self, cuts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Internal force and moment (n, T, k, 3) at `cuts` (T, k) along the member.
+
+        They are those on the face that looks towards the end joint, and the moment is
+        about the point of the line between the joints.
+        """
+        below = self.points[:, None, :, 0] < cuts[:, :, None]  # (T, k, m)
+        # Outside all the loads there is no section, only what is left of the balance.
+        inside = (below.any(2) & ~below.all(2))[None, :, :, None]
+        cut = np.zeros((*cuts.shape, 3))
+        cut[:, :, 0] = cuts
+        force = -np.einsum("tki,ntic->ntkc", below * 1.0, self.forces) * inside
+        moment = -np.einsum("tki,ntic->ntkc", below * 1.0, self.moments) * inside
+        return force, moment - np.cross(cut[None], force)
+
+
+def member_loads(ctx: Context, member: Member) -> Loads:
+    """The loads on a member and on the parts fixed to it."""
     motion = ctx.motion
     body = ctx.mech.bodies[member.body]
     pos, rot = motion.pos[body.name], motion.rot[body.name]
@@ -57,6 +87,7 @@ def section_loads(ctx: Context, member: Member) -> Sections:
     # (force (n, T, 3), point (T, 3), couple (n, T, 3)), all in the world.
     loads = []
     ends = {}
+    ends_at = (member.start, member.end)
     # Parts fixed to this one, such as the wheels on a shaft, pass on their loads where
     # they are joined to it.
     fixed = ctx.mech.fixed_to(body.name)
@@ -67,8 +98,8 @@ def section_loads(ctx: Context, member: Member) -> Sections:
             frame = on.frame_parent if on.parent == body.name else on.frame_child
             hub = pos + rot @ frame.origin
 
-        def add(force, point, couple, hub=hub):
-            if hub is not None:
+        def add(force, point, couple, hub=hub, here=False):
+            if hub is not None and not here:
                 point, couple = hub, couple + np.cross(point - hub, force)
             loads.append((force, point, couple))
 
@@ -80,7 +111,8 @@ def section_loads(ctx: Context, member: Member) -> Sections:
             wrench = motion.reaction[joint.name]
             force = sense * np.einsum("tij,ntj->nti", axes, wrench[..., :3])
             couple = sense * np.einsum("tij,ntj->nti", axes, wrench[..., 3:])
-            add(force, motion.joint_pos[joint.name], couple)
+            # The load of an end joint on a part fixed here enters where that joint is.
+            add(force, motion.joint_pos[joint.name], couple, here=joint.name in ends_at)
             if joint.name in (member.start, member.end):
                 ends[joint.name] = force
         for act in motion.applied.get(name, []):
@@ -120,18 +152,6 @@ def section_loads(ctx: Context, member: Member) -> Sections:
     couples = np.stack([local(c) for _, _, c in loads], axis=2)
     moments = np.cross(points[None], forces) + couples  # about the start joint
 
-    eps = 1e-6 * length
-    along = points[:, :, 0]
-    cuts = np.concatenate([along - eps, along + eps], axis=1)  # (T, k)
-    below = along[:, None, :] < cuts[:, :, None]  # (T, k, m)
-    # Outside all the loads there is no section, only what is left of the balance.
-    inside = (below.any(2) & ~below.all(2))[None, :, :, None]
-    cut = np.zeros((*cuts.shape, 3))
-    cut[:, :, 0] = cuts
-    force = -np.einsum("tki,ntic->ntkc", below * 1.0, forces) * inside
-    moment = -np.einsum("tki,ntic->ntkc", below * 1.0, moments) * inside
-    moment = moment - np.cross(cut[None], force)
-
     largest = np.linalg.norm(forces, axis=-1).max(axis=(1, 2))  # (n,)
     total = forces.sum(2)
     far = moments.sum(2) - np.cross(np.array([length, 0.0, 0.0]), total)
@@ -144,6 +164,15 @@ def section_loads(ctx: Context, member: Member) -> Sections:
             f"The loads on {body.name} do not balance: they are out by {share:.0%} of the "
             "largest load, so its stresses may be wrong by about that much."
         )
+    return Loads(forces, points, moments, length, basis, start, ends, notes, keys)
+
+
+def section_loads(ctx: Context, member: Member) -> Sections:
+    """Axial force, shears, bending moments and torque either side of every load."""
+    loads = member_loads(ctx, member)
+    eps = 1e-6 * loads.length
+    along = loads.points[:, :, 0]
+    force, moment = loads.at(np.concatenate([along - eps, along + eps], axis=1))
     return Sections(
         N=force[..., 0],
         V2=force[..., 1],
@@ -151,10 +180,10 @@ def section_loads(ctx: Context, member: Member) -> Sections:
         M2=moment[..., 1],
         M3=moment[..., 2],
         T=moment[..., 0],
-        length=length,
-        ends=ends,
-        notes=notes,
-        keys=keys,
+        length=loads.length,
+        ends=loads.ends,
+        notes=loads.notes,
+        keys=loads.keys,
     )
 
 
