@@ -110,7 +110,7 @@ def test_a_headed_part_is_a_screw_by_its_shape():
         ("part 7", screw("part 7", 4, 10), (15, 15, -2)),
     )
     (found,) = find.propose(uses, parts)
-    assert found.kind == "fixed" and "by its shape" in found.why
+    assert found.kind == "fixed" and "wider head" in found.why
 
 
 @pytest.mark.parametrize("name", ["lead screw nut", "screw mount", "boltplate holder"])

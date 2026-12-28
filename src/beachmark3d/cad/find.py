@@ -137,7 +137,7 @@ def _one_axis(rounds) -> bool:
 
 
 def by_name(name: str) -> str:
-    """"screw", "nut", "washer", "dowel", "circlip", "insert" or "", as a part's name says."""
+    """ "screw", "nut", "washer", "dowel", "circlip", "insert" or "", as a part's name says."""
     last = re.sub(r"\[\d+\]", "", name.rsplit(".", 1)[-1])
     words = [w.lower() for w in re.split(r"[^A-Za-z]+|(?<=[a-z])(?=[A-Z])", last) if w]
     if _NOT.intersection(words):
@@ -347,7 +347,6 @@ class _Finder:
         self.remarks: list[str] = []
         self.done: set[frozenset] = set()  # pairs of parts that have their joint
         self.touch: dict[tuple[str, str], list] = {}
-        self.clamps: set[str] = set()
 
     def classify(self) -> None:
         groups: dict[str, list] = {}
@@ -449,14 +448,18 @@ class _Finder:
             is_one = f"{name} is a {code} ball bearing by its sizes ({d} x {outside} mm)"
             for p in members:
                 if p.name not in (outer, inner):
-                    self.fix(outer, p.name, f"{p.name} is part of the bearing {name}.", "likely", None)
+                    self.fix(
+                        outer, p.name, f"{p.name} is part of the bearing {name}.", "likely", None
+                    )
             seat = min(seats, key=lambda c: abs(c["play"]), default=None)
             if seat:
                 why = f"{is_one}, seated in the {outside + seat['play']:.2f} mm hole of {seat['hole']}."
                 self.fix(seat["hole"], outer, why, "likely", seat)
             shaft = min(shafts, key=lambda c: abs(c["play"]), default=None)
             if shaft:
-                why = f"{is_one}, with the {shaft['d']:.2f} mm shaft of {shaft['shaft']} in its bore."
+                why = (
+                    f"{is_one}, with the {shaft['d']:.2f} mm shaft of {shaft['shaft']} in its bore."
+                )
                 self.propose(shaft["shaft"], inner, "revolute", why, "likely", shaft["at"],
                              shaft["axis"], bearing=code)  # fmt: skip
                 if inner != outer:  # the rings turn on each other through the balls
@@ -471,33 +474,37 @@ class _Finder:
 
     def fastener(self, p: _Placed) -> None:
         kind = p.fastener
-        said = f"{p.name} is a {kind} by its {'name' if p.named else 'shape'}"
+        said = f"{p.name} is a {kind} by its name"
+        if not p.named:  # a headed pin looks the same as a screw
+            said = f"{p.name} has a wider head, as a screw or a headed pin does"
         loose = lambda n: not self.placed[n].fastener  # noqa: E731
         pins = self.pins_of(p.name)
         holes = [c for cs in self.touch.values() for c in cs
                  if c["kind"] == "pin" and c["hole"] == p.name]  # fmt: skip
-        faces = [(o, c) for o, c in self.faces_of(p.name)]
         if kind in ("screw", "dowel", "insert", "circlip"):
             holds = sorted((c for c in pins if loose(c["hole"])), key=lambda c: c["play"])
             if holds:
                 first = holds[0]
-                others = [c for c in holds[1:] if self.group[c["hole"]] != self.group[first["hole"]]]
+                others = [
+                    c for c in holds[1:] if self.group[c["hole"]] != self.group[first["hole"]]
+                ]
                 hole = first["d"] + first["play"]
                 if first["play"] <= 0.02:
                     why = (f"{said}, and its {first['d']:.2f} mm shank goes into {first['hole']} "
-                           f"(a {hole:.2f} mm hole, so it is held there).")  # fmt: skip
-                    trust = "likely"
+                           f"(hole {hole:.2f} mm, so it is held there).")  # fmt: skip
                 else:
                     why = (f"{said}, and its {first['d']:.2f} mm shank is in {first['hole']} with "
                            f"{first['play']:.2f} mm of play.")  # fmt: skip
-                    close = others and others[0]["play"] - first["play"] < APART
-                    trust = "ask" if close and not p.named else "likely"
-                if others and kind == "screw":
-                    self.clamps.add(p.name)
-                self.fix(first["hole"], p.name, why, trust, first)
+                trust, more = "likely", {}
+                if not p.named and others:
+                    if others[0]["play"] - first["play"] < APART:
+                        trust = "ask"
+                    more["holders"] = list(dict.fromkeys(c["hole"] for c in [first, *others]))
+                self.fix(first["hole"], p.name, why, trust, first, **more)
                 return
             if kind == "insert" and holes:
                 return
+        faces = self.faces_of(p.name)
         if kind == "nut":
             on = [c for c in holes if self.placed[c["shaft"]].fastener == "screw"] or holes
             if on:
@@ -578,15 +585,21 @@ class _Finder:
         if not pins:  # faces that touch hold nothing together by themselves
             return None
         kind, at, axis = freedom(cs)
+
+        # A screw, by its name or by its thread, clamps; a headed pin is a pin.
+        def clamping(c):
+            p = self.placed[c["shaft"]]
+            return p.fastener == "screw" and (p.named or c["play"] < TIGHT)
+
         # The part that has the pin is named first; a screw is not where the joint is.
-        plain = [c for c in pins if not self.placed[c["shaft"]].fastener] or pins
+        plain = [c for c in pins if not clamping(c)] or pins
         first = plain[0]
         a, b = first["shaft"], first["hole"]
         n = f"{len(pins)} pin{'s' * (len(pins) != 1)} in holes"
         m = f"{len(faces)} pair{'s' * (len(faces) != 1)} of touching faces"
         fit = (f"The {first['d']:.2f} mm pin of {a} sits in a hole of {b} with "
                f"{first['play']:.2f} mm of play")  # fmt: skip
-        screws = all(self.placed[c["shaft"]].fastener == "screw" for c in pins)
+        screws = all(clamping(c) for c in pins)
         if kind == "fixed":
             if faces:
                 a, b = faces[0]["a"], faces[0]["b"]
@@ -649,9 +662,15 @@ class _Finder:
             self.propose(name, other, "", why, "ask", at, axis)
 
     def only_touching(self) -> None:
+        linked = {frozenset(self.group[n] for n in found.parts) for found in self.out}
         for (a, b), cs in self.touch.items():
-            said = frozenset((a, b)) in self.done or self.group[a] == self.group[b]
-            if not said and not any(c["kind"] == "pin" for c in cs) and len(self.remarks) < 20:
+            said = frozenset((self.group[a], self.group[b]))
+            if (
+                len(said) == 2
+                and said not in linked
+                and not any(c["kind"] == "pin" for c in cs)
+                and len(self.remarks) < 20
+            ):
                 self.remarks.append(f"{a} and {b} only touch: no joint is proposed between them.")
 
     def run(self) -> tuple[list[Proposal], list[str], str]:

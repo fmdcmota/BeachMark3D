@@ -390,4 +390,3 @@ def settle(mech: Mechanism, ground: str, answers: dict) -> Mechanism:
         if found.parts[0] in reached and found.parts[1] in reached:
             add(found, True)
     return mech
-

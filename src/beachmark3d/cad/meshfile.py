@@ -94,7 +94,9 @@ def write(part) -> str:
         "v": pack(points, "<f4"),
         "t": pack(triangles[order], "<u4"),
         "cylinders": [
-            _row(c.origin) + _row(c.axis) + _row([c.radius, c.start, c.end])
+            _row(c.origin)
+            + _row(c.axis)
+            + _row([c.radius, c.start, c.end])
             + [int(bool(c.hole)), round(float(c.share), 4)]
             for c in part.cylinders
         ],

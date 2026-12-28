@@ -194,7 +194,9 @@ def _solid(node: dict, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 # The line that is followed from a point is +z of these axes, at a slant to anything that was
 # drawn square, so that it does not run along an edge or a face.
-_SLANT = np.linalg.qr(np.array([[1.0, 0.0131, 0.0072], [0.0093, 1.0, 0.0117], [0.0151, 0.0089, 1.0]]))[0]
+_SLANT = np.linalg.qr(
+    np.array([[1.0, 0.0131, 0.0072], [0.0093, 1.0, 0.0117], [0.0151, 0.0089, 1.0]])
+)[0]
 
 
 class _Mesh:

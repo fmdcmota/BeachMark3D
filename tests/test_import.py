@@ -127,7 +127,9 @@ def test_a_kind_must_be_chosen_and_a_change_is_marked(reader):
                            "answers": {"p2": {"state": "accepted", "kind": "fixed"}}})  # fmt: skip
     assert again["loose"] == []
     assert json.loads(again["files"][main])["proposals"][1]["state"] == "changed"
-    assert "no proposed joint" in refused("decide", {**payload, "answers": {"p9": {"state": "open"}}})
+    assert "no proposed joint" in refused(
+        "decide", {**payload, "answers": {"p9": {"state": "open"}}}
+    )
     assert "no part" in refused("decide", {**payload, "ground": "nut", "answers": {}})
 
 
@@ -211,7 +213,9 @@ def test_sizes_are_not_changed_here(reader):
 
 def test_an_unread_face_means_no_weight(reader, tmp_path):
     uses, parts = gripper()
-    parts["lever"].gaps = [("2 faces (offset surface)", "closed with flat covers, so it is not weighed")]
+    parts["lever"].gaps = [
+        ("2 faces (offset surface)", "closed with flat covers, so it is not weighed")
+    ]
     reader((uses, parts))
     found = imported()
     assert found["parts"][2]["gaps"][0]["what"] == "2 faces (offset surface)"
@@ -236,7 +240,7 @@ def test_a_missing_mesh_file_is_said(reader):
 
 
 def test_names_that_are_awkward_as_files(reader):
-    block = plate('CON', 10, 10, 2, [0])
+    block = plate("CON", 10, 10, 2, [0])
     other = plate('a/b: "c"', 10, 10, 2, [0])
     from mesh_parts import machine
 

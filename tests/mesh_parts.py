@@ -123,7 +123,9 @@ def plate(name, width, deep, thick, holes) -> Part:
     corner = math.atan2(deep, width)
     angles = {a % (2 * math.pi) for c in (corner, math.pi - corner) for a in (c, -c)}
     angles |= {i * math.pi / 24 for i in range(48)}
-    angles = [a for a, b in zip(sorted(angles), [*sorted(angles)[1:], 7], strict=True) if b - a > 1e-6]
+    angles = [
+        a for a, b in zip(sorted(angles), [*sorted(angles)[1:], 7], strict=True) if b - a > 1e-6
+    ]
     cylinders = []
     up, down = np.array([0, 0, 1.0]), np.array([0, 0, -1.0])
     for cell, d in enumerate(holes):
@@ -166,7 +168,9 @@ def plate(name, width, deep, thick, holes) -> Part:
 def twice(name, part, up) -> Part:
     """One part with two solids: `part`, and `part` again `up` mm higher."""
     step = np.array([0, 0, up], float)
-    moved = [Round(r.origin + step, r.axis, r.radius, r.start, r.end, r.hole) for r in part.cylinders]
+    moved = [
+        Round(r.origin + step, r.axis, r.radius, r.start, r.end, r.hole) for r in part.cylinders
+    ]
     flats = [Flat(f.origin + step, f.normal, f.corners + step) for f in part.flats]
     return Part(
         name,
