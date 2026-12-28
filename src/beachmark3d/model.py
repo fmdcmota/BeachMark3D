@@ -126,6 +126,8 @@ class Interface:
     materials: dict[str, str] = field(default_factory=dict)  # role -> material name
     options: dict[str, str] = field(default_factory=dict)  # e.g. support, lubrication
     source: str = ""
+    # The clearance in the drawing, where the load case gives none. Only the fit uses it.
+    drawn_clearance: Value | None = None
 
 
 @dataclass

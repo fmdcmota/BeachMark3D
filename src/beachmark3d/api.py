@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -174,6 +175,7 @@ def analyse(
         folder=Path(design).parent,
         masses=measured,
         notes=notes,
+        shapes=lambda: sized(design, data.get("size"), shapes=True),
     )
 
 
@@ -187,6 +189,7 @@ def analyse_mechanism(
     folder: Path | None = None,
     masses: dict | None = None,
     notes: list[str] | None = None,
+    shapes: Callable[[], Mechanism] | None = None,
 ) -> tuple[Context, Ranking]:
     """`analyse` for a mechanism in memory. It is changed: the load case is added to it.
 
@@ -206,6 +209,8 @@ def analyse_mechanism(
         mech = loadcases.apply(mech, loadcase)
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
+    if shapes:
+        _drawn_clearances(mech, shapes)
     library = Library.load()
     _refuse_layers(mech, library)
     weighed = _fill_measured(mech, masses or {}, library)
@@ -290,6 +295,24 @@ def _other_down(ctx: Context, steps: int) -> str:
         f"Which way is down was not given and changes this: with weight along {way} instead "
         f"of -z, {then}. Give [gravity] if -z is not down."
     )
+
+
+def _drawn_clearances(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
+    """Note the clearance of each pin that the load case gives none for, where it is drawn.
+
+    `shapes` reads the design with what its parts look like.
+    """
+    from . import measure
+
+    bare = {
+        name: item
+        for name, item in mech.interfaces.items()
+        if item.kind == "plain_pin" and "clearance" not in item.dims and name in mech.joints
+    }
+    if not bare:
+        return
+    for name, gap in measure.clearances(shapes(), list(bare)).items():
+        bare[name].drawn_clearance = Value(gap, "mm", Origin.DESIGN, "the drawing")
 
 
 def _say_open(mech: Mechanism, missed: list[NotAssessed]) -> None:

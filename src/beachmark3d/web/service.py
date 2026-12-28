@@ -417,9 +417,15 @@ def _analysed(payload: dict):
     masses = payload.get("masses") or {}
     if not isinstance(masses, dict):
         raise InputError("masses must be an object {part: {...}}")
-    with _design(payload) as (mech, folder, _, _):
+    with _design(payload) as (mech, folder, main, _):
         return analyse_mechanism(
-            mech, loadcase, samples=samples, steps=_STEPS, folder=folder, masses=masses
+            mech,
+            loadcase,
+            samples=samples,
+            steps=_STEPS,
+            folder=folder,
+            masses=masses,
+            shapes=lambda: _read(folder, main, _params(payload), True),
         )
 
 

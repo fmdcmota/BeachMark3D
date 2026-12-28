@@ -1462,6 +1462,16 @@ def _least(bar: _Bar, ends: list, why: str) -> tuple[float, str, str]:
     return min(found, key=lambda f: f[0])
 
 
+def clearances(mech: Mechanism, joints: list[str]) -> dict[str, float]:
+    """The diametral clearance (m) of those `joints` where the pin and its hole are drawn."""
+    out = {}
+    for name in joints:
+        pairs = _best(_surfaces(mech, mech.joints[name]))
+        if len(pairs) == 1 and pairs[0].drawn:
+            out[name] = max(0.0, round(pairs[0].bush.d - pairs[0].holder.d, 6))
+    return out
+
+
 def suggest(mech: Mechanism) -> Draft:
     """The load case as far as the design settles it, and what is left to ask."""
     builder = _Builder(mech)
