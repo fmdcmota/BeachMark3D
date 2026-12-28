@@ -238,7 +238,7 @@ function setupLines(app) {
   ].filter(Boolean);
 }
 
-const WORKS = { yes: ["yes"], barely: ["only just", "near", "near", "It only just works"], no: ["no", "fails", "fail", "It does not work"],
+const WORKS = { yes: ["yes"], first: ["at first", "near", "near", "It runs at first, and fails too soon"], barely: ["only just", "near", "near", "It only just works"], no: ["no", "fails", "fail", "It does not work"],
   unknown: ["can't say", "", "none", "Too little is known to say"] };
 
 /** The lines of the results, each a page of the right pane. */
@@ -251,7 +251,8 @@ function resultLines({ report }) {
   const { ranking = [], changes = [] } = report;
   const unseen = unassessed(report); // as its page lists it: what "Does it work?" counts is not in it
   const under = ranking.filter((row) => r(row) < 1).length;
-  const [say, tone = "", works, why] = WORKS[state] ?? [];
+  // One that starts as it should and then fails too soon is not said to work.
+  const [say, tone = "", works, why] = (state === "yes" && under ? WORKS.first : WORKS[state]) ?? [];
   return [
     say && { id: "works", icon: "check", shown: "Does it work?", note: about.join(", "),
       mark: works ? { state: works, why } : null, say, tone, menu: "works first" },
@@ -395,7 +396,7 @@ export function treeLines(app, { shut = new Set(), opened = new Set(), filter = 
   }
 
   if (!needle) {
-    out.push({ id: "root", kind: "root", level: 1, icon: meshes.length ? "gear" : "solid", shown: design.name, note: design.main ?? "", words: [],
+    out.push({ id: "root", kind: "root", level: 1, icon: meshes.length ? "gear" : "solid", shown: cap(nice(design.name)), note: design.main ?? "", words: [],
       mark: missing.length ? { state: "need", why: `${missing.length === 1 ? "A file is" : `${missing.length} files are`} missing: ${andList(missing.map((m) => m.file))}` } : null,
       cell: worst ? `<span class="tiny quiet" data-tip="How many times larger the load could be before it fails">reserve${stale ? ", out of date" : ""}</span>` : "",
       menu: "addfile kept - save saveas savedparts - resetall showall" });

@@ -3,7 +3,7 @@
 
 import { crossStrip, lineStrip, logPosition, logValue, moveStrip, placeCross, timeTicks } from "./charts.js";
 import { morph } from "./dom.js";
-import { modeName, settle } from "./results.js";
+import { alikeGroups, deciding, modeName, onRow, settle } from "./results.js";
 import { failureIcon, icon } from "./icons.js";
 import { cap, duration, esc, nice, percent } from "./text.js";
 
@@ -135,7 +135,6 @@ const FRAME = () => `
 </div>`;
 
 const percentAt = (u) => `${(u * 100).toFixed(2)}%`;
-const brief = (row) => modeName(row).replace(/ past its limit$/, "");
 
 /** How much could not be assessed, with its names on hovering; the results list them. */
 function unassessed(report) {
@@ -187,7 +186,7 @@ function lifeHtml(report, rows) {
         `<div class="tm-row" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
         `<button type="button" class="tm-name" title="${esc(name)}" aria-label="${esc(`${row.rank}, ${name}, ${range}`)}">` +
         `<span class="tm-rank num">${row.rank}</span>${icon(failureIcon(row.mode))}` +
-        `<span class="clip">${esc(brief(row))}</span></button>` +
+        `<span class="clip">${esc(onRow(row))}</span>${alike(row)}</button>` +
         `<span class="tm-lane">${laneHtml(row, report)}</span>` +
         `<span class="tm-share num"></span></div>`
       );

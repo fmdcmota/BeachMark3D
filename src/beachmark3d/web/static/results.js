@@ -90,6 +90,9 @@ function missingLine(count) {
 const lower = (text) => (/^.[A-Z0-9]/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
 const brief = (row) => nice(modeName(row)).replace(/ past its limit$/, "");
 
+/** As short as a row has room for. The whole name is its tip. */
+export const onRow = (row) => brief(row).replace(/ is past its pressure × speed rating$/, " over its rating");
+
 /** Two failures in one breath: the place is not repeated when they share it. */
 function either(a, b) {
   const place = `${cap(nice(a.where))} `;
@@ -240,6 +243,10 @@ export function headline(report) {
 
 const median = (row) => (row.reserve.unlimited?.median ? Infinity : row.reserve.median);
 
+/** Whether no failure is typically past its limit within the life that was asked for. A machine
+ *  that moves and starts as it should, but wears out or overheats too soon, is not said to work. */
+export const holds = (report) => !report.ranking.some((row) => median(row) < 1);
+
 /** What differs between two reports: the first failure, and reserves that moved over 5%. */
 export function changedSince(before, now) {
   const old = new Map(before.ranking.map((r) => [r.mode, r]));
@@ -350,8 +357,8 @@ function answerHtml(app, report, testing, gauge) {
   const { checks, not_assessed: gaps } = report.works;
   const close = checks.filter((c) => c.state === "close").length;
   const said = h.state === "yes" && top
-    ? `Works, by this estimate${close ? `, ${link("goto", "works", `${close} check${close > 1 ? "s" : ""} close`)}` : ""}` +
-      `${gaps.length ? `, ${link("goto", "unchecked", `${gaps.length} not checked`)}` : ""}. `
+    ? `${holds(report) ? "Works" : "It runs at first"}, by this estimate${close ? `, ${link("goto", "works", `${close} check${close > 1 ? "s" : ""} close`)}` : ""}` +
+      `${gaps.length ? `, <span class="nowrap">${link("goto", "unchecked", `${gaps.length} not checked`)}.</span>` : "."} `
     : "";
   const busy = app.state.busy || app.state.stale ? ' aria-disabled="true"' : "";
   const change = h.change
@@ -630,7 +637,7 @@ function rowHtml(app, report, row, diff, view, { alike = [], unfolded = false, w
   const was = diff?.moved.get(row.mode);
   const chosen = app.state.selected;
   const shown = chosen?.kind === "mode" && chosen.name === row.mode;
-  const name = brief(row);
+  const name = onRow(row);
   const [first, fails] = rowFacts(row);
   const life = duration(report.life_wanted.value);
   const tip = `${leads(report) === "first" ? "Fails first" : "Nearest its limit"} in ${first} of samples, fails within ${life} in ${fails}` +
@@ -641,7 +648,7 @@ function rowHtml(app, report, row, diff, view, { alike = [], unfolded = false, w
     `<button type="button" class="line" aria-expanded="${shown}" data-key="line">` +
     `<span class="rank num">${row.rank}</span>` +
     `<span class="sign">${icon(failureIcon(row.mode))}</span>` +
-    `<span class="name"><span class="clip" title="${esc(name)}">${esc(name)}</span>${
+    `<span class="name"><span class="clip" title="${esc(brief(row))}">${esc(name)}</span>${
       alike.length ? `<span class="more-of num"><span class="sr">and </span>+${alike.length}<span class="sr"> alike</span></span>` : ""}</span>` +
     `<span class="lead num" title="${esc(tip)}"><span class="sr">${leads(report)} in </span>${esc(first)}</span>` +
     `<span class="often num${other ? " shifted" : ""}" title="${esc(tip)}"><span class="sr">fails in </span>${esc(fails)}</span>` +
