@@ -551,7 +551,7 @@ def _sweep_shapes(payload: dict) -> dict:
     opening the design, which also measures a setup and moves the mechanism."""
     with _design(payload, shapes=True) as (mech, _, main, mains):
         bodies = scene.design(mech, main, mains, Library.load())["bodies"]
-    keep = ("name", "part", "shape", "shape_complete")
+    keep = ("name", "part", "shape", "shape_complete", "placement")
     return scene.clean({"bodies": [{k: b[k] for k in keep} for b in bodies]})
 
 
@@ -563,7 +563,7 @@ def _given_setup(payload: dict) -> dict:
 
 
 def _numbers(given) -> dict:
-    if not isinstance(given, dict) or not 1 <= len(given) <= 2:
+    if not isinstance(given, dict) or len(given) > 2:
         raise InputError('at must look like {"rod.thick": 12}')
     if not all(isinstance(v, int | float) and math.isfinite(v) for v in given.values()):
         raise InputError("the values to test must be numbers")
@@ -596,6 +596,8 @@ def _sweep_read(payload: dict) -> dict:
     points = payload.get("points")
     variable = payload.get("variable")
     try:
+        if payload.get("materials"):
+            return sweep.compare(points, str(payload["materials"]))
         if payload.get("up"):
             across, up = payload["across"], payload["up"]
             return {"sentence": sweep.map_sentence(points, across, up)}

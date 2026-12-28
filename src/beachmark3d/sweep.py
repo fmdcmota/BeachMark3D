@@ -661,6 +661,66 @@ def summary(points: list[dict], variable: dict) -> dict:
     }
 
 
+def compare(points: list[dict], part: str) -> dict:
+    """One part in each of several materials: a row for each, the best first, and what they say.
+
+    `points` are those of `point` with "material" and "now" added. A material for which more
+    could not be assessed than for the others is never named as the best: what was not looked
+    at does not count as holding.
+    """
+    everywhere = [set(p["missed"]) for p in points if "missed" in p]
+    common = set.intersection(*everywhere) if everywhere else set()
+    rows = []
+    for p in points:
+        found = sorted((r["reserve"], _unnumbered(r["title"])) for r in p.get("results", {}).values())
+        whole = found and not p.get("gap")
+        missed = sorted(set(p.get("missed", [])) - common)
+        rows.append(
+            {
+                "material": p["material"],
+                "now": bool(p.get("now")),
+                "reserve": found[0][0] if whole else None,
+                "by": found[0][1] if whole else "",
+                "more": len(missed),
+                "missed": missed,
+                "note": "" if whole else p.get("gap", "nothing could be assessed"),
+            }
+        )
+    rows.sort(key=lambda r: (r["reserve"] is None, -(r["reserve"] or 0), r["material"]))
+    table = [["Material", "Lowest reserve (×)", "Set by", "Also not assessed", "Note"]]
+    for r in rows:
+        low = "" if r["reserve"] is None else f"{r['reserve']:.3g}"
+        table.append([r["material"], low, r["by"], "; ".join(r["missed"]), r["note"]])
+    fair = [r for r in rows if r["reserve"] is not None and not r["more"]]
+    said = [f"No material could be tested for the {part}."]
+    alike = {(times(r["reserve"]), r["by"]) for r in fair}
+    if len(fair) > 1 and len(alike) == 1:
+        low, by = alike.pop()
+        said = [f"The material of the {part} does not change the weakest: {_the(by)}, at {low} with each."]
+    elif fair and fair[0]["reserve"] < 1:
+        said = [f"No material tried for the {part} keeps every failure that was checked above 1×."]
+    elif fair:
+        best = fair[0]
+        tied = [r["material"] for r in fair if times(r["reserve"]) == times(best["reserve"])]
+        if len(tied) > 2:
+            said = [f"For the {part}, {len(tied)} materials come out the same, at {times(best['reserve'])}."]
+        else:
+            who = " and ".join(tied)
+            said = [f"For the {part}, {who} keeps the most: {times(best['reserve'])}."]
+    partly = sum(1 for r in rows if r["reserve"] is not None and r["more"])
+    if partly:
+        one = "1 material has" if partly == 1 else f"{partly} materials have"
+        said.append(f"{one} more that could not be assessed, and is not counted as best.")
+    said.append("Materials named for a joint or a gear pair stay as they are.")
+    return {
+        "rows": rows,
+        "sentence": " ".join(said),
+        "table": table,
+        "csv": to_csv(table),
+        "missed": sorted(common),
+    }
+
+
 def table(points: list[dict], variable: dict) -> list[list[str]]:
     """The sweep as rows of text, the first of them the heads."""
     points = sorted(points, key=lambda p: p["at"][variable["key"]])

@@ -4,7 +4,7 @@
 // what fails.
 
 import { esc, times } from "./text.js";
-import { ramp } from "./theme.js";
+import { ramp, risk } from "./theme.js";
 
 const UNITS = { degC: "°C", "N*m": "N·m" };
 
@@ -177,6 +177,15 @@ export function sweepDrawing(done, width, height) {
   for (const { x, y, words, anchor, red, k } of labels.placed) {
     out += text(x, y, words, `st-label st-s${k}${red ? " st-bad" : ""}`, anchor);
   }
+  const picked = xs.indexOf(done.chosen?.[key]);
+  if (picked >= 0) {
+    const x = X(xs[picked]);
+    out += `<line class="st-picked-line" x1="${n1(x)}" x2="${n1(x)}" y1="${inner.y0}" y2="${inner.y1}"/>`;
+    for (const line of lines) {
+      const at = line.places[picked];
+      if (at) out += `<circle class="st-dot st-s${line.k}${at[1] > one + 0.5 ? " st-bad" : ""}" cx="${n1(at[0])}" cy="${n1(at[1])}" r="4.5"/>`;
+    }
+  }
   out += `<g class="st-cross"></g></svg>`;
 
   const clampI = (i) => Math.min(xs.length - 1, Math.max(0, i));
@@ -200,7 +209,7 @@ export function sweepDrawing(done, width, height) {
       const rows = here.map(({ l, v }) => `<tr><td><svg width="22" height="6" aria-hidden="true"><path class="st-line st-s${l.k}${v < 1 ? " st-bad" : ""}" stroke-dasharray="${DASHES[l.k]}" d="M0 3H22"/></svg></td><th scope="row">${esc(l.label)}</th><td class="${v < 1 ? "fails" : ""}">${times(v)}</td></tr>`).join("");
       return {
         cursor: { i }, x, y: cursor.py ?? inner.y0 + 40, cross, values: { [key]: xs[i] },
-        html: `<b>${esc(valueText(xs[i], variable.unit))}</b>${read.gaps[i] ? `<p>${esc(read.gaps[i])}</p>` : `<table class="num">${rows}</table>`}<p class="quiet">Click to use this value</p>`,
+        html: `<b>${esc(valueText(xs[i], variable.unit))}</b>${read.gaps[i] ? `<p>${esc(read.gaps[i])}</p>` : `<table class="num">${rows}</table>`}<p class="quiet">Click to choose this value</p>`,
       };
     },
   };
@@ -275,243 +284,246 @@ export function placeLabels(lines, inner, one, obstacles = []) {
 
 // ------------------------------------------------------------------ the map
 
-/** The reserves at each place of the net: {key: log of reserve}, copies as one. */
+/** The reserves at one tested place: {name of the failure: reserve}, copies as one. */
 function node(p) {
   if (!p || p.gap) return null;
   const v = {};
   for (const { reserve, title } of Object.values(p.results)) {
     const name = title.replace(/ \d+\b/g, "").replace(/\b(\w+) \1\b/gi, "$1").replace(" past its limit", " out");
-    const log = Math.log(Math.max(reserve, 1e-3));
-    if (!(name in v) || log < v[name]) v[name] = log;
+    if (!(name in v) || reserve < v[name]) v[name] = reserve;
   }
   return Object.keys(v).length ? v : null;
 }
 
-/** Keep the part of a polygon where f <= 0, f being straight across it. */
-function cut(polygon, f) {
-  const out = [];
-  polygon.forEach((a, i) => {
-    const b = polygon[(i + 1) % polygon.length];
-    const [fa, fb] = [f(a), f(b)];
-    if (fa <= 0) out.push(a);
-    if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) {
-      const t = fa / (fa - fb);
-      const v = {};
-      for (const k in a.v) v[k] = a.v[k] + (b.v[k] - a.v[k]) * t;
-      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, v });
-    }
-  });
-  return out;
-}
+/** The colour of a reserve: the program's own scale, mixed into the pane so that ink reads on it. */
+export const paint = (reserve, share = reserve < 1 ? 62 : 34) => `color-mix(in srgb, rgb(${ramp(risk(reserve)).map(Math.round).join(", ")}) ${share}%, var(--panel))`;
 
-export const BANDS = [
-  { to: 0.7, ramp: 1, alpha: 0.62, word: "under 0.7×" },
-  { to: 1, ramp: 1, alpha: 0.36, word: "0.7 to 1×" },
-  { to: 1.5, ramp: 0.74, alpha: 0.42, word: "1 to 1.5×" },
-  { to: 3, ramp: 0.56, alpha: 0.28, word: "1.5 to 3×" },
-  { to: Infinity, ramp: 0.05, alpha: 0.34, word: "over 3×" },
-];
-// Opaque, mixed with the panel, so that pieces can be edged to hide the seams between them.
-const paint = (band) => `color-mix(in srgb, rgb(${ramp(band.ramp).map(Math.round).join(",")}) ${band.alpha * 100}%, var(--panel))`;
+export const HOLDS = "all that was checked holds";
 
-/** The blocks of the net that can be drawn: fine where all of it is known, else coarse. */
-export function quads(xs, ys, have) {
-  const mid = (n) => Math.floor((n - 1) / 2);
-  const spans = (n) => [[0, mid(n)], [mid(n), n - 1]];
-  const out = [];
-  for (const [i0, i1] of spans(xs.length)) {
-    for (const [j0, j1] of spans(ys.length)) {
-      let all = true;
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) all &&= have(i, j) !== undefined;
-      if (all) {
-        for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) out.push([i, i + 1, j, j + 1]);
-      } else if ([[i0, j0], [i1, j0], [i1, j1], [i0, j1]].every(([i, j]) => have(i, j) !== undefined)) out.push([i0, i1, j0, j1]);
+/** The largest block of cells that are all in `cells` ("i j"), as {i, j, w, h}. */
+function block(cells, nx, ny, fits) {
+  let best = null;
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      for (let w = 1; i + w <= nx; w++) {
+        for (let h = 1; j + h <= ny; h++) {
+          let all = true;
+          for (let a = i; a < i + w; a++) for (let b = j; b < j + h; b++) all &&= cells.has(`${a} ${b}`);
+          if (!all || !fits(w, h)) continue;
+          if (!best || w * h > best.w * best.h || (w * h === best.w * best.h && w > best.w)) best = { i, j, w, h };
+        }
+      }
     }
   }
-  return out;
+  return best;
 }
 
+/** `words` in at most `most` rows of at most `room` pixels, or null. */
+function wrap(words, room, most) {
+  for (let rows = 1; rows <= most; rows++) {
+    const goal = Math.ceil(words.length / rows);
+    const out = [""];
+    for (const word of words.split(" ")) {
+      const joined = out.at(-1) ? `${out.at(-1)} ${word}` : word;
+      if (out.at(-1) && joined.length > goal && out.length < rows) out.push(word);
+      else out[out.length - 1] = joined;
+    }
+    if (out.every((row) => fieldOf(row) + 8 <= room)) return out;
+  }
+  return null;
+}
+
+/**
+ * A map of two values: one cell for each place that was tested, in its own colour. Nothing is
+ * drawn between the places, so a line runs along the edge between two cells and says no more.
+ */
 export function mapDrawing(done, width, height) {
-  const { variable: across, up, points, xs, ys } = done;
+  const { variable: across, up, points, xs, ys, chosen } = done;
   const found = new Map(points.map((p) => [`${p.at[across.key]} ${p.at[up.key]}`, p]));
   const have = (i, j) => found.get(`${xs[i]} ${ys[j]}`);
-  const left = 44, right = 14, top = 24, bottom = 32;
-  const inner = { x0: left, x1: width - right, y0: top, y1: height - bottom };
-  const X = (v) => inner.x0 + ((v - xs[0]) / (xs.at(-1) - xs[0])) * (inner.x1 - inner.x0);
-  const Y = (v) => inner.y1 - ((v - ys[0]) / (ys.at(-1) - ys[0])) * (inner.y1 - inner.y0);
+  const [nx, ny] = [xs.length, ys.length];
+  const left = 52, right = 10, top = 26, bottom = 34;
+  const cw = (width - left - right) / nx;
+  const ch = (height - top - bottom) / ny;
+  const X = (i) => left + i * cw; // the left edge of a column
+  const Y = (j) => height - bottom - (j + 1) * ch; // the upper edge of a row
 
-  const triangles = [];
-  for (const [i0, i1, j0, j1] of quads(xs, ys, have)) {
-    const corners = [[i0, j0], [i1, j0], [i1, j1], [i0, j1]].map(([i, j]) => ({ x: X(xs[i]), y: Y(ys[j]), v: node(have(i, j)) }));
-    if (corners.some((c) => !c.v)) continue;
-    const keys = Object.keys(corners[0].v).filter((k) => corners.every((c) => k in c.v));
-    if (!keys.length) continue;
-    for (const c of corners) c.v = Object.fromEntries(keys.map((k) => [k, c.v[k]]));
-    const middle = {
-      x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2,
-      v: Object.fromEntries(keys.map((k) => [k, corners.reduce((s, c) => s + c.v[k], 0) / 4])),
-    };
-    corners.forEach((c, i) => triangles.push([c, corners[(i + 1) % 4], middle]));
+  const cells = new Map(); // "i j" -> {low, name}
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const v = node(have(i, j));
+      if (!v) continue;
+      const [name, low] = Object.entries(v).sort((a, b) => a[1] - b[1])[0];
+      cells.set(`${i} ${j}`, { i, j, low, name: low < 1 ? name.charAt(0).toLowerCase() + name.slice(1) : HOLDS });
+    }
   }
 
   let out = `<svg class="st-svg num" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">`;
-  let contour = "", goal = "", borders = "";
-  const fills = BANDS.map(() => "");
-  const near = (a, b) => Math.abs(a - b) < 1e-9;
-  for (const triangle of triangles) {
-    for (const key of Object.keys(triangle[0].v)) {
-      // The part of the triangle where this failure is the lowest.
-      let ruled = triangle;
-      for (const other of Object.keys(triangle[0].v)) {
-        if (other !== key && ruled.length) ruled = cut(ruled, (p) => p.v[key] - p.v[other] - (other < key ? -1e-12 : 1e-12));
-      }
-      if (ruled.length < 3) continue;
-      let from = -Infinity;
-      BANDS.forEach((band, b) => {
-        const to = Math.log(band.to);
-        let piece = ruled;
-        if (from > -Infinity) piece = cut(piece, (p) => from - p.v[key]);
-        if (to < Infinity && piece.length) piece = cut(piece, (p) => p.v[key] - to);
-        if (piece.length > 2) fills[b] += `${path(piece.map((p) => [p.x, p.y]))}Z`;
-        from = to;
-      });
-      ruled.forEach((a, i) => {
-        const b = ruled[(i + 1) % ruled.length];
-        const twin = Object.keys(a.v).some((o) => o !== key && Math.abs(a.v[o] - a.v[key]) < 1e-7 && Math.abs(b.v[o] - b.v[key]) < 1e-7);
-        if (twin && (a.v[key] < 0 || b.v[key] < 0)) borders += path([[a.x, a.y], [b.x, b.y]]);
-      });
-      for (const [level, keep] of [[0, "one"], [Math.log(1.5), "goal"]]) {
-        const piece = cut(ruled, (p) => p.v[key] - level);
-        piece.forEach((a, i) => {
-          const b = piece[(i + 1) % piece.length];
-          if (near(a.v[key], level) && near(b.v[key], level)) {
-            const d = path([[a.x, a.y], [b.x, b.y]]);
-            if (keep === "one") contour += d;
-            else goal += d;
-          }
-        });
-      }
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const c = cells.get(`${i} ${j}`);
+      const p = have(i, j);
+      const at = `x="${n1(X(i))}" y="${n1(Y(j))}" width="${n1(cw)}" height="${n1(ch)}"`;
+      out += `<rect class="${c ? "st-cell" : p?.gap ? "st-cell st-gap" : "st-cell st-empty-cell"}" ${at}${c ? ` style="fill:${paint(c.low)}"` : ""}/>`;
     }
   }
-  fills.forEach((d, b) => d && (out += `<path style="fill:${paint(BANDS[b])};stroke:${paint(BANDS[b])};stroke-width:0.8" d="${d}"/>`));
-  out += `<path class="st-border" d="${borders}"/><path class="st-goal" d="${goal}"/><path class="st-contour" d="${contour}"/>`;
-  out += `<rect class="st-frame" x="${inner.x0}" y="${inner.y0}" width="${inner.x1 - inner.x0}" height="${inner.y1 - inner.y0}"/>`;
 
-  // The key to the colours.
-  let kx = inner.x0;
-  for (const band of BANDS) {
-    if (kx + 16 + fieldOf(band.word) > inner.x1) break;
-    out += `<rect x="${n1(kx)}" y="4" width="11" height="11" style="fill:${paint(band)}"/>` + text(kx + 15, 13.5, band.word);
-    kx += 27 + fieldOf(band.word);
+  // The lines, along the edges between cells: where 1× is passed, where 1.5× is, and where
+  // only the failure that is nearest changes.
+  const kinds = { one: [], goal: [], border: [] };
+  const edge = (a, b, ends) => {
+    if (!a || !b) return;
+    if ((a.low < 1) !== (b.low < 1)) kinds.one.push(ends);
+    else if ((a.low < 1.5) !== (b.low < 1.5)) kinds.goal.push(ends);
+    else if (a.name !== b.name) kinds.border.push(ends);
+  };
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const c = cells.get(`${i} ${j}`);
+      edge(c, cells.get(`${i + 1} ${j}`), [[X(i + 1), Y(j) + ch], [X(i + 1), Y(j)]]);
+      edge(c, cells.get(`${i} ${j + 1}`), [[X(i), Y(j)], [X(i) + cw, Y(j)]]);
+    }
+  }
+  for (const [kind, list] of Object.entries(kinds)) {
+    const cls = { one: "st-contour", goal: "st-goal", border: "st-border" }[kind];
+    if (list.length) out += `<path class="${cls}" d="${list.map((e) => path(e)).join("")}"/>`;
   }
 
-  for (const t of axis(xs[0], xs.at(-1), Math.floor((inner.x1 - inner.x0) / 70))) out += text(X(t), inner.y1 + 14, valueText(t, ""), "", "middle");
-  for (const t of axis(ys[0], ys.at(-1), Math.floor((inner.y1 - inner.y0) / 36))) out += text(inner.x0 - 6, Y(t) + 4, valueText(t, ""), "", "end");
-  out += text(inner.x1, height - 4, `${across.label}, ${UNITS[across.unit] ?? across.unit}`, "", "end");
-  out += `<text transform="translate(11 ${inner.y0}) rotate(-90)" text-anchor="end">${esc(`${up.label}, ${UNITS[up.unit] ?? up.unit}`)}</text>`;
+  // The number in each cell.
+  const small = ch < 30 || cw < 36;
+  if (cw >= 28 && ch >= 13) {
+    for (const c of cells.values()) {
+      out += text(X(c.i) + cw / 2, Y(c.j) + (small ? ch / 2 + 4 : ch - 5), times(c.low), "st-number", "middle");
+    }
+  }
 
-  // The present design.
-  const taken = [];
-  const here = across.now >= xs[0] && across.now <= xs.at(-1) && up.now >= ys[0] && up.now <= ys.at(-1);
-  if (here) {
-    const [x, y] = [X(across.now), Y(up.now)];
-    out += `<path class="st-here" d="M${n1(x - 6)} ${n1(y)}H${n1(x + 6)}M${n1(x)} ${n1(y - 6)}V${n1(y + 6)}"/>`;
-    out += text(x + 6, y - 5, "now", "st-label st-strong");
-    taken.push({ x0: x - 8, x1: x + 8 + fieldOf("now"), y0: y - 18, y1: y + 8 });
+  // The name of each region, once, in its largest block of cells.
+  const unplaced = [];
+  const names = [...new Set([...cells.values()].map((c) => c.name))];
+  for (const name of names) {
+    const own = new Set([...cells].filter(([, c]) => c.name === name).map(([k]) => k));
+    let rows = null;
+    const spot = block(own, nx, ny, (w, h) => {
+      const fit = !small && wrap(name, w * cw, Math.floor((h * ch - 18) / 14));
+      return Boolean(fit);
+    });
+    if (spot) rows = wrap(name, spot.w * cw, Math.floor((spot.h * ch - 18) / 14));
+    if (!rows) {
+      unplaced.push(name);
+      continue;
+    }
+    const x = X(spot.i) + (spot.w * cw) / 2;
+    // In the upper part of the block's middle row, clear of the numbers.
+    const room = spot.h * ch - 16;
+    const y = Y(spot.j + spot.h - 1) + Math.max(12, (room - rows.length * 14) / 2 + 11);
+    rows.forEach((row, k) => (out += text(x, y + k * 14, row, "st-label st-strong", "middle")));
   }
-  const named = regionLabels(triangles, inner, taken);
-  for (const { x, y, rows } of named.placed) {
-    rows.forEach((words, i) => (out += text(x, y + i * 13, words, "st-label st-strong", "middle")));
+
+  // The values, under each column and beside each row.
+  const every = Math.ceil(44 / cw);
+  xs.forEach((v, i) => i % every === 0 && (out += text(X(i) + cw / 2, height - bottom + 14, valueText(v, ""), v === across.now ? "st-strong" : "", "middle")));
+  const skip = Math.ceil(14 / ch);
+  ys.forEach((v, j) => j % skip === 0 && (out += text(left - 7, Y(j) + ch / 2 + 4, valueText(v, ""), v === up.now ? "st-strong" : "", "end")));
+  out += text(width - right, height - 4, `${across.label}, ${UNITS[across.unit] ?? across.unit}`, "", "end");
+  out += `<text transform="translate(12 ${top}) rotate(-90)" text-anchor="end">${esc(`${up.label}, ${UNITS[up.unit] ?? up.unit}`)}</text>`;
+
+  // The key: the scale of colours, then what each line means.
+  let kx = left;
+  for (const [reserve, word] of [[0.9, "under 1×"], [1.2, "1×"], [2, "2×"], [4, "4×"], [10, "10×"]]) {
+    out += `<rect x="${n1(kx)}" y="6" width="22" height="11" style="fill:${paint(reserve)}"/>` + text(kx + 26, 15.5, word);
+    kx += 34 + fieldOf(word);
   }
+  kx += 14;
+  for (const [cls, word] of [["st-contour", "1× is passed"], ["st-goal", "1.5× is passed"], ["st-border", "another is nearest"]]) {
+    if (kx + 30 + fieldOf(word) > width) break;
+    out += `<path class="${cls}" d="M${n1(kx)} 11.5h20"/>` + text(kx + 25, 15.5, word);
+    kx += 40 + fieldOf(word);
+  }
+
+  // The present design, and the place that is chosen.
+  const [hi, hj] = [xs.indexOf(across.now), ys.indexOf(up.now)];
+  if (hi >= 0 && hj >= 0) {
+    out += `<rect class="st-here" x="${n1(X(hi) + 3)}" y="${n1(Y(hj) + 3)}" width="${n1(cw - 6)}" height="${n1(ch - 6)}"/>`;
+    if (!small && cw >= 72) out += text(X(hi) + 7, Y(hj) + 14, "now", "st-number");
+  }
+  const [ci, cj] = chosen ? [xs.indexOf(chosen[across.key]), ys.indexOf(chosen[up.key])] : [-1, -1];
+  if (ci >= 0 && cj >= 0) out += `<rect class="st-chosen" x="${n1(X(ci) + 1)}" y="${n1(Y(cj) + 1)}" width="${n1(cw - 2)}" height="${n1(ch - 2)}"/>`;
   out += `<g class="st-cross"></g></svg>`;
 
   const clamp = (v, n) => Math.min(n - 1, Math.max(0, v));
-  const nearest = (list, scale, at) => list.reduce((best, v, i) => (Math.abs(scale(v) - at) < Math.abs(scale(list[best]) - at) ? i : best), 0);
   return {
     svg: out,
-    unplaced: named.unplaced,
+    unplaced,
     title: `Map of ${across.label.toLowerCase()} against ${up.label.toLowerCase()}`,
-    start: () => ({ i: nearest(xs, X, X(across.now)), j: nearest(ys, Y, Y(up.now)) }),
-    move: (cursor, dx, dy) => ({ i: clamp((cursor.i ?? 0) + dx, xs.length), j: clamp((cursor.j ?? 0) + dy, ys.length) }),
+    start: () => ({ i: Math.max(0, hi), j: Math.max(0, hj) }),
+    move: (cursor, dx, dy) => ({ i: clamp((cursor.i ?? 0) + dx, nx), j: clamp((cursor.j ?? 0) + dy, ny) }),
     at(cursor) {
-      const i = cursor.i ?? nearest(xs, X, cursor.px);
-      const j = cursor.j ?? nearest(ys, Y, cursor.py);
-      const [x, y] = [X(xs[i]), Y(ys[j])];
+      const i = cursor.i ?? clamp(Math.floor((cursor.px - left) / cw), nx);
+      const j = cursor.j ?? clamp(Math.floor((height - bottom - cursor.py) / ch), ny);
       const p = have(i, j);
-      const cross = `<line x1="${n1(x)}" x2="${n1(x)}" y1="${inner.y0}" y2="${inner.y1}"/><line x1="${inner.x0}" x2="${inner.x1}" y1="${n1(y)}" y2="${n1(y)}"/><circle cx="${n1(x)}" cy="${n1(y)}" r="4"/>`;
+      const cross = `<rect x="${n1(X(i))}" y="${n1(Y(j))}" width="${n1(cw)}" height="${n1(ch)}"/>`;
       const lowest = node(p) ? Object.entries(node(p)).sort((a, b) => a[1] - b[1]).slice(0, 3) : [];
       const body = !p ? "<p>Not worked out yet</p>" : p.gap ? `<p>${esc(p.gap)}</p>`
-        : `<table class="num">${lowest.map(([name, log]) => {
-          const r = Math.exp(log);
-          return `<tr><th scope="row">${esc(name)}</th><td class="${r < 1 ? "fails" : ""}">${times(Number(r.toPrecision(5)))}</td></tr>`;
-        }).join("")}</table>`;
+        : `<table class="num">${lowest.map(([name, r]) =>
+          `<tr><th scope="row">${esc(name)}</th><td class="${r < 1 ? "fails" : ""}">${times(Number(r.toPrecision(5)))}</td></tr>`).join("")}</table>`;
       return {
-        cursor: { i, j }, x, y, cross, values: { [across.key]: xs[i], [up.key]: ys[j] },
-        html: `<b>${esc(valueText(xs[i], across.unit))}, ${esc(valueText(ys[j], up.unit))}</b>${body}<p class="quiet">Click to use these values</p>`,
+        cursor: { i, j }, x: X(i) + cw / 2, y: Y(j) + ch / 2, cross, values: { [across.key]: xs[i], [up.key]: ys[j] },
+        html: `<b>${esc(valueText(xs[i], across.unit))}, ${esc(valueText(ys[j], up.unit))}</b>${body}<p class="quiet">Click to choose these values</p>`,
       };
     },
   };
 }
 
-/** What is at a place of the drawing: the lowest failure there, or that nothing fails. */
-function regionAt(triangles, x, y) {
-  for (const [a, b, c] of triangles) {
-    const d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
-    const u = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / d;
-    const v = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
-    const w = 1 - u - v;
-    if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
-    let low = null, by = "";
-    for (const k in a.v) {
-      const value = u * a.v[k] + v * b.v[k] + w * c.v[k];
-      if (low === null || value < low) [low, by] = [value, k];
-    }
-    return low < 0 ? by : "all that was checked holds";
-  }
-  return null;
-}
+// ------------------------------------------------------------------ materials, side by side
 
-/** The name of each region, in the middle of the widest place that holds it. */
-function regionLabels(triangles, inner, taken) {
-  const nx = 48, ny = 32;
-  const cells = [];
-  for (let i = 0; i <= nx; i++) {
-    for (let j = 0; j <= ny; j++) {
-      const x = inner.x0 + 1 + ((inner.x1 - inner.x0 - 2) * i) / nx;
-      const y = inner.y0 + 1 + ((inner.y1 - inner.y0 - 2) * j) / ny;
-      cells.push({ x, y, is: regionAt(triangles, x, y) });
-    }
+/** One bar for each material: how far the lowest reserve reaches, and what sets it. */
+export function barsDrawing(done, width, height) {
+  const { rows, chosen } = done;
+  const names = Math.min(120, Math.max(...rows.map((r) => fieldOf(r.material))) + 8);
+  const top = 20, bottom = 4;
+  const step = Math.min(30, (height - top - bottom) / rows.length);
+  const bar = Math.max(6, Math.min(16, step - 4));
+  const words = Math.min(330, width * 0.42);
+  const x0 = names + 8, x1 = width - words - 10;
+  const X = (r) => x0 + (Math.log(Math.min(10, Math.max(0.1, r)) / 0.1) / Math.log(100)) * (x1 - x0);
+  let out = `<svg class="st-svg num" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">`;
+  for (const level of [0.1, 0.3, 1, 3, 10]) {
+    out += `<line class="${level === 1 ? "st-one" : "st-grid"}" x1="${n1(X(level))}" x2="${n1(X(level))}" y1="${top - 4}" y2="${n1(top + step * rows.length)}"/>`;
+    out += text(X(level), 11, `${level}×`, level === 1 ? "st-strong" : "", "middle");
   }
-  const size = new Map();
-  for (const c of cells) if (c.is) size.set(c.is, (size.get(c.is) ?? 0) + 1);
-  const placed = [], unplaced = [];
-  for (const [name] of [...size].sort((a, b) => b[1] - a[1])) {
-    const words = name.charAt(0).toLowerCase() + name.slice(1);
-    const split = words.split(" ");
-    const half = Math.ceil(split.length / 2);
-    const forms = [[words], ...(split.length > 2 ? [[split.slice(0, half).join(" "), split.slice(half).join(" ")]] : [])];
-    const others = cells.filter((c) => c.is !== name);
-    let best = null;
-    for (const rows of forms) {
-      const w = Math.max(...rows.map(fieldOf)) + 6;
-      const h = rows.length * 13 + 3;
-      for (const c of cells) {
-        if (c.is !== name) continue;
-        const box = { x0: c.x - w / 2, x1: c.x + w / 2, y0: c.y - h / 2, y1: c.y + h / 2 };
-        if (box.x0 < inner.x0 || box.x1 > inner.x1 || box.y0 < inner.y0 || box.y1 > inner.y1 || taken.some((t) => overlap(t, box))) continue;
-        const inside = [box.x0, c.x, box.x1].every((x) => [box.y0, c.y, box.y1].every((y) => regionAt(triangles, x, y) === name));
-        if (!inside) continue;
-        let room = Math.min(c.x - inner.x0 - w / 2, inner.x1 - c.x - w / 2) / 2 + Math.min(c.y - inner.y0 - h / 2, inner.y1 - c.y - h / 2) / 2;
-        for (const o of others) {
-          room = Math.min(room, Math.hypot(Math.max(0, Math.abs(o.x - c.x) - w / 2), Math.max(0, Math.abs(o.y - c.y) - h / 2)));
-        }
-        if (!best || room > best.room + (rows.length > best.rows.length ? 14 : 0)) best = { room, rows, box, x: c.x, y: box.y0 + 11 };
-      }
+  out += text(x1 + 12, 11, "Nearest to failing");
+  rows.forEach((r, k) => {
+    const y = top + k * step;
+    const mid = y + step / 2 + 4;
+    if (chosen === r.material) out += `<rect class="st-picked" x="0" y="${n1(y)}" width="${width}" height="${n1(step)}"/>`;
+    out += text(names, mid, r.material, r.now ? "st-strong" : "", "end");
+    if (r.reserve !== null) {
+      out += `<rect x="${x0}" y="${n1(y + (step - bar) / 2)}" width="${n1(Math.max(2, X(r.reserve) - x0))}" height="${bar}" style="fill:${paint(r.reserve, 85)}"/>`;
+      out += text(X(r.reserve) + (X(r.reserve) > x1 - 40 ? -5 : 5), mid, times(r.reserve), "st-label", X(r.reserve) > x1 - 40 ? "end" : "start");
     }
-    if (best) {
-      taken.push(best.box);
-      placed.push(best);
-    } else if (size.get(name) > 6) unplaced.push(words);
-  }
-  return { placed, unplaced };
+    let said = r.reserve === null ? r.note : `${r.by}${r.more ? `, and ${r.more} more not assessed` : ""}`;
+    const most = Math.floor((words - 16) / 5.7);
+    if (said.length > most) said = `${said.slice(0, most - 1)}…`;
+    out += text(x1 + 12, mid, said, r.reserve !== null && r.reserve < 1 ? "st-bad" : "");
+  });
+  out += `<g class="st-cross"></g></svg>`;
+  const clamp = (k) => Math.min(rows.length - 1, Math.max(0, k));
+  return {
+    svg: out,
+    unplaced: [],
+    title: "Lowest reserve with each material",
+    start: () => ({ i: Math.max(0, rows.findIndex((r) => r.now)) }),
+    move: (cursor, dx, dy) => ({ i: clamp((cursor.i ?? 0) + (dx || -dy)) }),
+    at(cursor) {
+      const i = clamp(cursor.i ?? Math.floor((cursor.py - top) / step));
+      const r = rows[i];
+      return {
+        cursor: { i }, x: x0 + 40, y: top + i * step + step / 2,
+        cross: `<rect x="0" y="${n1(top + i * step)}" width="${width}" height="${n1(step)}"/>`,
+        values: { material: r.material },
+        html: `<b>${esc(r.material)}</b><p>${r.reserve === null ? esc(r.note) : `${esc(r.by)}, ${times(r.reserve)}`}</p>${
+          r.missed.length ? `<p>Not assessed: ${esc(r.missed.join("; "))}</p>` : ""}<p class="quiet">Click to choose</p>`,
+      };
+    },
+  };
 }

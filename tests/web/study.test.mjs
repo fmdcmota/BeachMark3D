@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { axis, mapDrawing, placeLabels, quads, sweepDrawing, valueText } from "../../src/beachmark3d/web/static/study-chart.js";
+import { axis, barsDrawing, HOLDS, mapDrawing, placeLabels, sweepDrawing, valueText } from "../../src/beachmark3d/web/static/study-chart.js";
 
 const inner = { x0: 36, x1: 736, y0: 10, y1: 310 };
 const flat = (label, y, k) => ({ label, k, places: [[36, y], [386, y], [736, y]] });
@@ -43,19 +43,34 @@ test("a curve leaves a gap with its reason, and the crosshair reads and moves", 
   assert.deepEqual(chart.at({ i: 0 }).values, { "rod.thick": 6 });
 });
 
-test("a map names its regions once each and fills in from coarse to fine", () => {
+test("a map has a cell for each place tested, names each region once and names its lines", () => {
   const xs = [0, 1, 2], ys = [0, 1, 2];
-  const known = new Map();
+  const known = [];
   for (const x of xs) {
     for (const y of ys) {
       const reserve = 3 / (1 + x + y);
-      known.set(`${x} ${y}`, { at: { a: x, b: y }, results: { "pin.wear": { reserve, title: "Pin wears" } } });
+      known.push({ at: { a: x, b: y }, results: { "pin.wear": { reserve, title: "Pin wears" } } });
     }
   }
-  assert.equal(quads(xs, ys, (i, j) => known.get(`${i} ${j}`)).length, 4);
   const side = (key) => ({ key, label: key, unit: "N", now: 1 });
-  const map = mapDrawing({ variable: side("a"), up: side("b"), points: [...known.values()], xs, ys }, 700, 500);
+  const map = mapDrawing({ variable: side("a"), up: side("b"), points: known, xs, ys, chosen: { a: 2, b: 2 } }, 700, 500);
+  assert.equal(map.svg.match(/class="st-cell"/g).length, 9);
   assert.equal(map.svg.match(/>pin wears</g).length, 1);
-  assert.equal(map.svg.match(/>nothing fails</g).length, 1);
+  assert.equal(map.svg.match(new RegExp(`>${HOLDS}<`, "g")).length, 1);
+  assert.doesNotMatch(map.svg, /nothing fails/);
+  for (const line of ["1× is passed", "1.5× is passed"]) assert.match(map.svg, new RegExp(line));
+  assert.match(map.svg, /st-chosen/);
   assert.deepEqual(map.at(map.start()).values, { a: 1, b: 1 });
+  assert.deepEqual(map.at({ px: 699, py: 27 }).values, { a: 2, b: 2 });
+});
+
+test("materials stand side by side, and one that cannot be worked out has no bar", () => {
+  const rows = [
+    { material: "PETG", now: true, reserve: 0.8, by: "Pin wears", more: 0, missed: [], note: "" },
+    { material: "POM", now: false, reserve: null, by: "", more: 0, missed: [], note: "nothing could be assessed" },
+  ];
+  const chart = barsDrawing({ rows }, 700, 200);
+  assert.match(chart.svg, />PETG</);
+  assert.match(chart.svg, /nothing could be assessed/);
+  assert.deepEqual(chart.at(chart.move(chart.start(), 0, -1)).values, { material: "POM" });
 });

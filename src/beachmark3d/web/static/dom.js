@@ -17,13 +17,14 @@ function patch(old, next) {
   for (const { name, value } of [...next.attributes]) {
     if (old.getAttribute(name) !== value) old.setAttribute(name, value);
   }
+  // Read before the children move over: a new option leaves `next` for the page.
+  const picked = old.nodeName === "SELECT" && (next.querySelector("option[selected]") ?? next.querySelector("option"));
   patchChildren(old, next);
   if (old.nodeName === "INPUT" && old !== old.ownerDocument.activeElement) {
     old.value = next.getAttribute("value") ?? "";
     old.checked = next.hasAttribute("checked");
   }
   if (old.nodeName === "SELECT") {
-    const picked = next.querySelector("option[selected]") ?? next.querySelector("option");
     old.value = picked?.getAttribute("value") ?? "";
   }
 }

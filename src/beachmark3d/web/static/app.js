@@ -19,6 +19,7 @@ import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
 import * as setup from "./setup.js";
+import * as study from "./study.js";
 import { mountStatus } from "./status.js";
 import * as timeline from "./timeline.js";
 import { andList } from "./notices.js";
@@ -491,6 +492,7 @@ app.provide("export", { run: () => app.exportDesign(), can: () => Boolean(app.st
 app.provide("readjoints", { run: () => app.showJoints(), can: () => Boolean(app.state.design?.imported) || "Only for a design from SolidWorks" });
 watchClashes(app);
 timeline.mount($(".bottom"), app);
+study.mount($(".study-pane"), app, { chart: $(".sweep-pane") });
 keptBar();
 holdStill();
 dropping();

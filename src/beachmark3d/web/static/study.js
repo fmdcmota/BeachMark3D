@@ -1,21 +1,22 @@
 // The Study workspace: one value over a range with a curve for each failure, the value that meets
-// a goal, and a map of two values at once. Each point is one request, so the points appear as they
-// are worked out and Stop takes effect at once. What the points say is worked out by the program
-// (sweep.py), which the command line uses too; this file draws it.
+// a goal, a map of two values at once, and one part in each of the materials. Each point is one
+// request, so the points appear as they are worked out and Stop takes effect at once. What the
+// points say is worked out by the program (sweep.py), which the command line uses too; this file
+// draws it.
 //
-// mount(root, app, {chart}) puts everything into `root`, or the chart into `chart` where the frame
-// wants it apart from the fields.
+// mount(root, app, {chart}) puts the answer and the settings into `root` and the chart into `chart`,
+// and provides the commands of the Study tab. Choosing a point changes nothing: the model shows the
+// size there where it can, and "Use this value" puts it into the design.
 
 import { post } from "./api.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
-import { ramp, risk } from "./theme.js";
-import { mapDrawing, sweepDrawing, valueText } from "./study-chart.js";
+import { barsDrawing, mapDrawing, sweepDrawing, valueText } from "./study-chart.js";
 
 const SIZES = "Sizes of the parts";
-const MODES = [["sweep", "One value"], ["best", "Best value"], ["map", "Two at once"]];
-const RUN = { sweep: "Sweep", best: "Find it", map: "Draw the map" };
+const NAMES = { sweep: "Sweep", best: "Best value", map: "Two at once", materials: "Materials" };
+const RUN = { sweep: "Sweep", best: "Find it", map: "Draw the map", materials: "Try them" };
 const CAPTION = "Typical values. The spread is not shown: run a test at the value you choose.";
 const NOBODY = "Nobody looked whether parts run into each other at these values.";
 
@@ -24,8 +25,10 @@ const states = new WeakMap(); // app -> what was asked and found, kept when the 
 const fresh = () => ({
   mode: "sweep", variables: [], problem: "", of: null, // of: the design that `variables` are of
   form: { key: "", from: "", to: "", points: 9, up: "", from2: "", to2: "", want: "smallest", goal: "1.5", only: "" },
-  done: {}, // mode -> {variable, up, points, read, sig, total, xs, ys, search, weighed}
-  running: null, cursor: null, adopt: 0,
+  done: {}, // mode -> {variable, up, part, points, read, sig, total, xs, ys, search, range, chosen}
+  running: null, cursor: null, adopt: 0, asTable: false,
+  part: "", // whose material is tried
+  made: new Map(), // the drawn solids and weights of each set of sizes, for one design
 });
 
 async function call(action, payload) {
@@ -34,30 +37,41 @@ async function call(action, payload) {
   throw new Error(answer?.error ?? "The program behind this page does not answer.");
 }
 
-export function mount(root, app, { chart = null } = {}) {
+export function mount(root, app, { chart }) {
   const s = states.get(app) ?? fresh();
   states.set(app, s);
-  // The rules that follow the room given are about what is inside, so each element gets one child.
-  root.classList.add("study");
-  root.innerHTML = `<div class="st-in"><div class="st-side"><div class="st-head"></div><div class="st-form"></div><div class="st-table"></div></div></div>`;
-  const inner = root.firstChild;
-  const side = inner.firstChild;
-  const [head, form, table] = side.children;
-  const plot = document.createElement("div");
-  plot.className = "st-plot";
-  plot.innerHTML = `<div class="st-chart" tabindex="0" role="group"><div class="st-draw"></div><div class="st-read" hidden></div></div>
-    <p class="st-note"></p><p class="st-sr" aria-live="polite"></p>`;
-  if (chart) {
-    chart.classList.add("study", "st-apart");
-    const holder = Object.assign(document.createElement("div"), { className: "st-in" });
-    holder.append(plot);
-    chart.replaceChildren(holder);
-  } else inner.append(plot);
-  const [box, note, said] = plot.children;
+  // The rules that follow the room given are about what is inside, so each pane gets one child.
+  root.classList.add("study", "st-side");
+  root.innerHTML = `<div class="pane-head"><h2 class="grow">Study</h2></div>
+    <div class="scroll"><div class="st-head"></div><div class="st-form"></div><div class="st-table"></div></div>`;
+  const [head, form, table] = root.lastChild.children;
+  chart.classList.add("study", "st-apart");
+  chart.innerHTML = `<div class="pane-head"><h2>Sweep</h2><span class="st-sub quiet clip grow"></span></div>
+    <div class="st-plot"><div class="st-chart" tabindex="0" role="group"><div class="st-draw"></div><div class="st-read" hidden></div></div>
+    <div class="st-full scroll" hidden></div>
+    <p class="st-note"></p><p class="st-sr" aria-live="polite"></p></div>`;
+  const sub = chart.querySelector(".st-sub");
+  const plot = chart.lastElementChild;
+  const [box, full, note, said] = plot.children;
   const [draw, readout] = box.children;
 
   const shown = () => s.done[s.mode];
   const variable = (key) => s.variables.find((v) => v.key === key);
+  const bodies = () => app.state.design?.bodies ?? [];
+  /** The parts that a material can be tried for, each once, with the bodies drawn from it. */
+  function parts() {
+    const found = new Map();
+    for (const body of bodies()) {
+      const key = body.part ?? body.name;
+      if (!found.has(key)) found.set(key, []);
+      found.get(key).push(body.name);
+    }
+    return [...found.values()].map((names) => ({
+      name: names[0], names, words: names.length > 1 ? `${nice(names[0]).replace(/ \d+$/, "")}, all ${names.length}` : nice(names[0]),
+    }));
+  }
+  const partOf = (name) => parts().find((p) => p.names.includes(name));
+  const materialOf = (name) => app.state.loadcase?.part?.[name]?.material ?? bodies().find((b) => b.name === name)?.material;
 
   // ------------------------------------------------------------ what can be changed
 
@@ -66,6 +80,11 @@ export function mount(root, app, { chart = null } = {}) {
     const { loadcase, params, main } = app.state;
     const setup = structuredClone(loadcase);
     const sizes = structuredClone(params);
+    for (const name of done.part?.names ?? []) {
+      delete setup.part?.[name]?.material;
+      if (setup.part?.[name] && !Object.keys(setup.part[name]).length) delete setup.part[name];
+    }
+    if (setup.part && !Object.keys(setup.part).length) delete setup.part;
     for (const v of [done.variable, done.up].filter(Boolean)) {
       const [a, ...rest] = v.key.split(".");
       if (v.group === SIZES) {
@@ -83,10 +102,10 @@ export function mount(root, app, { chart = null } = {}) {
   async function list() {
     const { design, files, main, params, loadcase } = app.state;
     if (!design) {
-      Object.assign(s, { variables: [], done: {}, of: null, problem: "" });
+      Object.assign(s, { variables: [], done: {}, of: null, problem: "", part: "" });
       return render();
     }
-    if (s.of !== files) Object.assign(s, { done: {}, of: files, variables: [], form: { ...fresh().form } });
+    if (s.of !== files) Object.assign(s, { done: {}, of: files, variables: [], form: { ...fresh().form }, part: "", made: new Map() });
     const turn = ++asked;
     try {
       const { variables } = await call("sweep_vars", { files, main, params, loadcase });
@@ -131,6 +150,7 @@ export function mount(root, app, { chart = null } = {}) {
     if (mode === s.mode) return;
     s.mode = mode;
     s.cursor = null;
+    s.problem = "";
     // A map is most often of load against speed.
     if (mode === "map" && !s.done.map) {
       const load = s.variables.find((v) => v.group === "Loads");
@@ -140,6 +160,7 @@ export function mount(root, app, { chart = null } = {}) {
         chooseUp(speed.key);
       }
     }
+    restore();
     render();
   }
 
@@ -192,8 +213,9 @@ export function mount(root, app, { chart = null } = {}) {
     app.state.meshes[(body.part ?? "").toLowerCase().split(/[\\/]/).pop().replace(/\.(part|asm)(\.txt)?$/, "")]
     ?? app.state.meshes[body.name.toLowerCase()];
 
-  /** What the parts weigh with these sizes, from their drawn solids, as a test weighs them. */
-  async function weigh(params, made) {
+  /** The drawn solids of all parts with these sizes, and what they weigh, as a test weighs them. */
+  async function weigh(params) {
+    const { made } = s;
     const key = JSON.stringify(params);
     if (made.has(key)) return made.get(key);
     const { files, main } = app.state;
@@ -201,6 +223,7 @@ export function mount(root, app, { chart = null } = {}) {
     if (key !== JSON.stringify(app.state.params)) ({ bodies } = await call("sweep_shapes", { files, main, params }));
     await ready();
     const masses = {};
+    const solids = new Map();
     for (const body of bodies) {
       const mesh = meshOf(body);
       if (!mesh && (!body.shape || body.shape_complete === false)) continue;
@@ -216,18 +239,95 @@ export function mount(root, app, { chart = null } = {}) {
       }
       const solid = made.get(shape);
       if (!(solid?.volume > 0)) throw new Error(`The part ${nice(body.name)} cannot be drawn with these sizes.`);
+      solids.set(body.name, solid);
       if (!mesh || solid.watertight) masses[body.name] = { volume_mm3: solid.volume, com: solid.com, inertia_mm5: solid.inertia };
     }
-    made.set(key, masses);
-    return masses;
+    const found = { bodies, solids, masses };
+    made.set(key, found);
+    return found;
+  }
+
+  // ------------------------------------------------------------ the model at a chosen size
+
+  const redrawn = new Set(); // bodies that the model shows at another size than the design has
+  let wanted = 0; // so that only the last thing asked for is drawn
+  let moving = ""; // why the model cannot show the size that is looked at
+
+  function restore() {
+    wanted++;
+    for (const name of redrawn) {
+      const solid = app.solids?.get(name);
+      if (solid) app.viewer?.setSolid(name, solid);
+    }
+    redrawn.clear();
+    moving = "";
+    subtitle();
+  }
+
+  /** Draw in the model the sizes at `values`, or as the design is where nothing there is a size. */
+  async function look(values) {
+    const done = shown();
+    const sized = values && done && !outdated(done) && [done.variable, done.up].some((v) => v?.group === SIZES);
+    if (!sized || app.state.workspace !== "study" || !app.viewer) return restore();
+    const turn = ++wanted;
+    let found;
+    try {
+      found = await weigh(sizesAt(app.state.params, values, done));
+    } catch {
+      return turn === wanted && restore();
+    }
+    if (turn !== wanted) return;
+    // A size that moves parts cannot be shown by changing shapes alone.
+    const places = new Map(bodies().map((b) => [b.name, JSON.stringify(b.placement)]));
+    if (found.bodies.some((b) => places.get(b.name) !== JSON.stringify(b.placement))) {
+      restore();
+      moving = "Parts move with this size, so the model is not redrawn";
+      return subtitle();
+    }
+    moving = "";
+    for (const [name, solid] of found.solids) {
+      const now = app.solids.get(name);
+      if (!now) continue;
+      const same = solid === now || (Math.abs(solid.volume - now.volume) <= 1e-6 * now.volume
+        && JSON.stringify(solid.bounds) === JSON.stringify(now.bounds));
+      if (!same) {
+        app.viewer.setSolid(name, solid);
+        redrawn.add(name);
+      } else if (redrawn.delete(name)) app.viewer.setSolid(name, now);
+    }
+    subtitle(values);
+  }
+
+  /** The words in the head of the chart: what is swept, and what the model shows. */
+  function subtitle(values) {
+    const done = shown();
+    let words = "";
+    if (s.mode === "materials") words = done ? `${done.part.words}, ${done.points.length} of ${done.total} materials` : "";
+    else if (done?.variable) {
+      const span = (v, list) => `${v.label.toLowerCase()}, ${valueText(list[0], "")} to ${valueText(list.at(-1), v.unit)}`;
+      words = done.up ? `${span(done.variable, done.xs)}, against ${span(done.up, done.ys)}` : span(done.variable, done.range);
+    }
+    const at = values ?? done?.chosen;
+    if (redrawn.size && at) {
+      const sizes = [done.variable, done.up].filter((v) => v?.group === SIZES && v.key in at).map((v) => valueText(at[v.key], v.unit));
+      words = `${words}. The model shows ${sizes.join(", ")}`;
+    } else if (moving) words = `${words}. ${moving}`;
+    sub.textContent = words;
   }
 
   async function test(run, at) {
-    const { done, payload, params, made } = run;
+    const { done, payload, params } = run;
+    if (done.part) {
+      const loadcase = structuredClone(payload.loadcase);
+      for (const name of done.part.names) ((loadcase.part ??= {})[name] ??= {}).material = at.material;
+      const { masses } = await weigh(params);
+      const { point } = await call("sweep_point", { ...payload, loadcase, params, masses, at: {} });
+      return { ...point, material: at.material, now: at.material === done.was };
+    }
     const sizes = sizesAt(params, at, done);
     let masses;
     try {
-      masses = await weigh(sizes, made);
+      ({ masses } = await weigh(sizes));
     } catch (error) {
       return { at, gap: error.message, missed: [] };
     }
@@ -235,6 +335,7 @@ export function mount(root, app, { chart = null } = {}) {
   }
 
   async function read(done) {
+    if (done.part) return call("sweep_read", { points: done.points, materials: done.part.words.replace(/, all \d+$/, "s").toLowerCase() });
     if (done.up) return call("sweep_read", { points: done.points, across: done.variable, up: done.up });
     return call("sweep_read", { points: done.points, variable: done.variable, search: done.search });
   }
@@ -245,12 +346,20 @@ export function mount(root, app, { chart = null } = {}) {
     const mode = s.mode;
     const { form: f } = s;
     const v = variable(f.key);
-    const done = { variable: v, up: null, points: [], read: null, total: 0, search: null };
+    const done = { variable: v, up: null, part: null, points: [], read: null, total: 0, search: null, chosen: null };
     const queue = [];
     try {
-      if (!v) throw new Error("There is nothing to change in this design.");
-      const [low, high] = range(f.from, f.to);
-      if (mode === "map") {
+      if (mode === "materials") {
+        done.part = partOf(s.part);
+        if (!done.part) throw new Error("Choose a part first.");
+        done.variable = null;
+        done.was = materialOf(done.part.name);
+        queue.push(...(app.state.schema.materials ?? []).map((m) => ({ material: m.name })));
+      } else if (!v) throw new Error("There is nothing to change in this design.");
+      const [low, high] = done.part ? [0, 1] : range(f.from, f.to);
+      if (done.part) {
+        // nothing more to set out
+      } else if (mode === "map") {
         const up = variable(f.up);
         if (!up || up.key === v.key) throw new Error("Choose a second value that is not the first.");
         const [bottom, top] = range(f.from2, f.to2);
@@ -282,12 +391,13 @@ export function mount(root, app, { chart = null } = {}) {
       return render();
     }
     const ends = (name) => queue.map((at) => at[name]);
-    done.range = [Math.min(...ends(v.key)), Math.max(...ends(v.key))];
+    if (!done.part) done.range = [Math.min(...ends(v.key)), Math.max(...ends(v.key))];
     done.total = queue.length;
     done.sig = signature(done);
-    const run = { done, params: structuredClone(params), payload: { files, main, loadcase: structuredClone(loadcase) }, made: new Map(), from: performance.now() };
+    const run = { done, params: structuredClone(params), payload: { files, main, loadcase: structuredClone(loadcase) }, from: performance.now() };
     s.done[mode] = done;
     Object.assign(s, { running: run, problem: "", cursor: null });
+    restore();
     render();
     try {
       for (let i = 0; s.running === run && i < queue.length; i++) {
@@ -311,7 +421,10 @@ export function mount(root, app, { chart = null } = {}) {
     }
     if (s.running !== run) return;
     s.running = null;
-    render();
+    // What the search found is what "Use this value" would take.
+    const found = done.read?.answer?.found;
+    if (found !== null && found !== undefined) pick({ [v.key]: found });
+    else render();
     said.textContent = headline(done).join(" ");
   }
 
@@ -325,14 +438,29 @@ export function mount(root, app, { chart = null } = {}) {
     render();
   }
 
-  // ------------------------------------------------------------ taking a value over
+  // ------------------------------------------------------------ choosing a point and taking it over
 
-  /** Put the values of a point into the design, as one step of undo. */
-  function take(at) {
+  /** Look at a point: it is marked, the model shows it, and "Use this value" would take it. */
+  function pick(at) {
     const done = shown();
     if (!done || s.running || outdated(done)) return;
+    done.chosen = at;
+    render();
+    look(at);
+  }
+
+  const words = (done, at) => (done.part ? `${done.part.words} made of ${at.material}`
+    : [done.variable, done.up].filter((v) => v && v.key in at).map((v) => `${v.label} ${valueText(at[v.key], v.unit)}`).join(", "));
+
+  /** Put the chosen point into the design, as one step of undo. */
+  function take() {
+    const done = shown();
+    const at = done?.chosen;
+    if (!at || s.running || outdated(done)) return;
     const places = [];
-    const words = [];
+    if (done.part) {
+      for (const name of done.part.names) places.push({ path: ["part", name, "material"], value: at.material });
+    }
     for (const v of [done.variable, done.up].filter(Boolean)) {
       if (!(v.key in at)) continue;
       const value = `${at[v.key]} ${v.unit}`;
@@ -343,12 +471,12 @@ export function mount(root, app, { chart = null } = {}) {
         const before = String(path.reduce((t, k) => t?.[k], app.state.loadcase) ?? "").trim();
         places.push({ path, value: v.key === "drive.speed" && before.startsWith("-") ? `-${value}` : value });
       }
-      words.push(`${v.label} ${valueText(at[v.key], v.unit)}`);
     }
     if (!places.length) return;
     s.adopt = performance.now() + 5000; // what follows from this change is not a reason to start again
-    app.change(places, words.join(", "));
-    app.say(`Set ${words.join(", ")}`);
+    restore(); // the design draws itself from here
+    app.change(places, words(done, at));
+    app.say(`Set ${words(done, at)}`);
   }
 
   // ------------------------------------------------------------ words and table
@@ -362,21 +490,53 @@ export function mount(root, app, { chart = null } = {}) {
     return (sentence ?? "").split(/(?<=\.) (?=[A-Z])/).filter(Boolean);
   }
 
-  function rows(done) {
-    if (!done || done.up || !done.read?.table) return "";
+  const cell = (text) => {
+    if (text === "") return '<td class="quiet">–</td>';
+    const reserve = Number(text);
+    return `<td class="${reserve < 1 ? "fails" : ""}">${esc(reserve >= 10 ? ">10" : reserve.toPrecision(2))}×</td>`;
+  };
+  const isChosen = (done, at) => Boolean(done.chosen) && Object.entries(at).every(([k, v]) => done.chosen[k] === v);
+  const pickRow = (done, at, words, columns, classes = "") => `<tr class="${classes}${isChosen(done, at) ? " chosen" : ""}">
+    <th scope="row"><button type="button" data-pick="${esc(JSON.stringify(at))}">${esc(words)}</button></th>${columns}</tr>`;
+  const grid = (heads, body) => `<table class="num"><thead><tr>${heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table>`;
+
+  /** The points of a map as rows: both values, the lowest reserve, what sets it and why it is missing. */
+  function mapRows(done) {
+    const sorted = [...done.points].sort((a, b) => a.at[done.up.key] - b.at[done.up.key] || a.at[done.variable.key] - b.at[done.variable.key]);
+    const head = [`${done.variable.label} (${done.variable.unit})`, `${done.up.label} (${done.up.unit})`, "Lowest reserve (×)", "Set by", "Note"];
+    return [head, ...sorted.map((p) => {
+      const low = Object.values(p.results ?? {}).sort((a, b) => a.reserve - b.reserve)[0];
+      return [p.at[done.variable.key], p.at[done.up.key], low?.reserve ?? "", low?.title ?? "", p.gap ?? ""];
+    })];
+  }
+
+  /** The table beside the chart: the first failures, or one row for each material. */
+  function brief(done) {
+    if (!done?.read) return "";
+    if (done.part) {
+      return grid(["Material", "Reserve"], done.read.rows.map((r) => pickRow(done, { material: r.material },
+        r.material, r.reserve === null ? `<td class="quiet st-why">${esc(r.note)}</td>` : cell(String(r.reserve)), r.now ? "now " : "")));
+    }
+    if (done.up || !done.read.table) return "";
     const [heads, ...body] = done.read.table;
     const { key } = done.variable;
     const xs = done.points.map((p) => p.at[key]).sort((a, b) => a - b);
     const columns = heads.map((_, i) => i).filter((i) => i !== 1 && i !== 2 && i !== heads.length - 1);
-    const short = (text) => text.replace(/ \(×\)$/, "");
-    const cell = (text) => (text === "" ? '<td class="quiet">–</td>'
-      : `<td class="${Number(text) < 1 ? "fails" : ""}">${esc(Number(text) >= 10 ? ">10" : Number(text).toPrecision(2))}×</td>`);
-    return `<table class="num"><thead><tr><th scope="col">${esc(done.variable.label)}</th>${
-      columns.slice(1).map((i) => `<th scope="col">${esc(short(heads[i]))}</th>`).join("")}</tr></thead><tbody>${
-      body.map((row, r) => `<tr${xs[r] === variable(key)?.now ? ' class="now"' : ""}><th scope="row">
-        <button type="button" data-take="${xs[r]}">${esc(valueText(xs[r], done.variable.unit))}</button></th>${
+    return grid([done.variable.label, ...columns.slice(1).map((i) => heads[i].replace(/ \(×\)$/, ""))], body.map((row, r) =>
+      pickRow(done, { [key]: xs[r] }, valueText(xs[r], done.variable.unit),
         row.at(-1) && row.slice(1, -1).every((c) => c === "") ? `<td colspan="${columns.length - 1}" class="quiet st-why">${esc(row.at(-1))}</td>`
-          : columns.slice(1).map((i) => cell(row[i])).join("")}</tr>`).join("")}</tbody></table>`;
+          : columns.slice(1).map((i) => cell(row[i])).join(""), xs[r] === variable(key)?.now ? "now " : "")));
+  }
+
+  /** Everything that was worked out, as a table in the place of the chart. */
+  function whole(done) {
+    if (!done?.read) return "";
+    const data = done.up ? mapRows(done) : done.read.table;
+    const [heads, ...body] = data;
+    return grid(heads, body.map((row) => `<tr>${row.map((c, i) => {
+      const number = c !== "" && Number.isFinite(Number(c));
+      return `<td class="${number && /reserve|×/.test(heads[i]) && Number(c) < 1 ? "fails" : number ? "" : "st-words"}">${esc(String(c))}</td>`;
+    }).join("")}</tr>`));
   }
 
   // ------------------------------------------------------------ the fields
@@ -401,9 +561,13 @@ export function mount(root, app, { chart = null } = {}) {
     const u = variable(s.form.up);
     const places = [...new Map(s.variables.filter((x) => x.key.startsWith("joint.") || x.group === SIZES)
       .map((x) => x.key.split(".")[x.key.startsWith("joint.") ? 1 : 0]).map((p) => [p, nice(p)]))];
-    let out = `<div class="seg" role="group" aria-label="Kind of study">${MODES.map(([mode, word]) =>
-      `<button type="button" data-mode="${mode}" aria-pressed="${s.mode === mode}">${word}</button>`).join("")}</div>`;
-    if (s.mode === "map") {
+    let out = `<h3>${NAMES[s.mode]}</h3>`;
+    if (s.mode === "materials") {
+      const chosen = partOf(s.part)?.name;
+      out += select("part", "Part", `<option value="">Choose a part</option>${parts().map((p) =>
+        `<option value="${esc(p.name)}"${p.name === chosen ? " selected" : ""}>${esc(p.words)}</option>`).join("")}`);
+      if (chosen) out += `<p class="quiet">Now ${esc(materialOf(chosen) ?? "not stated")}</p>`;
+    } else if (s.mode === "map") {
       out += select("key", "Across", options(s.form.key)) + field("from", "From", v?.unit) + field("to", "To", v?.unit)
         + select("up", "Up", options(s.form.up, s.form.key)) + field("from2", "From", u?.unit) + field("to2", "To", u?.unit);
     } else {
@@ -411,7 +575,7 @@ export function mount(root, app, { chart = null } = {}) {
       if (s.mode === "best") {
         out += select("want", "Find the", [["smallest", "smallest value"], ["largest", "largest value"]].map(([x, word]) =>
           `<option value="${x}"${s.form.want === x ? " selected" : ""}>${word}</option>`).join(""))
-          + field("goal", "With a reserve of", "× or more")
+          + field("goal", "At least", "× reserve")
           + select("only", "For", `<option value="">the whole machine</option>${places.map(([p, word]) =>
             `<option value="${esc(p)}"${s.form.only === p ? " selected" : ""}>the ${esc(word)} alone</option>`).join("")}`);
       }
@@ -427,8 +591,19 @@ export function mount(root, app, { chart = null } = {}) {
       const count = run.done.search ? `${n} tested` : `${n} of ${run.done.total}`;
       out += `<span class="st-progress"><span class="num">${count}${left && !run.done.search ? `, about ${left} s left` : ""}</span>
         <progress max="${run.done.total}" value="${n}"></progress></span>`;
-    } else if (v && s.mode !== "map") out += `<span class="quiet">now ${esc(valueText(v.now, v.unit))}</span>`;
+    } else if (v && (s.mode === "sweep" || s.mode === "best")) out += `<span class="quiet">now ${esc(valueText(v.now, v.unit))}</span>`;
     return `${out}</div>`;
+  }
+
+  /** What was not looked at, which stands with the answer. */
+  function unassessed(done) {
+    const missed = done.read?.missed ?? [...new Set(done.points.flatMap((p) => p.missed ?? []))];
+    const some = done.read?.missed_some ?? [];
+    const n = missed.length + some.length;
+    if (!n) return "";
+    const list = (items) => items.map((t) => `<li>${esc(t)}</li>`).join("");
+    return `<details class="st-missed" data-key="missed"><summary>${n === 1 ? "1 thing" : `${n} things`} not assessed</summary>
+      <ul>${list(missed)}</ul>${some.length ? `<p>Only at some values:</p><ul>${list(some)}</ul>` : ""}</details>`;
   }
 
   function render() {
@@ -437,17 +612,23 @@ export function mount(root, app, { chart = null } = {}) {
     const [first, ...more] = headline(done);
     morph(head, s.problem ? `<p class="st-problem" role="alert">${esc(s.problem)}</p>`
       : old ? `<p class="st-problem">The setup has changed since this was worked out. ${esc(RUN[s.mode])} again.</p>`
-      : first ? `<h2>${esc(first)}</h2>${more.map((t) => `<p>${esc(t)}</p>`).join("")}`
+      : first ? `<h2>${esc(first)}</h2>${more.map((t) => `<p>${esc(t)}</p>`).join("")}${unassessed(done)}`
       : `<p class="quiet">${!app.state.design ? "Open a design first."
         : s.mode === "sweep" ? "Change one value over a range and see how near each failure comes."
         : s.mode === "best" ? "Find the smallest or largest value that keeps the reserve you ask for."
-        : "Try two values against each other, such as load and speed, and see where each failure begins."}</p>`);
+        : s.mode === "map" ? "Try two values against each other, such as load and speed, and see where each failure begins."
+        : "Make one part of each material in turn, and see which keeps the most."}</p>`);
     morph(form, app.state.design ? fields() : "");
-    const listed = old ? "" : rows(done);
-    morph(table, listed ? `<div class="st-scroll">${listed}</div>
-      <div class="st-actions"><button type="button" class="btn" data-copy>Copy table</button><button type="button" class="btn" data-csv>Save CSV</button></div>`
-      : done?.up && done.points.length ? '<div class="st-actions"><button type="button" class="btn" data-csv>Save CSV</button></div>' : "");
+    const listed = old ? "" : brief(done);
+    const saves = done?.points.length && !old;
+    morph(table, `${listed ? `<div class="st-scroll">${listed}</div>` : ""}${saves
+      ? '<div class="st-actions"><button type="button" class="btn" data-copy>Copy table</button><button type="button" class="btn" data-csv>Save CSV</button></div>' : ""}`);
+    chart.firstElementChild.firstElementChild.textContent = NAMES[s.mode];
+    // A map and a row for each material need more height than a curve.
+    chart.classList.toggle("st-tall", s.mode === "map" || s.mode === "materials" || s.asTable);
     drawChart();
+    subtitle();
+    app.emit("commands");
   }
 
   // ------------------------------------------------------------ the chart
@@ -456,20 +637,25 @@ export function mount(root, app, { chart = null } = {}) {
 
   function drawChart() {
     const done = shown();
+    const asTable = s.asTable && Boolean(done?.read);
+    box.hidden = asTable;
+    full.hidden = !asTable;
+    morph(full, asTable ? whole(done) : "");
     const width = Math.floor(box.clientWidth);
     const height = Math.floor(box.clientHeight);
     geometry = null;
     readout.hidden = true;
     plot.classList.toggle("st-old", outdated(done));
     let svg = "";
-    if (done?.points.length && done.read && width > 120 && height > 90) {
-      geometry = done.up ? mapDrawing(done, width, height) : sweepDrawing(done, width, height);
+    if (!asTable && done?.points.length && done.read && width > 120 && height > 90) {
+      geometry = done.part ? barsDrawing({ rows: done.read.rows, chosen: done.chosen?.material }, width, height)
+        : done.up ? mapDrawing(done, width, height) : sweepDrawing(done, width, height);
       svg = geometry.svg;
     }
     draw.innerHTML = svg || `<p class="st-empty quiet">${s.running ? "Working out the first point" : "The chart appears here."}</p>`;
     box.setAttribute("aria-label", geometry
-      ? `${geometry.title}. Arrow keys read the points, Enter puts the value in the design.` : "Chart");
-    note.innerHTML = geometry ? notes(done, geometry.unplaced) : "";
+      ? `${geometry.title}. Arrow keys read the points, Enter chooses one.` : "Chart");
+    note.textContent = done?.points.length && done.read ? notes(done, geometry?.unplaced ?? []) : "";
     if (geometry && s.cursor) point(s.cursor);
   }
 
@@ -480,17 +666,12 @@ export function mount(root, app, { chart = null } = {}) {
     const v = [done.variable, done.up].filter(Boolean);
     if (v.some((x) => x.group === SIZES)) out.push("Parts are weighed again at each size.");
     const gaps = done.points.filter((p) => p.gap);
-    if (gaps.length) {
+    if (gaps.length && v.length) {
       const p = gaps[0];
       const at = v.map((x) => valueText(p.at[x.key], x.unit)).join(", ");
       out.push(`${gaps.length === 1 ? "No result at one value" : `No result at ${gaps.length} values`}: at ${at}, ${p.gap}`);
     }
-    const missed = done.read.missed ?? [...new Set(done.points.flatMap((p) => p.missed ?? []))];
-    const some = done.read.missed_some ?? [];
-    const list = (items) => items.map(esc).join("; ");
-    return `${out.map(esc).join(" ")}${missed.length || some.length ? `<details><summary>${
-      missed.length + some.length} things not assessed</summary>${list(missed)}${
-      some.length ? `. Only at some values: ${list(some)}` : ""}</details>` : ""}`;
+    return out.join(" ");
   }
 
   /** Put the crosshair at a place of the drawing and read it out. */
@@ -518,71 +699,126 @@ export function mount(root, app, { chart = null } = {}) {
     const b = box.getBoundingClientRect();
     return { px: e.clientX - b.left, py: e.clientY - b.top };
   };
-  box.addEventListener("pointermove", (e) => geometry && point(place(e)));
-  box.addEventListener("pointerleave", () => document.activeElement !== box && away());
-  box.addEventListener("blur", away);
-  box.addEventListener("click", (e) => {
+  let pause = null; // the model follows the pointer once it rests a moment
+  const follow = () => {
+    clearTimeout(pause);
+    pause = setTimeout(() => geometry && s.cursor && !s.running && look(geometry.at(s.cursor).values), 120);
+  };
+  const back = () => {
+    clearTimeout(pause);
+    away();
+    look(shown()?.chosen);
+  };
+  box.addEventListener("pointermove", (e) => {
     if (!geometry) return;
     point(place(e));
-    take(geometry.at(s.cursor).values);
+    follow();
+  });
+  box.addEventListener("pointerleave", () => document.activeElement !== box && back());
+  box.addEventListener("blur", back);
+  box.addEventListener("click", (e) => {
+    if (!geometry) return;
+    clearTimeout(pause);
+    point(place(e));
+    pick(geometry.at(s.cursor).values);
   });
   box.addEventListener("focus", () => geometry && !s.cursor && point(geometry.start()));
   box.addEventListener("keydown", (e) => {
     if (!geometry) return;
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], Home: [-99, 0], End: [99, 0] }[e.key];
-    if (step) point(geometry.move(s.cursor ?? geometry.start(), ...step));
-    else if (e.key === "Enter" || e.key === " ") s.cursor && take(geometry.at(s.cursor).values);
-    else if (e.key === "Escape") away();
+    if (step) {
+      point(geometry.move(s.cursor ?? geometry.start(), ...step));
+      follow();
+    } else if (e.key === "Enter" || e.key === " ") s.cursor && pick(geometry.at(s.cursor).values);
+    else if (e.key === "Escape") back();
     else return;
     e.preventDefault();
     e.stopPropagation(); // the arrows step the motion elsewhere
     if (step) said.textContent = readout.textContent.replace(/\s+/g, " ");
   });
 
+  // ------------------------------------------------------------ the table, taken away
+
+  async function copyTable(done) {
+    const data = done.up ? mapRows(done) : done.read.table;
+    await navigator.clipboard.writeText(data.map((row) => row.join("\t")).join("\n"));
+    app.say("Table copied");
+  }
+
+  // ------------------------------------------------------------ commands
+
+  const here = () => app.state.workspace === "study";
+  /** Bring one kind of study to the front. Asked for again, it runs. */
+  function open(mode) {
+    const again = here() && s.mode === mode && app.layout.isOpen("study");
+    app.go("study");
+    setMode(mode);
+    app.layout.open("study");
+    app.layout.open("sweep");
+    if (mode === "materials") {
+      const chosen = app.state.selected?.kind === "body" && partOf(app.state.selected.name);
+      if (chosen && chosen.name !== s.part) {
+        s.part = chosen.name;
+        render();
+      }
+      if (chosen) start();
+    } else if (again && !s.running) start();
+    render();
+  }
+  const has = () => (shown()?.points.length && !outdated(shown()) ? true : "Run a sweep first");
+  for (const [id, mode] of [["sweep", "sweep"], ["sweep2", "map"], ["optimise", "best"], ["swapmat", "materials"]]) {
+    app.provide(id, { run: () => open(mode), on: () => here() && s.mode === mode, can: () => (s.running ? "Not while a study runs" : true) });
+  }
+  app.provide("keep", { run: take, can: () => (shown()?.chosen && !s.running && !outdated(shown()) ? true : "Choose a point of the sweep first") });
+  app.provide("table", {
+    on: () => s.asTable,
+    can: has,
+    run() {
+      s.asTable = !s.asTable;
+      app.layout.open("sweep");
+      render();
+    },
+  });
+  app.provide("csv", { can: has, run: () => saveCsv(shown()) });
+
   // ------------------------------------------------------------ events
 
-  root.addEventListener("click", async ({ target }) => {
+  async function pressed({ target }) {
     const button = target.closest("button");
     if (!button) return;
     const done = shown();
-    if (button.dataset.mode) setMode(button.dataset.mode);
-    else if ("go" in button.dataset) start();
-    else if (button.dataset.take) take({ [done.variable.key]: Number(button.dataset.take) });
-    else if ("copy" in button.dataset) {
-      await navigator.clipboard.writeText(done.read.table.map((row) => row.join("\t")).join("\n"));
-      app.say("Table copied");
-    } else if ("csv" in button.dataset) saveCsv(done);
-  });
-  root.addEventListener("change", ({ target }) => {
+    if ("go" in button.dataset) start();
+    else if (button.dataset.pick) pick(JSON.parse(button.dataset.pick));
+    else if ("copy" in button.dataset) await copyTable(done);
+    else if ("csv" in button.dataset) saveCsv(done);
+  }
+  const typed = ({ target }) => target.name && target.tagName === "INPUT" && (s.form[target.name] = target.value);
+  function set({ target }) {
     const { name, value } = target;
     if (!name) return;
     if (name === "key") choose(value);
     else if (name === "up") chooseUp(value);
+    else if (name === "part") s.part = value;
     else s.form[name] = value;
     s.problem = "";
     render();
-  });
-  root.addEventListener("input", ({ target }) => target.name && target.tagName === "INPUT" && (s.form[target.name] = target.value));
-  root.addEventListener("keydown", (e) => {
+  }
+  const enter = (e) => {
     if (e.key === "Enter" && e.target.tagName === "INPUT") {
       s.form[e.target.name] = e.target.value;
       start();
     }
-  });
+  };
+  const listeners = [["click", pressed], ["change", set], ["input", typed], ["keydown", enter]];
+  for (const [event, heard] of listeners) root.addEventListener(event, heard);
 
   function saveCsv(done) {
-    let text = done.read.csv;
-    if (done.up) {
-      const rows = [[`${done.variable.label} (${done.variable.unit})`, `${done.up.label} (${done.up.unit})`, "Lowest reserve (×)", "Set by", "Note"]];
-      for (const p of done.points) {
-        const low = Object.values(p.results ?? {}).sort((a, b) => a.reserve - b.reserve)[0];
-        rows.push([p.at[done.variable.key], p.at[done.up.key], low?.reserve ?? "", low?.title ?? "", p.gap ?? ""]);
-      }
-      text = rows.map((row) => row.map((c) => (/[",\n]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(",")).join("\n");
-    }
+    const quoted = (c) => (/[",\n]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c);
+    const text = done.up ? mapRows(done).map((row) => row.map(quoted).join(",")).join("\n") : done.read.csv;
+    const kind = { sweep: "sweep", best: "search", map: "map", materials: "materials" }[s.mode];
     const link = Object.assign(document.createElement("a"), {
       href: URL.createObjectURL(new Blob([`${text.trimEnd()}\n`], { type: "text/csv" })),
-      download: `${app.state.design.name} sweep.csv`.replace(/[\\/:*?"<>|]/g, " "),
+      download: `${app.state.design.name} ${kind}.csv`.replace(/[\\/:*?"<>|]/g, " "),
     });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -595,13 +831,25 @@ export function mount(root, app, { chart = null } = {}) {
     waiting = setTimeout(list, 150);
   };
   const changed = () => {
+    s.made = new Map(); // shapes and weights are read again after a change
     if (performance.now() < s.adopt) {
       for (const done of Object.values(s.done)) done.sig = signature(done);
     }
     later();
     render();
   };
-  const off = [app.on("design", changed), app.on("loadcase", changed), app.on("result", later)];
+  const off = [
+    app.on("design", changed), app.on("loadcase", changed), app.on("result", later),
+    app.on("workspace", ({ to }) => (to === "study" ? look(shown()?.chosen) : restore())),
+    app.on("solids", () => redrawn.clear()), // the model was drawn anew, at the design's sizes
+    app.on("select", (ref) => {
+      const part = ref?.kind === "body" && partOf(ref.name);
+      if (!part || s.mode !== "materials" || s.running) return;
+      s.part = part.name;
+      render();
+    }),
+    app.on("theme", () => drawChart()),
+  ];
   const sized = new ResizeObserver(() => drawChart());
   sized.observe(box);
   list();
@@ -615,12 +863,13 @@ export function mount(root, app, { chart = null } = {}) {
     },
     run: start,
     stop,
-    /** Take the frame's pane away again. */
+    /** Take the frame's panes away again. */
     unmount() {
       off.forEach((f) => f());
       sized.disconnect();
+      for (const [event, heard] of listeners) root.removeEventListener(event, heard);
       root.replaceChildren();
-      chart?.replaceChildren();
+      chart.replaceChildren();
     },
   };
 }
