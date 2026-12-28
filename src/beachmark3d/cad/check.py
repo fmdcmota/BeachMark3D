@@ -69,9 +69,11 @@ def _along(loop, turns, period, hu, hv):
     a = np.array(loop, float)
     end = a[0] + [turns[k] * (period[k] or 0.0) for k in (0, 1)]
     d = np.diff(np.vstack([a, end]), axis=0)
-    pieces = np.ceil(
-        np.maximum(np.abs(d[:, 0]) / hu, np.abs(d[:, 1]) / hv) - 1e-9
-    ).clip(1, 4000).astype(int)
+    pieces = (
+        np.ceil(np.maximum(np.abs(d[:, 0]) / hu, np.abs(d[:, 1]) / hv) - 1e-9)
+        .clip(1, 4000)
+        .astype(int)
+    )
     out = []
     for n in sorted(set(pieces.tolist())):
         chosen = pieces == n
@@ -209,7 +211,9 @@ def _bent(mesher, s, same, curved, loops, origin):
         elif len(winding) != 2:
             return None
     if start is None:
-        start = s.poles[0] if s.poles else (unrolled[0][0][0][1 if along_v else 0] if unrolled else 0.0)
+        start = (
+            s.poles[0] if s.poles else (unrolled[0][0][0][1 if along_v else 0] if unrolled else 0.0)
+        )
     closed = (period[0] and len(s.poles) == 2) or (period[0] and period[1])
     sign = 1 if same else -1
     if closed and not winding:

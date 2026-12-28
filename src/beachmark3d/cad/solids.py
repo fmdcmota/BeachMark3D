@@ -18,8 +18,8 @@ import numpy as np
 
 from ..api import InputError
 from . import check, curves, flat, plain
-from .route import route
 from .curves import TURN
+from .route import route
 from .step import Tree
 from .surfaces import Ball, Cone, Plane, surface
 from .text import File, damaged
@@ -192,7 +192,12 @@ class _Mesher:
                         run.append((edge, along))
                         if edge not in wanted:
                             _, a, b, curve, same_way = f[edge][1]
-                            wanted[edge] = (a, b, curve, (same_way == "T") != curves.turned(f, curve))
+                            wanted[edge] = (
+                                a,
+                                b,
+                                curve,
+                                (same_way == "T") != curves.turned(f, curve),
+                            )
                             corners[a] = corners[b] = 0
                     loops.append((face, forward == "T", "edges", run))
                 elif kind == "VERTEX_LOOP":
@@ -450,7 +455,9 @@ class _Mesher:
                 raise ValueError("a flat face with no edges")
             outer = max(range(len(rings)), key=lambda n: abs(flat.area(points, rings[n])))
             rings.insert(0, rings.pop(outer))
-            return [(ids[a], ids[b], ids[c]) for a, b, c in flat.triangles(points, rings, self.late)]
+            return [
+                (ids[a], ids[b], ids[c]) for a, b, c in flat.triangles(points, rings, self.late)
+            ]
         if not isinstance(s, Ball):
             return _Curved(self, s, face.same).lay(loops)
         # A ball is the same whichever way its axis points. Where the written axis is in the
@@ -940,7 +947,7 @@ def _solid(f: File, body, chord: float, surfaces: dict, clock: _Clock):
         face.end = len(tris)
     points, laid = m.points(), np.array(tris, int).reshape(-1, 3)
     doubted = []
-    volume_, area = 0.0, 0.0  # from the surfaces themselves
+    volume_ = 0.0  # from the surfaces themselves
     for face in faces:
         if face.why or face.surface is None:
             continue
@@ -1024,7 +1031,12 @@ def _rounds(points, triangles, faces, clock) -> list[Round]:
             clock.late()
         way = axis * (1 if tuple(np.round(axis, 6)) > (0, 0, 0) else -1)
         foot = at - (at @ way) * way
-        key = (hole, round(float(radius), 3), *np.round(way, 5).tolist(), *np.round(foot, 2).tolist())
+        key = (
+            hole,
+            round(float(radius), 3),
+            *np.round(way, 5).tolist(),
+            *np.round(foot, 2).tolist(),
+        )
         near = alike.setdefault(key, [])
         for line in near:
             o, z, r, h = line[:4]

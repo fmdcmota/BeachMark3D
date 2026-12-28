@@ -101,8 +101,12 @@ class Ball(Placed):
         k = np.arange(48)
         z = (k + 0.5) / 48  # half a ball of directions: the axis goes both ways
         turn = k * math.pi * (3 - math.sqrt(5))
-        ways = np.column_stack([np.sqrt(1 - z * z) * np.cos(turn), np.sqrt(1 - z * z) * np.sin(turn), z])
-        near = np.concatenate([np.abs(on[i : i + 4000] @ ways.T).max(0)[None] for i in range(0, len(on), 4000)])
+        ways = np.column_stack(
+            [np.sqrt(1 - z * z) * np.cos(turn), np.sqrt(1 - z * z) * np.sin(turn), z]
+        )
+        near = np.concatenate(
+            [np.abs(on[i : i + 4000] @ ways.T).max(0)[None] for i in range(0, len(on), 4000)]
+        )
         z = ways[np.argmin(near.max(0))]
         x = np.cross(z, np.eye(3)[np.argmin(np.abs(z))])
         x /= np.linalg.norm(x)
@@ -377,9 +381,7 @@ class Spline(Surface):
         """From how far the surface bows between points of a grid."""
         out = []
         # Looked at in every span between knots, so that no bump lies between the samples.
-        spans = [
-            max(len(np.unique(knots)) - 1, 1) for knots in (self.ku, self.kv)
-        ]
+        spans = [max(len(np.unique(knots)) - 1, 1) for knots in (self.ku, self.kv)]
         for k in (0, 1):
             n = min(max(33, 8 * spans[k] + 1), 401)
             m = min(max(5, 4 * spans[1 - k] + 1), 101)

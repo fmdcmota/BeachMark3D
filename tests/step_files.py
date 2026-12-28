@@ -27,6 +27,7 @@ class Writer:
     def __init__(self, schema="AUTOMOTIVE_DESIGN", full="halves"):
         self.lines: list[str] = []
         self.schema, self.full = schema, full
+        self.trimmed = False  # circles written as trimmed curves that run against them
         app = self.add("APPLICATION_CONTEXT ( 'automotive_design' )")
         self.pc = self.add(f"PRODUCT_CONTEXT ( 'NONE', #{app}, 'mechanical' )")
         self.dc = self.add(f"PRODUCT_DEFINITION_CONTEXT ( 'part definition', #{app}, 'design' )")
@@ -109,8 +110,17 @@ class Writer:
 
     def arc(self, a, b, centre, z, r, back=False):
         """From a to b, anticlockwise about z; with `back` the circle itself runs the other way."""
-        axis = self.place(centre, -V(z) if back else z)
-        return self.edge(a, b, self.add(f"CIRCLE ( 'NONE', #{axis}, {r:.18f} )"), not back)
+        if not self.trimmed:
+            axis = self.place(centre, -V(z) if back else z)
+            return self.edge(a, b, self.add(f"CIRCLE ( 'NONE', #{axis}, {r:.18f} )"), not back)
+        # The same curve, written as a piece of the circle that runs the other way, turned round.
+        axis = self.place(centre, z if back else -V(z))
+        circle = self.add(f"CIRCLE ( 'NONE', #{axis}, {r:.18f} )")
+        piece = self.add(
+            f"TRIMMED_CURVE ( 'NONE', #{circle}, ( PARAMETER_VALUE( 0.0 ) ), "
+            "( PARAMETER_VALUE( 1.0 ) ), .F., .PARAMETER. )"
+        )
+        return self.edge(a, b, piece, not back)
 
     def loop(self, *edges) -> int:
         """edges: numbers, negative where they run backwards."""
@@ -179,15 +189,22 @@ class Writer:
         own_rep=False,
         angle_name="rad",
         voids=(),
+        flags="",
+        beside=(),
     ) -> tuple[int, int, int]:
         shell = self.add("CLOSED_SHELL ( 'NONE', ( " + ", ".join(f"#{f}" for f in faces) + " ) )")
         if voids:  # each wall is written facing its own void and turned round by the flag
             walls = []
-            for inside in voids:
+            for n, inside in enumerate(voids):
+                flag = flags[n] if flags else "F"
+                if flag == "T":  # written facing into the void, and left so
+                    for f in inside:
+                        head, sense = self.lines[f - 1].rsplit(", ", 1)
+                        self.lines[f - 1] = f"{head}, {'.F.' if 'T' in sense else '.T.'} )"
                 wall = self.add(
                     "CLOSED_SHELL ( 'NONE', ( " + ", ".join(f"#{f}" for f in inside) + " ) )"
                 )
-                walls.append(self.add(f"ORIENTED_CLOSED_SHELL ( 'NONE', *, #{wall}, .F. )"))
+                walls.append(self.add(f"ORIENTED_CLOSED_SHELL ( 'NONE', *, #{wall}, .{flag}. )"))
             brep = self.add(
                 f"BREP_WITH_VOIDS ( '{name} body', #{shell}, ( "
                 + ", ".join(f"#{w}" for w in walls)
@@ -212,7 +229,9 @@ class Writer:
             )
         origin = self.place((0, 0, 0), (0, 0, 1), (1, 0, 0))
         rep = self.add(
-            f"ADVANCED_BREP_SHAPE_REPRESENTATION ( '{name}', ( #{brep}, #{origin} ), #{ctx} )"
+            f"ADVANCED_BREP_SHAPE_REPRESENTATION ( '{name}', ( "
+            + ", ".join(f"#{i}" for i in [brep, origin, *beside])
+            + f" ), #{ctx} )"
         )
         if own_rep:  # the product points at a plain representation, tied to the one with the solid
             plain = self.add(f"SHAPE_REPRESENTATION ( '{name}', ( #{origin} ), #{ctx} )")
@@ -1104,3 +1123,119 @@ def wave_turned(w: Writer, name, a, b, heights, **more):
     )
     w.lines[face] = w.lines[face].replace(f"#{i + 1}, .T.", f"#{i + 1}, .F.")
     return d, volume
+
+
+# ---- shapes that once were read wrongly ---------------------------------------------------
+
+
+def cut_ball(w: Writer, name, big, tilt, top=None, bottom=None, hole=None, **more):
+    """A ball about the origin with flats at z = `top` and z = -`bottom`, or with a hole through
+    it along z that leaves it `hole` high each way. The ball's own frame leans along `tilt`."""
+    surface = w.add(f"SPHERICAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), unit(tilt))}, {big:.18f} )")
+    cap = lambda h: math.pi * (big - h) ** 2 * (2 * big + h) / 3  # noqa: E731
+    volume = 4 / 3 * math.pi * big**3
+    faces, loops = [], []
+    if hole:
+        r = math.sqrt(big**2 - hole**2)
+        low, high = w.ring((0, 0, -hole), (0, 0, 1), r), w.ring((0, 0, hole), (0, 0, 1), r)
+        axis = lambda: w.add(  # noqa: E731
+            f"CYLINDRICAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), (0, 0, 1), (1, 0, 0))}, {r:.18f} )"
+        )
+        faces += w.tube(low, high, axis, False)
+        loops = [w.loop(*[-e for e in reversed(high[0])]), w.loop(*low[0])]
+        volume = 4 / 3 * math.pi * hole**3
+    else:
+        for h, way in ((top, 1), (bottom, -1)):
+            if h is None:
+                continue
+            edges = w.ring((0, 0, way * h), (0, 0, 1), math.sqrt(big**2 - h**2))[0]
+            back = [-e for e in reversed(edges)]
+            faces.append(
+                w.plane((0, 0, way * h), (0, 0, way), [w.loop(*(edges if way > 0 else back))])
+            )
+            loops.append(w.loop(*(back if way > 0 else edges)))
+            volume -= cap(h)
+    faces.append(w.face(surface, loops, True))
+    return w.solid(name, faces, **more), volume
+
+
+def slotted_tube(w: Writer, name, count, rows=1, phase=0.3, shift=0.0, **more):
+    """A tube with `rows` rings of `count` windows each; `shift` turns every other ring by that
+    share of a pitch, so that no straight line along the tube misses them all."""
+    big, small, high = 20.0, 18.0, 60.0
+    at = lambda r, t, z: (r * math.cos(t), r * math.sin(t), z)  # noqa: E731
+    up = (0, 0, 1)
+    ends = {(r, z): w.ring((0, 0, z), up, r)[0] for r in (big, small) for z in (0.0, high)}
+    holes: dict = {big: [], small: []}
+    faces = []
+    wide = math.pi / count
+    tall = high / rows / 2
+    for row in range(rows):
+        for n in range(count):
+            t0 = 2 * math.pi * (n + phase + shift * (row % 2)) / count
+            t1, z0 = t0 + wide, high * (row + 0.25) / rows
+            z1 = z0 + tall
+            marks = [(t0, z0), (t1, z0), (t1, z1), (t0, z1)]
+            o = [w.corner(at(big, t, z)) for t, z in marks]
+            i = [w.corner(at(small, t, z)) for t, z in marks]
+            arc = lambda c, a, b, z, r: w.arc(c[a], c[b], (0, 0, z), up, r)  # noqa: E731
+            ao0, ao1 = arc(o, 0, 1, z0, big), arc(o, 3, 2, z1, big)
+            ai0, ai1 = arc(i, 0, 1, z0, small), arc(i, 3, 2, z1, small)
+            uo0, uo1 = w.line(o[0], o[3]), w.line(o[1], o[2])
+            ui0, ui1 = w.line(i[0], i[3]), w.line(i[1], i[2])
+            k = [w.line(i[j], o[j]) for j in range(4)]
+            holes[big].append(w.loop(uo0, ao1, -uo1, -ao0))
+            holes[small].append(w.loop(ai0, ui1, -ai1, -ui0))
+            side = lambda t, way: (-way * math.sin(t), way * math.cos(t), 0)  # noqa: E731
+            faces += [
+                w.plane((0, 0, z0), (0, 0, 1), [w.loop(k[0], ao0, -k[1], -ai0)]),
+                w.plane((0, 0, z1), (0, 0, -1), [w.loop(ai1, k[2], -ao1, -k[3])]),
+                w.plane(at(small, t0, z0), side(t0, 1), [w.loop(ui0, k[3], -uo0, -k[0])]),
+                w.plane(at(small, t1, z0), side(t1, -1), [w.loop(k[1], uo1, -k[2], -ui1)]),
+            ]
+    back = lambda edges: [-e for e in reversed(edges)]  # noqa: E731
+    for r, outward in ((big, True), (small, False)):
+        surface = w.add(
+            f"CYLINDRICAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), up, (1, 0, 0))}, {r:.18f} )"
+        )
+        low, top = ends[r, 0.0], ends[r, high]
+        rim = [w.loop(*(low if outward else back(low))), w.loop(*(back(top) if outward else top))]
+        faces.append(w.face(surface, rim + holes[r], outward))
+    for z, way in ((0.0, -1), (high, 1)):
+        outer, inner = ends[big, z], ends[small, z]
+        outer, inner = (outer, back(inner)) if way > 0 else (back(outer), inner)
+        faces.append(w.plane((0, 0, z), (0, 0, way), [w.loop(*outer), w.loop(*inner)]))
+    volume = (
+        math.pi * (big**2 - small**2) * high - count * rows * wide / 2 * (big**2 - small**2) * tall
+    )
+    return w.solid(name, faces, **more), volume
+
+
+def bumpy_plate(w: Writer, name, seed, poles=15, side=60.0, thick=4.0, **more):
+    """A square plate whose top is one spline face with bumps of several sizes."""
+    random = np.random.default_rng(seed)
+    degree = 2
+    knots = list(np.linspace(0, 1, poles - degree + 1))
+    every = [0] * degree + knots + [1] * degree
+    mults = [degree + 1] + [1] * (len(knots) - 2) + [degree + 1]
+    xs = [side * (every[i + 1] + every[i + 2]) / 2 for i in range(poles)]  # x runs evenly with u
+    share = np.array([(every[i + degree + 1] - every[i]) / (degree + 1) for i in range(poles)])
+    z = np.full((poles, poles), thick)
+    for _ in range(9):
+        i, j = random.integers(2, poles - 2, 2)
+        z[i, j] += random.uniform(2, 14)
+    net = [[(xs[i], xs[j], z[i, j]) for j in range(poles)] for i in range(poles)]
+    top = spline_surface(w, net, (degree, degree), (mults, mults), (knots, knots))
+    corners = [(0, 0), (side, 0), (side, side), (0, side)]
+    p = [w.corner((x, y, 0)) for x, y in corners]
+    q = [w.corner((x, y, thick)) for x, y in corners]
+    low = [w.line(p[i], p[(i + 1) % 4]) for i in range(4)]
+    high = [w.line(q[i], q[(i + 1) % 4]) for i in range(4)]
+    up = [w.line(p[i], q[i]) for i in range(4)]
+    faces = [
+        w.plane(p[i][1], n, [w.loop(low[i], up[(i + 1) % 4], -high[i], -up[i])])
+        for i, n in enumerate([(0, -1, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0)])
+    ]
+    faces.append(w.plane((0, 0, 0), (0, 0, -1), [w.loop(*[-e for e in reversed(low)])]))
+    faces.append(w.face(top, [w.loop(*high)], True))
+    return w.solid(name, faces, **more), side**2 * float(share @ z @ share)

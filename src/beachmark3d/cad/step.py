@@ -314,6 +314,7 @@ class _Reader:
         reps = set(self.reps(child))
         if r1 not in reps and r2 in reps:
             r1, r2, i1, i2 = r2, r1, i2, i1
+
         def holds(r, i):
             if r not in self.held_items:
                 self.held_items[r] = set(f[r][1][1])

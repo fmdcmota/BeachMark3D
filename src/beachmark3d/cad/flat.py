@@ -258,7 +258,11 @@ class Net:
     def __init__(self, points, tris, loops, tick=lambda: None):
         self.p = list(points)
         self.tick = tick  # called now and then, to stop a long job
-        ends = [(points[a], points[b]) for loop in loops for a, b in zip(loop, loop[1:] + loop[:1], strict=True)]
+        ends = [
+            (points[a], points[b])
+            for loop in loops
+            for a, b in zip(loop, loop[1:] + loop[:1], strict=True)
+        ]
         self.sides = np.array(ends, float).reshape(-1, 4).T
         self.fixed = {
             (a, b) if a < b else (b, a)

@@ -85,7 +85,12 @@ def route(loops, period, one, two, pole=None, wrap=None):
                 found = at
                 break
             c, r = at
-            for near in ((c, r + ahead), ((c + 1) % COLUMNS, r), ((c - 1) % COLUMNS, r), (c, r - ahead)):
+            for near in (
+                (c, r + ahead),
+                ((c + 1) % COLUMNS, r),
+                ((c - 1) % COLUMNS, r),
+                (c, r - ahead),
+            ):
                 if 0 <= near[1] < ROWS and near not in came and open_[near[0]][near[1]]:
                     came[near] = at
                     after.append(near)
