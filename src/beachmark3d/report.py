@@ -203,6 +203,33 @@ def _joined(changes: list[dict]) -> list[dict]:
     return out
 
 
+def _merged(changes: list[dict]) -> list[tuple[int, list[dict]]]:
+    """Alike changes as one, as the app lists them (`merged` in results.js): the same input
+    changed the same way to within 15%. For each, the place of the one to apply, which takes
+    the larger step, and all of them."""
+
+    def alike(a: dict, b: dict) -> bool:
+        if (a["parameter"], a["change"]) != (b["parameter"], b["change"]):
+            return False
+        if a["to"] == b["to"]:
+            return True
+        both = all(isinstance(c["to"], int | float) for c in (a, b))
+        return both and abs(a["to"] - b["to"]) <= 0.15 * max(abs(a["to"]), abs(b["to"]))
+
+    def step(i: int) -> float:
+        c = changes[i]
+        return abs(c["to"] - (c["from"] or 0)) if isinstance(c["to"], int | float) else 0.0
+
+    groups: list[list[int]] = []
+    for i, change in enumerate(changes):
+        group = next((g for g in groups if alike(changes[g[0]], change)), None)
+        if group is None:
+            groups.append([i])
+        else:
+            group.append(i)
+    return [(max(g, key=step), [changes[i] for i in g]) for g in groups]
+
+
 def _input(key: str, value: Value, i: Influence | None = None) -> dict:
     nominal, unit = _display(value.nominal, value.unit)
     source = _FROM[value.origin]
@@ -944,8 +971,9 @@ def to_text(d: dict) -> str:
         out.append("  Nothing was reported as not assessed.")
 
     out += ["", "WHAT TO CHANGE"]
-    for c in d["changes"]:
-        out += _wrap(_advice(c))
+    for n, group in _merged(d["changes"]):
+        also = "".join(f" [{c['mode']}]" for c in group if c is not d["changes"][n])
+        out += _wrap(_advice(d["changes"][n]) + also)
     if d["changes"]:
         out += _wrap(_NOT_LOOKED)
     if not d["changes"]:
@@ -1384,12 +1412,13 @@ def _change_section(d: dict, failures: dict) -> list[str]:
     rows = [
         [
             _e(names.cap(_change(c, names.of_input(c["parameter"])))),
-            _e(failures.get(c["mode"], "")),
+            _e(", ".join(dict.fromkeys(failures.get(a["mode"], "") for a in group))),
             _e(names.cap(_words(c["why"].rstrip(".")))),
             # The app writes here which parts the change would push into each other.
             f"<!--clash {n}-->" + _e(names.cap(_words(c["result"])) or "Not tried"),
         ]
-        for n, c in enumerate(d["changes"])
+        for n, group in _merged(d["changes"])
+        for c in [d["changes"][n]]
     ]
     out.append(_p("Each change was tried on the whole mechanism, one at a time.", "lead"))
     out.append("<!--clashes-->")

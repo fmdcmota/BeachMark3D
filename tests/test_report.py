@@ -232,3 +232,13 @@ def test_the_report_says_that_nobody_looked_for_clashes_until_the_app_has():
     assert said in " ".join(report.to_text(d).split())
     alone = report.dated(page, datetime.date(2026, 12, 28))
     assert said in alone and "<!--clash" not in alone
+
+
+def test_the_report_lists_alike_changes_once_as_the_app_does():
+    def change(mode, to, parameter="rod.thick"):
+        return {"parameter": parameter, "change": "thicker", "from": 4.0, "to": to, "mode": mode}
+
+    changes = [change("a", 5.0), change("b", 5.6), change("c", 9.0), change("d", 5.0, "pin.d")]
+    found = report._merged(changes)
+    assert [n for n, _ in found] == [1, 2, 3]  # the larger of the two alike steps leads
+    assert [c["mode"] for c in found[0][1]] == ["a", "b"]
