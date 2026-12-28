@@ -66,6 +66,7 @@ function tips() {
     if (!el.isConnected || !el.dataset.tip) return;
     tip.textContent = el.dataset.tip;
     if (el.dataset.keys) tip.append(Object.assign(document.createElement("kbd"), { textContent: el.dataset.keys }));
+    if (el.tipArt) tip.insertAdjacentHTML("beforeend", el.tipArt);
     tip.showPopover();
     const at = el.getBoundingClientRect();
     const box = tip.getBoundingClientRect();

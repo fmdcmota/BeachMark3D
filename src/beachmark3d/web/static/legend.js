@@ -1,9 +1,11 @@
-// The key at the bottom left of the view: what the colours and the arrows mean.
+// The key at the foot of the view: what the colours mean. A saved picture also says what the arrows mean.
 
 import { font } from "./picture.js";
 import { rampCss, risk } from "./theme.js";
+import { logValue, reserveAt, RESERVE_MAX, RESERVE_MIN } from "./charts.js";
 
-const RAMP = 200; // px; the block for "fails" follows it
+const RAMP = 168; // px
+const LIMIT = 0.85; // where 100% stands on the ramp of the whole-life view, with red past it
 // The grey that material.js paints what has no figure: 0.42 in linear light.
 const GREY = Math.round(255 * (1.055 * 0.42 ** (1 / 2.4) - 0.055));
 export const PAINTED = 0.95; // how far up the ramp a part at its limit is painted in the whole-life view
@@ -18,20 +20,30 @@ const arrow = ({ line, head, width, text }) =>
   `<span><svg viewBox="0 0 ${width} 10" width="${width}" height="10" aria-hidden="true">` +
   `<path d="${line}"/>${head && `<path class="head" d="${head}"/>`}</svg>${text}</span>`;
 
-/** The key says nothing that the model does not show by itself: arrows that are only loads
- *  need no words, each has its figure beside it. */
+/** The arrows drawn, for the tip of the button that shows them. */
+export const arrowKey = () => `<span class="tip-arrows">${Object.values(ARROWS).map(arrow).join("")}</span>`;
+
+/** A picture keeps arrows that need words. Loads alone do not: each has its figure beside it. */
 export const needed = ({ painted, arrows }) => Boolean(painted) || arrows.some((kind) => kind !== "load");
 
-/** Labels under the ramp, each where its value is painted. */
-const SCALES = {
+/** Places along the ramp, from 0 to 1. Reserve runs as in the rows of the results: fails on the
+ *  left, 1x in the middle. */
+export const SCALES = {
   risk: {
-    title: "Reserve",
-    ticks: [10, 3, 1.5, 1].map((x) => [risk(x), `${x}×`]),
-    line: risk(1),
-    over: "fails",
+    title: "",
+    colour: (u) => rampCss(risk(logValue(u, RESERVE_MIN, RESERVE_MAX))),
+    line: reserveAt(1),
+    ticks: [[0, "fails"], [reserveAt(1), "1×"], [1, `${RESERVE_MAX}×`]],
   },
-  life: { title: "Share of limit used", ticks: [[0, "0%"], [PAINTED / 2, "50%"], [PAINTED, "100%"]], line: PAINTED, over: "" },
+  life: {
+    title: "Share of limit used",
+    colour: (u) => rampCss(Math.min(1, (u / LIMIT) * PAINTED)),
+    line: LIMIT,
+    ticks: [[0, "0%"], [LIMIT / 2, "50%"], [LIMIT, "100%"]],
+  },
 };
+
+const stops = ({ colour }) => Array.from({ length: 41 }, (_, i) => [i / 40, colour(i / 40)]);
 
 export function legend(root) {
   const box = document.createElement("div");
@@ -40,59 +52,73 @@ export function legend(root) {
   box.setAttribute("aria-label", "Key");
   box.hidden = true;
   box.innerHTML = `
-    <div class="lg-scale">
-      <div class="lg-title"></div>
-      <div class="lg-ramp"><i class="lg-past"></i><i class="lg-limit"></i></div>
-      <div class="lg-ticks num"></div>
-      <div class="lg-unknown-key"><i></i>not assessed</div>
-    </div>
-    <div class="lg-arrows"></div>`;
+    <span class="lg-title"></span>
+    <div class="lg-scale"><div class="lg-ramp"></div><i class="lg-limit"></i><div class="lg-ticks num"></div></div>
+    <span class="lg-sep"></span>
+    <span class="lg-unknown"><i></i>not assessed</span>`;
   root.append(box);
   const $ = (s) => box.querySelector(s);
+  $(".lg-unknown i").style.background = `rgb(${GREY}, ${GREY}, ${GREY})`;
 
-  const stops = Array.from({ length: 11 }, (_, i) => `${rampCss(i / 10)} ${(i / 10) * RAMP}px`);
-  $(".lg-ramp").style.background = `linear-gradient(90deg, ${stops}) no-repeat 0 0 / ${RAMP}px 100%`;
-  $(".lg-past").style.background = rampCss(1);
-  $(".lg-unknown-key i").style.background = `rgb(${GREY}, ${GREY}, ${GREY})`;
-
-  const scale = ({ title, ticks, line, over }) => {
-    $(".lg-title").textContent = title;
-    $(".lg-limit").style.left = `${line * RAMP}px`;
-    $(".lg-past").style.left = `${line * RAMP}px`;
-    $(".lg-ticks").innerHTML = ticks
-      .map(([at, text]) => `<span style="left:${at * RAMP}px">${text}</span>`)
-      .join("") + (over && `<span class="lg-over">${over}</span>`);
+  const scale = (of) => {
+    $(".lg-title").textContent = of.title;
+    $(".lg-title").hidden = !of.title;
+    $(".lg-ramp").style.background = `linear-gradient(90deg, ${stops(of).map(([at, c]) => `${c} ${at * 100}%`)})`;
+    $(".lg-limit").style.left = `${of.line * RAMP}px`;
+    $(".lg-ticks").innerHTML = of.ticks
+      .map(([at, text]) => `<span style="left:${at * RAMP}px;translate:${at ? (at === 1 ? -100 : -50) : 0}%">${text}</span>`)
+      .join("");
   };
 
   let state = { painted: null, arrows: [] };
-  let size = null; // of the key as it stands on the page
+  let measure = null;
 
   return {
     /** `painted` is "risk", "life" or null; `arrows` names the kinds of arrow now drawn. */
     show({ painted, arrows }) {
       state = { painted, arrows };
-      box.hidden = !needed(state);
-      $(".lg-scale").hidden = !painted;
+      box.hidden = !painted;
       if (painted) scale(SCALES[painted]);
-      $(".lg-arrows").hidden = !arrows.length;
-      $(".lg-arrows").innerHTML = arrows.map((kind) => arrow(ARROWS[kind])).join("");
-      if (!box.hidden && box.offsetWidth) size = [box.offsetWidth, box.offsetHeight];
     },
 
     /** The corner that the key takes of a picture, as blocks that the model keeps out of. */
     room() {
-      if (!needed(state) || !size) return [];
-      return [{ x: "left", y: "bottom", width: size[0] + 20, height: size[1] + 20 }];
+      if (!needed(state)) return [];
+      measure ??= document.createElement("canvas").getContext("2d");
+      const { width, height } = layOut(measure, state);
+      return [{ x: "left", y: "bottom", width: width + 20, height: height + 20 }];
     },
 
-    /** The key on a picture, laid out as on the page. */
+    /** The key on a picture. */
     paint(ctx, { height }) {
-      if (needed(state) && size) paintKey(ctx, state, size, 12, height - 12 - size[1], getComputedStyle(root));
+      if (!needed(state)) return;
+      const size = layOut(ctx, state);
+      paintKey(ctx, state, size, 12, height - 12 - size.height, getComputedStyle(root));
     },
   };
 }
 
-function paintKey(ctx, { painted, arrows }, [width, height], left, top, styles) {
+/** The size of the key on a picture, and where the parts of its first line begin. */
+function layOut(ctx, { painted, arrows }) {
+  const long = (text, size) => {
+    ctx.font = font(size);
+    return ctx.measureText(text).width;
+  };
+  let [scale, sep, width] = [14, 0, 0];
+  if (painted) {
+    const { title } = SCALES[painted];
+    if (title) scale += long(title, 11) + 14;
+    sep = scale + RAMP + 14;
+    width = sep + 1 + 14 + 20 + long("not assessed", 11) + 14;
+  }
+  if (arrows.length) {
+    const row = arrows.reduce((sum, kind) => sum + ARROWS[kind].width + 5 + long(ARROWS[kind].text, 11) + 10, 0);
+    width = Math.max(width, row - 10 + 28);
+  }
+  return { width: Math.ceil(width), height: (painted ? 40 : 0) + (arrows.length ? 24 : 0), scale, sep };
+}
+
+function paintKey(ctx, { painted, arrows }, { width, height, scale, sep }, left, top, styles) {
   const colour = (name) => styles.getPropertyValue(name).trim();
   ctx.save();
   ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
@@ -104,56 +130,45 @@ function paintKey(ctx, { painted, arrows }, [width, height], left, top, styles) 
   ctx.fill();
   ctx.restore();
   ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  const x = left + 14;
-  let y = top + 8;
-  const write = (text, at, mid, size, weight, tone, align = "left") => {
-    ctx.font = font(size, weight);
+  const write = (text, at, mid, tone, align = "left") => {
+    ctx.font = font(11);
     ctx.fillStyle = colour(tone);
     ctx.textAlign = align;
     ctx.fillText(text, at, mid);
     ctx.textAlign = "left";
   };
+  const fill = (tone, x, y, w, h) => {
+    ctx.fillStyle = tone;
+    ctx.fillRect(x, y, w, h);
+  };
   if (painted) {
-    const { title, ticks, line, over } = SCALES[painted];
-    write(title, x, y + 8, 12, 600, "--text");
-    y += 24;
+    const of = SCALES[painted];
+    const x = left + scale;
+    if (of.title) write(of.title, left + 14, top + 20, "--text");
     const fade = ctx.createLinearGradient(x, 0, x + RAMP, 0);
-    for (let i = 0; i <= 10; i++) fade.addColorStop(i / 10, rampCss(i / 10));
-    ctx.fillStyle = fade;
-    ctx.fillRect(x, y, RAMP, 6);
-    ctx.fillStyle = rampCss(1);
-    ctx.fillRect(x + line * RAMP, y, 244 - line * RAMP, 6);
-    ctx.fillStyle = colour("--text");
-    ctx.fillRect(x + line * RAMP, y - 3, 1, 12);
-    y += 18;
-    ticks.forEach(([at, text], i) => write(text, x + at * RAMP, y, 11, 500, "--text-2", i ? "center" : "left"));
-    if (over) write(over, x + 244, y, 11, 600, "--bad", "right");
-    y += 13;
-    ctx.fillStyle = `rgb(${GREY}, ${GREY}, ${GREY})`;
-    ctx.fillRect(x, y + 4, 14, 6);
-    write("not assessed", x + 20, y + 7, 11, 500, "--text-2");
-    y += 14;
-    if (arrows.length) {
-      ctx.fillStyle = colour("--hair");
-      ctx.fillRect(x, y + 8, 244, 1);
-      y += 16;
+    for (const [at, c] of stops(of)) fade.addColorStop(at, c);
+    fill(fade, x, top + 10, RAMP, 6);
+    fill(colour("--text"), x + of.line * RAMP, top + 8, 1, 10);
+    for (const [at, text] of of.ticks) {
+      write(text, x + at * RAMP, top + 26, "--text-2", at ? (at === 1 ? "right" : "center") : "left");
     }
+    fill(colour("--hair"), left + sep, top + 11, 1, 18);
+    fill(`rgb(${GREY}, ${GREY}, ${GREY})`, left + sep + 15, top + 17, 14, 6);
+    write("not assessed", left + sep + 35, top + 20, "--text-2");
+    top += 40;
+    if (arrows.length) fill(colour("--hair"), left + 14, top, width - 28, 1);
   }
-  let at = x;
+  let at = left + 14;
   for (const kind of arrows) {
     const { line, head, width: wide, text } = ARROWS[kind];
-    ctx.font = font(11);
-    const long = wide + 5 + ctx.measureText(text).width;
-    if (at > x && at + long > left + width - 10) [at, y] = [x, y + 16];
     ctx.save();
-    ctx.translate(at, y + 2);
+    ctx.translate(at, top + 7);
     ctx.strokeStyle = ctx.fillStyle = colour("--text");
     ctx.lineWidth = 1.25;
     ctx.stroke(new Path2D(line));
     if (head) ctx.fill(new Path2D(head));
     ctx.restore();
-    write(text, at + wide + 5, y + 7, 11, 500, "--text");
-    at += long + 10;
+    write(text, at + wide + 5, top + 12, "--text");
+    at += wide + 5 + ctx.measureText(text).width + 10;
   }
 }

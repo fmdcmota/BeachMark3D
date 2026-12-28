@@ -91,3 +91,14 @@ test("a key of loads alone is left out, as each arrow has its figure", async () 
   assert.equal(needed({ painted: null, arrows: ["load", "joint"] }), true);
   assert.equal(needed({ painted: "risk", arrows: [] }), true);
 });
+
+test("the key runs as the reserve bars do: fails on the left, 1x in the middle", async () => {
+  const { SCALES } = await import("../../src/beachmark3d/web/static/legend.js");
+  const { rampCss } = await import("../../src/beachmark3d/web/static/theme.js");
+  const { colour, line } = SCALES.risk;
+  assert.ok(Math.abs(line - 0.5) < 1e-9);
+  assert.equal(colour(0), rampCss(1));
+  assert.equal(colour(line), rampCss(1));
+  assert.equal(colour(1), rampCss(0));
+  assert.equal(SCALES.life.colour(1), rampCss(1));
+});

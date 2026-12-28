@@ -47,24 +47,19 @@ button.tag { pointer-events: auto; }
 .tag.selected :is(.rank, .reserve) { color: inherit; border-color: color-mix(in srgb, var(--ink-text) 20%, transparent); }
 .tag.force { display: block; height: auto; padding: 0 4px; background: none; box-shadow: none; line-height: 18px; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px var(--view), 0 0 2px var(--view), 0 0 4px var(--view); }
 
-/* The key */
-.legend { position: absolute; left: 12px; bottom: 12px; width: max-content; max-width: calc(100% - 24px); padding: 8px 14px 10px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-size: 11px; line-height: 14px; letter-spacing: 0.02em; pointer-events: none; }
-.legend .lg-title { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0; }
-.legend .lg-ramp { position: relative; width: 244px; height: 6px; margin-top: 8px; }
-.legend .lg-ramp i { position: absolute; top: 0; bottom: 0; }
-.legend .lg-past { right: 0; }
-.legend .lg-ramp .lg-limit { top: -3px; bottom: -3px; width: 1px; background: var(--text); }
-.legend .lg-ticks { position: relative; height: 14px; margin-top: 5px; color: var(--text-2); }
-.legend .lg-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.legend .lg-ticks span:first-child { transform: none; }
-.legend .lg-ticks .lg-over { right: 0; transform: none; color: var(--bad); font-weight: 600; }
-.legend .lg-unknown-key { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-2); }
-.legend .lg-unknown-key i { width: 14px; height: 6px; }
-.legend .lg-arrows { display: flex; flex-wrap: wrap; gap: 2px 10px; max-width: 244px; }
-.legend .lg-scale:not([hidden]) + .lg-arrows:not([hidden]) { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--hair); }
-.legend .lg-arrows span { display: flex; align-items: center; gap: 5px; }
-.legend svg { fill: none; stroke: currentColor; stroke-width: 1.25; }
-.legend svg .head { fill: currentColor; stroke: none; }
+/* The key, one line */
+.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; width: max-content; max-width: calc(100% - 24px); min-height: 40px; padding: 0 14px; border-radius: 8px; background: var(--raised); box-shadow: var(--float); font-size: 11px; line-height: 14px; letter-spacing: 0.02em; pointer-events: none; }
+.legend .lg-scale { position: relative; width: 168px; height: 24px; margin-block: 8px; }
+.legend .lg-ramp { height: 6px; margin-top: 2px; border-radius: 1px; }
+.legend .lg-limit { position: absolute; top: 0; width: 1px; height: 10px; background: var(--text); }
+.legend .lg-ticks span { position: absolute; top: 11px; line-height: 13px; white-space: nowrap; color: var(--text-2); }
+.legend .lg-sep { width: 1px; height: 18px; background: var(--hair); }
+.legend .lg-unknown { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+.legend .lg-unknown i { width: 14px; height: 6px; }
+.tip-arrows { display: grid; gap: 2px; margin-top: 4px; font-weight: 400; }
+.tip-arrows span { display: flex; align-items: center; gap: 6px; }
+.tip-arrows svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.25; }
+.tip-arrows .head { fill: currentColor; stroke: none; }
 
 /* Messages, and the line for a view with nothing in it */
 .bars { position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
@@ -121,8 +116,7 @@ button.tag { pointer-events: auto; }
 }
 /* The key and a message cannot stand side by side. */
 @container stage (max-width: 860px) {
-  .view:has(> .legend:not([hidden]) .lg-scale:not([hidden])) > .bars { bottom: 156px; }
-  .view:has(> .legend:not([hidden]) .lg-scale[hidden]) > .bars { bottom: 60px; }
+  .view:has(> .legend:not([hidden])) > .bars { bottom: 60px; }
 }
 
 @media (max-width: 860px) {

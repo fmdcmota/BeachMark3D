@@ -10,7 +10,7 @@ import { plannedLoads } from "./planned.js";
 import { damageAt, stateText } from "./timeline.js";
 import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
-import { PAINTED, legend } from "./legend.js";
+import { PAINTED, arrowKey, legend } from "./legend.js";
 import { Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
 
@@ -38,6 +38,7 @@ export function mountStage({ strip, view: root, status }, app, start) {
   const tools = toolbar(strip, root, app, viewer);
   const key = legend(root);
   viewer.legend = key;
+  strip.querySelector('[data-toggle="forces"]').tipArt = arrowKey();
   const room = roomFor(viewer, root, strip);
   const life = lifeShow(app, viewer, messages.illustration);
   const canvas = viewer.canvas;
