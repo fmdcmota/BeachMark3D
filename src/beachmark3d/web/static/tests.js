@@ -122,8 +122,8 @@ export function mount(root, app) {
     const row = (r) =>
       `<tr class="tried${r.on ? " on" : ""}${r.picked ? " picked" : ""}" data-key="t${r.n}" data-test="${r.n}">` +
       `<th scope="row">${naming === r.n ? field(r) : pick(r, `${ordinal(r)}<span class="clip">${esc(r.name)}</span>${was(r)}`, r === stop)}</th>` +
-      `<td class="clip">${esc(r.change)}</td><td class="clip ${r.tone === "fails" ? "" : r.tone}">${esc(r.answer)}</td>` +
-      `<td class="figure ${r.tone && r.reserve !== null ? { bad: "fails", warn: "near" }[riskLevel(r.reserve)] ?? "" : ""}">${esc(figure(r))}</td>` +
+      `<td class="clip">${esc(r.change)}</td><td class="clip ${r.tone === "fails" && r.reserve !== null ? "" : r.tone}">${esc(r.answer)}</td>` +
+      `<td class="figure ${level(r)}">${esc(figure(r))}</td>` +
       `<td class="figure">${r.fails === null ? "" : percent(r.fails)}${lives.size > 1 ? `<span class="quiet"> in ${esc(duration(r.life))}</span>` : ""}</td>` +
       `<td class="figure">${r.gaps || ""}${r.other ? '<span class="other" title="Not the same checks as the test before it">other checks</span>' : ""}</td>` +
       `<td class="figure act"><span class="quiet">${clock(r.test.at)}</span>${tools(r)}</td></tr>`;

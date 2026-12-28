@@ -45,6 +45,9 @@
 .tm-area .tm-grid { stroke: var(--hair); shape-rendering: crispEdges; }
 .tm-zero { stroke: var(--edge); shape-rendering: crispEdges; }
 .tm-area .tm-limit { stroke: var(--text); stroke-dasharray: 4 3; shape-rendering: crispEdges; }
+/* The average of a curve whose average is what counts. */
+.tm-area .tm-mean { stroke: var(--text); stroke-width: 1; shape-rendering: crispEdges; }
+.tm-area .tm-mean.fails { stroke: var(--fail); stroke-width: 2; }
 .tm-say { position: absolute; right: 0; z-index: 1; transform: translateY(calc(-100% - 3px)); padding-left: 6px; background: var(--panel); font-size: 11px; line-height: 14px; pointer-events: none; }
 .tm-fill { fill: color-mix(in srgb, var(--text) 5%, transparent); }
 .tm-area .tm-line { stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
