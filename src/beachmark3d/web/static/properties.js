@@ -235,8 +235,9 @@ export function mount(root, app) {
     const count = changedSizes(b).length + (materialOf(lc(), b) !== b.material);
     const back = count > 1 ? `<div class="pf-add" data-key="all"><button type="button" class="btn plain" data-act="as-designed" data-value="${esc(b.name)}">
       ${icon("undo")}Back to the design, ${count} changes</button></div>` : "";
-    const fixed = b.editable === false && b.params?.length
-      ? small(`Change these in the files of ${nice(b.name.slice(0, b.name.lastIndexOf(".")))}`, "quiet pf-lone") : "";
+    const fixed = b.imported
+      ? small("The sizes of an imported part are changed in SolidWorks. Save the STEP file again and open it here.", "quiet pf-lone")
+      : b.editable === false && b.params?.length ? small(`Change these in the files of ${nice(b.name.slice(0, b.name.lastIndexOf(".")))}`, "quiet pf-lone") : "";
     const volume = app.measure(b.name)?.volume_mm3;
     const at = design().joints.filter((j) => [j.parent, j.child].includes(b.name) && !(j.kind === "fixed" && j.parent === "world"));
     const joints = at.length ? group("body:joints", "Joints", at.map((j) => called({ kind: "joint", name: j.name })).join(", "),
