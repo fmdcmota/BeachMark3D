@@ -552,9 +552,11 @@ export function createImport(app, root) {
     const { name, text, before, matches, said = {} } = ui.newer;
     const one = matches[button.dataset.match];
     const all = { ...said, [one.old]: one.new };
-    button.disabled = true;
+    [ui.waiting, ui.said] = [true, null];
+    render();
     const answer = await post("reimport", { name, text, ...before, matches: all }).catch(() => null);
-    if (!answer?.ok) return app.say(answer?.error ?? "The program behind this page does not answer");
+    ui.waiting = false;
+    if (!answer?.ok) return render(),  app.say(answer?.error ?? "The program behind this page does not answer");
     app.undo();
     if (!await app.updateImported(answer.files, answer.loadcase, `Update from ${name}`)) return;
     app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, said: all });
@@ -630,7 +632,7 @@ export function createImport(app, root) {
         class="${is[id] ? "is-done" : ""}"${id === ui.step ? ' aria-current="step"' : ""}><i>${is[id] ? "✓" : i + 1}</i><span>${label}</span></button>`).join("")}</nav>
       ${ui.error ? `<p class="im-error" role="alert">${esc(cap(ui.error))}</p>` : ""}
       <div class="im-body scroll" data-key="body ${ui.step}"${ui.waiting ? ' aria-busy="true"' : ""}>${VIEWS[ui.step]()}</div>
-      <div class="im-said" role="status">${ui.waiting ? "<span>Putting the joints in</span>"
+      <div class="im-said" role="status">${ui.waiting ? "<span>Working it out</span>"
         : ui.said ? `<span class="grow">${esc(ui.said)}</span><button type="button" class="link" data-im="undo">Undo</button>` : ""}</div>
       <div class="im-foot">
         <span class="grow quiet small">${esc(summaryLine())}</span>
@@ -950,6 +952,7 @@ export function createImport(app, root) {
   app.importStep = (name, text) => readStep(app, name, text);
   app.reopened = (answer) => {
     ui.newer = { ...answer, sha1: design().imported?.sha1, files: app.state.files };
+    ui.said = `Updated from ${answer.name}`;
     [ui.step, ui.open] = ["joints", true];
     render();
     reveal();
