@@ -123,7 +123,7 @@ def plate(name, width, deep, thick, holes) -> Part:
     corner = math.atan2(deep, width)
     angles = {a % (2 * math.pi) for c in (corner, math.pi - corner) for a in (c, -c)}
     angles |= {i * math.pi / 24 for i in range(48)}
-    angles = sorted(set(np.round(list(angles), 6) % round(2 * math.pi, 6)))
+    angles = [a for a, b in zip(sorted(angles), [*sorted(angles)[1:], 7], strict=True) if b - a > 1e-6]
     cylinders = []
     up, down = np.array([0, 0, 1.0]), np.array([0, 0, -1.0])
     for cell, d in enumerate(holes):

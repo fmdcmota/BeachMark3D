@@ -52,7 +52,7 @@ def test_two_bolts_hold_two_plates_fast():
         joint("bottom", "top", "fixed"),
     }
     first, second, _ = find.propose(*bolted())
-    assert first.parts[0] == "M4x10 screw[1]" and first.holder == "bottom"
+    assert first.parts[1] == "M4x10 screw[1]" and first.holder == "bottom"
     assert second.like == first.id  # a copy of the same thing
 
 
@@ -98,7 +98,7 @@ def test_nuts_and_washers_are_fixed():
         ("bolt", screw("bolt", 4, 16, 7, 3), (15, 15, -4), (1, 0, 0), (0, 0, 1)),
         ("nut", tube("nut", 3.4, 7, 3), (15, 15, -3)),
     )
-    found = {p.parts[0]: p for p in find.propose(uses, parts) if p.holder}
+    found = {p.parts[1]: p for p in find.propose(uses, parts) if p.holder}
     assert found["washer"].holder == "top"
     assert found["nut"].holder == "bolt"
     assert found["bolt"].holder in ("top", "bottom")
@@ -134,7 +134,7 @@ def test_a_ball_bearing_turns_between_shaft_and_housing():
         ("axle", pin("axle", 8, 30), (20, 20, -5)),
     )
     held, turns = find.propose(uses, parts)
-    assert held.parts == ["608", "housing"] and held.kind == "fixed"
+    assert held.parts == ["housing", "608"] and held.kind == "fixed"
     assert turns.kind == "revolute" and turns.bearing == "608"
     assert set(turns.parts) == {"axle", "608"}
 

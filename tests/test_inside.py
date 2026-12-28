@@ -90,3 +90,30 @@ def test_stretches_finds_the_edges():
     assert second == [pytest.approx((1.234, 8.5), abs=1e-3)]
     # Held all the way: closed at the two ends asked for.
     assert stretches(lambda _, t: t > -1, 0, 4, 0.5) == [[(0, 4)]]
+
+
+def test_a_closed_mesh_is_answered_like_the_shape_it_draws():
+    import time
+
+    from mesh_parts import tube
+
+    from beachmark3d.cad import meshfile
+
+    part = tube("ring", 8, 20, 6)
+    node = meshfile.read(meshfile.write(part)).node
+    rng = np.random.default_rng(1)
+    points = rng.uniform([-12, -12, -2], [12, 12, 8], (10000, 3))
+    r, z = np.hypot(points[:, 0], points[:, 1]), points[:, 2]
+    want = (r > 4) & (r < 10) & (z > 0) & (z < 6)
+    clear = (np.abs(r - 4) > 0.05) & (np.abs(r - 10) > 0.05)
+    start = time.perf_counter()
+    found = inside(node, points)
+    assert time.perf_counter() - start < 0.5
+    assert np.array_equal(found[clear], want[clear])
+    written = {"op": "mesh", "vertices": part.points.tolist(), "triangles": part.triangles.tolist()}
+    assert np.array_equal(inside(written, points[:200]), found[:200])
+
+
+def test_a_mesh_with_a_hole_in_it_has_no_inside():
+    node = {"op": "mesh", "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "triangles": [[0, 1, 2]]}
+    assert inside(node, np.array([[0.2, 0.2, 0.0]])) is None

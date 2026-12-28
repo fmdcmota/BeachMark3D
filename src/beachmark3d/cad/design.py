@@ -250,7 +250,7 @@ def _rehold(mech: Mechanism, found: Proposal, holder: str) -> None:
     for other in mech.proposals:
         if other is not found and set(other.parts) == {pin, holder}:
             other.parts = [old if n == holder else n for n in other.parts]
-    found.parts = [pin, holder]
+    found.parts = [holder, pin]
     found.holder = holder
 
 

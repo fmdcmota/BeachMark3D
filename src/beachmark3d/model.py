@@ -273,7 +273,7 @@ class Proposal:
     only once a person has accepted it."""
 
     id: str
-    parts: list[str]  # the side with the pin first
+    parts: list[str]  # the holder, or the side with the pin, first
     kind: str  # "" where the shapes do not say
     trust: str  # likely, check or ask
     why: str

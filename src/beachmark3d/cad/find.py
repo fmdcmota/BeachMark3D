@@ -399,7 +399,7 @@ class _Finder:
 
     def fix(self, holder: str, held: str, why: str, trust: str, pin: dict | None, **more):
         at, axis = (pin["at"], pin["axis"]) if pin else self.middle(holder, held)
-        self.propose(held, holder, "fixed", why, trust, at, axis, holder=holder, **more)
+        self.propose(holder, held, "fixed", why, trust, at, axis, holder=holder, **more)
         self.join(holder, held)
 
     def middle(self, a: str, b: str):
