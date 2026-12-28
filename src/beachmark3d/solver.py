@@ -1269,18 +1269,17 @@ def _check_directions(link, cycle):
             continue
         g = link.group[load.body]
         if load.kind == "moment":
-            turning = g < link.n and np.abs(cycle["v"][:, 6 * g + 3 : 6 * g + 6]).max() > STILL
-            if turning:
+            if g < link.n and np.abs(cycle["v"][:, 6 * g + 3 : 6 * g + 6]).max() > STILL:
                 continue
-            what = f"{load.body}, which never turns"
-        elif np.abs(_point(link, cycle, load.body, load.point)[1]).max() > STILL:
+            raise SolveError(
+                f"load '{load.name}' acts against the motion of {load.body}, which never turns, "
+                "so it has no direction. Give a direction"
+            )
+        if np.abs(_point(link, cycle, load.body, load.point)[1]).max() > STILL:
             continue
-        else:
-            what = f"a point of {load.body} that never moves"
-        fix = "a direction" if load.kind == "moment" else "`at`, or a direction"
         raise SolveError(
-            f"load '{load.name}' acts against the motion of {what}, so it has no direction. "
-            f"Give {fix}"
+            f"load '{load.name}' on {load.body}: this point stands still, so nothing can push "
+            "against its motion. Choose a place further from the pivot, or a direction."
         )
 
 

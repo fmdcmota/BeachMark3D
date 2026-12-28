@@ -341,7 +341,7 @@ def paddle(tmp_path, **load):
 
 
 def test_a_load_with_no_motion_to_act_against_stops_the_run(tmp_path):
-    with pytest.raises(api.InputError, match="never moves, so it has no direction"):
+    with pytest.raises(api.InputError, match="stands still, so nothing can push"):
         paddle(tmp_path, force="50 N")
     # At the tip the motor needs 50 N x 0.1 m = 5 N m and has 1 N m, before pin friction
     ctx, ranking = paddle(tmp_path, force="50 N", at="tip")
