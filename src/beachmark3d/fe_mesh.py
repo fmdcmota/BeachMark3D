@@ -113,8 +113,9 @@ def refine(points, triangles, longest: float, most: int = 400_000):
     return points, np.concatenate(done)
 
 
-def inner_corners(points, triangles, angle: float = 40.0) -> np.ndarray:
-    """Points along the edges where two faces meet in a sharp corner that turns inwards."""
+def _inward(points, triangles):
+    """Every edge between two faces that turns inwards: its two ends, the angle it turns by,
+    and the two faces' widths across it."""
     n, _ = normals_areas(points, triangles)
     edges = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
     face = np.tile(np.arange(len(triangles)), 3)
@@ -123,20 +124,43 @@ def inner_corners(points, triangles, angle: float = 40.0) -> np.ndarray:
     same = np.flatnonzero(key[order][1:] == key[order][:-1])
     one, two = order[same], order[same + 1]
     f, g = face[one], face[two]
-    sharp = np.einsum("ij,ij->i", n[f], n[g]) < np.cos(np.radians(angle))
+    turn = np.arccos(np.clip(np.einsum("ij,ij->i", n[f], n[g]), -1, 1))
     # Inwards: the far corner of the second face lies in front of the first.
     far = triangles[g].sum(1) - edges[two].sum(1)
     ahead = np.einsum("ij,ij->i", points[far] - points[edges[one, 0]], n[f]) > 0
-    ends = points[edges[one[sharp & ahead]]]  # (m, 2, 3)
+    ends = points[edges[one[ahead]]]  # (m, 2, 3)
+    long = np.maximum(np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1), 1e-12)
+    area = normals_areas(points, triangles)[1]
+    widths = 2 * np.stack([area[f[ahead]], area[g[ahead]]], 1) / long[:, None]
+    return ends, turn[ahead], widths
+
+
+def _along(points, ends):
+    """Points spread along edges, and which edge each is on."""
     if not len(ends):
-        return np.zeros((0, 3))
+        return np.zeros((0, 3)), np.zeros(0, int)
     length = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
     step = max(float(np.ptp(points, axis=0).max()) / 200, 1e-9)
     count = np.minimum(np.ceil(length / step).astype(int) + 1, 200)
     which = np.repeat(np.arange(len(ends)), count)
     at = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
     share = (at / np.maximum(count[which] - 1, 1))[:, None]
-    return ends[which, 0] * (1 - share) + ends[which, 1] * share
+    return ends[which, 0] * (1 - share) + ends[which, 1] * share, which
+
+
+def inner_corners(points, triangles, angle: float = 40.0) -> np.ndarray:
+    """Points along the edges where two faces meet in a sharp corner that turns inwards."""
+    ends, turn, _ = _inward(points, triangles)
+    return _along(points, ends[turn > np.radians(angle)])[0]
+
+
+def rounded_corners(points, triangles, angle: float = 40.0):
+    """Points on inner corners that are rounded, and the radius at each, judged from the
+    facets: the wider of two neighbours over the angle between them."""
+    ends, turn, widths = _inward(points, triangles)
+    curved = (turn > np.radians(1)) & (turn <= np.radians(angle))
+    at, which = _along(points, ends[curved])
+    return at, (widths[curved].max(1) / turn[curved])[which]
 
 
 def near(points: np.ndarray, cloud: np.ndarray, reach: float) -> np.ndarray:

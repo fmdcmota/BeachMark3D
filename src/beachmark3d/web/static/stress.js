@@ -60,18 +60,27 @@ export function verdict(found) {
     lines.push(["near", `The peak is ${where}, where the figure is not to be relied on.${away}`]);
   }
   const moved = `${(100 * found.change).toFixed(found.change < 0.095 ? 1 : 0)}%`;
-  lines.push(found.unsure
+  const low = found.rounded != null;
+  if (low) {
+    lines.push(["near", `A rounded inner corner of about ${found.rounded.toPrecision(2)} mm radius is too small `
+      + `for boxes of ${found.boxes.toFixed(2)} mm: the peak there is higher than shown, and the reserve lower.`]);
+  }
+  const less = low ? "less than " : "";
+  const level = (reserve) => stateClass(reserve) || (low ? "near" : "");
+  lines.push(low
+    ? ["near", `Not settled: a finer grid moved the figure by ${moved}, which says nothing about that corner.`]
+    : found.unsure
     ? ["near", `Unsure: the peak moved by ${moved} on a finer grid.`]
     : ["", `A finer grid moved the peak by ${moved}.`]);
   const layers = found.layers;
   if (layers?.known) {
     lines.push(layers.reserve
-      ? [stateClass(layers.reserve), `Across the printed layers: ${mpa(layers.stress)} MPa, reserve ${layers.reserve.toFixed(1)}×.`]
+      ? [level(layers.reserve), `Across the printed layers: ${mpa(layers.stress)} MPa, reserve ${less}${layers.reserve.toFixed(1)}×.`]
       : ["", "Nothing pulls the printed layers apart."]);
   } else if (layers && found.reserve) {
     const weak = found.reserve * layers.ratio;
-    lines.push([stateClass(weak), "Print direction not known. If the peak pulls straight across the layers, "
-      + `the reserve is ${weak.toFixed(1)}×.`]);
+    lines.push([level(weak), "Print direction not known. If the peak pulls straight across the layers, "
+      + `the reserve is ${less}${weak.toFixed(1)}×.`]);
   }
   return lines;
 }
@@ -273,11 +282,12 @@ export function mountStress(app, layer) {
     if (!shown) return;
     const { found, name, times } = shown;
     const reserve = found.reserve != null
-      ? `<p class="st-reserve ${stateClass(found.reserve)}">Reserve <b>${found.reserve.toFixed(found.reserve < 10 ? 2 : 0)}×</b>
+      ? `<p class="st-reserve ${stateClass(found.reserve) || (found.rounded != null ? "near" : "")}">Reserve ${
+          found.rounded != null ? "less than " : ""}<b>${found.reserve.toFixed(found.reserve < 10 ? 2 : 0)}×</b>
          against the yield of ${esc(found.material)}, ${mpa(found.strength)} MPa</p>`
       : `<p class="st-reserve">No yield strength for ${esc(found.material)}, so no reserve.</p>`;
     at.innerHTML = `
-      <p class="st-peak">${esc(cap(nice(name)))}, at ${found.time.toFixed(2)} s<b class="num">${mpa(found.peak)} <i>MPa</i></b></p>
+      <p class="st-peak">${esc(cap(nice(name)))}, at ${found.time.toFixed(2)} s<b class="num">${found.rounded != null ? "over " : ""}${mpa(found.peak)} <i>MPa</i></b></p>
       ${reserve}
       ${verdict(found).map(([level, words]) => `<p class="${level}">${esc(words)}</p>`).join("")}
       ${legend(found)}

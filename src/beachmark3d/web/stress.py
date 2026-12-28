@@ -127,6 +127,8 @@ def stresses(
             f"put on a spot of the surface, not on a fitted face: {', '.join(spots)}. "
             "The stress right there is rough"
         )
+    if result.rounded is None:
+        notes.append("rounded inner corners of only a few boxes in radius read too low")
     strength = value.get("yield_strength")
     strength = strength / 1e6 if strength else None
     reserve = strength / result.peak if strength and result.peak else None
@@ -173,7 +175,8 @@ def stresses(
                 "elsewhere_at": result.elsewhere_at,
                 "peaks": list(result.peaks),
                 "change": result.change,
-                "unsure": result.change > fe_part.UNSURE,
+                "unsure": result.change > fe_part.UNSURE or result.rounded is not None,
+                "rounded": result.rounded,
                 "strength": strength,
                 "reserve": reserve,
                 "layers": layers,

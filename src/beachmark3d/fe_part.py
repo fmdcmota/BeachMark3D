@@ -22,6 +22,8 @@ MOST_MATERIAL = 12_000  # and no more than this
 FINER = 1.35  # the second grid's boxes are this much shorter
 UNSURE = 0.15  # a peak that moves by more than this between the grids is not settled
 MOST_SHOWN = 80_000  # triangles sent to the page
+ROUNDED = 3.0  # boxes to the radius of a rounded inner corner, below which it reads low
+COUNTS = 0.3  # such a corner matters if it already shows this share of the peak
 NEAR = 1.6  # box lengths: a peak this near a loaded face or a sharp corner is at it
 WEIGHT = "weight and inertia"
 
@@ -335,6 +337,7 @@ class Result:
     boxes: float  # mm, of the finer grid
     loads: list[dict]
     residual: float
+    rounded: float | None = None  # mm, of a rounded inner corner too small for the boxes
 
     @property
     def change(self) -> float:
@@ -431,6 +434,17 @@ def analyse(
     if where and clear.any():
         other = int(np.flatnonzero(clear)[stress[clear].argmax()])
         elsewhere, elsewhere_at = float(stress[other]), shown[other]
+    # A fillet of only a few boxes is smoothed over by both grids alike.
+    rounded = None
+    curve, radius = fe_mesh.rounded_corners(points, triangles)
+    small = radius < ROUNDED * float(grid.h.max())
+    if small.any():
+        by = fe_mesh.near(shown, curve[small], reach)
+        level = elsewhere if at_load[top] and elsewhere is not None else peaks[1]
+        if by.any() and stress[by].max() >= COUNTS * level:
+            here = int(np.flatnonzero(by)[stress[by].argmax()])
+            close = np.linalg.norm(curve[small] - shown[here], axis=1)
+            rounded = float(radius[small][close.argmin()])
     return Result(
         shown,
         stri,
@@ -446,4 +460,5 @@ def analyse(
         float(grid.h.max()),
         used,
         sol.residual,
+        rounded,
     )

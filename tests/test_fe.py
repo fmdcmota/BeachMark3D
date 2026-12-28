@@ -204,3 +204,20 @@ def test_a_twist_on_its_own_goes_round_a_hole():
     out = fe_part.analyse(points, triangles, loads, E, NU, finest=2.0)
     assert out.loads[0]["on"].startswith("the hole of")
     assert out.peak > 0
+
+
+@pytest.mark.parametrize("radius, said", [(1.0, True), (15.0, False)])
+def test_a_rounded_corner_too_small_for_the_boxes(radius, said):
+    """Two grids can agree on a figure that is far too low in a small fillet."""
+    turn = np.radians(np.linspace(270, 180, 13))
+    arc = np.stack([np.cos(turn), np.sin(turn)], 1) * radius + 10 + radius
+    outline = [[0, 0], [40, 0], [40, 10], *arc.tolist(), [10, 40], [0, 40]]
+    points, triangles = shapes.extrude(outline, 0, 8)
+    push = np.array([0.0, -200.0, 0.0])
+    tip, top = np.array([40.0, 5, 4]), np.array([5.0, 40, 4])
+    loads = [
+        fe_part.Force("tip", "load", tip, None, push, np.zeros(3)),
+        fe_part.Force("top", "load", top, None, -push, -np.cross(tip - top, push)),
+    ]
+    out = fe_part.analyse(points, triangles, loads, E, NU, finest=2.5)
+    assert out.rounded == (pytest.approx(radius, rel=0.15) if said else None)

@@ -33,3 +33,12 @@ test("a peak that cannot be relied on is said to be one", () => {
   assert.equal(lines[2][0], "fails");
   assert.match(lines[2][1], /0\.7×/);
 });
+
+test("a small rounded corner is never settled and its reserve is not safe", () => {
+  const found = { where: [], change: 0.02, unsure: true, rounded: 1, boxes: 1.2, peak: 12, reserve: 8, layers: { known: true, reserve: 5, stress: 3 } };
+  const words = verdict(found).map(([, text]) => text).join(" ");
+  assert.match(words, /higher than shown/);
+  assert.doesNotMatch(words, /A finer grid moved the peak by 2\.0%\./);
+  assert.ok(verdict(found).every(([level, text]) => !/reserve/i.test(text) || level));
+  assert.match(words, /less than 5\.0×/);
+});

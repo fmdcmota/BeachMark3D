@@ -957,6 +957,8 @@ This is no check and takes no part in the ranking. It is a linear elastic finite
 
 **Method.** A grid of bricks over the part, each integrated over what lies inside the surface (a finite cell method [Parvizian, Duster and Rank](https://doi.org/10.1007/s00466-007-0173-y)), eight cornered bricks with incompatible modes ([Taylor, Beresford and Wilson](https://doi.org/10.1002/nme.1620100602)), conjugate gradients with a multigrid cycle. The grid is solved, then solved again with boxes 1.35 times shorter. A peak that moves by more than 15% between the two is said to be unsure. A peak within 1.6 boxes of a loaded face or of a sharp inner corner is said to be one, with the largest stress away from both beside it.
 
+**Rounded inner corners.** A fillet of few boxes reads far too low on both grids alike: a bent flat bar with a 1 mm fillet showed 1.12 times nominal where [Peterson](https://www.wiley.com/en-us/Peterson%27s+Stress+Concentration+Factors%2C+4th+Edition-p-9781119532514) gives 2.06, with boxes of 1.19 mm. The radius is judged from the facets of the surface. Where it is under 3 boxes and the corner shows at least 0.3 of the peak, the peak is given as "over", the reserve as "less than", and neither is called settled. How much higher is not worked out. A corner that shows less than that is not flagged, so a note always says that small rounded corners read too low.
+
 | Tested against (`tests/test_fe.py`) | Off by at most |
 |---|---|
 | Bar in pull | 0.01% |
