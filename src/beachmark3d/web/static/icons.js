@@ -128,7 +128,7 @@ const FAILURES = {
   bush_pressure: "crush", slider_pressure: "crush", thread_pressure: "crush", pressure: "crush",
   surface_yield: "crush", tooth_surface: "crush", bearing_static: "crush",
   bearing_life: "pitting",
-  stall: "stall", jam: "stall",
+  stall: "stall", jam: "stall", speed: "stall", travel: "stall", start: "stall", heat: "overheat",
   drives_back: "loosen", press_slip: "slip", thread_strip: "strip",
 };
 
