@@ -15,8 +15,9 @@ from beachmark3d.cad.cuts import Solid
 Z = np.array([0, 0, 1.0])
 
 
-def link(turn=np.eye(3)):
+def link(turn=None):
     """A bar 12 wide and 5 thick with holes of 4 and 4.2 at x = 12.5 and 37.5."""
+    turn = np.eye(3) if turn is None else turn
     part = plate("bar", 25, 12, 5, [4.0, 4.2])
     a, b = np.array([12.5, 6, 0]) * 1e-3, np.array([37.5, 6, 0]) * 1e-3
     return Solid(part.points @ turn.T * 1e-3, part.triangles), turn @ a, turn @ b, turn @ Z
