@@ -239,6 +239,7 @@ ultimate = { low = "55 MPa", nominal = "80 MPa", high = "100 MPa", source = "jud
 fatigue_1e6 = { low = "15 MPa", nominal = "24 MPa", high = "30 MPa", source = "judgement, about 0.3 of bending strength, no measurement found" }
 fatigue_slope = { low = "15", nominal = "22", high = "30", source = "judgement, no measurement found" }
 max_temp = { low = "60 degC", nominal = "70 degC", high = "90 degC", source = "judgement, limited by the glue" }
+conductivity = { low = "0.12 W/m/K", nominal = "0.16 W/m/K", high = "0.2 W/m/K", source = "judgement, as hardwoods across the grain" }
 
 [[material]]
 name = "cast polyurethane 95A"
@@ -250,6 +251,7 @@ nu = { low = "0.45", nominal = "0.48", high = "0.49", source = "judgement, no me
 yield_strength = { low = "10 MPa", nominal = "12 MPa", high = "14 MPa", source = "the stress at 100% stretch, {boedeker}; it has no true yield" }
 ultimate = { low = "34 MPa", nominal = "40 MPa", high = "44 MPa", source = "{boedeker} and {huntsman}" }
 max_temp = { low = "60 degC", nominal = "70 degC", high = "80 degC", source = "judgement, no measurement found" }
+conductivity = { low = "0.15 W/m/K", nominal = "0.2 W/m/K", high = "0.3 W/m/K", source = "judgement, as other solid polymers" }
 
 [[pair]]
 a = "PLA"

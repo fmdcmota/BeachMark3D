@@ -103,7 +103,7 @@ beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.
 The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes a few seconds, and the answer starts like this (shortened):
 
 ```
-Slider crank press: It works, by this estimate, if no parts run into each other, which only the
+Slider crank press: It runs at first, by this estimate, if no parts run into each other, which only the
 app checks. The motor's gearbox takes 2.6 times what it is asked for. [...] Most likely to fail
 first: crank pin overheats, typically after about 3.3 minutes (first in 53% of samples).
 Something fails within the wanted 200 hours in 82% of samples. 4 things could not be assessed,
@@ -182,7 +182,7 @@ Formulas, limits and sources are in [docs/CHECKS.md](docs/CHECKS.md).
 
 ## What it cannot do
 
-- **Nothing in it has yet been compared with a part broken on the bench.** [Proof](docs/PROOF.md) puts 50 of its answers beside published ones: 42 agree within 0.5 %, and the page says where the other 8 differ, 4 of them on the unsafe side. There is a [wear test you can run](experiments/bush_wear/README.md).
+- **Nothing in it has yet been compared with a part broken on the bench.** [Proof](docs/PROOF.md) puts 50 of its answers beside published ones: 43 agree within 0.5 %, and the page says where the other 7 differ, one of them on the unsafe side (a lead screw with a collar). There is a [wear test you can run](experiments/bush_wear/README.md).
 - In the test of one cycle the motion is as you give it: a motor too weak for it is reported, not slowed. **Run-up** does slow it, but treats parts as stiff, holds clutches closed, and does not follow bevel or worm gears.
 - **Stress** is one part at a time, in a material that springs back, with a coarse mesh. It says how sure its peak is, and it does not replace a stress program for a part that decides the design.
 - Swings between one job and the next are not counted for cracking. It says so.

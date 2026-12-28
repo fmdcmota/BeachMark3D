@@ -71,7 +71,7 @@ def test_nothing_outside_and_no_listings(port, path):
 
 def test_api(port):
     response, result = post(port, "samples", {}, Origin=f"http://127.0.0.1:{port}")
-    assert response.status == 200 and result["ok"] and len(result["samples"]) == 6
+    assert response.status == 200 and result["ok"] and len(result["samples"]) == 8
     assert response.headers["Cache-Control"] == "no-store"
 
 

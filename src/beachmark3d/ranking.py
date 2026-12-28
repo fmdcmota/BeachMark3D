@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from . import names
@@ -40,6 +42,10 @@ def answer(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> 
         ranking = rank(ctx, parts, not_assessed, moving)
         if works.once and ranking.standings:
             ranking.verdict = f"Once it moves: {ranking.verdict[0].lower()}{ranking.verdict[1:]}"
+        if any(s.reserve[1] < 1 for s in ranking.standings):
+            # What fails within the wanted life moves at first, and that is all it does.
+            said = works.verdict.replace("It works, by", "It runs at first, by", 1)
+            works = replace(works, verdict=said)
     ranking.works = works
     return ranking
 

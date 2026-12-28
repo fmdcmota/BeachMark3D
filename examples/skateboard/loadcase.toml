@@ -253,18 +253,7 @@ screw = "hardened steel"
 nut = "1018 steel"
 
 
-# The axle is moulded into the hanger. It is given here as a press fit, which also makes the program work
-# out the load at this held end, so that the axle end can be checked from there.
-[joint.front_end_r]
-type = "press_fit"
-d = "8 mm"
-hub_od = "30 mm"
-interference = "0.01 mm"
-length = "27 mm"
-shaft = "4140 steel"
-hub = "6061-T6"
-
-# The axle end that carries the front toe wheel, a bar from where it leaves the hanger.
+# The axle end that carries the front toe wheel, a bar from where it leaves the hanger. The hanger is cast round it.
 [part.front_axle_r]
 type = "shaft"
 from = "front_end_r"
@@ -272,18 +261,7 @@ to = "front_toe_out"
 d = "8 mm"
 finish = "machined"
 
-# The axle is moulded into the hanger. It is given here as a press fit, which also makes the program work
-# out the load at this held end, so that the axle end can be checked from there.
-[joint.front_end_l]
-type = "press_fit"
-d = "8 mm"
-hub_od = "30 mm"
-interference = "0.01 mm"
-length = "27 mm"
-shaft = "4140 steel"
-hub = "6061-T6"
-
-# The axle end that carries the front heel wheel, a bar from where it leaves the hanger.
+# The axle end that carries the front heel wheel, a bar from where it leaves the hanger. The hanger is cast round it.
 [part.front_axle_l]
 type = "shaft"
 from = "front_end_l"
@@ -291,18 +269,7 @@ to = "front_heel_out"
 d = "8 mm"
 finish = "machined"
 
-# The axle is moulded into the hanger. It is given here as a press fit, which also makes the program work
-# out the load at this held end, so that the axle end can be checked from there.
-[joint.rear_end_l]
-type = "press_fit"
-d = "8 mm"
-hub_od = "30 mm"
-interference = "0.01 mm"
-length = "27 mm"
-shaft = "4140 steel"
-hub = "6061-T6"
-
-# The axle end that carries the rear toe wheel, a bar from where it leaves the hanger.
+# The axle end that carries the rear toe wheel, a bar from where it leaves the hanger. The hanger is cast round it.
 [part.rear_axle_l]
 type = "shaft"
 from = "rear_end_l"
@@ -310,18 +277,7 @@ to = "rear_toe_out"
 d = "8 mm"
 finish = "machined"
 
-# The axle is moulded into the hanger. It is given here as a press fit, which also makes the program work
-# out the load at this held end, so that the axle end can be checked from there.
-[joint.rear_end_r]
-type = "press_fit"
-d = "8 mm"
-hub_od = "30 mm"
-interference = "0.01 mm"
-length = "27 mm"
-shaft = "4140 steel"
-hub = "6061-T6"
-
-# The axle end that carries the rear heel wheel, a bar from where it leaves the hanger.
+# The axle end that carries the rear heel wheel, a bar from where it leaves the hanger. The hanger is cast round it.
 [part.rear_axle_r]
 type = "shaft"
 from = "rear_end_r"

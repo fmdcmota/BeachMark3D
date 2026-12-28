@@ -18,6 +18,7 @@ from . import kept, opening, service
 
 STATIC = Path(__file__).parent / "static"
 MOST_BODY = 64 * 1024 * 1024
+SHORT_BODY = 65536  # taken in even when the request is refused
 _TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -55,6 +56,7 @@ class _Handler(BaseHTTPRequestHandler):
     sys_version = ""
     protocol_version = "HTTP/1.1"
     timeout = 60
+    unread = 0  # length of the body that came with the request, until it is read
 
     def log_message(self, format, *args):  # the base class names the argument
         pass
@@ -83,8 +85,11 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, "application/json", body, "no-store")
 
     def _refuse(self, status: int, why: str) -> None:
-        # Whatever was sent with the request is not read, so the connection cannot go on.
+        # Whatever was sent with the request is not used, so the connection cannot go on. A short
+        # one is taken in all the same: Windows drops the answer when it is closed unread.
         self.close_connection = True
+        if 0 < self.unread <= SHORT_BODY:
+            self.rfile.read(self.unread)
         self._answer(status, {"ok": False, "error": why, "problems": []})
 
     def _hosts(self) -> list[str]:
@@ -150,6 +155,8 @@ class _Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
+        length = self.headers.get("Content-Length", "")
+        self.unread = int(length) if length.isdecimal() else 0
         if not self._ours():
             return
         origin = self.headers.get("Origin")
@@ -160,7 +167,6 @@ class _Handler(BaseHTTPRequestHandler):
         if not path.startswith("/api/"):
             self._refuse(404, "there is nothing here")
             return
-        length = self.headers.get("Content-Length", "")
         if not length.isdecimal():
             self._refuse(411, "the request does not say how long it is")
             return
@@ -168,6 +174,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(413, "the files are too large; the most is 64 MB")
             return
         try:
+            self.unread = 0
             payload = json.loads(self.rfile.read(int(length)) or b"{}")
         except (ValueError, RecursionError):
             self._refuse(400, "the request is not JSON")
