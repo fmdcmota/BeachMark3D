@@ -102,7 +102,10 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     if state == "no":
         lead = max((c for c in checks if not c.mode.guessed), key=lambda c: c.share)
     elif state == "barely":
-        lead = next(c for c in checks if not c.mode.guessed or c.mode.reserve[0] < 1)
+        # Friction that locks it at rest is said first, though how much there is is assumed.
+        locked = [c for c in checks if c.mode.id == "drive.start" and c.mode.reserve[0] == 0]
+        would = (c for c in checks if not c.mode.guessed or c.mode.reserve[0] < 1)
+        lead = locked[0] if locked else next(would)
     elif state == "yes":  # what the motor has to spare says the most
         motor = [c for c in checks if c.mode.where == "drive" and c.state == "passes"]
         finite = [c for c in motor if np.isfinite(c.mode.reserve[0])]
@@ -238,8 +241,8 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
         )
         even = f", even if no parts run into each other, which {unseen}" if unseen else ""
         text = f"{sure} {verb}{even}: {lead.said}"
-        if state == "barely" and _kind(lead.mode) == "drive.start" and lead.mode.guessed:
-            text += ", if friction at rest is as assumed"
+        if state == "barely" and lead.mode.guessed and lead.mode.doubt:
+            text += f", {lead.mode.doubt}"
         text += "."
     tries = [c for c in checks if c.state == "close" and c.mode.guessed and c is not lead]
     if state in ("yes", "barely") and tries:

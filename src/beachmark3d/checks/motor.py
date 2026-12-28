@@ -516,8 +516,16 @@ class _Torque:
             say,
             at,
         )
-        # Where it will have stopped is not known either.
-        return replace(mode, guessed=anywhere or drive.static.assumed)
+        # Where it will have stopped is not known either, which only matters if it could
+        # start from somewhere.
+        everywhere = (start.jammed[0] | (effort[0] > self.have[0])).all()
+        elsewhere = anywhere and not everywhere
+        doubt = ""
+        if drive.static.assumed:
+            doubt = "if friction at rest is as assumed"
+        elif elsewhere:
+            doubt = "if it stops there"
+        return replace(mode, guessed=bool(doubt), doubt=doubt)
 
     def _heat(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive

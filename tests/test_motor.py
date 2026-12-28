@@ -432,3 +432,13 @@ def judged(mech):
     library, sampler = Library(), Sampler(0)
     ctx = Context(mech, solve(mech, sampler, library), sampler, library)
     return works.judge(ctx, *run_checks(ctx))
+
+
+def test_a_motor_that_can_start_nowhere_will_not_move():
+    # A 1 kg weight on the pivot takes 0.0707 N m to start with friction at rest twice that
+    # in motion, at every angle, and the motor has 0.06.
+    drive = Drive("A", speed=1.0, static=exact(2.0), **motor(0.06, 1000))
+    mech = rig(drive, mass=1.0, pivot=True)
+    modes, _ = checked(mech)
+    assert not modes["drive.start"].guessed
+    assert judged(mech).verdict.startswith("It won't move: the motor has 0.06 of the 0.0707")

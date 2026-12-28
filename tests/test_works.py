@@ -1,5 +1,7 @@
 """The verdict on whether it works, from made-up results."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from fakes import context, steady
@@ -225,3 +227,13 @@ def test_a_stall_is_ranked_once_it_moves_and_changed_first():
     page = report.to_html(d)
     assert page.index("Does it work?") < page.index("Once it moves, what fails first")
     assert 'class="verdict bad"' in page
+
+
+def test_locked_at_rest_is_said_first_though_friction_at_rest_is_assumed():
+    locked = make("drive.start", 0.0, say="friction at rest locks it at 0 deg", guessed=True)
+    locked = replace(locked, doubt="if friction at rest is as assumed")
+    near = make("drive.jam", 1.2, say="19% more friction would lock it")
+    text = verdict([near, locked])[1]
+    assert text.startswith(
+        "It may not move: friction at rest locks it at 0 deg, if friction at rest is as assumed."
+    )
