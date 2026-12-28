@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
-import { driveOf, findClashes, plan } from "../../src/beachmark3d/web/static/clash.js";
+import { driveOf, findClashes, plan, watchClashes } from "../../src/beachmark3d/web/static/clash.js";
 import { gapBetween, tree } from "../../src/beachmark3d/web/static/near.js";
 import { build, ready } from "../../src/beachmark3d/web/static/solid.js";
 
@@ -119,4 +119,36 @@ test("the gap between two surfaces is never more than the true one, and 0 where 
   assert.equal(gap(9), 0);
   assert.equal(gap(10), 0);
   assert.equal(gap(100), 20);
+});
+
+/** The search of the app, with a server that answers `move` as told. */
+function watched(move, patience) {
+  const app = {
+    state: {
+      design: { joints: [{ name: "pin", kind: "revolute" }], bodies: [], meshes: [] },
+      files: {}, main: "m", params: {}, loadcase: { drive: { joint: "pin" } },
+    },
+    solids: new Map(),
+    on() {},
+  };
+  let asked = 0;
+  globalThis.fetch = async () => ({ json: () => ((asked += 1), move(asked)) });
+  watchClashes(app, { patience });
+  return { app, asked: () => asked };
+}
+
+test("a search that failed is made again for the next test", async () => {
+  const { app, asked } = watched(async () => {
+    throw new Error("no");
+  });
+  assert.deepEqual(await app.clashes(), { failed: true });
+  assert.deepEqual(await app.clashes(), { failed: true });
+  assert.equal(asked(), 2);
+});
+
+test("a search that nothing answers is given up, and made again", async () => {
+  const { app, asked } = watched(() => new Promise(() => {}), 30);
+  assert.deepEqual(await app.clashes(), { failed: true });
+  await app.clashes();
+  assert.equal(asked(), 2);
 });

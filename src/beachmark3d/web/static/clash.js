@@ -12,6 +12,7 @@ const NEAR = 20; // mm beyond which the distance between two parts is not measur
 const CLOSE = 0.002; // mm: what is asked of parts that were near, as the true gap is slow to find
 const MOST_WORKERS = 4; // the view needs a processor too
 const STEPS = 360; // of the motion that is asked for, so that poses between them are near enough
+const PATIENCE = 60000; // ms without a word from the search before it is given up
 
 // ---------------------------------------------------------------- what to test
 
@@ -327,7 +328,7 @@ export function driveOf(design, loadcase) {
 
 /** The search shared among workers, each taking the next pair when it is free: the findings,
  *  or a rejection. `stop` is given what ends them all. */
-async function inWorkers({ parts, pairs, drive }, stop) {
+async function inWorkers({ parts, pairs, drive }, stop, heard) {
   const count = Math.max(1, Math.min(MOST_WORKERS, (navigator.hardwareConcurrency ?? 2) - 1, pairs.length));
   const workers = Array.from({ length: count }, () => new Worker(new URL(import.meta.url), { type: "module" }));
   const end = () => workers.forEach((worker) => worker.terminate());
@@ -341,6 +342,7 @@ async function inWorkers({ parts, pairs, drive }, stop) {
       const next = () => (waiting.length ? worker.postMessage({ pair: waiting.shift() }) : yes());
       worker.onmessage = ({ data }) => {
         if (!data.found) return no(new Error("the search failed"));
+        heard();
         found.push(...data.found);
         next();
       };
@@ -356,7 +358,7 @@ async function inWorkers({ parts, pairs, drive }, stop) {
 
 /** Search a design after it is drawn and whenever its sizes or drive change, and go to the
  *  moment of a clash that is picked in the results. `app.clashes()` gives what the test takes. */
-export function watchClashes(app) {
+export function watchClashes(app, { patience = PATIENCE } = {}) {
   let job = null; // {key, done, stop}
   let drawn = 0;
   let timer;
@@ -381,16 +383,33 @@ export function watchClashes(app) {
         finish(null);
       },
     };
-    done.then(() => (mine.over = true));
+    done.then((answer) => {
+      mine.over = true;
+      clearTimeout(silence);
+      // A search that failed is not an answer: the next test looks again.
+      if (answer?.failed && job === mine) job = null;
+    });
     const mine = job;
+    // Given up when nothing at all has been answered for a while.
+    let silence;
+    const heard = () => {
+      clearTimeout(silence);
+      if (mine.over) return;
+      silence = setTimeout(() => {
+        end();
+        finish({ failed: true });
+      }, patience);
+    };
+    heard();
     (async () => {
       const drive = driveOf(design, loadcase);
       const { parts, pairs, untested, meshed } = plan(design, app.solids);
       if (!drive) return finish({ failed: true });
       const { motion } = await post("move", { files, main, params, loadcase, drive, steps: STEPS });
-      if (job !== mine) return;
+      if (job !== mine || mine.over) return;
+      heard();
       for (const part of parts) part.track = motion.bodies[part.name];
-      const found = await inWorkers({ parts, pairs, drive: motion.drive.value }, (ends) => (end = ends));
+      const found = await inWorkers({ parts, pairs, drive: motion.drive.value }, (ends) => (end = ends), heard);
       finish({ found, untested, meshed });
     })().catch(() => finish({ failed: true }));
     return done;
