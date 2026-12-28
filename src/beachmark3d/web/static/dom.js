@@ -47,7 +47,31 @@ function patchChildren(old, next) {
   for (const rest of pool.values()) rest.forEach((n) => n.remove());
 }
 
+let drawing = false;
+const waiting = new Map(); // element -> what it is to show, asked for while another was drawn
+
+/**
+ * Draw `element` as `html`. A field that is moved loses the focus on the way, and the browser tells
+ * of that, and of what was typed in it, there and then. What is asked to be drawn meanwhile waits
+ * until this drawing is done, or the two would move the same nodes.
+ */
 export function morph(element, html) {
+  waiting.delete(element); // the newest is the one that counts
+  waiting.set(element, html);
+  if (drawing) return;
+  drawing = true;
+  try {
+    for (const [next, words] of waiting) {
+      waiting.delete(next);
+      draw(next, words);
+    }
+  } finally {
+    drawing = false;
+    waiting.clear();
+  }
+}
+
+function draw(element, html) {
   const template = element.ownerDocument.createElement("template");
   template.innerHTML = html;
   const doc = element.ownerDocument;
