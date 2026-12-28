@@ -480,7 +480,7 @@ def _motors(payload: dict) -> dict:
                 found = judge_motors(mech, loadcase, folder=folder, masses=masses)
         except InputError as error:
             problems = error.problems or [str(error)]
-            found["why"] = "Fill in the setup first: " + "; ".join(problems[:3])
+            found |= {"why": "Fill in the setup first.", "problems": problems[:3]}
     return scene.clean(found)
 
 

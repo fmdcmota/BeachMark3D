@@ -111,6 +111,14 @@ def test_without_a_setup_the_table_is_data_only() -> None:
     assert all(c["reserve"] is None for row in found["rows"] for c in row["checks"].values())
 
 
+def test_an_unfinished_setup_is_sent_as_problems_for_the_page_to_word() -> None:
+    payload = design("slider_crank")
+    del payload["loadcase"]["duty"]["life"]
+    found = service.handle("motors", payload)
+    assert found["ok"] and found["why"] == "Fill in the setup first."
+    assert any("life is missing" in p for p in found["problems"])
+
+
 def test_a_chosen_motor_is_what_the_test_uses(press) -> None:
     payload = design("slider_crank")
     drive = payload["loadcase"]["drive"]

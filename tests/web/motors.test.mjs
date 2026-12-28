@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { reason, shown } from "../../src/beachmark3d/web/static/motors.js";
+import { lacking, reason, shown } from "../../src/beachmark3d/web/static/motors.js";
 
 const c = (reserve, why = "") => ({ reserve, why });
 
@@ -17,4 +17,13 @@ test("the filters keep the kind and the volts asked for", () => {
   const rows = [{ kind: "gearmotor", volts: 12 }, { kind: "smart servo", volts: 5 }, { kind: "servo", volts: 6 }];
   assert.equal(shown(rows, "servo", "").length, 2);
   assert.equal(shown(rows, "", "12").length, 1);
+});
+
+test("what the setup lacks is said in the words of its fields", () => {
+  const app = { state: { design: { joints: [], bodies: [] }, schema: {}, loadcase: {} } };
+  const said = lacking(app, { why: "Fill in the setup first.", problems: [
+    "[duty]: life is missing (running time wanted, such as '200 h')",
+    "[[load]]: no load given. Add one, or write no_external_load = true at the top"] });
+  assert.match(said, /^Fill in the setup first\. Running time: Enter how long it should run\. .*Nothing pushes on it\.$/);
+  assert.ok(!/[[\]_]|life is/.test(said), said);
 });

@@ -1,6 +1,7 @@
 // Choosing a motor: real motors and servos, each judged on this design.
 
 import { esc } from "./text.js";
+import { problemList } from "./words.js";
 
 // The columns, by the name the program gives each check.
 const COLUMNS = [
@@ -40,6 +41,12 @@ export function reason(row) {
   if (unknown) return `Can't say: ${unknown.why}`;
   if (worst.reserve >= 1.3) return "";
   return name === "cool" ? "Little to spare for heat" : `Little to spare: ${worst.why}`;
+}
+
+/** Why no motor could be judged, with what the setup lacks said as its fields say it. */
+export function lacking(app, { why, problems = [] }) {
+  const said = problemList({ state: { ...app.state, problems } });
+  return [why, ...said.map(({ label, text }) => `${label ? `${label}: ` : ""}${text.replace(/\.$/, "")}.`)].filter(Boolean).join(" ");
 }
 
 /** Whether the setup still holds every value that choosing this motor wrote. */
@@ -107,7 +114,7 @@ export function mount(root, app) {
     try {
       const answer = await app.motors();
       if (mine !== turn) return;
-      found = answer;
+      found = { ...answer, why: answer.problems ? lacking(app, answer) : answer.why };
     } catch (error) {
       if (mine !== turn) return;
       found = { rows: found.rows, why: error.message };
