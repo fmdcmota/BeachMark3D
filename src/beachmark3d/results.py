@@ -267,6 +267,9 @@ class NotAssessed:
     loads_missing: bool = False  # a load is left out, so other results may be wrong too
     works: bool = False  # without it nobody can say whether the machine works
     minor: bool = False  # or only that this was not looked at, while the rest can be said
+    # Set where nobody looked at whether parts run into each other: who does or could not,
+    # for the first sentence of a verdict to say.
+    unseen: str = ""
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile

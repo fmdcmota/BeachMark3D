@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from fakes import context, steady
 
-from beachmark3d import report
+from beachmark3d import clashes, report
 from beachmark3d.ranking import answer
 from beachmark3d.results import Mode, NotAssessed, Suggestion
 
@@ -119,6 +119,38 @@ def test_a_minor_gap_is_counted_with_the_answer():
     assert state == "yes"
     assert said == (
         "It works, by this estimate: enough. 1 thing about whether it works was not checked."
+    )
+
+
+@pytest.mark.parametrize(
+    "data, who", [(None, "only the app checks"), ({"failed": True}, "the app could not check")]
+)
+def test_parts_nobody_tried_against_each_other_are_in_the_first_sentence(data, who):
+    unseen = clashes.judge(None, data)[1]
+    cond = f"if no parts run into each other, which {who}"
+    said = verdict([make("drive.stall", 2.0, say="the motor has 2 times")], unseen)[1]
+    assert said == f"It works, by this estimate, {cond}. The motor has 2 times."
+    said = verdict([make("drive.stall", 1.1, say="the motor has 1.1 times")], unseen)[1]
+    assert said.startswith(f"It works, by this estimate, but only just, {cond}. The motor")
+    said = verdict([make("drive.stall", 0.9, 10, "stalls")], unseen)[1]
+    assert said.startswith(f"It may not move, even {cond}: ")
+    # One that does not work needs no such word.
+    said = verdict([make("drive.speed", 0.5, say="too slow")], unseen)[1]
+    assert said == "It won't work: too slow. 1 thing about whether it works was not checked."
+    # Whatever else was left is counted apart from it.
+    modes = [make("drive.stall", 2.0, say="enough")]
+    said = verdict(modes, [*unseen, gap("no clearance", minor=True)])[1]
+    assert said.endswith("Enough. 1 other thing about whether it works was not checked.")
+    ctx, ranking = judged(modes, unseen)
+    assert report.to_dict(ctx, ranking)["works"]["unseen"] == who
+    assert f"which {who}" in report.to_html(report.to_dict(ctx, ranking))
+
+
+def test_where_the_app_tried_the_parts_the_verdict_is_as_before():
+    searched = {"found": [], "untested": [], "meshed": 0}
+    missed = clashes.judge(None, searched)[1]
+    assert verdict([make("drive.stall", 2.0, say="enough")], missed)[1] == (
+        "It works, by this estimate: enough."
     )
 
 

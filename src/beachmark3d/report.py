@@ -468,6 +468,10 @@ def _works(works: Works) -> dict:
         "change": _first_change(works),
         "share": _num(works.share),
         "once": works.once,
+        # Set where it says it works and nobody looked at whether parts run into each other.
+        "unseen": next((g.unseen for g in works.gaps if g.unseen), "")
+        if works.state in ("yes", "barely")
+        else "",
         "lead": works.lead.mode.id if works.lead else None,
         "at": _moment(works.lead.mode.at) if works.lead else None,
         "checks": [_check(c) for c in works.checks],

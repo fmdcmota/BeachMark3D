@@ -209,6 +209,7 @@ export function headline(report) {
   const out = {
     state: works.state, tone: found.tone, title: found.lead, reason: "", change: "", or: "", fix: null, ask: null,
     then: ranked ? found.title : "", disclaimer: found.disclaimer, down: found.down,
+    unseen: works.unseen ? `Only if no parts run into each other, which ${works.unseen}.` : "",
   };
   if (works.state === "yes") {
     if (!ranked) return { ...out, tone: "neutral", title: "Works, by this estimate", reason: report.ranking_note };
@@ -358,6 +359,7 @@ function answerHtml(app, report, testing, gauge) {
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
     `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
     `<div><h2>${tied(h.title)}</h2>${second(reason, testing, "reason")}${change}</div></div>` +
+    (h.unseen ? `<p class="down" data-key="unseen">${icon("warning")}<span>${esc(h.unseen)}</span></p>` : "") +
     (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)} ${link("ask", "gravity.direction", "Set which way is down")}</span></p>` : "") +
     under +
     `<div class="gauge${app.state.stale || app.state.busy ? " stale" : ""}" data-key="gauge">` +

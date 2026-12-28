@@ -37,12 +37,16 @@ def judge(
     """The clashes, what was not tested, and remarks, from the app's `clashes`: {found,
     untested, meshed}. None means that nothing tested the parts."""
     if data is None or (isinstance(data, dict) and data.get("failed") is True):
-        why = (
-            "the search for them failed in the app"
+        why, unseen = (
+            ("the search for them failed in the app", "the app could not check")
             if data
-            else "the command line has no solids of the parts; open the design in the app"
+            else (
+                "the command line has no solids of the parts; open the design in the app",
+                "only the app checks",
+            )
         )
-        return [], [NotAssessed("parts", TITLE, why, works=True, minor=True)], []
+        gap = NotAssessed("parts", TITLE, why, works=True, minor=True, unseen=unseen)
+        return [], [gap], []
     try:
         found = [_record(mech, r) for r in _list(data["found"])]
         untested = [(_part(mech, r["part"]), _UNTESTED[r["why"]]) for r in _list(data["untested"])]

@@ -14,7 +14,7 @@ This is the reference for every check in `src/beachmark3d/checks`, for the loads
 | Only just | a typical reserve is below 1.3 |
 | Works, by this estimate | otherwise |
 
-A small gap (no clearance given for a joint, parts not tested for hitting) does not stop "works", and the verdict names it. Nothing is ranked when the motion is blocked, the teeth do not mesh, the output does not move, or friction locks it in the typical case.
+A small gap (no clearance given for a joint, parts not tested for hitting) does not stop "works", and the verdict names it. Where nothing looked for parts that hit each other, as on the command line, a "works" or "only just" verdict says so in its first sentence: the search runs in the app only. Nothing is ranked when the motion is blocked, the teeth do not mesh, the output does not move, or friction locks it in the typical case.
 
 **Load reserve.** The reserve of a failure is the factor by which the loads could be multiplied before that failure just happens within the wanted life. Below 1 it fails. Some checks do not follow this exactly:
 
