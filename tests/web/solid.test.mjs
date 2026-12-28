@@ -294,6 +294,18 @@ test("mesh nodes, alone and inside a boolean", () => {
   assert.throws(() => build({ op: "union", of: [open] }), /"scan".*watertight/);
 });
 
+test("a packed mesh, as an imported part has it", () => {
+  const packed = (Kind, numbers) => Buffer.from(Kind.from(numbers).buffer).toString("base64");
+  const node = {
+    op: "mesh",
+    v: packed(Float32Array, [0, 0, 0, 6, 0, 0, 0, 6, 0, 0, 0, 6]),
+    t: packed(Uint32Array, [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]),
+  };
+  close(build(node).volume, 36);
+  close(build({ op: "union", of: [node, box(1, 1, 1, at(10, 0, 0))] }).volume, 37);
+  assert.throws(() => build({ ...node, t: "" }), /needs/);
+});
+
 test("bad trees name the place", () => {
   const bad = (tree, node, words) =>
     assert.throws(

@@ -77,17 +77,32 @@ export function looseParts(design, ground = groundOf(design)) {
   return design.bodies.map((b) => b.name).filter((name) => !held.has(name));
 }
 
-/** Which of the two parts of a joint moves in the picture: the one further from the ground. */
-export function moverOf(design, ground, parts, holder = null) {
+/** How many joints, accepted or proposed, lie between each part and the one that stands still. */
+function steps(design, ground) {
+  const links = [...design.joints, ...(design.proposals ?? []).filter((p) => p.state !== "rejected")
+    .map((p) => ({ parent: p.parts[0], child: p.parts[1] }))];
+  const far = new Map(ground ? [[ground, 0]] : []);
+  for (let at = [...far.keys()], n = 1; at.length; n++) {
+    at = links.flatMap(({ parent, child }) => [[parent, child], [child, parent]])
+      .filter(([a, b]) => at.includes(a) && !far.has(b)).map(([, b]) => b);
+    for (const name of at) far.set(name, n);
+  }
+  return far;
+}
+
+/** Which of the two parts of a joint moves: the one further from the frame. A part held without
+ *  movement is held by its holder, where one was said. */
+export function moverOf(design, ground, parts, holder = null, kind = null) {
   if (parts.includes(ground)) return parts.find((p) => p !== ground);
-  if (parts.includes(holder)) return parts.find((p) => p !== holder);
-  const held = tied(design.joints, ["world", ...(ground ? [ground] : [])]);
-  return held.has(parts[1]) && !held.has(parts[0]) ? parts[0] : parts[1];
+  if (kind === "fixed" && parts.includes(holder)) return parts.find((p) => p !== holder);
+  const far = steps(design, ground);
+  const [a, b] = parts.map((name) => far.get(name) ?? Infinity);
+  return a > b ? parts[0] : parts[1];
 }
 
 /** "crank turns on frame". */
 export function sentence(p, design, ground) {
-  const moves = moverOf(design, ground, p.parts, p.holder);
+  const moves = moverOf(design, ground, p.parts, p.holder, p.kind);
   const other = nice(p.parts.find((q) => q !== moves));
   if (!p.kind || !VERBS[p.kind]) return `${cap(nice(moves))} and ${other}: kind not known`;
   return `${cap(nice(moves))} ${VERBS[p.kind]} ${other}`;
@@ -385,7 +400,7 @@ export function createImport(app, root) {
   const swatch = (i) => `<i class="im-swatch" style="background:${COLOURS[i]}"></i>`;
 
   const detail = (p) => {
-    const moves = moverOf(design(), ground(), p.parts, p.holder);
+    const moves = moverOf(design(), ground(), p.parts, p.holder, p.kind);
     const other = p.parts.find((q) => q !== moves);
     const is = state(p);
     const same = ui.again?.id === p.id ? alike(proposals(), ui.again.was) : [];
@@ -418,14 +433,14 @@ export function createImport(app, root) {
       <h3>${e.id ? "Change the joint" : "Add a joint"}</h3>
       <label class="im-field"><span>Kind</span><select class="select" data-edit="kind">
         ${e.kind ? "" : option("", "choose a kind", true)}${Object.entries(KINDS).map(([k, text]) => option(k, text, k === e.kind)).join("")}</select></label>
-      ${part("b", "Moving part", 1)}${part("a", "Held by", 0)}
+      ${part("b", "Part", 1)}${part("a", e.kind === "fixed" ? "Held by" : "On", 0)}
       ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Axis</span><select class="select" data-edit="axis">
         ${e.axis ? (own ? option("keep", "as proposed", true) : "") : option("", "choose an axis", true)}
         ${round.map((c, i) => option(String(i), c.text, c.at === e.axis?.at)).join("")}</select></label>
       <button type="button" class="btn" data-do="pick"${round.length ? "" : " disabled"}>Pick a hole or pin in the view</button>
       ${round.length ? "" : '<p class="small near">Neither part has a round face.</p>'}`}
-      <label class="im-field"><span>Pin held by</span><select class="select" data-edit="holder">
-        ${[e.a, e.b].map((n) => option(n, cap(nice(n)), n === e.holder)).join("")}</select></label>
+      ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Pin fixed in</span><select class="select" data-edit="holder">
+        ${option("", "as the shapes say", !e.holder)}${[e.a, e.b].map((n) => option(n, cap(nice(n)), n === e.holder)).join("")}</select></label>`}
       <div class="im-acts">
         <button type="button" class="btn primary" data-do="save"${
           e.kind && e.a !== e.b && (e.kind === "fixed" || e.axis) && ground() ? "" : " disabled"}>Use this joint</button>
@@ -490,7 +505,7 @@ export function createImport(app, root) {
     const none = bare();
     return `<h3>Materials</h3>
       <p class="quiet">A STEP file has none, and nothing is guessed from a colour or a name.</p>
-      ${none.length > 1 ? `<label class="im-field im-all"><span>The other ${none.length}</span>${
+      ${none.length > 1 ? `<label class="im-field im-all"><span>All ${none.length} without one</span>${
         materialSelect("Material for every part without one", "", "data-all-material")}</label>` : ""}
       <div class="im-mats">${design().bodies.map((b) => `<label class="im-field" data-key="${esc(b.name)}" data-show="${esc(b.name)}">
         <span class="clip">${esc(cap(nice(b.name)))}</span>${materialSelect(`Material of ${nice(b.name)}`, materialOf(app.state.loadcase, b), `data-material="${esc(b.name)}"`)}</label>`).join("")}</div>`;
@@ -570,12 +585,15 @@ export function createImport(app, root) {
     if (ui.step === "joints") {
       const p = rows().find((q) => q.id === ui.hover) ?? current();
       if (!p) return null;
-      const moves = moverOf(design(), ground(), p.parts, p.holder);
+      const moves = moverOf(design(), ground(), p.parts, p.holder, p.kind);
       const axis = p.at && p.axis ? { at: p.at.map((v) => 1000 * v), axis: p.axis } : null;
       return pair(moves, p.parts.find((q) => q !== moves), p.kind, axis);
     }
     const one = (name, colour = 1) => (name ? { parts: [name], colours: [COLOURS[colour]], moving: [] } : null);
-    if (ui.step === "loose") return one(ui.hover ?? ui.part);
+    if (ui.step === "loose") {
+      const names = ui.hover ? [ui.hover] : ground() ? loose() : [];
+      return names.length ? { parts: names, colours: names.map(() => COLOURS[1]), moving: [] } : null;
+    }
     if (ui.step === "materials") return one(ui.hover ?? ui.part);
     if (ui.step === "ground") return one(ui.hover ?? ui.candidate ?? ground() ?? candidates()[0]?.[0], 0);
     if (ui.step === "parts" && ui.gap) {
@@ -646,10 +664,10 @@ export function createImport(app, root) {
 
   function edit(p, partName) {
     const has = p?.at && p?.axis;
-    const b = p ? moverOf(design(), ground(), p.parts, p.holder) : partName ?? design().bodies[1]?.name;
+    const b = p ? moverOf(design(), ground(), p.parts, p.holder, p.kind) : partName ?? design().bodies[1]?.name;
     const a = p ? p.parts.find((q) => q !== b) : ground() && ground() !== b ? ground() : design().bodies[0]?.name;
     ui.edit = {
-      id: p?.id ?? null, kind: p?.kind || (p ? "" : "fixed"), a, b, holder: p?.holder ?? a,
+      id: p?.id ?? null, kind: p?.kind || (p ? "" : "fixed"), a, b, holder: p?.holder ?? "",
       axis: has ? { at: p.at.map((v) => 1000 * v), axis: p.axis } : null,
     };
     render();
@@ -660,7 +678,8 @@ export function createImport(app, root) {
     const e = ui.edit;
     let id = e.id;
     for (let i = 1; !id || (!e.id && byId(id)); i++) id = `u${i}`;
-    const answer = { state: "changed", kind: e.kind, holder: e.holder, parts: [e.a, e.b] };
+    const holder = e.kind === "fixed" ? e.a : e.holder;
+    const answer = { state: "changed", kind: e.kind, parts: [e.a, e.b], ...(holder ? { holder } : {}) };
     const used = e.axis ?? { at: design().bodies.find((b) => b.name === e.b).placement.pos, axis: [0, 0, 1] };
     Object.assign(answer, { at: used.at.map((v) => v / 1000), axis: used.axis });
     const p = byId(id);
@@ -704,6 +723,7 @@ export function createImport(app, root) {
   function choose(to) {
     [ui.step, ui.edit, ui.hover, ui.gap, ui.again, ui.open] = [to, null, null, null, null, true];
     render();
+    if (to === "joints") focusRow();
   }
 
   const ACTS = {
@@ -775,7 +795,7 @@ export function createImport(app, root) {
         e.axis = found ? { at: found.at, axis: found.axis } : e.axis;
       } else {
         e[key] = target.value;
-        if ((key === "a" || key === "b") && ![e.a, e.b].includes(e.holder)) e.holder = e.a;
+        if ((key === "a" || key === "b") && ![e.a, e.b].includes(e.holder)) e.holder = "";
         if (key === "a" || key === "b") e.axis = null;
       }
     }
