@@ -516,7 +516,7 @@ def report(pairs: list[dict], library) -> list[dict]:
                     "pair": pair.key,
                     "what": "Friction" if kind == "friction" else "Wear rate",
                     "value": shown(value.nominal * scale, kind),
-                    "range": f"{shown(value.low * scale, kind)} to {shown(value.high * scale, kind)}",
+                    "range": " to ".join(shown(x * scale, kind) for x in (value.low, value.high)),
                     "unit": unit,
                     "table": span,
                     "source": value.source,
