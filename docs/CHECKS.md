@@ -1264,6 +1264,7 @@ beside the predicted 5, 50 and 95 % wear depth, taken as growing evenly with run
 running-in, creep, moisture or out-of-round print is in the model. A reading is taken as good to
 0.03 mm; less wear than 0.06 mm is called too small to read. The wear rate that a result stands
 for is the table value scaled by measured over typical depth (Archard's law is linear in it).
+
 ## Weigh it against SolidWorks
 
 For each imported part: the volume read from the STEP file (the divergence theorem over its triangles, only where every face was read) and that volume times the density of the chosen material, beside what SolidWorks gives. Volumes within 1% are "the same shape". With a mass alone, a difference of more than 1% may be the density or the shape, and the density it would mean is shown. It changes no result.
