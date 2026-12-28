@@ -96,7 +96,7 @@ In SolidWorks: **File > Save As > STEP AP214**, for the whole assembly. Then pre
 
 A STEP file holds the parts and where they stand, but not the mates. So the program looks for joints in the shapes (a pin in a hole, a block in a slot) and shows what it found and why. You accept, change or refuse each one, and nothing counts as a joint until you do. Then come the materials and what drives it. When the design changes, save it again and open it over the old one: your answers stay with the parts they belong to.
 
-It does not find gears, screws, belts, springs or cams in a STEP file; add gears and screws by hand. It has been tried with assemblies that we wrote ourselves, not yet with many real ones, so check the volumes and joints that it shows.
+It does not find gears, screws, belts, springs or cams in a STEP file; add gears and screws by hand. It has been tried only with files that we wrote ourselves, not yet with one that a CAD program saved, so check the volumes and joints that it shows. A part whose shape it cannot read for certain is not weighed, and says so.
 
 ### Results as data
 
