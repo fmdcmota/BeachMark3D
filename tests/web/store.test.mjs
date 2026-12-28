@@ -574,3 +574,25 @@ test("a chosen motor is one step of undo, and typing over it drops its name", as
   assert.equal(app.state.loadcase.drive.motor_torque, "0.8 N*m");
   assert.equal(app.state.loadcase.drive.motor, undefined);
 });
+
+test("alike joints change in one step, and quick changes of one field stay one step", async () => {
+  const app = await start();
+  const both = (d, length) => app.change([{ path: ["joint", "pin", "d"], value: d }, { path: ["joint", "pin", "length"], value: length }], "Both", "joint.pin.d");
+  both("6 mm", "9 mm");
+  both("7 mm", "10 mm");
+  assert.deepEqual(app.state.loadcase.joint.pin, { type: "plain_pin", d: "7 mm", length: "10 mm" });
+  app.undo();
+  assert.deepEqual(app.state.loadcase.joint.pin, { type: "plain_pin", d: "5 mm", length: "8 mm" });
+});
+
+test("a typed value goes back to what the design says, as one step", async () => {
+  const app = await start();
+  app.change([{ path: ["joint", "pin", "d"], value: "6 mm" }], "One");
+  app.change([{ path: ["joint", "pin", "length"], value: "9 mm" }], "Two");
+  app.takeBack(["joint.pin.d"], "Back");
+  assert.deepEqual(app.state.loadcase.joint.pin, { type: "plain_pin", d: "5 mm", length: "9 mm" });
+  assert.deepEqual([...app.state.typed], ["joint.pin.length"]);
+  app.undo();
+  assert.equal(app.state.loadcase.joint.pin.d, "6 mm");
+  assert.ok(app.state.typed.has("joint.pin.d"));
+});
