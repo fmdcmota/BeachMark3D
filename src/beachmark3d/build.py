@@ -987,10 +987,9 @@ class _Writer:
             else:
                 width, length = layout.block
                 aim = math.radians(body.data["angle"]) - body.angle
-                half = np.array([math.cos(aim), math.sin(aim)]) * length / 2
-                across = np.array([-half[1], half[0]]) * width / length
-                corners = [half + across, -half + across, -half - across, half - across]
-                outline = "polygon([" + ", ".join(_xy(c) for c in corners) + "])"
+                # Round ends, to sit in the round ends of the slot.
+                half = np.array([math.cos(aim), math.sin(aim)]) * (length - width) / 2
+                outline = _bar(-half, half, width)
                 holes = ()
                 if machine.at[body.data["point"]][0] is not body:
                     holes = (_circle((0, 0), self._bore(body.data["point"])),)
