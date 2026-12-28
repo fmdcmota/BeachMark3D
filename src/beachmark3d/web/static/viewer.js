@@ -3,11 +3,12 @@
 import * as T from "./vendor/three.js";
 import { Arrow, Labels, Pen, Sweep, arc, arrowMaterial, explodeShifts, jointSymbol } from "./marks.js";
 import {
-  ContactShadow, edgeColor, edgeMaterial, makeBackdrop, makeGrid, makeMaterial, makeStudio, raw, roughen,
+  ContactShadow, edgeColor, edgeMaterial, makeBackdrop, makeMaterial, makeStudio, raw, roughen,
   setSpots, toEdges, toGeometry,
 } from "./material.js";
 import { Features } from "./features.js";
 import { paintNotes, playInto } from "./picture.js";
+import { Average, CornerShade, SEATS } from "./shade.js";
 import { quantity } from "./text.js";
 import { STAGE, getTheme } from "./theme.js";
 import { ViewCube } from "./viewcube.js";
@@ -24,10 +25,13 @@ const VIEWS = {
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const FILL = 0.92; // how much of the free part of the view the whole design takes
 const ARROW = 0.24; // the longest force arrow, in sizes of the design
-const KEY = new T.Vector3(0.05, -0.55, 0.83).normalize(); // where the key light comes from
+const KEY = new T.Vector3(-0.42, -0.5, 0.86).normalize(); // where the key light comes from
 const TURN_MS = 380;
 const APART_MS = 520;
 const SPIN = 0.22; // rad/s of the turntable
+const LAMP = 0.075; // how wide the key light is, in shares of its distance: what makes a shadow soft
+const REST_MS = 90; // after which a still view is drawn finer
+const SLOW_MS = 13; // for one frame: the view is then drawn more plainly while it moves
 const PICTURE_PX = 2400; // width of a saved picture, at least
 const DRAWN_PX = 20e6; // most pixels drawn for a picture, before it is scaled down
 export const NOT_DRAWN = "The parts are not drawn yet";
@@ -63,16 +67,20 @@ export class Viewer {
     });
     this.#light();
     this.#makeOutline();
+    this.corners = new CornerShade();
+    this.average = new Average();
+    // 2: everything. 1: the shade in corners waits until the view is still. 0: fewer pixels as well.
+    this.fine = this.most = drawnByHand(this.renderer) ? 0 : 2;
+    this.timing = { at: 0, times: [], query: null };
 
     this.world = new T.Group(); // everything that belongs to the design
     this.marks = new T.Group(); // everything drawn over it
     this.backdrop = makeBackdrop();
-    this.grid = makeGrid();
     this.ground = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ depthWrite: false }));
     this.ground.receiveShadow = true;
     this.ground.renderOrder = -1;
     this.contact = new ContactShadow();
-    this.scene.add(this.backdrop, this.grid, this.contact.mesh, this.ground, this.world, this.marks);
+    this.scene.add(this.backdrop, this.contact.mesh, this.ground, this.world, this.marks);
     this.step = 10; // mm between the lines of the grid
     this.#makeArrows();
     this.#makeGuides();
@@ -142,8 +150,8 @@ export class Viewer {
   #light() {
     this.studio = makeStudio(this.renderer);
     this.scene.environment = this.studio;
-    this.scene.environmentIntensity = 0.88;
-    this.key = new T.DirectionalLight("white", 1.7);
+    this.scene.environmentIntensity = 0.96;
+    this.key = new T.DirectionalLight("white", 2.2);
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.radius = 4;
@@ -164,6 +172,7 @@ export class Viewer {
       material.envMap = this.studio;
       material.needsUpdate = true;
     }
+    this.timing = { at: 0, times: [], query: null };
     this.stale = true;
     this.invalidate();
   }
@@ -244,7 +253,7 @@ export class Viewer {
     design.bodies.forEach((body, i) => {
       const group = new T.Group();
       group.name = body.name;
-      const entry = { body, group, material: makeMaterial(body, i), rest: poseOf(body.placement) };
+      const entry = { body, group, material: makeMaterial(body, i, this.corners.uniforms), rest: poseOf(body.placement) };
       // Metal has no colour but what it mirrors, so it is shown more of the studio.
       if (entry.material.metalness > 0.5) {
         entry.material.envMap = this.studio;
@@ -437,21 +446,20 @@ export class Viewer {
     const middle = box.getCenter(new T.Vector3());
     const reach = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2 + s * 0.9;
 
-    this.grid.position.set(middle.x, middle.y, floor);
-    this.grid.scale.set(reach * 2, reach * 2, 1);
-    const { uniforms } = this.grid.material;
+    const { uniforms } = this.backdrop.material;
     uniforms.step.value = this.step;
-    uniforms.centre.value.set(middle.x, middle.y);
+    uniforms.middle.value.set(middle.x, middle.y, floor);
     uniforms.radius.value = reach;
 
     this.ground.position.set(middle.x, middle.y, floor + s * 0.0004);
-    this.ground.scale.set(reach * 3, reach * 3, 1);
 
     const radius = box.getSize(new T.Vector3()).length() / 2;
-    this.key.position.copy(middle).addScaledVector(KEY, radius * 3);
+    this.lampAt = KEY.clone().multiplyScalar(radius * 3); // from the middle of the design
+    this.key.position.copy(middle).add(this.lampAt);
     this.key.target.position.copy(middle);
     const { shadow } = this.key;
     const half = radius * 1.25;
+    this.ground.scale.set((2 * half) / KEY.z, (2 * half) / KEY.z, 1); // no farther than shadows are drawn
     Object.assign(shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: radius, far: radius * 5.5 });
     shadow.camera.updateProjectionMatrix();
     shadow.normalBias = half / 260;
@@ -470,10 +478,9 @@ export class Viewer {
     this.pen.rim = stage.rim;
     const back = this.backdrop.material.uniforms;
     for (const name of ["top", "bottom", "glow"]) back[name].value.copy(raw(stage[name]));
-    const grid = this.grid.material.uniforms;
-    grid.colour.value.copy(raw(stage.grid));
-    grid.minor.value = stage.minor;
-    grid.major.value = stage.major;
+    back.colour.value.copy(raw(stage.grid));
+    back.minor.value = stage.minor;
+    back.major.value = stage.major;
     this.ground.material.opacity = stage.shadow;
     for (const [name, material] of Object.entries(this.inks)) {
       material.uniforms.colour.value.copy(raw(name.endsWith("im") ? stage.rim : stage.ink));
@@ -513,7 +520,7 @@ export class Viewer {
     this.#highlight();
     this.#glow();
     if (this.paths) this.paths.visible = o.paths;
-    this.grid.visible = o.grid;
+    this.backdrop.material.uniforms.grid.value = o.grid ? 1 : 0;
     this.contact.mesh.material.uniforms.strength.value = this.stage.contact * (xray ? 0.45 : 1);
     if ("explode" in change) this.#takeApart(change.explode);
     this.stale = true;
@@ -638,7 +645,7 @@ export class Viewer {
           group.add(count);
         }
       }
-      const material = makeMaterial(entry.body, [...this.bodies.keys()].indexOf(entry.body.name));
+      const material = makeMaterial(entry.body, [...this.bodies.keys()].indexOf(entry.body.name), this.corners.uniforms);
       Object.assign(material, {
         stencilWrite: true, stencilRef: 0, stencilFunc: T.NotEqualStencilFunc,
         stencilFail: T.ReplaceStencilOp, stencilZFail: T.ReplaceStencilOp, stencilZPass: T.ReplaceStencilOp,
@@ -1142,6 +1149,10 @@ export class Viewer {
       else pen.color.copy(edgeColor(material, dark));
       pen.linewidth = lit ? 1.8 : 1;
       pen.opacity = lit ? 1 : xray ? 0.55 : 0.72;
+      const { uLine, uLift } = material.userData.uniforms;
+      const line = raw(pen.color.getStyle());
+      uLine.value.set(line.r, line.g, line.b, lit ? 0 : xray ? 0.3 : pen.opacity); // a chosen part has its outline
+      uLift.value = is(this.hovered, name) && !xray ? (dark ? 0.05 : 0.12) : 0;
     }
     if (this.pair) this.#dressPair();
   }
@@ -1729,7 +1740,7 @@ export class Viewer {
   #resize() {
     const { clientWidth: w, clientHeight: h } = this.root;
     if (!w || !h || this.frame) return;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.fine ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1));
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -1741,17 +1752,77 @@ export class Viewer {
   invalidate() {
     if (this.waiting || this.filming) return;
     this.waiting = true;
+    clearTimeout(this.rest);
     requestAnimationFrame((now) => {
       this.waiting = false;
       if (this.filming) return;
       this.#step(now);
       this.controls.update();
-      this.draw();
+      this.moving = true;
+      this.#timed(now, () => this.draw());
+      this.moving = false;
       if (this.again) {
         this.again = false;
         this.invalidate();
-      }
+      } else if (!this.waiting) this.rest = setTimeout(() => this.#settle(0), REST_MS);
     });
+  }
+
+  /** The view is still: draw it again from slightly different places, and show the average of all. */
+  #settle(n) {
+    if (this.waiting || this.filming || this.canvas.hidden || !this.box) return;
+    requestAnimationFrame(() => {
+      if (this.waiting || this.filming || this.frame) return;
+      this.#averaged(n);
+      if (n + 1 < (this.fine ? SEATS.length : 5)) this.#settle(n + 1);
+    });
+  }
+
+  /** Draw from the `n`th place, and show the average with those before it. */
+  #averaged(n) {
+    if (!n) this.average.taken = 0;
+    this.#shoot(n);
+    this.average.add(this.renderer);
+  }
+
+  /** Draw a frame of something that moves, and time it now and then: `fine` follows from how long the
+   *  graphics chip takes or, where that cannot be asked, from the time between two frames. */
+  #timed(now, draw) {
+    const { timing, renderer } = this;
+    const gl = renderer.getContext();
+    const timer = (timing.timer ??= gl.getExtension("EXT_disjoint_timer_query_webgl2") ?? "none");
+    const dt = now - timing.at;
+    timing.at = now;
+    if (timer === "none") {
+      if (dt < 250) this.#judge(dt > 15 && dt < 18 ? 10 : dt - 8); // one frame of the screen says nothing
+      return draw();
+    }
+    if (timing.query) {
+      if (gl.getQueryParameter(timing.query, gl.QUERY_RESULT_AVAILABLE)) {
+        if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) this.#judge(gl.getQueryParameter(timing.query, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(timing.query);
+        timing.query = null;
+      }
+      return draw();
+    }
+    timing.query = gl.createQuery();
+    gl.beginQuery(timer.TIME_ELAPSED_EXT, timing.query);
+    draw();
+    gl.endQuery(timer.TIME_ELAPSED_EXT);
+  }
+
+  /** One in four frames may be slow for the sake of something else, so the quicker ones decide. */
+  #judge(ms) {
+    const { timing } = this;
+    timing.times.push(ms);
+    if (timing.times.length < 24) return;
+    const usual = timing.times.sort((a, b) => a - b)[8];
+    timing.times = [];
+    const next = usual > SLOW_MS ? Math.max(0, this.fine - 1) : usual < SLOW_MS / 3 ? Math.min(this.most, this.fine + 1) : this.fine;
+    if (next === this.fine) return;
+    const pixels = Boolean(next) !== Boolean(this.fine);
+    this.fine = next;
+    if (pixels) this.#resize();
   }
 
   draw() {
@@ -1764,8 +1835,34 @@ export class Viewer {
 
   /** The model, the arrows over it, the outlines round it, then the marks on the canvas above. */
   #render() {
+    this.#shoot(0);
+    this.#paintMarks();
+  }
+
+  /** The middle of the lamp, or a place `n` on it. */
+  #seatLamp(n) {
+    const { lamp: [a, b] } = SEATS[n];
+    const { position, target } = this.key;
+    const middle = target.position;
+    const far = this.lampAt.length();
+    const side = new T.Vector3(0, 0, 1).cross(KEY).normalize();
+    const up = new T.Vector3().crossVectors(KEY, side);
+    position.copy(middle).add(this.lampAt).addScaledVector(side, a * far * LAMP).addScaledVector(up, b * far * LAMP);
+  }
+
+  /** Draw all that is not on the canvas of marks, from the `n`th of the places in shade.js. */
+  #shoot(n) {
     const { renderer, camera, scene } = this;
-    camera.updateProjectionMatrix();
+    const { lens, turn } = SEATS[n];
+    if (n) {
+      const { x, y } = renderer.getDrawingBufferSize(new T.Vector2());
+      camera.setViewOffset(x, y, lens[0], lens[1], x, y);
+      this.stale = true;
+    } else {
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
+    if (this.lampAt) this.#seatLamp(n);
     camera.updateMatrixWorld();
     for (const { cap } of this.bodies.values()) {
       if (cap) cap.material.userData.uniforms.uHatch.value = 6 * renderer.getPixelRatio();
@@ -1774,10 +1871,13 @@ export class Viewer {
     if (this.stale && this.box) {
       this.stale = false;
       this.guides.visible = false;
-      this.contact.update(renderer, scene, this.bounds, this.floor, this.size);
+      if (!n) this.contact.update(renderer, scene, this.bounds, this.floor, this.size);
       this.guides.visible = this.apart > 0;
       renderer.shadowMap.needsUpdate = true;
     }
+    const shaded = this.box && this.options.mode !== "xray" && (this.fine > 1 || !this.moving);
+    if (shaded) this.corners.update(renderer, scene, camera, { middle: this.centre, size: this.size, planes: this.options.section ? [this.clip] : null, turn });
+    else this.corners.off();
     const px = this.#pixel(this.controls.target);
     Object.assign(this.guides.material, { dashSize: 6 * px, gapSize: 4 * px });
     this.#lightBehind();
@@ -1789,7 +1889,10 @@ export class Viewer {
     const same = this.selected.some((ref) => ref.name === this.hovered?.name);
     if (!same) this.#renderOutline([this.hovered], 1);
     this.#renderOutline(this.selected, 2);
-    this.#paintMarks();
+    if (n) {
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
   }
 
   /** Put the lighter patch of the backdrop behind the middle of the design. */
@@ -1808,7 +1911,14 @@ export class Viewer {
     if (!meshes.length) return;
     const { renderer, camera, scene, outline } = this;
     const size = renderer.getDrawingBufferSize(new T.Vector2());
+    // Only the piece of the screen that the parts take is looked at.
+    const ratio = renderer.getPixelRatio();
+    const { x: x0, y: y0, w, h } = this.#spanOf(refs, width + 3);
+    if (!(w > 0 && h > 0)) return;
+    const tall = this.view.height;
     outline.mask.setSize(size.x, size.y);
+    outline.mask.scissor.set(x0 * ratio, (tall - y0 - h) * ratio, w * ratio, h * ratio);
+    outline.mask.scissorTest = true;
     outline.rim.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
     outline.rim.uniforms.width.value = width * renderer.getPixelRatio();
     outline.flat.clippingPlanes = this.options.section ? [this.clip] : null;
@@ -1827,8 +1937,32 @@ export class Viewer {
     for (const mesh of meshes) mesh.layers.disable(1);
 
     renderer.autoClear = false;
+    renderer.setScissor(x0, tall - y0 - h, w, h);
+    renderer.setScissorTest(true);
     renderer.render(outline.scene, outline.camera);
+    renderer.setScissorTest(false);
     renderer.autoClear = true;
+  }
+
+  /** The piece of the view, in whole px, that some parts take: all of it when one is broken or reaches
+   *  behind the eye. */
+  #spanOf(refs, more) {
+    const { width, height } = this.view;
+    const span = { x: 0, y: 0, w: width, h: height };
+    const box = new T.Box2();
+    for (const ref of refs) {
+      const entry = ref && this.bodies.get(ref.name);
+      if (!entry?.mesh) continue;
+      if (this.broken) return span;
+      entry.outer ??= outermost(entry.solid.positions);
+      for (const p of entry.outer) {
+        const at = this.#onScreen(P.copy(p).applyMatrix4(entry.group.matrixWorld));
+        if (!at) return span;
+        box.expandByPoint(new T.Vector2(...at));
+      }
+    }
+    const [x, y] = [Math.max(0, Math.floor(box.min.x - more)), Math.max(0, Math.floor(box.min.y - more))];
+    return { x, y, w: Math.min(width, Math.ceil(box.max.x + more)) - x, h: Math.min(height, Math.ceil(box.max.y + more)) - y };
   }
 
   /** The highest pixel that the design reaches. */
@@ -1849,9 +1983,9 @@ export class Viewer {
    *  the callouts, the numbers and the key into the picture. */
   picture({ width, height, transparent = false, labels = false } = {}) {
     if (!this.design) throw new Error(NOT_DRAWN);
-    const shot = this.#studioFor({ width, height, transparent, labels });
+    const shot = this.#studioFor({ width, height, transparent, labels, fineness: 1 });
     try {
-      shot.draw();
+      shot.draw(this.fine ? 12 : 4);
       return shot.canvas.toDataURL("image/png");
     } finally {
       shot.close();
@@ -1887,7 +2021,7 @@ export class Viewer {
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     if (transparent) {
-      this.backdrop.visible = this.grid.visible = false;
+      this.backdrop.visible = false;
       renderer.setClearColor("black", 0);
     }
 
@@ -1901,8 +2035,10 @@ export class Viewer {
         this.far = distance;
         this.#sit(this.#seat(target, target.clone().addScaledVector(way, distance)));
       },
-      draw: () => {
-        this.#render();
+      /** `count` frames are averaged, for soft shadows and smooth edges. */
+      draw: (count = 1) => {
+        for (let n = 0; n < count; n++) this.#averaged(n);
+        this.#paintMarks();
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(this.canvas, 0, 0, width, height);
         ctx.drawImage(this.ink, 0, 0, width, height);
@@ -1917,7 +2053,6 @@ export class Viewer {
         this.room = before.room;
         this.far = before.far;
         this.backdrop.visible = true;
-        this.grid.visible = this.options.grid;
         renderer.setClearColor(this.stage.bottom, 1);
         renderer.setPixelRatio(usual);
         renderer.setSize(root.clientWidth, root.clientHeight);
@@ -1929,6 +2064,7 @@ export class Viewer {
         camera.updateMatrixWorld();
         this.stale = true;
         this.draw();
+        this.invalidate(); // and finer once it is at rest
       },
     };
     if (fitted) studio.fit();
@@ -1987,6 +2123,13 @@ export class Viewer {
       shot.close();
     }
   }
+}
+
+/** Whether the graphics are worked out by the processor, for want of a graphics card. */
+function drawnByHand(renderer) {
+  const gl = renderer.getContext();
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "");
 }
 
 /** A soft round patch of colour about a joint that runs hot. */

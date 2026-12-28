@@ -2,6 +2,7 @@
 // and what they stand in: studio light, backdrop, floor grid and contact shadow.
 
 import * as T from "./vendor/three.js";
+import { CORNER_SHADE } from "./shade.js";
 import { ramp } from "./theme.js";
 
 export const SPOTS = 6; // risk spots a single part can show
@@ -54,6 +55,9 @@ uniform float uCrackSize;
 uniform float uSheen;
 uniform float uGrain;
 uniform vec3 uBrush; // the way the grain runs, in the part
+uniform vec4 uLine; // colour and strength of the line where a round face turns away
+uniform float uLift; // the part is pointed at
+${CORNER_SHADE}
 
 vec3 rampAt(float x) {
   vec3 c = mix(uRamp[0], uRamp[1], clamp(x / 0.35, 0.0, 1.0));
@@ -131,7 +135,14 @@ if (uSheen > 0.0 && vCut < 0.5) {
 if (paint > 0.0) {
   float facing = clamp(dot(normal, normalize(vec3(-0.35, 0.6, 0.72))), 0.0, 1.0);
   vec3 hot = rampAt(heat) * (0.78 + 0.3 * facing);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, hot, paint);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, hot * mix(1.0, shade, 0.4), paint);
+}
+gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), uLift);
+if (uLine.a > 0.0) {
+  // As thin as the edge lines, however round the face is.
+  float facing = abs(dot(normal, normalize(vViewPosition)));
+  float px = facing / max(fwidth(facing), 1e-6);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uLine.rgb, uLine.a * (1.0 - smoothstep(0.7, 1.7, px)));
 }
 if (uXray > 0.0) {
   float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
@@ -139,7 +150,8 @@ if (uXray > 0.0) {
 }
 `;
 
-export function makeMaterial(body, index) {
+/** `shared` are uniforms that all parts have in common: the shade in corners. */
+export function makeMaterial(body, index, shared = {}) {
   const finish = finishOf(body, index);
   const material = new T.MeshStandardMaterial({
     color: finish.color,
@@ -166,6 +178,11 @@ export function makeMaterial(body, index) {
     uSheen: { value: finish.sheen },
     uGrain: { value: finish.grain },
     uBrush: { value: new T.Vector3(1, 0, 0) },
+    uLine: { value: new T.Vector4(0, 0, 0, 0) },
+    uLift: { value: 0 },
+    uShade: { value: null },
+    uShadeAt: { value: new T.Vector4(0, 0, 1, 1) },
+    ...shared,
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -198,6 +215,15 @@ export function makeMaterial(body, index) {
         `#include <metalnessmap_fragment>
         metalnessFactor *= 1.0 - uRisk;
         if (vCut > 0.5) metalnessFactor = 0.2;`,
+      )
+      .replace(
+        "#include <aomap_fragment>",
+        `#include <aomap_fragment>
+        float shade = cornerShade(vViewPosition.z);
+        reflectedLight.indirectDiffuse *= shade;
+        reflectedLight.indirectSpecular *= shade;
+        reflectedLight.directDiffuse *= mix(1.0, shade, 0.5);
+        reflectedLight.directSpecular *= mix(1.0, shade, 0.5);`,
       )
       .replace("#include <dithering_fragment>", `#include <dithering_fragment>\n${FINISH}`);
   };
@@ -383,7 +409,9 @@ export const raw = (css) => new T.Color().setStyle(css, T.LinearSRGBColorSpace);
 
 const FULL = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
 
-/** A quiet gradient behind everything, a little lighter behind the model. */
+/** What stands behind everything: a quiet gradient, a little lighter behind the model, and thin lines
+ *  on the floor, every tenth a little stronger, gone towards the edge and where they would crowd. The
+ *  floor is worked out for each pixel here, so that nothing has to be laid over the whole view. */
 export function makeBackdrop() {
   const mesh = new T.Mesh(
     new T.PlaneGeometry(2, 2),
@@ -393,57 +421,45 @@ export function makeBackdrop() {
       uniforms: {
         top: { value: new T.Color() }, bottom: { value: new T.Color() }, glow: { value: new T.Color() },
         centre: { value: new T.Vector2(0.5, 0.5) }, aspect: { value: 1 },
+        grid: { value: 1 }, step: { value: 10 }, middle: { value: new T.Vector3() }, radius: { value: 100 },
+        colour: { value: new T.Color() }, minor: { value: 0.1 }, major: { value: 0.2 },
       },
-      vertexShader: FULL,
-      fragmentShader: `varying vec2 vUv; uniform vec3 top; uniform vec3 bottom; uniform vec3 glow;
-        uniform vec2 centre; uniform float aspect;
+      vertexShader: `varying vec2 vUv; varying vec3 vRay;
         void main() {
-          vec3 colour = mix(bottom, top, smoothstep(0.0, 1.0, vUv.y));
+          vUv = uv;
+          vec4 far = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
+          vRay = transpose(mat3(viewMatrix)) * (far.xyz / far.w);
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }`,
+      fragmentShader: `varying vec2 vUv; varying vec3 vRay;
+        uniform vec3 top; uniform vec3 bottom; uniform vec3 glow; uniform vec2 centre; uniform float aspect;
+        uniform float grid; uniform float step; uniform vec3 middle; uniform float radius;
+        uniform vec3 colour; uniform float minor; uniform float major;
+        // Cover of a line one pixel wide at each whole number, gone when they are a few pixels apart.
+        // "w" is how much of the way to the next line a pixel takes, across and along.
+        float lines(vec2 x, vec2 w) {
+          vec2 d = abs(fract(x - 0.5) - 0.5) / w;
+          vec2 on = clamp(1.1 - d, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.34, w));
+          return max(on.x, on.y);
+        }
+        void main() {
+          vec3 shown = mix(bottom, top, smoothstep(0.0, 1.0, vUv.y));
           vec2 d = (vUv - centre) * vec2(aspect, 1.0) / max(aspect, 1.0);
-          colour = mix(colour, glow, 0.85 * exp(-5.5 * dot(d, d)));
+          shown = mix(shown, glow, 0.85 * exp(-5.5 * dot(d, d)));
+          float far = (middle.z - cameraPosition.z) / vRay.z;
+          vec2 at = cameraPosition.xy + vRay.xy * far - middle.xy;
+          vec2 x = (at + middle.xy) / step;
+          vec2 w = max(fwidth(x), 1e-6);
+          float fade = far > 0.0 ? grid * (1.0 - smoothstep(0.25, 1.0, length(at) / radius)) : 0.0;
+          if (fade > 0.0) shown = mix(shown, colour, max(lines(x, w) * minor, lines(x * 0.1, w * 0.1) * major) * fade);
           float speck = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-          gl_FragColor = vec4(colour + (speck - 0.5) / 255.0, 1.0);
+          gl_FragColor = vec4(shown + (speck - 0.5) / 255.0, 1.0);
         }`,
     }),
   );
   mesh.renderOrder = -10;
   mesh.frustumCulled = false;
   return mesh;
-}
-
-/** Thin lines on the floor, every tenth a little stronger, gone towards the edge and where
- *  they would crowd. */
-export function makeGrid() {
-  const grid = new T.Mesh(
-    new T.PlaneGeometry(1, 1),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: {
-        step: { value: 10 }, centre: { value: new T.Vector2() }, radius: { value: 100 },
-        colour: { value: new T.Color() }, minor: { value: 0.1 }, major: { value: 0.2 },
-      },
-      vertexShader: `varying vec2 vAt;
-        void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xy;
-          gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `varying vec2 vAt; uniform float step; uniform vec2 centre; uniform float radius;
-        uniform vec3 colour; uniform float minor; uniform float major;
-        // Cover of a line one pixel wide at each whole number, gone when they are a few pixels apart.
-        float lines(float x) {
-          float w = max(fwidth(x), 1e-6);
-          float d = abs(fract(x - 0.5) - 0.5) / w;
-          return clamp(1.1 - d, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.34, w));
-        }
-        void main() {
-          float fade = 1.0 - smoothstep(0.25, 1.0, length(vAt - centre) / radius);
-          float fine = max(lines(vAt.x / step), lines(vAt.y / step));
-          float tenth = max(lines(vAt.x / step / 10.0), lines(vAt.y / step / 10.0));
-          gl_FragColor = vec4(colour, max(fine * minor, tenth * major) * fade);
-        }`,
-    }),
-  );
-  grid.renderOrder = -3;
-  return grid;
 }
 
 const SIDE = 256; // px of the contact shadow's picture
