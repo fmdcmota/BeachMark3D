@@ -71,6 +71,8 @@ _RUBBING = _FRICTION | {
     "wear_limit": _WEAR_LIMIT,
 }
 _COOL = (_H, "+", "heat lost to the air, such as '10 W/m2/K'")
+_PRINT_LOSS = (_L, "0+", "what printing takes off the drawn clearance")
+_MEASURED_ON = ("drawing", "parts")  # where the clearance was taken from
 
 INTERFACES = {
     "plain_pin": {
@@ -78,21 +80,28 @@ INTERFACES = {
             "d": (_L, "+", "pin diameter"),
             "length": (_L, "+", "length of the bush that the pin bears on"),
             "clearance": (_L, "0+", "diametral clearance"),
+            "print_loss": _PRINT_LOSS,
             "side": (_L, "+", "width of each side of a double support"),
             "gap": (_L, "0+", "gap between the bush and each support"),
             "h": _COOL,
         },
         "roles": ("pin", "bush"),
-        "options": {"support": ("single", "double"), "pin_fixed_to": ("parent", "child")},
+        "options": {
+            "support": ("single", "double"),
+            "pin_fixed_to": ("parent", "child"),
+            "clearance_of": _MEASURED_ON,
+        },
     },
     "slider": {
         "sizes": {
             "width": (_L, "+", "width of the sliding faces"),
             "length": (_L, "+", "guided length"),
+            "clearance": (_L, "0+", "play across the guide, both sides together"),
+            "print_loss": _PRINT_LOSS,
             "h": _COOL,
         },
         "roles": ("runner", "rail"),
-        "options": {},
+        "options": {"clearance_of": _MEASURED_ON},
     },
     "rolling_bearing": {
         "sizes": {
@@ -217,6 +226,7 @@ GEAR_SIZES = {
     "module": (_L, "+", "gear module"),
     "pressure_angle": (units.ANGLE, "+", "pressure angle"),
     "face_width": (_L, "+", "face width"),
+    "backlash": (_L, "0+", "how much thinner than standard the two teeth are together"),
     "fillet_factor": (_N, "1+", "stress concentration at the tooth root"),
     "h": _COOL,
 } | _RUBBING
@@ -1131,6 +1141,9 @@ LABELS = {
     "d": "Diameter",
     "length": "Length",
     "clearance": "Clearance on the diameter",
+    "print_loss": "Clearance lost in printing",
+    "clearance_of": "Clearance taken from",
+    "backlash": "Backlash",
     "side": "Width of each support",
     "gap": "Gap to each support",
     "h": "Cooling to the air",
@@ -1201,6 +1214,8 @@ _DEFAULTS = {
     "stress_factor": "1.5",
     "finish": "machined",
     "lubrication": "none",
+    "clearance_of": "drawing",
+    "backlash": "0",
 }
 _UNITS = {
     _L: "mm",
@@ -1214,10 +1229,11 @@ _UNITS = {
 
 def _form(kind: str, sizes: dict, options: dict) -> dict:
     required = _REQUIRED.get(kind, ())
+    labels = LABELS | ({"clearance": "Play across the guide"} if kind == "slider" else {})
     return {
         "dims": {
             key: {
-                "label": LABELS[key],
+                "label": labels[key],
                 "unit": _UNITS[dims],
                 "required": key in required,
                 "default": _DEFAULTS.get(key),
