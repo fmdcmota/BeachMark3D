@@ -1215,7 +1215,9 @@ A new size does not change a part's mass or inertia.
 - The lines drawn are those among the two lowest at any value, six at most. Copies that come out the same everywhere are one line.
 - "From 11.5 mm every failure that was checked stays above 1×": between two values each reserve is taken as straight on log scales of both, and the figure is where the last line below 1 passes it. The change of the weakest is found the same way, where two lines meet. "More gains nothing" means the lowest reserve rises by less than 5% from there to the end of the range.
 - **Best value.** Seven values over the range, then halving between the last that falls short and the first that reaches the reserve asked for, down to about a hundredth of the range. It reports only values it has tested. A window narrower than a sixth of the range between two of the first seven can be missed.
-- **Map.** Seven values each way. Between them the reserves are taken as straight, so a boundary is drawn to within a part of one step.
+- **Map.** Seven values each way, one cell for each pair that was tested. Nothing is worked out between them: a line along the edge of two cells says that 1×, or 1.5×, is passed somewhere between those two, and no more. The sentence with the map does take each reserve as straight on log scales between two values, as for a curve.
+- **Materials** (app only). One part, with its copies, is given each material of the table in turn and tested; its mass follows the density. Materials named for a joint or a gear pair in the setup stay as they are. A material for which more could not be assessed than for the others is never named as the best.
+- While a chart is pointed at, the app draws the parts at that size. A size that moves parts is not drawn, and the app says so.
 
 `beachmark sweep main.asm.txt loadcase.toml rod.thick 6 24 --csv out.csv`, with `--at-least 1.5` to search (`--only crank_pin` judges one place) or `--against drive.speed 30 120` for a map.
 
