@@ -80,6 +80,10 @@ test("a load that several joints share is said once, and what was not tested is 
   assert.equal(found[0].place.words, "Main pin and 1 more"); // a click goes to the first
   assert.equal(found[0].more, "Main pin by up to 5%. Wrist pin by up to 22%");
   assert.deepEqual(texts(found, "unassessed"), ["Parts were tested over one cycle. Not tested: bending"]);
+  const five = ["a_pin", "b_pin", "c_pin", "d_pin", "e_pin"];
+  const many = list({ design: design({ joints: five.map((name) => ({ name, kind: "revolute", parent: "base", child: "rod" })) }),
+    result: { report: { ...report, loads: { joints: five.map((joint) => ({ joint, note: note(5) })) }, not_assessed: [], inputs: [] } } });
+  assert.match(texts(many, "found")[0], /^The loads at a pin, b pin, c pin and 2 more are not unique/);
   assert.equal(found[1].place, null);
 });
 

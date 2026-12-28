@@ -128,7 +128,7 @@ export function messagesOf(app) {
   const shared = held.filter((j) => j.note && by(j.note));
   if (shared.length > 1) {
     const names = shared.map((j) => nice(j.joint));
-    say("found", `The loads at ${names.length > 4 ? `${folded(names.slice(0, 3))} and ${names.length - 3} more` : folded(names)} are not unique: these joints share them, and how stiff each one is changes the shares`,
+    say("found", `The loads at ${names.length > 4 ? `${names.slice(0, 3).map(lower).join(", ")} and ${names.length - 3} more` : folded(names)} are not unique: these joints share them, and how stiff each one is changes the shares`,
       several(shared.map((j) => j.joint)),
       { ...test, minor: true, more: shared.map((j) => `${cap(nice(j.joint))} by ${by(j.note)}`).join(". ") });
   }
