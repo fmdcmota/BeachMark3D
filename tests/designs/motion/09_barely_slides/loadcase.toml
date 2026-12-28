@@ -1,0 +1,31 @@
+[gravity]
+direction = [0, 0, -1]
+[drive]
+joint = "turn"
+sweep = ["0 deg", "1800 deg"]
+stroke_time = "5 s"
+motor_torque = "0.3 N*m"
+[duty]
+life = "10 h"
+[[load]]
+name = "shelf"
+body = "carriage"
+at = "guide"
+force = "10 N"
+direction = [0, 0, -1]
+[joint.turn]
+type = "power_screw"
+d = "8 mm"
+lead = "2 mm"
+pitch = "2 mm"
+length = "12 mm"
+friction = 0.15
+screw = "mild steel"
+nut = "SAE 841 bronze"
+[joint.rail]
+type = "slider"
+width = "10 mm"
+length = "=carriage.length"
+friction = 0.4
+runner = "PLA"
+rail = "mild steel"

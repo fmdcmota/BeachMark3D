@@ -10,6 +10,7 @@ from ..kinematics import LOCKED, screw_nuts, turn_tie
 from ..model import GROUND
 from ..results import MissingInput, Mode, NotAssessed
 from .base import Context
+from .motion import check_motion
 from .motor import check_motor
 
 
@@ -56,6 +57,9 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
     mech, tables = ctx.mech, _tables()
     modes: list[Mode] = []
     missed: list[NotAssessed] = []
+    check_motion(ctx, modes, missed)
+    if ctx.motion.blocked:  # there are no loads to check anything with
+        return modes, missed
 
     items = [
         (i.joint, i.kind, i)

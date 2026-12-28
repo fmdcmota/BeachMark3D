@@ -41,6 +41,7 @@ from .model import (
     Mechanism,
     Member,
     Origin,
+    Output,
     Value,
 )
 
@@ -567,6 +568,28 @@ class _Reader:
             else:
                 self.error(f"[drive].{key}", why)
 
+    def output(self, raw) -> Output | None:
+        if raw is None:
+            return None
+        t = self.table(raw, "[output]")
+        self.keys(t, ("joint", "travel"), "[output]")
+        joints = self.mech.joints
+        movable = [n for n, j in joints.items() if j.kind not in ("fixed", "ball", "rides")]
+        name = t.get("joint")
+        if not isinstance(name, str):
+            self.error("[output].joint", "give the joint whose motion the machine is for")
+            return None
+        if not self.known(name, movable, "[output].joint", "turning or sliding joint"):
+            return None
+        travel = None
+        if "travel" in t:
+            dims = units.LENGTH if joints[name].kind == "prismatic" else units.ANGLE
+            given = self.value(t["travel"], "[output].travel", dims)
+            travel = given.nominal if given else None
+            if travel == 0:
+                self.error("[output].travel", "must be above zero")
+        return Output(name, travel)
+
     def duty(self, raw) -> Duty | None:
         t = self.table({} if raw is None else raw, "[duty]")
         self.keys(t, ("life", "ambient"), "[duty]")
@@ -1019,11 +1042,22 @@ def apply(mech: Mechanism, source) -> Mechanism:
         path, data = source, read(source)
 
     r = _Reader(mech)
-    top = ("drive", "duty", "load", "no_external_load", "gravity", "joint", "gear", "contact")
+    top = (
+        "drive",
+        "output",
+        "duty",
+        "load",
+        "no_external_load",
+        "gravity",
+        "joint",
+        "gear",
+        "contact",
+    )
     r.keys(data, [*top, "part", "size", "measured"], "top level")
     if isinstance(data.get("joint"), dict):
         r.checked = set(data["joint"])
     drive = r.drive(data.get("drive"))
+    output = r.output(data.get("output"))
     duty = r.duty(data.get("duty"))
     loads = r.loads(data.get("load", []))
     unloaded = data.get("no_external_load", False)
@@ -1048,6 +1082,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         raise LoadCaseError(path, r.errors)
 
     mech.drive, mech.duty, mech.loads = drive, duty, loads
+    mech.output = output
     mech.gaps.extend(r.gaps)
     if gravity is not None:
         mech.gravity, mech.down_given = gravity, True
@@ -1327,6 +1362,10 @@ def schema() -> dict:
             "static_friction": _field("Friction at rest, times moving", default="1.25"),
             "continuous_share": _field("Share of stall it can hold", default="0.35"),
             "warm_up": _field("Warm-up time", "min", default="5 min"),
+        },
+        "output": {
+            "joint": _field("Joint that should move"),
+            "travel": _field("How far it should move", "deg or mm"),
         },
         "duty": {
             "life": _field("How long it should last", "h", True),

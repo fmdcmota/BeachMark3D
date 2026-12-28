@@ -1,0 +1,14 @@
+partdown 3
+assembly "Table on three cranks" {
+  use frame_ = part("frame.part")
+  use left = part("crank.part")
+  use right = part("crank.part")
+  use mid = part("middle.part")
+  use table = part("table.part")
+  joint motor = revolute(frame_.a, left.near, same_way: true, at: 90 deg, free: true)
+  joint left_pin = revolute(left.far, table.a, same_way: true, at: -90 deg, free: true)
+  joint right_pivot = revolute(frame_.c, right.near, same_way: true, at: 90 deg, free: true)
+  close right_pin = revolute(table.c, right.far, same_way: true)
+  joint mid_pivot = revolute(frame_.b, mid.near, same_way: true, at: 90 deg, free: true)
+  close mid_pin = revolute(table.b, mid.far, same_way: true)
+}

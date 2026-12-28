@@ -1,0 +1,9 @@
+partdown 3
+part "Slide" {
+  material "PLA"
+  made by print
+  sketch s on yz(-15 mm) { outline = rect(16 mm, 16 mm) }
+  block = extrude(s, 30 mm)
+  frame guide = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pin = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

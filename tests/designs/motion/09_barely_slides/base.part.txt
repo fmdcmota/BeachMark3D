@@ -1,0 +1,10 @@
+partdown 3
+part "Base" {
+  material "PLA"
+  made by print
+  param offset = 40 mm "Screw beside the rail"
+  sketch rod on xy(-10 mm) { outline = rect(10 mm, 10 mm) }
+  rail_bar = extrude(rod, 160 mm)
+  frame rail = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame screw = place(origin: [offset, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

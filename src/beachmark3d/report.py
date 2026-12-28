@@ -434,7 +434,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "gravity": {"note": _down(ctx.mech), "changes_answer": bool(ranking.down)},
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
-        "legend": f"{LEGEND.format(leads=LEADS[ranking.survive_share <= 0.5])} {TIMES}",
+        "legend": f"{LEGEND.format(leads=LEADS[(ranking.survive_share or 0) <= 0.5])} {TIMES}",
         "test": {
             "drive": _tested_drive(ctx.mech),
             "loads": [_tested_load(load) for load in ctx.mech.loads],
@@ -459,8 +459,9 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "inputs": inputs,
         "names": _names(inputs, changes, ranking.not_assessed),
         "loads": {
-            "joints": _joint_loads(ctx),
-            "drive": _drive(ctx),
+            # Where the motion is blocked the loads are not known, and zeros would look known.
+            "joints": [] if ctx.motion.blocked else _joint_loads(ctx),
+            "drive": None if ctx.motion.blocked else _drive(ctx),
             "notes": [_down(ctx.mech), *_sharing(ctx), *ctx.motion.notes],
             "gaps": [
                 {"where": g.where, "reason": g.reason, "effect": g.effect} for g in ctx.mech.gaps

@@ -279,7 +279,9 @@ class _Torque:
 
     def _bigger(self, reserve, need, why) -> list[Suggestion]:
         """A motor with `WANTED` times `need`, the nominal effort that stops this one."""
-        if not reserve[0] < WANTED:
+        # At a dead point the need only shows how near a step came to it.
+        dead = self.ctx.motion.unsure.get("drive", ("",))[0] == "the load at a dead point"
+        if not reserve[0] < WANTED or dead:
             return []
         scale = parse_unit(self.unit)[0]
         now, to = float(self.have[0] / scale), _round_up(WANTED * need / scale)

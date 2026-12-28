@@ -1,0 +1,38 @@
+[gravity]
+direction = [0, -1, 0]
+[drive]
+joint = "motor"
+speed = "30 rpm"
+motor_torque = "0.5 N*m"
+[duty]
+life = "10 h"
+[[load]]
+name = "flag"
+body = "rocker"
+at = "far"
+force = "2 N"
+direction = "against_motion"
+[joint.motor]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.crank_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.rocker_pivot]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.rocker_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+pin = "hardened steel"
+bush = "PLA"

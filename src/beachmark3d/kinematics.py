@@ -236,6 +236,10 @@ def open_loops(mech: Mechanism) -> list[str]:
     return link.open_loops()
 
 
+class Stuck(SolveError):
+    """The parts do not fit together somewhere the drive is meant to take them."""
+
+
 class Linkage:
     """The mechanism as constraint rows. `rows` names each row of the Jacobian."""
 
@@ -770,7 +774,7 @@ class Linkage:
     def assemble(self):
         x, r = self.newton(self.start, self.ref[self.driven])
         if np.abs(r).max(initial=0) > TOLERANCE:
-            raise SolveError(f"the mechanism does not close: {self._unclosed(x)}")
+            raise Stuck(f"the mechanism does not close: {self._unclosed(x)}")
         self.accept(x)
         return x
 
@@ -910,5 +914,5 @@ class Linkage:
                     if self.linear(self.driven)
                     else f"{math.degrees(here):.4g} deg"
                 )
-                raise SolveError(f"cannot move past {at}: the mechanism locks or comes apart")
+                raise Stuck(f"cannot move past {at}: the mechanism locks or comes apart")
         return x

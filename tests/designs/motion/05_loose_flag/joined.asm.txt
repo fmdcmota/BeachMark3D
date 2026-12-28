@@ -1,0 +1,11 @@
+partdown 3
+assembly "Flag joined on" {
+  use frame_ = part("frame.part")
+  use crank = part("crank.part")
+  use rod = part("rod.part")
+  use flag = part("flag.part")
+  joint servo = revolute(frame_.a, crank.near, same_way: true, at: 0 deg, free: true)
+  joint crank_pin = revolute(crank.far, rod.near, same_way: true, at: 41.8 deg, free: true)
+  joint flag_pivot = revolute(frame_.d, flag.near, same_way: true, at: 90.4 deg, free: true)
+  close flag_pin = revolute(rod.far, flag.far, same_way: true)
+}

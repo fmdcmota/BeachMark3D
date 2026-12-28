@@ -20,6 +20,7 @@ from .checks.base import friction as friction_of
 from .kinematics import (
     Linkage,
     SolveError,
+    Stuck,
     move,
     nut_lead,
     own_nuts,
@@ -31,7 +32,7 @@ from .model import GROUND, Mechanism, Origin, Value
 from .results import Applied, Determinacy, Lock, MissingInput, Motion, Pull, Side
 from .sampling import Sampler
 
-__all__ = ["Path", "SolveError", "solve", "trace"]
+__all__ = ["Path", "SolveError", "Stuck", "Undriven", "blocked", "solve", "trace"]
 
 DRAWS = 16  # stiffness draws besides the nominal equal one
 MOST_TURNS = 200  # of the drive, in one cycle of a geared mechanism
@@ -55,6 +56,15 @@ ROLES = {
     "slider": ("runner", "rail"),
     "power_screw": ("screw", "nut"),
 }
+
+
+class Undriven(SolveError):
+    """Nothing drives the output, or nothing holds a part that carries a load."""
+
+    def __init__(self, message: str, parts: str = ""):
+        super().__init__(message)
+        self.parts = parts  # those that carry the load
+        self.path: Path | None = None
 
 
 @dataclass
@@ -113,9 +123,15 @@ def solve(
     `compare` also solves half a step on, at nominal values, and says which peaks moved.
     """
     path = path or trace(mech, steps)
-    motion = _solve(mech, sampler, library, path)
-    if path.ends:
-        motion.ends = _solve(mech, sampler, library, path.ends)
+    try:
+        if mech.output and mech.output.joint in loose_joints(path):
+            raise Undriven(f"nothing drives {mech.output.joint}")
+        motion = _solve(mech, sampler, library, path)
+        if path.ends:
+            motion.ends = _solve(mech, sampler, library, path.ends)
+    except Undriven as error:
+        error.path = path
+        raise
     _at_rest(motion, path, mech, sampler, library)
     motion.lock = _lock(mech, library, path) if motion.mu else None
     _past_limits(motion, path, mech)
@@ -207,6 +223,106 @@ def _solve(
     motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes)
     motion.frictionless = _frictionless(link, motion, friction)
     motion.path, motion.load = path, b[0]
+    return motion
+
+
+def _free(path: Path):
+    """At each step, the motions (6G, k) that the drive does not settle."""
+    usual = np.full(len(path.rank), path.rank.max()) if path.dead else path.rank
+    for t, r in enumerate(usual):
+        yield t, path.svd[2][t, r:].T
+
+
+def loose_joints(path: Path) -> set[str]:
+    """Joints whose turn or slide the drive does not settle."""
+    link, out = path.link, set()
+    for t, null in _free(path):
+        for i, joint in enumerate(link.joints):
+            row = path.cycle["slip" if link.linear(i) else "spin"][t, i]
+            if np.abs(row @ null).max(initial=0) > 1e-6:
+                out.add(joint.name)
+    return out
+
+
+def loose_parts(path: Path) -> list[str]:
+    """Parts that can move with the drive held.
+
+    One that can only spin about the line through its own ball joints is as good as held.
+    """
+    link, loose = path.link, set()
+    for t, null in _free(path):
+        for g in range(link.n):
+            block = null[6 * g : 6 * g + 6]
+            if np.abs(block).max(initial=0) <= 1e-6:
+                continue
+            own = [i for i, ends in enumerate(link.ends) if g in ends[:2]]
+            if own and all(link.joints[i].kind == "ball" for i in own):
+                at = path.cycle["joint_pos"][t, own] - path.cycle["origin"][t, g]
+                line = at[-1] - at[0]
+                if np.linalg.norm(line) > 1e-6:
+                    line /= np.linalg.norm(line)
+                    v, w = block[:3], block[3:]
+                    across = w - np.outer(line, line @ w)
+                    moved = v + np.cross(w.T, at[0]).T
+                    if max(np.abs(across).max(), np.abs(moved).max()) <= 1e-6:
+                        continue
+            loose.add(g)
+    return [b for b, g in link.group.items() if g in loose and b != GROUND]
+
+
+def reach_asked(drive, drawn: float, turns: int = 1) -> tuple[float, float]:
+    """(from, to) that the drive is meant to cover."""
+    if drive.mode != "continuous":
+        return tuple(sorted((drive.start, drive.stop)))
+    span = abs(drive.speed) * turns * drive.period
+    return drawn - span, drawn + span
+
+
+def reach(link: Linkage) -> tuple[float, float, float, float]:
+    """How far the drive gets each way from where it is drawn, and what is asked of it.
+
+    Returns (low, high, from, to): to the ends of a sweep, or a whole turn each way of the
+    slowest shaft for a drive that goes on and on.
+    """
+    x = link.assemble()
+    link.survey(x)
+    drive, drawn = link.mech.drive, link.ref[link.driven]
+    first, last = reach_asked(drive, drawn, _turns(link))
+    kept = dict(link.ref), [g["ref"] for g in link.gears]
+    got = []
+    for end in (min(first, drawn), max(last, drawn)):
+        link.ref = dict(kept[0])
+        for gear, ref in zip(link.gears, kept[1], strict=True):
+            gear["ref"] = ref
+        try:
+            link.advance(x, end)
+        except Stuck:
+            pass
+        got.append(link.ref[link.driven])
+    return got[0], got[1], first, last
+
+
+def blocked(mech: Mechanism, sampler: Sampler, steps: int, error: SolveError) -> Motion:
+    """The motion as far as it goes, with no loads, for a mechanism that cannot be loaded.
+
+    Raises `error` again if the drive turns out to get all the way after all.
+    """
+    if isinstance(error, Undriven):
+        motion = still(error.path.link, error.path.cycle, sampler.n)
+        motion.path = error.path
+    else:
+        # A design that does not fit together even as drawn raises from here again.
+        low, high, first, last = reach(Linkage(mech))
+        if low <= first + 1e-6 and high >= last - 1e-6:
+            raise error
+        drive = replace(
+            mech.drive, mode="sweep", start=low, stop=high, stroke_time=mech.drive.period / 2
+        )
+        link = Linkage(replace(mech, drive=drive))
+        link.survey(link.assemble())
+        motion = still(link, _cycle(link, steps, 1), sampler.n)
+        motion.reach = low, high, first, last
+    motion.blocked = error
     return motion
 
 
@@ -411,7 +527,7 @@ def _where(mech: Mechanism, q: float) -> str:
 
 def _at_dead_points(motion: Motion, path: Path, mech: Mechanism) -> None:
     """Name the loads that grow without limit at a dead point."""
-    link, found = path.link, {}
+    link, found, hit = path.link, {}, []
     s_map = _wrench_map(link)
     length = np.array([_length(link, i) for i in range(len(link.joints))])
     for k, q, rows, moves in path.dead:
@@ -430,6 +546,8 @@ def _at_dead_points(motion: Motion, path: Path, mech: Mechanism) -> None:
         names += ["drive"] if abs(rows[-1]) > 0.01 else []
         for name in names:
             found.setdefault(name, []).append(_where(mech, q))
+        hit += [q] if names else []
+    motion.dead = tuple(hit)
     if not found:
         return
     for name, places in found.items():
@@ -746,6 +864,35 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
     return out
 
 
+def still(link: Linkage, cycle: dict, n: int = 1) -> Motion:
+    """The motion alone, with every load zero."""
+    steps, names = len(cycle["time"]), [j.name for j in link.joints]
+    pos, rot = {}, {}
+    for name in link.mech.bodies:
+        g, frame = link.group[name], link.within[name]
+        pos[name] = cycle["origin"][:, g] + cycle["rot"][:, g] @ frame.origin
+        rot[name] = cycle["rot"][:, g] @ frame.rot
+    spin = np.einsum("tij,tj->ti", cycle["spin"], cycle["v"])
+    slip = np.einsum("tij,tj->ti", cycle["slip"], cycle["v"])
+    return Motion(
+        time=cycle["time"],
+        period=cycle["period"],
+        drive=cycle["q"],
+        pos=pos,
+        rot=rot,
+        joint_pos={k: cycle["joint_pos"][:, i] for i, k in enumerate(names)},
+        joint_rot={k: cycle["joint_rot"][:, i] for i, k in enumerate(names)},
+        reaction={k: np.zeros((n, steps, 6)) for k in names},
+        spin={k: spin[:, i] for i, k in enumerate(names)},
+        slip={k: slip[:, i] for i, k in enumerate(names)},
+        mesh_force={g["name"]: np.zeros((n, steps)) for g in link.gears},
+        effort=np.zeros((n, steps)),
+        jammed=np.zeros((n, steps), bool),
+        determinate={},
+        notes=link.notes,
+    )
+
+
 def _point(link, cycle, body, local):
     """World position and velocity of a point of a body, (T, 3) each."""
     g = link.group[body]
@@ -946,7 +1093,9 @@ def _check_driven(link, cycle, vectors, vt, rank):
                 f". {', '.join(toothed)} have gear teeth, but no [gear.NAME] table in the load "
                 "case says which gears run together"
             )
-        raise SolveError(f"nothing drives or holds {names(harmed)}, and loads act on it{why}")
+        raise Undriven(
+            f"nothing drives or holds {names(harmed)}, and loads act on it{why}", names(harmed)
+        )
     if loose:
         link.notes.append(f"{names(loose)} can move freely; no load or inertia depends on it")
 

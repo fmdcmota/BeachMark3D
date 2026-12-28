@@ -203,31 +203,7 @@ def kinematics(mech: Mechanism, steps: int = 72) -> tuple[Motion, int]:
     link.survey(link.assemble())
     turns = solver._turns(link)
     cycle = solver._cycle(link, solver._steps(link, steps, turns), turns)
-    pos, rot = {}, {}
-    for name in mech.bodies:
-        g, frame = link.group[name], link.within[name]
-        pos[name] = cycle["origin"][:, g] + cycle["rot"][:, g] @ frame.origin
-        rot[name] = cycle["rot"][:, g] @ frame.rot
-    names = [j.name for j in link.joints]
-    spin = np.einsum("tij,tj->ti", cycle["spin"], cycle["v"])
-    slip = np.einsum("tij,tj->ti", cycle["slip"], cycle["v"])
-    motion = Motion(
-        time=cycle["time"],
-        period=cycle["period"],
-        drive=cycle["q"],
-        pos=pos,
-        rot=rot,
-        joint_pos={k: cycle["joint_pos"][:, i] for i, k in enumerate(names)},
-        joint_rot={k: cycle["joint_rot"][:, i] for i, k in enumerate(names)},
-        reaction={},
-        spin={k: spin[:, i] for i, k in enumerate(names)},
-        slip={k: slip[:, i] for i, k in enumerate(names)},
-        mesh_force={},
-        effort=np.zeros((1, len(cycle["time"]))),
-        jammed=np.zeros((1, len(cycle["time"])), bool),
-        determinate={},
-        notes=link.notes,
-    )
+    motion = solver.still(link, cycle)
     return motion, turns
 
 

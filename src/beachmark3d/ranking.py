@@ -20,6 +20,11 @@ MARGINS = {
 
 
 def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ranking:
+    if ctx.motion.blocked:
+        verdict = "Not ranked: the parts carry no known load until it moves."
+        return Ranking(verdict, "too close to call", None, [], [], list(not_assessed))
+    # Whether it works at all is judged apart from what gives way first.
+    modes = [m for m in modes if m.kind != "works"]
     n = ctx.sampler.n
     # Sample 0 is the nominal case, so it is left out of the shares when there are others.
     use = slice(1, None) if n > 1 else slice(None)

@@ -202,7 +202,7 @@ def analyse_mechanism(
     from .checks.run import run_checks
     from .library import Library
     from .ranking import rank
-    from .solver import SolveError, solve
+    from .solver import SolveError, Stuck, Undriven, blocked, solve
     from .trial import try_changes
 
     try:
@@ -218,7 +218,10 @@ def analyse_mechanism(
     _without_mass(mech, loadcase)
     sampler = Sampler(samples, seed)
     try:
-        motion = solve(mech, sampler, library, steps)
+        try:
+            motion = solve(mech, sampler, library, steps)
+        except (Stuck, Undriven) as error:
+            motion = blocked(mech, sampler, steps, error)
         motion.notes.extend([*(notes or []), *weighed, *warnings])
         ctx = Context(mech, motion, sampler, library)
         modes, missed = run_checks(ctx)
@@ -228,7 +231,7 @@ def analyse_mechanism(
     except NameClash as error:
         raise InputError(str(error)) from error
     ranking = rank(ctx, modes, missed)
-    ranking.down = _other_down(ctx, steps)
+    ranking.down = "" if motion.blocked else _other_down(ctx, steps)
     if ranking.down:
         ranking.verdict += f" {ranking.down}"
         if ranking.confidence == "clear":

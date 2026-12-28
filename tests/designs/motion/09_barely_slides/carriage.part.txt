@@ -1,0 +1,11 @@
+partdown 3
+part "Carriage" {
+  material "PLA"
+  made by print
+  param length = 36 mm "Guided length on the rail"
+  param offset = 40 mm "Push beside the rail"
+  sketch plan on xy(-length / 2) { outline = rect(60 mm, 20 mm, center: [20 mm, 0]) - rect(10.4 mm, 10.4 mm) }
+  body = extrude(plan, length)
+  frame guide = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame push = place(origin: [offset, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

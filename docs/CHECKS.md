@@ -125,6 +125,18 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 
 "Gear sizes" are teeth_a, teeth_b, module, pressure_angle and face_width. Teeth, module and pressure angle can come from the design.
 
+## Does it work? (`motion.range`, `motion.output`)
+
+These results (kind `works`) say whether the machine works at all. They are not ranked with the failures. A reserve below 1 means it does not; a pass has no limit. The motion alone decides them, so all samples agree.
+
+**Can it make its motion?** (`motion.range`). The drive is followed from where the design is drawn to both ends of the sweep, or one turn of the slowest shaft each way for a drive that goes on and on. If the parts stop fitting together, the reserve is the travel reached over the travel asked (720 deg for one turn each way). Under 5% reached, it fits only as drawn. The reserve is 0 if a joint passes its limit, or if a sweep ends on a dead point. A dead point in mid travel or with a turning drive is not assessed: only the machine's own speed carries it through. No bigger motor is suggested for a dead point.
+
+**Does the output move?** (`motion.output`). `[output] joint` names the turning or sliding joint the machine is for, and `travel` (optional) how far it should move. The reserve is 0 if nothing drives the joint: some motion left free by the drive turns or slides it at some step. Otherwise it is the largest less the smallest position over one cycle, divided by `travel`; from 0.98 up it passes. Without `travel`, only no movement at all fails. Without `[output]`, it passes if every joint moves with the drive and no part is left free; otherwise it is not assessed. A part on ball joints that can only spin about the line through them does not count as free. A part with a load that nothing drives or holds fails. Where gear teeth have no `[gear]` table, that is not assessed instead.
+
+A design that does not fit together even as drawn is still an error.
+
+**No loads.** If the parts do not fit together all the way, the output is not driven, or a loaded part is held by nothing, no load can be worked out. Nothing is ranked and no other check is run. The report and the app still get the motion as far as it goes.
+
 ## Motors and servos (`[drive]`)
 
 All of these are optional. A drive is taken to be a **servo** if it has `motor_travel`, a speed written as a time for 60 degrees, or "servo" in the name of its joint or part.
@@ -1022,7 +1034,7 @@ A safety net for loads that are lost on the way. A pin, bearing, guide or press 
 
 ## Ranking
 
-A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.
+Results of the kind `works` are not ranked. A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.
 
 **Lead share** is the share of all samples in which a failure comes first, on the likelier side. If something fails in at least half of the samples, only those where something fails are counted for it. Otherwise only those where nothing does. So the shares add up to the share of samples on that side. Failures are ordered by lead share, then by the share of all samples in which they fail, then by median reserve. Ranges are the 5th, 50th and 95th percentiles.
 

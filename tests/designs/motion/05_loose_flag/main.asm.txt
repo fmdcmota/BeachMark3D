@@ -1,0 +1,10 @@
+partdown 3
+assembly "Flag that is not joined on" {
+  use frame_ = part("frame.part")
+  use crank = part("crank.part")
+  use rod = part("rod.part")
+  use flag = part("flag.part")
+  joint servo = revolute(frame_.a, crank.near, same_way: true, at: 60 deg, free: true)
+  joint crank_pin = revolute(crank.far, rod.near, same_way: true, at: -40 deg, free: true)
+  joint flag_pivot = revolute(frame_.d, flag.near, same_way: true, at: 80 deg, free: true)
+}

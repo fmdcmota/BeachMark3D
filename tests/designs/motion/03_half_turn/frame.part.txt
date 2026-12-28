@@ -1,0 +1,10 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  param ground = 60 mm "Between the fixed pivots"
+  sketch b on xy(-8 mm) { outline = rect(90 mm, 16 mm, center: [30 mm, 0]) }
+  bar = extrude(b, 4 mm)
+  frame a = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame d = place(origin: [ground, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

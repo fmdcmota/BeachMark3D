@@ -1,0 +1,10 @@
+partdown 3
+part "Table" {
+  material "PLA"
+  made by print
+  sketch s on xy(2 mm) { outline = slot(from: [0, 0], to: [120 mm, 0], width: 12 mm) }
+  bar = extrude(s, 4 mm)
+  frame a = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame b = place(origin: [60 mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame c = place(origin: [120 mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

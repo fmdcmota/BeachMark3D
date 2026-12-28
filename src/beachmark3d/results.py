@@ -137,6 +137,11 @@ class Motion:
     # with the drive stopped there. Both only where the motor is checked against them.
     start: Motion | None = None
     holds: Motion | None = None
+    # Why the parts carry no known load: the SolveError. Loads and effort are then all zero.
+    blocked: Exception | None = None
+    # Where the drive cannot go all the way: (low, high) it gets to, (from, to) asked.
+    reach: tuple[float, float, float, float] | None = None
+    dead: tuple[float, ...] = ()  # drive positions of the dead points that a load pushes into
     friction_power: dict[str, np.ndarray] = field(default_factory=dict)  # joint -> (T,) W
     # "weight", "inertia", "load NAME" or "friction at JOINT" -> (T,) its part of the nominal
     # effort. Together they are the effort.
@@ -243,7 +248,7 @@ class Mode:
     partial: NotAssessed | None = None
     # For the kind "works" only.
     say: str = ""  # its clause in the verdict, "friction locks it at 72 deg"
-    at: tuple[float, str, str] | None = None  # where in the motion: value, unit, joint
+    at: tuple[float, str, str] | None = None  # where in the motion: SI value, unit, joint
     guessed: bool = False  # it rests on a default nobody confirmed, so alone it cannot say no
 
 
@@ -295,7 +300,7 @@ class Influence:
 class Ranking:
     verdict: str  # one or two plain sentences
     confidence: str  # clear, leaning, too close to call, or nominal values only
-    survive_share: float  # nothing assessed fails within the wanted life
+    survive_share: float | None  # nothing assessed fails within the wanted life
     standings: list[Standing]  # most likely first failure first
     influences: list[Influence]  # every input used, the most influential first
     not_assessed: list[NotAssessed]

@@ -1,0 +1,10 @@
+partdown 3
+part "middle" {
+  material "PLA"
+  made by print
+  param span = 32 mm "Between pin centres"
+  sketch s on xy(-2 mm) { outline = slot(from: [0, 0], to: [span, 0], width: 10 mm) - circle(d: 4.2 mm) - circle(d: 4.2 mm, center: [span, 0]) }
+  bar = extrude(s, 4 mm)
+  frame near = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame far = place(origin: [span, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

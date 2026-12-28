@@ -1,0 +1,11 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  param low = 2 mm "How far the middle pivot sits too low"
+  sketch b on xy(-10 mm) { outline = rect(150 mm, 20 mm, center: [60 mm, 0]) }
+  plate = extrude(b, 4 mm)
+  frame a = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame b = place(origin: [60 mm, -low, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame c = place(origin: [120 mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

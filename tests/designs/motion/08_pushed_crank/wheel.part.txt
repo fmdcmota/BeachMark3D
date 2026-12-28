@@ -1,0 +1,9 @@
+partdown 3
+part "Wheel" {
+  material "PLA"
+  made by print
+  sketch s on xy(-10 mm) { outline = circle(d: 60 mm) }
+  disc = extrude(s, 5 mm)
+  frame axle = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame pin = place(origin: [20 mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

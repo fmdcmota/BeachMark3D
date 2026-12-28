@@ -1,0 +1,11 @@
+partdown 3
+assembly "Wheel turned by a push rod" {
+  use frame_ = part("frame.part")
+  use wheel = part("wheel.part")
+  use rod = part("rod.part")
+  use slide = part("slide.part")
+  joint rail = prismatic(frame_.rail, slide.guide, same_way: true, at: 56.5685 mm)
+  joint axle = revolute(frame_.axle, wheel.axle, same_way: true, at: 90 deg, free: true)
+  joint crank_pin = revolute(wheel.pin, rod.near, same_way: true, at: -109.4712 deg, free: true)
+  close slide_pin = revolute(rod.far, slide.pin, same_way: true)
+}

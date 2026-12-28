@@ -1,0 +1,8 @@
+partdown 3
+assembly "Carriage that barely slides" {
+  use base = part("base.part")
+  use carriage = part("carriage.part")
+  use screw = part("screw.part")
+  joint turn = revolute(base.screw, screw.shaft, same_way: true, at: 0 deg, free: true)
+  joint rail = prismatic(base.rail, carriage.guide, same_way: true, at: 20 mm, follows: turn, per_turn: 2 mm)
+}

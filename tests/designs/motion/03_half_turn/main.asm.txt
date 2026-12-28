@@ -1,0 +1,11 @@
+partdown 3
+assembly "Wagging rocker" {
+  use frame_ = part("frame.part")
+  use crank = part("crank.part")
+  use rod = part("rod.part")
+  use rocker = part("rocker.part")
+  joint motor = revolute(frame_.a, crank.near, same_way: true, at: 90 deg, free: true)
+  joint crank_pin = revolute(crank.far, rod.near, same_way: true, at: -87.095 deg, free: true)
+  joint rocker_pivot = revolute(frame_.d, rocker.near, same_way: true, at: 100.35 deg, free: true)
+  close rocker_pin = revolute(rod.far, rocker.far, same_way: true)
+}

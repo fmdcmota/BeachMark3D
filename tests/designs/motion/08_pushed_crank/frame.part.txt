@@ -1,0 +1,9 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  sketch b on xy(-14 mm) { outline = rect(140 mm, 50 mm, center: [40 mm, 0]) }
+  plate = extrude(b, 4 mm)
+  frame axle = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame rail = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

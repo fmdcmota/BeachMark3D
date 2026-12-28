@@ -217,6 +217,14 @@ class Drive:
         return 2 * self.stroke_time
 
 
+@dataclass(frozen=True)
+class Output:
+    """The joint whose motion the machine is for."""
+
+    joint: str
+    travel: float | None = None  # how far it should move, rad or m
+
+
 @dataclass
 class Load:
     """An external load on one body.
@@ -265,6 +273,7 @@ class Mechanism:
     contacts: dict[str, Contact] = field(default_factory=dict)
     members: dict[str, Member] = field(default_factory=dict)  # by body name
     drive: Drive | None = None
+    output: Output | None = None
     loads: list[Load] = field(default_factory=list)
     duty: Duty | None = None
     gravity: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, -9.80665]))

@@ -1,0 +1,57 @@
+[gravity]
+direction = [0, -1, 0]
+[drive]
+joint = "motor"
+sweep = ["60 deg", "120 deg"]
+stroke_time = "1 s"
+motor_torque = "0.5 N*m"
+[duty]
+life = "10 h"
+[[load]]
+name = "tray"
+body = "table"
+at = "b"
+force = "5 N"
+direction = [0, -1, 0]
+[joint.motor]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+clearance = "0.2 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.left_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+clearance = "0.2 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.right_pivot]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+clearance = "0.2 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.right_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+clearance = "0.2 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.mid_pivot]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+clearance = "0.2 mm"
+pin = "hardened steel"
+bush = "PLA"
+[joint.mid_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+clearance = "0.2 mm"
+pin = "hardened steel"
+bush = "PLA"

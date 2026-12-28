@@ -1,0 +1,42 @@
+[gravity]
+direction = [0, 0, -1]
+[drive]
+joint = "rail"
+sweep = ["45 mm", "80 mm"]   # out to where crank and rod are in line
+stroke_time = "1 s"
+motor_force = "40 N"
+[duty]
+life = "10 h"
+[[load]]
+name = "belt drag"
+body = "wheel"
+moment = "0.1 N*m"
+direction = "against_motion"
+[joint.rail]
+type = "slider"
+width = "16 mm"
+length = "30 mm"
+friction = 0.1
+runner = "PLA"
+rail = "mild steel"
+[joint.axle]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+friction = 0.1
+pin = "hardened steel"
+bush = "PLA"
+[joint.crank_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+friction = 0.1
+pin = "hardened steel"
+bush = "PLA"
+[joint.slide_pin]
+type = "plain_pin"
+d = "4 mm"
+length = "4 mm"
+friction = 0.1
+pin = "hardened steel"
+bush = "PLA"
