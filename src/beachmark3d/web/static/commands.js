@@ -116,6 +116,7 @@ export const COMMANDS = [
   // View
   ["solid", "Solid", "Parts as designed", "solid", { key: "1", needs: "drawn" }],
   ["reserve", "Reserve", "Painted by reserve", "heat", { key: "2", needs: "drawn fresh", tip: "How far each place is from failing. Not a stress map" }],
+  ["stress", "Stress", "Stresses in a part", "heat", { needs: "drawn idle", tip: "Finite elements on one part, with the loads the mechanism puts on it" }],
   ["clear", "Transparent", "Transparent parts", "glass", { key: "3", needs: "drawn", tip: "So that joints and forces show" }],
   ["forces", "Forces", "Forces", "forces", { key: "G", needs: "drawn", tip: "Loads, and the force at each joint as it moves" }],
   ["joints", "Joints", "Joints and their axes", "joints", { key: "J", needs: "drawn" }],
@@ -174,7 +175,7 @@ export const BAR = {
     ["Answers", 4, "nextopen resetall kept"],
   ],
   results: [
-    ["Show", 1, "+reserve +first ~forces ~joints labels"],
+    ["Show", 1, "+reserve +stress +first ~forces ~joints labels"],
     ["Play", 3, "+cycle +wholelife +runup ~plot"],
     ["Read", 2, "works failures unassessed inputs how copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet"],
@@ -196,7 +197,7 @@ export const BAR = {
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
   file: "newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
-  view: "solid reserve clear - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
+  view: "solid reserve clear stress - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
   help: "keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",
   joint: "props look axis itsfail - drivethis alike rename uncheck",

@@ -189,3 +189,18 @@ def test_inside_and_spread_loads():
     each = fe_mesh.spread(faces, hole, centre, [0, 0, 1], force, moment)
     assert each.sum(0) == pytest.approx(force)
     assert np.cross(faces.at[hole.which] - centre, each).sum(0) == pytest.approx(moment)
+
+
+def test_a_twist_on_its_own_goes_round_a_hole():
+    points, triangles = shapes.ring(5, 12, 6, n=60)
+    loads = [
+        fe_part.Force(
+            "twist", "load", np.array([0, 0, 3.0]), None, np.zeros(3), np.array([0, 0, 500.0])
+        ),
+        fe_part.Force(
+            "hold", "load", np.array([12.0, 0, 3]), None, np.array([0, -40.0, 0]), np.zeros(3)
+        ),
+    ]
+    out = fe_part.analyse(points, triangles, loads, E, NU, finest=2.0)
+    assert out.loads[0]["on"].startswith("the hole of")
+    assert out.peak > 0

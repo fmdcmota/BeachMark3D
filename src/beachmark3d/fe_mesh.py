@@ -257,7 +257,7 @@ def spread(f: Faces, patch: Patch, point, axis, force, moment) -> np.ndarray:
     at, area = f.at[patch.which], f.area[patch.which]
     force, moment = np.asarray(force, float), np.asarray(moment, float)
     out = np.zeros((len(at), 3))
-    if patch.radius is not None:
+    if patch.radius is not None and axis is not None:
         axis = np.asarray(axis, float) / np.linalg.norm(axis)
         across = force - (force @ axis) * axis
         size = np.linalg.norm(across)

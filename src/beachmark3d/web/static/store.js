@@ -511,6 +511,12 @@ export function createApp() {
     whatif(action, more) {
       return call(action, { ...design(), loadcase: app.state.loadcase, masses: masses(), ...more });
     },
+    /** The stresses of one part, its shape given by the page; how far that is; and stop. */
+    stressOf(asked) {
+      return call("stress", { ...design(), loadcase: app.state.loadcase, masses: masses(), ...asked });
+    },
+    progressOf: (job) => call("progress", { job }),
+    stopJob: (job) => call("stop", { job }),
 
     /** Which bearings of the parts table last `hours` at a joint, under the present setup. */
     partsSearch(joint, hours, bore) {

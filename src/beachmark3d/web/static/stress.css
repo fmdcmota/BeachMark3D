@@ -1,0 +1,29 @@
+/* The stresses of a part: a box over the right of the view, under the bar. */
+
+.stress { position: absolute; z-index: 4; top: 80px; right: 12px; display: flex; flex-direction: column; width: 270px; max-height: calc(100% - 92px); border-radius: 4px; background: var(--raised); box-shadow: var(--float); font-size: 12px; line-height: 16px; }
+.stress[hidden], .stress [hidden] { display: none; }
+.stress .pane-head { flex: none; }
+.stress .st-in { display: grid; gap: 8px; padding: 8px 10px 10px; overflow: auto; }
+.stress p { margin: 0; }
+.stress .st-row { display: flex; align-items: center; gap: 8px; }
+.stress .st-row > span { flex: none; width: 52px; color: var(--text-2); }
+.stress .st-row .select { flex: 1; min-width: 0; }
+.stress .st-busy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; }
+.stress progress { grid-column: 1 / -1; width: 100%; accent-color: var(--ink); }
+.stress .st-result { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.stress .st-peak { color: var(--text-2); }
+.stress .st-peak b { display: block; color: var(--text); font-size: 22px; line-height: 28px; }
+.stress .st-peak i { font-size: 12px; font-style: normal; font-weight: 400; color: var(--text-2); }
+.stress .fails { color: var(--bad); }
+.stress .near { color: var(--warn); }
+.stress .quiet { color: var(--text-2); }
+.stress .st-ramp { height: 8px; }
+.stress .st-ticks { position: relative; height: 28px; margin-top: -6px; color: var(--text-2); }
+.stress .st-ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.stress .st-ticks span:first-child { transform: none; }
+.stress .st-ticks span:nth-last-child(2) { transform: translateX(-100%); }
+.stress .st-ticks b { position: absolute; top: 13px; right: 0; font-weight: 400; }
+.stress .st-check { display: flex; align-items: center; gap: 7px; }
+.stress ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; color: var(--text-2); }
+.stress ul b { color: var(--text); font-weight: 600; }
+.stress summary { cursor: default; }
