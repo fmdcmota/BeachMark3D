@@ -384,6 +384,8 @@ def _solve(
     if missing:
         motion.unsure["drive"] = ("worm friction", missing)
     motion.path, motion.load = path, b[0]
+    angle = here.cycle["coordinate"]
+    motion.angles = {j.name: angle[:, i] for i, j in enumerate(link.joints)}
     return motion
 
 

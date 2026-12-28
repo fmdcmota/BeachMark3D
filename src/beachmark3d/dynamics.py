@@ -395,6 +395,7 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
         "contact": np.zeros(steps),
         "stop": np.zeros(steps),
         "kinetic": np.zeros(steps),
+        "angles": np.zeros((steps, nj)),
         "potential": np.zeros(steps),
         "motor_work": np.zeros(steps),
         "lost": np.zeros(steps),
@@ -427,6 +428,7 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
         x, v = state.x, state.v
         h = fine if t < fine_until else coarse
         link.accept(x)
+        out["angles"][k] = [link.ref[i] for i in range(nj)]
         link.target = (
             machine.drive_at_0 + held_speed * t
             if setting.kind == "speed"
@@ -828,7 +830,7 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
         else:
             act(load.body, load.name, origin[:, g] + r, push)
     for t, k in enumerate(steps):
-        link.accept(found["x"][k])
+        link.ref = dict(enumerate(found["angles"][k]))
         for s in _springs(machine, found["x"][k]):
             for body, at, pushed, couple in s.acts:
                 entry = _spring_entry(applied, body, s.name, T)
@@ -894,6 +896,7 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
         unheld=link.unheld,
         pulls=_pulls_of(link, found["lam"][None]),
         load=np.zeros((T, size)),
+        angles={n: found["angles"][steps, i] for i, n in enumerate(names)},
     )
 
 

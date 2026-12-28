@@ -256,15 +256,7 @@ def _over_cycle(ctx: Context, s: Spring):
     motion = ctx.motion.peaks
     k = ctx.sampler.draw(key(s), s.dims["rate"])[:, None]
     if s.kind == "twist":
-        joint = ctx.mech.joints[s.joint]
-        parent = _turned(motion, joint.parent) @ joint.frame_parent.rot
-        child = _turned(motion, joint.child) @ joint.frame_child.rot
-        raw = np.arctan2(
-            np.sum(child[..., 0] * parent[..., 1], axis=-1),
-            np.sum(child[..., 0] * parent[..., 0], axis=-1),
-        )
-        angle = joint.turn + np.angle(np.exp(1j * (raw - joint.turn)))
-        angle = np.unwrap(angle)
+        angle = motion.angles[s.joint]
         return np.abs(torque(s, k, angle)), angle, k
     ends = []
     for body, at in ((s.a, s.at_a), (s.b, s.at_b)):

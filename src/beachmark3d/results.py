@@ -143,6 +143,8 @@ class Motion:
     path: object = field(default=None, repr=False)  # solver.Path, to solve again with other loads
     # nut joint -> (n, T) the force along its axis through the screw thread, N. Unlike the
     # joint's own Fz it leaves out the guide friction and a drive on the sliding joint.
+    # joint -> (T,) angle or travel as followed from the design, whole turns and all
+    angles: dict[str, np.ndarray] = field(default_factory=dict)
     thread_force: dict[str, np.ndarray] = field(default_factory=dict)
     # (turning joint, sliding joint) of each screw that no joint is seen to hold along its
     # axis, so that the thrust is in no joint's load
@@ -191,6 +193,7 @@ class Motion:
             other = getattr(ends, name)
             return {k: join(v, other[k], axis) for k, v in getattr(self, name).items()}
 
+        angles = each("angles")
         applied = {
             body: [
                 replace(
@@ -205,6 +208,7 @@ class Motion:
         }
         return replace(
             self,
+            angles=angles,
             time=join(self.time, ends.time),
             drive=join(self.drive, ends.drive),
             effort=join(self.effort, ends.effort, 1),

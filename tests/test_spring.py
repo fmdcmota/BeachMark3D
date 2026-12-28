@@ -116,3 +116,27 @@ def test_the_time_simulation_carries_it_too():
     found = run(machine, 0.002, 1.0)
     _, torque, _ = by_hand(found["q"])
     np.testing.assert_allclose(found["torque"][1:-1], torque[1:-1], atol=0.02)
+
+
+@pytest.mark.parametrize(("low", "high"), [(200, 300), (-250, -190), (0, 270)])
+def test_a_twist_spring_more_than_half_a_turn_from_as_drawn(low, high):
+    """The check must see the same wind-up as the motor, not one a whole turn away."""
+    mech = lever("twist", rate=exact(0.05, "N*m/rad"), free_angle=exact(0.0))
+    spring_ = mech.springs["s"]
+    spring_.joint = "pivot"
+    spring_.dims.update(wire_d=exact(0.002), coil_d=exact(0.016), coils=exact(5.0))
+    mech.drive = Drive(
+        "pivot",
+        mode="sweep",
+        start=math.radians(low),
+        stop=math.radians(high),
+        stroke_time=1.0,
+    )
+    motion = solve(mech, Sampler(0), Library.load(), steps=72)
+    modes, _ = run_checks(Context(mech, motion, Sampler(0), Library.load()))
+    most = 0.05 * math.radians(max(abs(low), abs(high)))
+    assert np.abs(motion.peaks.effort).max() == pytest.approx(most, rel=1e-6)
+    # Bending at the inner fibre, C = 8, against 0.78 of the music wire's strength.
+    stress = (4 * 64 - 8 - 1) / (4 * 8 * 7) * 32 * most / (math.pi * 0.002**3)
+    found = next(m for m in modes if m.id == "s.stress")
+    assert found.reserve[0] == pytest.approx(0.78 * 2211e6 / 2.0**0.145 / stress, rel=1e-3)
