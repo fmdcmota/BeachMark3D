@@ -349,7 +349,8 @@ export function createApp() {
         if (choice === "cancel" || (choice === "save" && !(await app.exportToml()))) return false;
         if (turn !== opened) return false;
       }
-      await app.keepWork(); // of the design that is about to go
+      app.emit("leaving"); // while the design that is about to go is still drawn
+      await app.keepWork(); // of that design
       // Parts added to an open design keep what was not saved; anything else starts afresh.
       const fresh = !keep || setup || setupText() === savedAs;
       if (!keep) {

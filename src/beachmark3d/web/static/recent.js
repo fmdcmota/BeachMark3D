@@ -137,6 +137,10 @@ export function when(at, now = Date.now()) {
   return `${date} at ${time}`;
 }
 
+/** Give a design of the list its small picture, leaving its place and time as they are. */
+export const setThumb = (name, main, thumb) =>
+  change((now) => now.map((e) => (e.name === name && e.main === main ? { ...e, thumb } : e)));
+
 export const clear = () => change(() => []);
 
 export const onChange = (fn) => listeners.add(fn);

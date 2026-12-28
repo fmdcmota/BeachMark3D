@@ -23,6 +23,7 @@ import * as results from "./results.js";
 import * as setup from "./setup.js";
 import * as study from "./study.js";
 import { mountStatus } from "./status.js";
+import { mountThumbs } from "./thumbs.js";
 import * as timeline from "./timeline.js";
 import { andList } from "./notices.js";
 import { esc, nice } from "./text.js";
@@ -372,10 +373,13 @@ function start() {
     $(".recent", root).hidden = !opened.length;
     $(".recent ul", root).replaceChildren(...opened.map((entry) => {
       const item = document.createElement("li");
-      item.innerHTML = `<button type="button"><span class="clip grow"></span><span class="quiet small"></span></button>`;
+      item.innerHTML = `<button type="button"><img alt="" width="64" height="40"><span class="clip grow"></span><span class="quiet small"></span></button>`;
       const row = item.firstChild;
       row.title = entry.main;
-      row.firstChild.textContent = entry.name;
+      // A design not left yet, or kept before there were pictures, has an empty frame.
+      if (entry.thumb?.startsWith("data:image/jpeg;")) row.firstChild.src = entry.thumb;
+      else row.firstChild.removeAttribute("src");
+      row.children[1].textContent = entry.name;
       row.lastChild.textContent = recent.ago(entry.at);
       row.addEventListener("click", () => app.openRecent(entry));
       return item;
@@ -501,6 +505,7 @@ holdStill();
 dropping();
 mountKeys(app);
 watchOffers(app);
+mountThumbs(app);
 mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (chosenTheme() !== "system") return;
