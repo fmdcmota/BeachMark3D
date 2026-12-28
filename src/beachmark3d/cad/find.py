@@ -32,6 +32,8 @@ APART = 0.04  # mm: plays closer than this do not say which part a pin is held b
 NEAR = 1.5  # mm: parts whose boxes are farther apart than this cannot touch
 BEARING_FIT = 0.05  # mm
 
+# Names that say a part stands still: they decide between parts that touch as many others.
+FRAME_NAMES = re.compile(r"(?<![a-z])(frame|base|housing|chassis|mount|ground|stand)(?![a-z])")
 _KINDS = ("screw", "nut", "washer", "dowel", "circlip", "insert")
 _WORDS = {
     **{w: "screw" for w in ("screw", "screws", "bolt", "bolts", "shcs", "bhcs", "grubscrew")},
@@ -627,7 +629,8 @@ class _Finder:
     def likely_ground(self) -> str:
         def score(p):
             n = sum(len(cs) for key, cs in self.touch.items() if p.name in key)
-            return (not p.fastener and not p.bearing, n, float(np.prod(p.high - p.low)))
+            named = bool(FRAME_NAMES.search(p.name.rsplit(".", 1)[-1].lower()))
+            return (not p.fastener and not p.bearing, n, named, float(np.prod(p.high - p.low)))
 
         return max(self.placed.values(), key=score).name if self.placed else ""
 

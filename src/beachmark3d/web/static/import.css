@@ -81,4 +81,6 @@ button.im-item { display: grid; gap: 1px; }
 }
 .im-macro { display: grid; gap: 6px; }
 .im-macro p { margin: 0; }
+.im-alike { display: grid; gap: 2px; justify-items: end; }
+.im-alike .im-field { justify-self: stretch; }
 .im-mates { display: grid; gap: 4px; }

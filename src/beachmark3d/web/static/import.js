@@ -138,7 +138,7 @@ export function drawings(files, main) {
     const folder = main.replace(/[^/]*$/, ""); // the drawings are beside the design file
     for (const [name, body] of Object.entries(JSON.parse(files[main]).bodies)) {
       const text = body.drawing && files[folder + body.drawing];
-      if (text) out[name] = JSON.parse(text);
+      if (text) out[name] = { ...JSON.parse(text), drawing: body.drawing };
     }
   } catch {
     // Not a design with drawings: nothing is known about its shapes.
@@ -244,6 +244,24 @@ export function showFromSolidWorks(open) {
 
 /** A part's name without its place among copies: "side.arm[2]" is "arm". */
 const stem = (name) => name.split(".").at(-1).replace(/\[\d+\]$/, "");
+
+const FRAME_NAMES = /(^|[^a-z])(frame|base|housing|chassis|mount|ground|stand)([^a-z]|$)/;
+/** 1 for a part whose name says that it is what stands still. */
+export const framed = (name) => (FRAME_NAMES.test(stem(name).toLowerCase()) ? 1 : 0);
+
+/** Parts of one shape together: {key, names, material}. `material` is what all of them have
+ *  ("" for none), or null where they differ, and then they are listed one by one. */
+export function alikeParts(names, shapeOf, materialFor) {
+  const groups = new Map();
+  for (const name of names) {
+    const key = shapeOf(name) ?? name;
+    groups.set(key, [...(groups.get(key) ?? []), name]);
+  }
+  return [...groups].map(([key, list]) => {
+    const given = new Set(list.map((n) => materialFor(n) ?? ""));
+    return { key, names: list, material: given.size === 1 ? [...given][0] : null };
+  });
+}
 
 /** Whether a file looks like a newer one of the design that is open: by its name, or because
  *  half of its parts or more are already there. */
@@ -467,7 +485,7 @@ export function createImport(app, root) {
     for (const p of proposals()) for (const name of p.parts) touches.set(name, (touches.get(name) ?? 0) + 1);
     const likely = design().imported?.likely_ground; // what the finder would hold still
     return [...touches].filter(([name]) => design().bodies.some((b) => b.name === name))
-      .sort((a, b) => (b[0] === likely) - (a[0] === likely) || b[1] - a[1]);
+      .sort((a, b) => (b[0] === likely) - (a[0] === likely) || b[1] - a[1] || framed(b[0]) - framed(a[0]));
   };
 
   const groundStep = () => {
@@ -648,8 +666,25 @@ export function createImport(app, root) {
       <p class="quiet">A STEP file has none, and nothing is guessed from a colour or a name.</p>
       ${none.length > 1 ? `<label class="im-field im-all"><span>All ${none.length} without one</span>${
         materialSelect("Material for every part without one", "", "data-all-material")}</label>` : ""}
-      <div class="im-mats">${design().bodies.map((b) => `<label class="im-field" data-key="${esc(b.name)}" data-show="${esc(b.name)}">
-        <span class="clip">${esc(cap(nice(b.name)))}</span>${materialSelect(`Material of ${nice(b.name)}`, materialOf(app.state.loadcase, b), `data-material="${esc(b.name)}"`)}</label>`).join("")}</div>`;
+      <div class="im-mats">${materialRows()}</div>`;
+  };
+
+  /** The parts of one shape as they are listed in the materials step. */
+  const shapes = () => alikeParts(design().bodies.map((b) => b.name), (n) => meshes[n]?.drawing,
+    (n) => materialOf(app.state.loadcase, design().bodies.find((b) => b.name === n)));
+
+  const materialRows = () => {
+    const one = (name, value) => `<label class="im-field" data-key="${esc(name)}" data-show="${esc(name)}">
+      <span class="clip">${esc(cap(nice(name)))}</span>${materialSelect(`Material of ${nice(name)}`, value, `data-material="${esc(name)}"`)}</label>`;
+    return shapes().map(({ key, names, material }) => {
+      if (names.length === 1 || material === null || ui.apart?.has(key)) {
+        return names.map((n) => one(n, materialOf(app.state.loadcase, design().bodies.find((b) => b.name === n)))).join("");
+      }
+      const called = `${cap(nice(stem(names[0])))}, ${names.length} of them`;
+      return `<div class="im-alike" data-key="${esc(key)}"><label class="im-field" data-show="${esc(names[0])}">
+        <span class="clip">${esc(called)}</span>${materialSelect(`Material of ${called}`, material, `data-group="${esc(key)}"`)}</label>
+        <button type="button" class="link small" data-im="apart" data-group="${esc(key)}">Choose for each</button></div>`;
+    }).join("");
   };
 
   const jointWords = (j) => `${cap(nice(j.child))} ${VERBS[j.kind] ?? "moves on"} ${nice(j.parent)}`;
@@ -748,7 +783,11 @@ export function createImport(app, root) {
       const names = ui.hover ? [ui.hover] : ground() ? loose() : [];
       return names.length ? { parts: names, colours: names.map(() => COLOURS[1]), moving: [] } : null;
     }
-    if (ui.step === "materials") return one(ui.hover ?? ui.part);
+    if (ui.step === "materials") {
+      const name = ui.hover ?? ui.part;
+      const names = shapes().find((g) => g.names.includes(name) && !ui.apart?.has(g.key) && g.material !== null)?.names;
+      return names ? { parts: names, colours: names.map(() => COLOURS[1]), moving: [] } : one(name);
+    }
     if (ui.step === "ground") {
       const [first, joints] = candidates()[0] ?? [];
       return one(ui.hover ?? ui.candidate ?? ground() ?? (joints ? first : null), 0);
@@ -934,6 +973,7 @@ export function createImport(app, root) {
     same,
     pick: pickAxis,
     match,
+    apart: (button) => ((ui.apart = new Set(ui.apart).add(button.dataset.group)), render()),
     differ: (button) => (ui.newer.matches.splice(button.dataset.match, 1), render()),
     setup: () => ((ui.open = false), render(), app.emit("ask", { path: "drive.speed" })),
   };
@@ -959,6 +999,11 @@ export function createImport(app, root) {
     if (material !== undefined && target.value) {
       const { edits, label } = materialEdits(design(), app.state.loadcase, material, target.value);
       app.change(edits, label);
+    }
+    if (target.dataset.group !== undefined && target.value) {
+      const names = shapes().find((g) => g.key === target.dataset.group)?.names ?? [];
+      const edits = names.flatMap((n) => materialEdits(design(), app.state.loadcase, n, target.value).edits);
+      app.change(edits, `${count(names.length, "part")} in ${nice(target.value)}`);
     }
     if (allMaterial !== undefined && target.value) {
       const edits = bare().flatMap((b) => materialEdits(design(), app.state.loadcase, b.name, target.value).edits);
