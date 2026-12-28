@@ -394,19 +394,32 @@ def _the(label: str) -> str:
     return "the " + label[:1].lower() + label[1:]
 
 
-def crossings(xs: list[float], low: list[float | None], level: float = 1.0) -> list[dict]:
-    """Where the lowest reserve passes `level`: {x, up}, up if larger values pass."""
+def crossings(xs: list[float], all_lines: list[dict], level: float = 1.0) -> list[dict]:
+    """Where the lowest reserve passes `level`: {x, up}, up if larger values pass.
+
+    Between two points each line is taken as straight on log scales, so the lowest passes
+    when the last of the lines below it does, or the first to fall below.
+    """
     out = []
     for i in range(1, len(xs)):
-        a, b = low[i - 1], low[i]
-        if a is None or b is None or (a < level) == (b < level):
+        both = [(x["values"][i - 1], x["values"][i]) for x in all_lines]
+        both = [(a, b) for a, b in both if a is not None and b is not None]
+        if not both:
             continue
-        t = (_log(level) - _log(a)) / (_log(b) - _log(a))
-        out.append({"x": _between(xs[i - 1], xs[i], t), "up": b >= level})
+        before, after = (min(side) < level for side in zip(*both, strict=True))
+        if before == after:
+            continue
+        at = [
+            (_log(level) - _log(a)) / (_log(b) - _log(a))
+            for a, b in both
+            if (a < level) != (b < level) and (a < level) == before
+        ]
+        t = max(at) if before else min(at)
+        out.append({"x": _between(xs[i - 1], xs[i], t), "up": before})
     return out
 
 
-def _holding(xs, low, unit, what: str) -> str:
+def _holding(xs, low, all_lines, unit, what: str) -> str:
     """The first half of the sentence: where nothing fails."""
     known = [v for v in low if v is not None]
     if not known:
@@ -415,7 +428,7 @@ def _holding(xs, low, unit, what: str) -> str:
         return f"No {what} in this range is enough."
     if min(known) >= 1:
         return "Nothing fails anywhere in this range."
-    found = crossings(xs, low)
+    found = crossings(xs, all_lines)
     if not found:  # the change is across a gap
         return "Something fails at some of these values and nothing at others."
     if len(found) == 1:
@@ -436,7 +449,7 @@ def sentence(points: list[dict], variable: dict) -> str:
     ranked = [_lowest(all_lines, i) for i in range(len(points))]
     low = [r[0][0] if r else None for r in ranked]
     what = "value" if variable["group"] != "Sizes of the parts" else "size"
-    first = _holding(xs, low, unit, what)
+    first = _holding(xs, low, all_lines, unit, what)
     have = [i for i in range(len(points)) if ranked[i] and not points[i].get("gap")]
     if len(have) < 2:
         return first
@@ -464,7 +477,7 @@ def sentence(points: list[dict], variable: dict) -> str:
     start = f"From {amount(x, unit)}"
     elsewhere = old["where"] != new["where"] and old["where"] != "drive"
     if elsewhere:
-        gone = names.cap(names.plain(old["where"]))
+        gone = names.cap(names.plain(re.sub(r"\[\d+\]$", "", old["where"])))
         start += f" the {gone[:1].lower()}{gone[1:]} is no longer the weakest"
     else:
         start += f" {_the(new['label'])} first"
@@ -604,7 +617,7 @@ def map_sentence(points: list[dict], across: dict, up: dict) -> str:
         xs = _xs(row, moving["key"])
         ranked = [_lowest(all_lines, i) for i in range(len(row))]
         low = [r[0][0] if r else None for r in ranked]
-        found = crossings(xs, low)
+        found = crossings(xs, all_lines)
         at = f"At {amount(fixed['now'], fixed['unit'])}"
         known = [v for v in low if v is not None]
         span = f"{amount(xs[0], moving['unit'])} to {amount(xs[-1], moving['unit'])}"

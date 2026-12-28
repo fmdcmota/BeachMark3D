@@ -127,6 +127,13 @@ def test_the_sentence_for_a_crossing_none_and_all(lines, said):
     assert sweep.sentence(made(at, **lines), SIZE) == said
 
 
+def test_it_passes_one_where_the_last_line_below_does():
+    """The lowest line passes 1 where the pin does, not on the straight from 0.9 to the
+    teeth's 1.01."""
+    points = made([11, 13], pin=[0.9, 1.1], teeth=[1.01, 1.01])
+    assert sweep.sentence(points, SIZE).startswith("From 12 mm nothing fails.")
+
+
 def test_copies_are_one_line_and_six_at_most_are_drawn():
     points = made([1, 2], **{f"pin {i}": [0.5, 2] for i in (1, 2, 3)})
     assert [x["label"] for x in sweep.lines(points)] == ["pin wears, all 3"]
