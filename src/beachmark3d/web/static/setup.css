@@ -1,10 +1,14 @@
 /* The test setup: a property sheet. Group headings stand 16 px in, all that is under them 24 px
    further: labels in one column, controls in the other. */
-.su { --label: 102px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.su { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .su-sheet { padding-bottom: 24px; }
 .su-sheet > * { flex: none; }
 .su-empty { padding: 0 16px; }
 .su summary { cursor: pointer; }
+
+/* One column of labels for the setup and the sizes in the model list. */
+.su, .tree { --label: 118px; }
+@media (max-width: 1040px) { .su, .tree { --label: 96px; } }
 
 /* Headings: what is set stands in the column of the controls while the group is closed. */
 .su summary > .su-title { flex: none; width: var(--label); }
@@ -24,6 +28,15 @@
 .su-error { color: var(--bad); }
 .su-error:empty, .nf-said:empty { display: none; }
 .nf-said { font-size: 12px; line-height: 16px; color: var(--bad); overflow-wrap: anywhere; }
+/* A mistake has the whole width of its row, and is the only thing said while it shows. */
+.su-val > .nf-said { margin-left: calc(-1 * var(--label) - 8px); }
+.su-val:has(> .nf-said:not(:empty)) > .su-note:not(.nf-said) { display: none; }
+.su .field > .su-unit { flex: none; width: auto; height: 24px; margin-right: 2px; padding: 0 18px 0 4px; border-radius: 4px; background-color: transparent; background-position: right 5px center; box-shadow: none; color: var(--text-2); font-size: 12px; font-weight: 400; }
+@media (max-width: 1040px) {
+  .su .su-pick { gap: 2px; }
+  .su .su-pick-button { width: 24px; }
+  .su .su-pick > .select { padding: 0 16px 0 6px; background-position: right 4px center; }
+}
 .su-why { display: none; }
 .su-row:focus-within .su-why { display: block; }
 
@@ -55,6 +68,8 @@
 .su-motor { margin-top: 8px; }
 .su-axes { display: grid; gap: 4px; border-radius: 6px; }
 /* The six axes in two rows, each under its opposite. */
+.su .su-axes > .seg:not(:first-child) { flex-wrap: wrap; }
+.su .su-axes > .seg:not(:first-child) > button { flex: 1 0 auto; width: auto; padding: 0 8px; }
 .su-axes > .seg:first-child { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: minmax(0, 1fr); }
 .su .su-axes > .seg > button { flex: auto; padding: 0 2px; font-size: 12px; }
 .su-axes.wanted { box-shadow: 0 0 0 1px var(--warn); }
@@ -62,6 +77,7 @@
 .su-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; cursor: pointer; }
 .su-add { display: flex; }
 .su-adding { margin-left: -12px; color: var(--text-2); } /* its mark stands on the left edge */
+.su-adding:not(:has(svg)) { margin-left: -10px; }
 .su-adding:hover { color: var(--text); }
 .su-adds { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 
@@ -107,3 +123,5 @@
   .su-range { width: 36px; height: 36px; opacity: 1; }
   .su-remove { opacity: 1; }
 }
+/* The styled kind of list cuts a long name at the arrow; these end in an ellipsis. */
+.su .select:is([data-path*=".joint_"], [data-path$=".from"], [data-path$=".to"]) { appearance: none; }

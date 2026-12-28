@@ -2,7 +2,7 @@
 
 import { post } from "./api.js";
 import * as recent from "./recent.js";
-import { joinPath, quotePath, splitPath } from "./setup.js";
+import { fieldName, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { cap, nice, percent, times } from "./text.js";
 import * as T from "./vendor/three.js";
@@ -664,6 +664,8 @@ export function createApp() {
     app.state.against = last?.n ?? null;
   }
 
+  const named = (path, { loadcase }) => fieldName(path, app.state.design, app.state.schema, loadcase);
+
   /** Two setups, each {loadcase, params, typed}. Sizes come first, since a size can take drafted
    *  values along with it; those are not named, only what was set by hand. */
   function changesBetween(from, to) {
@@ -673,7 +675,7 @@ export function createApp() {
       for (const name of keysOf(...sizes)) {
         const key = `${part}.${name}`;
         const [a, b] = sizes.map((s) => own(s, name) ?? designed.get(key));
-        if (a !== b) out.push(change(key, a, b));
+        if (a !== b) out.push(change(named(joinPath([part, name]), to), a, b));
       }
     }
     const typed = [...(from.typed ?? []), ...(to.typed ?? [])];
@@ -692,7 +694,11 @@ export function createApp() {
         for (const key of keysOf(a, b)) walk(own(a, key), own(b, key), [...keys, key]);
       } else {
         const path = joinPath(keys);
-        if (byHand(path)) out.push(change(path, a, b));
+        if (!byHand(path)) return;
+        // A direction of gravity is a letter, not three numbers.
+        const said = (v) => (v === undefined || !/^gravity(\.direction)?$/.test(path) ? v
+          : gravitySummary(path === "gravity" ? v : { direction: v }));
+        out.push(change(named(path, to), said(a), said(b)));
       }
     };
     walk(from.loadcase, to.loadcase, []);

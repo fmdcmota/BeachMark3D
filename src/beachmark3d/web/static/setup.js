@@ -83,7 +83,7 @@ export function mount(root, app) {
   function fault(path, said = "") {
     const found = faults.get(path) ?? [];
     faults.delete(path);
-    return found.map((text) => problemText(text, sweeping())).filter((text) => text !== said).map((text) => small(text, "su-error")).join("");
+    return [...new Set(found.map((text) => problemText(text, sweeping())))].filter((text) => text !== said).map((text) => small(text, "su-error")).join("");
   }
 
   // Where the value comes from, and what the question says beyond the label.
@@ -131,7 +131,7 @@ export function mount(root, app) {
           autocomplete="off" spellcheck="false" inputmode="text" value="${esc(shown.rest)}" data-full="${esc(shown.full)}"
           placeholder="${esc(wanted ? "Needed" : used || (opts.fallback ?? ""))}" ${needs(path, wanted)}
           ${used ? 'class="su-used"' : ""} ${shown.ref ? "data-ref" : ""}>
-        ${opts.prefix || opts.bare && !u ? "" : `<span class="unit">${esc(u)}</span>`}</span>`,
+        ${opts.units ? opts.units : opts.prefix || opts.bare && !u ? "" : `<span class="unit">${esc(u)}</span>`}</span>`,
     };
   }
 
@@ -297,14 +297,13 @@ export function mount(root, app) {
     const seldom = [["static_friction", ""], ["continuous_share", ""], ["warm_up", "min"]];
     const key = "more.drive";
     const set = seldom.filter(([name]) => drive[name] !== undefined).length;
-    const units = turns ? row("drive.torque-unit", "Unit", seg("Unit of torque", "torque-unit",
-      TORQUE_UNITS.map((u) => [u, shownUnit(u)]), unit)) : "";
+    const units = turns ? `<select class="select su-unit" id="su-torque-unit" data-act="torque-unit" aria-label="Unit of torque">${
+      TORQUE_UNITS.map((u) => option(u, shownUnit(u), unit)).join("")}</select>` : "";
     return `<div class="su-wide su-motor" data-key="motor">${seg("Motor or servo", "motor",
         [["motor", "Motor"], ["servo", "Servo"]], servo ? "servo" : "motor")}</div>
       ${quantity(path, slides ? "Stall force" : "Stall torque", unit, {
-        fallback: "not given", range: true, ...list(slides ? "N" : "N*m"),
+        fallback: "not given", range: true, units, ...list(slides ? "N" : "N*m"),
         note: drive[effortKey] === undefined ? small("Without it, stalling is not checked") : "" })}
-      ${units}
       ${!turns ? quantity("drive.motor_speed", "Speed, no load", "mm/s", { fallback: "not given" })
         : servo ? quantity("drive.motor_speed", "Time to turn 60\u00b0", SERVO_SPEED, { fallback: "not given" })
           : quantity("drive.motor_speed", "Speed, no load", "rpm", { fallback: "not given" })}
@@ -814,11 +813,6 @@ export function mount(root, app) {
       ui.travel = drive.motor_travel ?? ui.travel;
       set("drive", asMotor(drive, ui.motor, turns, ui.travel));
     },
-    "torque-unit": (el) => {
-      ui.torque = el.dataset.value;
-      const stored = lc().drive?.motor_torque;
-      if (stored !== undefined) set("drive.motor_torque", retorqued(stored, ui.torque));
-    },
     down: (el) => set("gravity.direction", axisVector(el.dataset.value)),
     // Asked a second time, the stage drops the question and calls the first `done`.
     pick: () => {
@@ -897,6 +891,11 @@ export function mount(root, app) {
   };
 
   const changes = {
+    "torque-unit": (el) => {
+      ui.torque = el.value;
+      const stored = lc().drive?.motor_torque;
+      if (stored !== undefined) set("drive.motor_torque", retorqued(stored, ui.torque));
+    },
     "drive-joint": (el) => driveJoint(el.value),
     weightless: (el) => {
       if (el.checked) {

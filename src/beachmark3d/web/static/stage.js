@@ -11,6 +11,7 @@ import { damageAt, stateText } from "./timeline.js";
 import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, arrowKey, legend } from "./legend.js";
+import { massOf, materialOf } from "./words.js";
 import { Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
 
@@ -759,13 +760,6 @@ const JOINTS = {
   fixed: "fixed joint",
 };
 
-/** Grams: as stated, or what the drawn shape weighs when all of it could be drawn. */
-function grams(app, body) {
-  if (body.mass_g != null) return body.mass_g;
-  const solid = body.shape_complete !== false && body.density ? app.measure(body.name) : null;
-  return solid ? solid.volume_mm3 * body.density * 1e-6 : null;
-}
-
 /** What is selected or under the pointer, in words and figures. */
 export function inWords(app, ref) {
   const { design, result, stale } = app.state;
@@ -773,8 +767,8 @@ export function inWords(app, ref) {
   if (ref.kind === "body") {
     const body = design.bodies.find((b) => b.name === ref.name);
     if (!body) return "";
-    const mass = grams(app, body);
-    return [cap(nice(body.name)), body.material && nice(body.material), mass != null && quantity(Number(mass.toPrecision(3)), "g")]
+    const mass = massOf(app, body);
+    return [cap(nice(body.name)), body.material && nice(materialOf(app.state.loadcase, body)), mass != null && quantity(Number(mass.toPrecision(3)), "g")]
       .filter(Boolean).join(", ");
   }
   if (ref.kind === "joint") {

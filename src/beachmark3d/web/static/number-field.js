@@ -67,7 +67,7 @@ export function numberFields(root, commit, draw) {
     if (!el) return;
     const words = fault(el);
     if (words) {
-      refused.set(el.id, `'${el.value.trim()}' was not used. ${words}`);
+      refused.set(el.id, `'${el.value.trim()}' not used: ${words.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`);
       el.value = el.getAttribute("value");
       draw();
     } else if (el.value === el.dataset.full) el.value = el.getAttribute("value");

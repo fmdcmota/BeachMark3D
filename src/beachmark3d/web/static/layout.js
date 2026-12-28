@@ -2,7 +2,7 @@
 // grid and the samples. Kept in this browser.
 
 const KEY = "beachmark-layout";
-const SIDES = { left: 324, right: 392 }; // the usual widths, as in style.css
+const SIDES = { left: 340, right: 392 }; // the usual widths, as in style.css
 const [NARROWEST, WIDEST, STEP] = [240, 520, 16];
 
 const $ = (selector) => document.querySelector(selector);

@@ -299,7 +299,7 @@ test("the tests are kept with what each was of, and one can be gone back to", as
   await wait(200);
   await app.run();
   const [first, second] = app.state.tests;
-  assert.deepEqual(second.changed, ["arm.width 5 → 8 mm", "drive.speed 60 → 90 rpm"]);
+  assert.deepEqual(second.changed, ["Arm, width 5 → 8 mm", "Speed 60 → 90 rpm"]);
   assert.equal(app.state.against, 1);
   app.backTo(1);
   assert.equal(app.state.result, first.result);
@@ -325,7 +325,7 @@ test("loads that come and go are named, and several edits are one step", async (
   app.change([{ path: ["load"], value: [load] }, { path: ["duty", "life"], value: "5 h" }], "Two things");
   assert.deepEqual(app.state.loadcase.duty, { life: "5 h" });
   assert.equal(sent("run").length, 0);
-  assert.deepEqual(app.changesBetween({ loadcase: {}, params: {} }, app.state), ["Load 'Drag' added", "duty.life set to 5 h"]);
+  assert.deepEqual(app.changesBetween({ loadcase: {}, params: {} }, app.state), ["Load 'Drag' added", "Running time set to 5 h"]);
   app.undo();
   assert.equal(app.state.loadcase.duty, undefined);
   assert.equal(app.state.loadcase.load, undefined);
@@ -339,7 +339,7 @@ test("each step of undo says what it does, and several go at once", async () => 
   app.setLoadcase("duty.life", "9 h");
   app.change([{ path: ["load"], value: [{ name: "Drag" }] }], "Load added by hand");
   app.setLoadcase("load.0", undefined);
-  assert.deepEqual(app.undoNames(), ["Load 'Drag' removed", "Load added by hand", "duty.life set to 9 h"]);
+  assert.deepEqual(app.undoNames(), ["Load 'Drag' removed", "Load added by hand", "Running time set to 9 h"]);
   app.undo(2);
   assert.equal(app.state.loadcase.duty.life, "9 h");
   assert.equal(app.redoName(), "Load added by hand");
@@ -351,10 +351,10 @@ test("each step of undo says what it does, and several go at once", async () => 
 test("the report is filled with what was typed, as text and not as markup", () => {
   const html = "<title>Thing: what breaks first</title><h1>Thing</h1><!--date--><!--changed--><!--picture--><!--notes-->";
   const page = filled(html, {
-    title: "A <b> leg", day: new Date(2026, 11, 28), changed: ["rod.length 5 → 8 mm"], compared: null,
+    title: "A <b> leg", day: new Date(2026, 11, 28), changed: ["Rod, length 5 → 8 mm"], compared: null,
     picture: null, notes: "try <script> & see",
   });
-  assert.ok(page.includes("28 December 2026") && page.includes("rod.length 5 → 8 mm"));
+  assert.ok(page.includes("28 December 2026") && page.includes("Rod, length 5 → 8 mm"));
   assert.ok(page.includes("<h1>A &#60;b&#62; leg</h1>") && page.includes("try &#60;script&#62; &#38; see"));
   assert.ok(!page.includes("<!--") && !page.includes("<script"));
 });

@@ -88,10 +88,14 @@ function header() {
     if (run.dataset.shows !== word) {
       run.dataset.shows = word;
       run.innerHTML = `${icon(testing ? "stop" : "play")}<span>${word}</span>`;
-      run.dataset.tip = testing ? "Stop the test" : "Test the mechanism";
       if (testing) delete run.dataset.keys;
       else run.dataset.keys = keyOf("run");
     }
+    const { schema, asks, loadcase } = app.state;
+    const missing = app.state.design && schema
+      ? setup.progress(asks, loadcase, schema, undefined, app.state.design).open.length : 0;
+    run.dataset.tip = testing ? "Stop the test"
+      : missing ? `${missing} value${missing > 1 ? "s" : ""} needed` : "Test the mechanism";
     // The store takes no step back while a test runs.
     for (const [name, what] of [["undo", app.undoName()], ["redo", app.redoName()]]) {
       const step = $(`[data-do=${name}]`, head);

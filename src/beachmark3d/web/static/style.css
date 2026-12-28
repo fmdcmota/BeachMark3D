@@ -104,7 +104,7 @@ summary::-webkit-details-marker { display: none; }
 .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 /* Frame. The panels lie on the window, and the seams between them are the window itself. */
-#app { --left: var(--left-w, 324px); --right: var(--right-w, 392px); display: grid; height: 100%; gap: 1px; grid: "head head head" 48px "left center right" minmax(0, 1fr) "status status status" 24px / var(--left) minmax(0, 1fr) var(--right); }
+#app { --left: var(--left-w, 340px); --right: var(--right-w, 392px); display: grid; height: 100%; gap: 1px; grid: "head head head" 48px "left center right" minmax(0, 1fr) "status status status" 24px / var(--left) minmax(0, 1fr) var(--right); }
 #app.no-left { --left: 0px; }
 #app.no-right { --right: 0px; }
 #app.no-left > .left, #app.no-right > .right { visibility: hidden; }

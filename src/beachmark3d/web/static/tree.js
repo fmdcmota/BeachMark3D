@@ -200,7 +200,7 @@ export function mount(root, app) {
     const data = `data-param="${esc(p.name)}" data-body="${esc(body.name)}" data-unit="${esc(p.unit)}"`;
     const back = before === undefined ? "the design's value" : esc(quantity(before, p.unit));
     if (body.editable === false) {
-      return `<div class="tree-size" data-key="${esc(id)}"><span title="${esc(title)}">${esc(title)}</span><span></span>
+      return `<div class="tree-size" data-key="${esc(id)}"><span class="tree-label" title="${esc(title)}">${esc(title)}</span>
         <span class="tree-fixed num">${esc(typeof value === "number" ? fmt(value) : value)}
           <span class="unit">${esc(printed(p.unit ?? ""))}</span></span><span></span></div>`;
     }
@@ -216,8 +216,8 @@ export function mount(root, app) {
     const number = typeof value === "number" ? `${numbers.attrs(id, p.unit ?? "", !!refused)} ${step ? `data-step="${step}"` : ""}` : "";
     return `<div class="tree-size" data-key="${esc(id)}">
       <label for="${esc(id)}" data-key="label" data-scrub title="${esc(title)}">${esc(title)}</label>
-      <span class="quiet small num" data-key="was">${typed === undefined || before === undefined ? "" : esc(fmt(before))}</span>
-      <span class="field ${flash.has(key) ? "tree-flash" : ""}" data-key="field"><input class="num" type="text" autocomplete="off" spellcheck="false"
+      <span class="field ${flash.has(key) ? "tree-flash" : ""}" data-key="field"><span class="tree-was quiet small num" data-key="was">${
+  typed === undefined || before === undefined ? "" : esc(fmt(before))}</span><input class="num" type="text" autocomplete="off" spellcheck="false"
         data-key="number" id="${esc(id)}" ${data} ${number} ${refused ? 'aria-invalid="true"' : ""} value="${esc(value)}">${
   `<span class="unit">${esc(printed(p.unit ?? ""))}</span>`}</span>
       <span class="tree-after" data-key="after">${undo}</span>${slider}${number ? numbers.line(id) : ""}${
@@ -260,8 +260,8 @@ export function mount(root, app) {
         ${none}${strange}${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
           ${names.map((n) => option(n, words(n))).join("")}</optgroup>`).join("")}</select>
       <span class="tree-after" data-key="after">${undo}</span></div>
-      ${own ? `<p class="tree-facts quiet small" data-key="was">${esc(`${nice(present)}, was ${nice(body.material ?? "none")}`)}</p>` : ""}
-      ${also.length ? `<p class="tree-facts quiet small" data-key="also">Also changes: ${esc(also.join(", "))}</p>` : ""}`;
+      ${own ? `<p class="tree-facts tree-note quiet small" data-key="was">${esc(`${nice(present)}, was ${nice(body.material ?? "none")}`)}</p>` : ""}
+      ${also.length ? `<p class="tree-facts tree-note quiet small" data-key="also">Also changes: ${esc(also.join(", "))}</p>` : ""}`;
   }
 
   function chooseMaterial(part, name) {
@@ -348,7 +348,7 @@ export function mount(root, app) {
     const head = row({
       kind: "body",
       name: body.name,
-      mark: `<span class="tree-mark part" style="--part:${colours.get(body.name)}">${icon("part")}</span>`,
+      mark: `<span class="tree-mark part"><i style="--part:${colours.get(body.name)}"></i></span>`,
       shown: cap(nice(body.name)),
       second: nice(made ?? "no material"),
       cell: worst ? reserveCell(body.name, reserves, worst.gaps, app.state.stale) : "",
