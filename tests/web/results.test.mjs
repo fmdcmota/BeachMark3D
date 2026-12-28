@@ -13,7 +13,7 @@ import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/
 import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
-  merged, newOverlaps, rowFacts, settle, testedBeyondSetup, timeText, collisionText, changeText,
+  merged, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
   damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
@@ -375,11 +375,16 @@ test("give texts that name a field", () => {
   assert.equal(askPath("flank strength against cycles for this plastic"), null);
 });
 
-test("a row gives the time by which half the samples have failed, and only if half do", () => {
-  const report = { survive_share: 0.2 };
-  const row = (fail_share, median) => ({ lead_share: 0.6, fail_share, life: { median } });
-  assert.deepEqual(rowFacts(report, row(0.58, 0.105)), ["first in 60%", "fails in 58%"]);
-  assert.equal(rowFacts({ survive_share: 0.9 }, row(0.1, null))[0], "nearest in 60%");
+test("a row gives how often it leads and how often it fails", () => {
+  assert.deepEqual(rowFacts({ lead_share: 0.6, fail_share: 0.58 }), ["60%", "58%"]);
+});
+
+test("what was not assessed names each place once, and leaves out what is told as not checked", () => {
+  assert.equal(places(["Sun 1", "Sun 2", "Ring 1", "Sun 2", "Carrier hub"]), "Sun 1, 2; ring 1; carrier hub");
+  assert.equal(places(["Planet 1 teeth", "Planet 2 teeth"]), "Planet 1, 2 teeth");
+  const gap = { where: "bodies", title: "whether parts hit" };
+  const other = { where: "pin", title: "wear" };
+  assert.deepEqual(unassessed({ not_assessed: [gap, other], works: { not_assessed: [gap] } }), [other]);
 });
 
 test("the time of the first failure stands before the next one", () => {

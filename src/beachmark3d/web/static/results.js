@@ -459,6 +459,22 @@ function timeRows(row, wanted) {
   return rows;
 }
 
+/** Inputs in columns, so that figures stand under figures. A hollow dot marks an assumed one. */
+function inputRows(app, report, used) {
+  const range = (i) =>
+    i.low === null && i.high === null ? "" : `${quantity(i.low ?? i.value)} to ${quantity(i.high ?? i.value)}`;
+  const dot = '<i class="assumed" role="img" aria-label="Assumed:"></i>';
+  return (
+    `<ul class="inputs">${used
+      .map((i) =>
+        `<li><span>${i.assumed ? dot : ""}${nameHtml(app, report, i.key)}</span>` +
+        `<span class="num">${tied(quantity(i.value, i.unit))}</span>` +
+        `<span class="quiet small num">${esc(range(i))}</span></li>`)
+      .join("")}</ul>` +
+    (used.some((i) => i.assumed) ? `<p class="quiet small"><i class="assumed"></i>assumed, as nothing was given</p>` : "")
+  );
+}
+
 function detailHtml(app, report, row, was, open) {
   const mode = report.modes.find((m) => m.mode === row.mode);
   const inputs = new Map(report.inputs.map((i) => [i.key, i]));
@@ -490,10 +506,7 @@ function detailHtml(app, report, row, was, open) {
     (report.changes.some((c) => c.mode === row.mode)
       ? `<p data-key="see">${link("goto", "changes", "See what to change")}</p>`
       : "") +
-    (used.length
-      ? `<h4>Inputs, the most telling first</h4>` +
-        pairs(used.map((i) => [nameHtml(app, report, i.key), valueHtml(i)]))
-      : "") +
+    (used.length ? `<h4>Inputs, the most telling first</h4>${inputRows(app, report, used)}` : "") +
     (mode ? fold("method", open, "How it is calculated", `<p>${esc(cap(prose(mode.method)))}</p>`) : "") +
     (mode?.limits.length
       ? fold("mode-limits", open, "Limits of this check", list(mode.limits.map(prose)))
@@ -501,11 +514,10 @@ function detailHtml(app, report, row, was, open) {
   );
 }
 
-/** The line under a failure's name: how often it leads and how often it fails, of all samples. */
-export function rowFacts(report, row) {
-  const leads = report.survive_share <= 0.5 ? "first in" : "nearest in";
-  return [`${leads} ${percent(row.lead_share)}`, `fails in ${percent(row.fail_share)}`];
-}
+/** Under a failure's name, in two columns: how often it leads and how often it fails, of all samples. */
+export const rowFacts = (row) => [percent(row.lead_share), percent(row.fail_share)];
+
+const leads = (report) => (report.survive_share <= 0.5 ? "first" : "nearest");
 
 function rowHtml(app, report, row, diff, open) {
   const reserve = row.reserve.unlimited.median ? null : row.reserve.median;
@@ -519,7 +531,9 @@ function rowHtml(app, report, row, diff, open) {
     `<span class="sign">${icon(failureIcon(row.mode))}</span>` +
     `<span class="name">${esc(brief(row))}</span>` +
     `<span class="reserve num ${stateClass(reserve)}">${esc(reserveWord(reserve ?? Infinity))}</span>` +
-    `<span class="shares quiet small num">${rowFacts(report, row).map((f) => `<span>${esc(f)}</span>`).join(", ")}</span>` +
+    `<span class="shares quiet small num">${rowFacts(row)
+      .map((f, i) => `<span><span class="sr">${i ? "fails in" : `${leads(report)} in`} </span>${esc(f)}</span>`)
+      .join("")}</span>` +
     reserveBar(row.reserve, riskLevel(reserve), was?.was) +
     `<span class="open">${icon("chevron", 12)}</span></button>` +
     (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was, open)}</div>` : "") +
@@ -604,14 +618,13 @@ function tableHtml(app, report, diff, showAll, open) {
   if (!report.ranking.length) {
     return section("table", "Failures", `<p>${esc(report.ranking_note || "Nothing could be ranked.")}</p>`);
   }
-  const mostly = report.survive_share <= 0.5 ? "fails first" : "is nearest to failing";
   const rows = showAll ? report.ranking : report.ranking.slice(0, SHOWN);
   const all = report.ranking.length;
   return section(
     "table",
     "Failures",
     `<div class="columns quiet tiny" data-key="columns" title="How many times larger the loads could be">` +
-      `<span class="order">Failure</span>` +
+      `<span class="order"><span>${leads(report)}</span><span>${tied(`in ${duration(report.life_wanted.value)}`)}</span></span>` +
       `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span></div>` +
       `<ol class="table" aria-label="Failures">` +
       rows.map((row) => rowHtml(app, report, row, diff, open)).join("") +
@@ -619,7 +632,7 @@ function tableHtml(app, report, diff, showAll, open) {
       (all > SHOWN
         ? `<p data-key="more">${link("more", "", showAll ? `Show the first ${SHOWN}` : `Show all ${all}`)}</p>`
         : ""),
-    `Reserve, sorted by how often each ${mostly}`,
+    "Share of samples in which it fails, and its reserve",
   );
 }
 
@@ -639,27 +652,43 @@ function keyHtml(report, open) {
   return group("key", open, "info", "Key to the numbers", pairs(terms));
 }
 
+/** What was not assessed, without what "Does it work?" already lists as not checked. */
+export function unassessed(report) {
+  const key = (n) => `${n.where}\n${n.title}`;
+  const told = new Set(report.works?.not_assessed.map(key));
+  return report.not_assessed.filter((n) => !told.has(key(n)));
+}
+
+/** Places said once: "Sun 1, 2, 3; ring 1, 2, 3". */
+export function places(names) {
+  const found = new Map();
+  for (const name of new Set(names)) {
+    const [, stem, number, tail = ""] = /^(.*?)(?: (\d+))?((?: \D.*)?)$/.exec(name);
+    const key = `${stem}\n${tail}`;
+    if (!found.has(key)) found.set(key, { stem, tail, numbers: [] });
+    if (number) found.get(key).numbers.push(number);
+  }
+  const said = [...found.values()].map(({ stem, tail, numbers }) =>
+    `${lower(stem)}${numbers.length ? ` ${numbers.join(", ")}` : ""}${tail}`);
+  return cap(said.join("; "));
+}
+
 function missingHtml(app, report) {
-  const count = report.not_assessed.length;
-  if (!count) return "";
-  const give = (need) => {
-    const path = askPath(need);
-    if (!path) return esc(cap(need));
-    const field = fieldPath(path, app.state.loadcase, app.state.design) ?? path;
-    const joint = /^joint\.([^.]+)$/.exec(path);
-    const text = joint ? `Type and sizes of the ${nice(joint[1])} joint` : inputName(report, need);
-    return link("ask", field, text);
-  };
-  const items = report.not_assessed.map((n) => {
-    const place = plain(n.where);
-    const said = n.where === "bodies" || n.title.includes(place.replace(/s$/, ""));
-    const name = cap(plain(said ? n.title : `${place}: ${n.title}`));
+  const missing = unassessed(report);
+  if (!missing.length) return "";
+  const reasons = new Map();
+  for (const n of missing) {
     // What to fill in is named by the links.
-    const why = n.needs.length ? n.reason.replace(/; give .*$/s, "") : n.reason;
+    const why = cap(plain(prose(n.needs.length ? n.reason.replace(/(\. |; )[Gg]ive .*$/s, "") : n.reason)));
+    if (!reasons.has(why)) reasons.set(why, []);
+    reasons.get(why).push(n);
+  }
+  const items = [...reasons].map(([why, all]) => {
+    const give = needs(app, report, [...new Set(all.flatMap((n) => n.needs))]);
     return (
-      `<li><p class="name">${esc(name)}</p>` +
-      `<p class="quiet">${esc(cap(plain(prose(why))))}.</p>` +
-      (n.needs.length ? `<p class="fill">${n.needs.map(give).join("<br>")}</p>` : "") +
+      `<li data-key="${esc(why)}"><p class="name">${esc(why)}</p>` +
+      `<p class="quiet small">${esc(places(all.map((n) => (n.where === "bodies" ? n.title : plain(n.where)))))}</p>` +
+      (give.length ? `<p class="fill">${give.join("<br>")}</p>` : "") +
       `</li>`
     );
   });
@@ -667,7 +696,7 @@ function missingHtml(app, report) {
     "unassessed",
     "Not assessed",
     `<ul class="entries">${items.join("")}</ul>`,
-    count === 1 ? "It could fail first" : "Any of these could fail first",
+    missing.length === 1 ? "It could fail first" : "Any of these could fail first",
   );
 }
 
@@ -1013,7 +1042,7 @@ export function mount(root, app) {
     return {
       width: width > 32 ? width - 32 : 360,
       input: {
-        report,
+        report: { ...report, not_assessed: unassessed(report) },
         key: drawn.get(report),
         stale: !!(stale || busy),
         testing: busy === "Testing" ? { share: app.progress?.share } : null,
