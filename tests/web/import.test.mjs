@@ -58,7 +58,9 @@ test("the part that moves is the one away from the frame", () => {
   const some = design([fixed("world", "base")]);
   assert.equal(moverOf(some, "base", ["arm[1]", "base"]), "arm[1]");
   assert.equal(moverOf(some, "base", ["arm[1]", "pin"]), "pin");
-  assert.equal(moverOf(some, "base", ["arm[1]", "pin"], "pin"), "arm[1]");
+  assert.equal(moverOf(some, "base", ["arm[1]", "pin"], "pin", "fixed"), "arm[1]");
+  const chain = { ...some, proposals: [proposal("a", "likely", ["arm[1]", "base"]), proposal("b", "likely", ["pin", "arm[1]"])] };
+  assert.equal(moverOf(chain, "base", ["pin", "arm[1]"]), "pin"); // further from the frame
   assert.equal(sentence(proposal("x", "ask", ["base", "arm[1]"]), some, "base"), "Arm 2 turns on base");
 });
 
