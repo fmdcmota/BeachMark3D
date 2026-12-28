@@ -1,12 +1,12 @@
 # BeachMark3D
 
-**What breaks first?** Give BeachMark3D a mechanism and the job it has to do. It works out the load on every joint through one full cycle and ranks what is likely to fail first, how, when, and what to change.
+**What breaks first?** Give BeachMark3D a mechanism and the job it has to do. It works out the load on every joint through one full cycle, says whether the mechanism works at all, and ranks what is likely to fail first, how, when, and what to change.
 
 ![The app after testing a small press: the model in the middle with the parts coloured by how near they are to failing, the setup on the left, and the ranked failures on the right, led by "Crank pin overheats first".](docs/images/app.webp)
 
 Beach marks are the rings that a fatigue crack leaves on a broken part.
 
-It reads assemblies written in Partdown, the CAD language behind 3D Builds. That tool tests one part at a time. This one covers what happens between the parts: friction at one joint loads the next, a bush wears out, a motor stalls.
+It opens assemblies from SolidWorks and other CAD programs, saved as STEP, and those written in Partdown, the CAD language behind 3D Builds. Programs like these test one part at a time. This one covers what happens between the parts: friction at one joint loads the next, a bush wears out, a motor stalls.
 
 > Results are estimates for comparing designs. They are not a certification.
 
@@ -28,10 +28,13 @@ This opens the program in a window of its own. `beachmark shortcut` puts it in t
 For a first test, pick **Slider crank press** and press **Run test**. Then try the others, or drop in your own design:
 
 - **Watch it move**, cut it open, pull it apart, or look through it.
-- **Say what it does:** what drives it, what it works against, and how long it should last. Pins, bores, guides and gears are measured from the parts, and the app asks only for the rest.
-- **Test it.** The parts take the colour of how near they are to failing, the forces move with the mechanism, and the list says what goes first and why.
+- **Say what it does:** what drives it, what it works against, and how long it should last. Pins, bores, guides and gears are measured from the parts. Before the test you see what was typed, what is assumed and what will not be checked.
+- **Test it.** It says first whether the mechanism moves at all: whether the motor can start it, whether friction locks it, whether parts run into each other. Then the parts take the colour of how near they are to failing, and the list says what goes first and why.
+- **Choose a motor** from a table of real motors and servos, with the makers' figures, each judged on your mechanism.
 - **Play its whole life** to see wear and heat build up until something gives.
-- **Apply a suggested change**, or drag a size, and test again.
+- **Apply a suggested change** and test again. Every suggestion was tried on the whole mechanism first.
+- **Study** one size over a range, two at once, or a part in every material, to find the value that holds.
+- **Find it by experiment.** Where friction or wear decides the answer, it says how to measure them at home, with a ramp or with kitchen scales and a calliper, and uses what you found.
 - **Save** a report, a picture or a short film.
 
 ![Two panels of the app: a joint's setup, with the pin diameter and length taken from the design, beside the worst failure opened up, with its temperature against the limit.](docs/images/setup-results.webp)
@@ -80,12 +83,22 @@ The wide ranges are honest. The friction of printed PLA on steel is not known to
 
 In the app, drop the files on the page. From the command line:
 
-1. **Get the source.** You need the `.asm.txt` file and the `.part.txt` files it uses, in one folder. STEP and STL will not do, because they have no joints.
+1. **Get the source.** You need the `.asm.txt` file and the `.part.txt` files it uses, in one folder.
 2. **Look at what was read:** `beachmark show main.asm.txt`
 3. **Write a load case:** `beachmark init main.asm.txt` makes a draft with the sizes it could measure. Its guesses are commented out: remove the `#` from those you agree with. Then fill in the drive, the loads and how long it should last.
 4. **Run it:** `beachmark run main.asm.txt loadcase.toml --html report.html --json report.json`
 
 To try another size without editing a part, give it in the load case, as `thick = "10 mm"` under `[size.rod]`. **Save > Setup** in the app writes such a file, `<design> setup.toml`, with the sizes you changed there; its first lines give the command that repeats the test. Kept beside the design, it is the setup that the app opens. **Save > Changed parts** gives a zip of the design files with the new sizes written into them.
+
+### From SolidWorks and other CAD
+
+In SolidWorks: **File > Save As > STEP AP214**, for the whole assembly. Then press **SolidWorks** in the app and choose the file, or run `beachmark import machine.step -o machine`.
+
+A STEP file holds the parts and where they stand, but not the mates. So the program looks for joints in the shapes (a pin in a hole, a block in a slot) and shows what it found and why. You accept, change or refuse each one, and nothing counts as a joint until you do. Then come the materials and what drives it. When the design changes, save it again and open it over the old one: your answers stay with the parts they belong to.
+
+It does not find gears, screws, belts, springs or cams in a STEP file; add gears and screws by hand. It has been tried with assemblies that we wrote ourselves, not yet with many real ones, so check the volumes and joints that it shows.
+
+### Results as data
 
 The JSON holds the same results, plus a list of changes as parameter, from, to and reason, so a script or an assistant can apply them and run again.
 
@@ -107,17 +120,19 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 | Ball or roller bearing | rating life, static load |
 | Spur gears | tooth bending, fatigue, surface pressure, wear, overheating of plastic teeth |
 | Link, shaft | yielding, fatigue, buckling, tearing and fatigue of pin eyes |
+| A part of any shape | yielding and fatigue, from cuts through the shape along the way the load takes |
 | Screw, lead screw, press fit | yielding, stripped threads, wear, slipping, split hub |
 | Cam contact, with a force you give | surface yielding |
-| Drive | stalling, with friction in the joints and gear teeth; friction lock |
+| Drive | stalling, with friction in the joints and gear teeth; friction lock; too slow, too hot, or a gearbox past its limit |
+| The whole | parts that run into each other, joints with too little play, a joint that does not reach what you asked for |
 
 Formulas, limits and sources are in [docs/CHECKS.md](docs/CHECKS.md).
 
 ## What it cannot do
 
-- It does not cover impact, backlash, motors that slow under load, or motion driven by a cam.
+- It does not cover impact, backlash, or motion driven by a cam. The motion is as you give it: a motor too weak for it is reported, not slowed.
 - It does not check helical, bevel or worm gears, cords, belts or chains.
-- It does not read STEP or STL as a design: they have no joints.
+- It does not read SolidWorks' own files (`.sldasm`, `.sldprt`), only STEP. An STL can stand in for the shape of one part.
 - It is not a stress analysis. The colours show the reserve of a whole part or joint, not stress from point to point.
 - It is not a certification, and nothing in it has yet been compared with a part broken on the bench. See [Validation](docs/VALIDATION.md).
 
