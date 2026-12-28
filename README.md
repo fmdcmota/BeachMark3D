@@ -48,7 +48,7 @@ it all. Settings and recent designs are kept; `install.ps1 -Remove -Everything` 
 licences to pass on (Python's, numpy's and ours) in the folder's `licences`. Nothing is signed, so
 Windows may warn before the first run.
 
-![The start page: a button for your own files, and six examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
+![The start page: a button for your own files, and the examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
 
 For a first test, pick **Slider crank press** and press **Run test**. Then try the others, drop in your own design, or draw one with **New mechanism**.
 
@@ -79,6 +79,10 @@ Press **F1** on anything to have it explained.
 ![The whole life of a planetary gearbox: the pins of the planets glow red on the model, and under it a time line from one second to beyond the wanted 100 hours shows when each failure comes.](docs/images/life.webp)
 
 ![A sweep of one size: the reserve of each failure drawn over the thickness of the rod, and the answer that from 11.5 mm everything checked holds, but the rod and the base run into each other there.](docs/images/study.webp)
+
+![A three speed automatic gearbox cut open in first gear: two planetary sets on one shaft inside the clutch packs, with the forward clutch and the low brake marked as engaged.](docs/images/gearbox-cut.webp)
+
+The **Automatic gearbox** example has three clutch packs and a band. **Test every gear** shows that first to third hold and that the low brake slips in reverse.
 
 Everything runs on your computer, and no file leaves it.
 
