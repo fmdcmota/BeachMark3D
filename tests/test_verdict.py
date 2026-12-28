@@ -294,7 +294,7 @@ def test_a_motor_that_overheats_in_minutes_is_in_the_first_sentence(tmp_path):
     works = verdict(tmp_path, arm(), weighed(motor_torque='"1.5 N*m"'))
     assert works.state == "barely"
     first = works.verdict.split(". ")[0]
-    assert "not for long" in first and "the motor overheats after" in works.verdict
+    assert "not for long" in first and "he motor overheats after" in works.verdict
 
 
 def test_a_screw_that_the_load_drives_back_is_said(tmp_path):
@@ -307,3 +307,37 @@ def test_a_longer_guide_is_offered_for_a_jam():
     jam = next(c.mode for c in works.checks if c.mode.id == "drive.jam")
     assert jam.reserve[0] < 1
     assert [f.parameter for f in jam.fixes] == ["rail.length"]
+
+
+def unweighed_arm(folder, files):
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    (folder / "loadcase.toml").write_text(ARM_CASE, encoding="utf-8")
+    return api.analyse(folder / "main.asm.txt", folder / "loadcase.toml", samples=20)[1].works
+
+
+def test_a_heavy_arm_whose_weight_was_not_given_is_not_passed(tmp_path):
+    works = unweighed_arm(tmp_path, arm())
+    assert works.verdict.startswith("Can't say whether it works: the weight of arm is not known.")
+    # 200 x 30 x 20 mm of steel.
+    assert "arm 94" in works.gaps[0].reason
+
+
+def test_a_weight_that_is_small_beside_the_loads_is_not_asked_for(tmp_path):
+    works = unweighed_arm(tmp_path, arm(material='"PLA"', length=10))
+    assert not any(g.where == "weight" for g in works.gaps)
+
+
+def test_a_part_of_unknown_size_is_named(tmp_path):
+    works = unweighed_arm(tmp_path, arm(material=""))
+    assert works.verdict.startswith("Can't say whether it works: the weight of arm is not known.")
+    assert "no size or material" in works.gaps[0].reason
+
+
+def test_a_mass_with_no_centre_is_not_taken_to_act_at_the_hinge(tmp_path):
+    for name, text in arm(material="").items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    case = ARM_CASE + '[part.arm]\nmass = "0.944 kg"\n'
+    (tmp_path / "loadcase.toml").write_text(case, encoding="utf-8")
+    works = api.analyse(tmp_path / "main.asm.txt", tmp_path / "loadcase.toml", samples=20)[1].works
+    assert works.verdict.startswith("Can't say whether it works: where the weight of arm acts")
