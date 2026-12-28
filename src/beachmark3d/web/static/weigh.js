@@ -46,6 +46,7 @@ export function mountWeigh(app) {
 
   function sheet() {
     const dialog = Object.assign(document.createElement("dialog"), { className: "save-dialog rt-sheet" });
+    dialog.dataset.metric = ""; // SolidWorks gives grams here (inch.js)
     dialog.setAttribute("aria-label", "Weigh it against SolidWorks");
     const bodies = app.state.design.bodies.filter((b) => b.imported);
     const read = imported().mates?.weighed ?? {};
