@@ -1,6 +1,7 @@
 // The keys: those of the commands (commands.js), and those that move the keyboard between the areas
 // and inside a group.
 
+import { about } from "./about.js";
 import { COMMANDS } from "./commands.js";
 
 export const VERSION = "0.1.0";
@@ -207,6 +208,4 @@ export function showKeys(app) {
     "keys");
 }
 
-export const showAbout = () =>
-  dialog("About BeachMark3D",
-    `<p>Version ${VERSION}, Apache-2.0 licence.</p><p>Your designs stay on this computer: nothing leaves it.</p>`);
+export const showAbout = () => about(VERSION);

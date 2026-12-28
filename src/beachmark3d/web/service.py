@@ -11,6 +11,7 @@ import binascii
 import io
 import json
 import math
+import platform
 import re
 import sys
 import tempfile
@@ -20,9 +21,10 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from .. import experiments, measure, partdown, report
+import numpy
+
 from .. import loadcase as loadcases
-from .. import crash, measure, partdown, report, sweep
+from .. import __version__, crash, measure, partdown, report, sweep
 from ..api import (
     InputError,
     SizeError,
@@ -794,7 +796,16 @@ def _experiment(payload: dict) -> dict:
     return experiments.evaluate(kind, a, b, readings, Library.load())
 
 
+def _about(payload: dict) -> dict:
+    return {
+        "version": __version__,
+        "python": platform.python_version(),
+        "numpy": numpy.__version__,
+    }
+
+
 _ACTIONS = {
+    "about": _about,
     "import_list": _import_list,
     "import": _import,
     "decide": _decide,

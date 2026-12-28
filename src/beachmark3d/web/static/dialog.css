@@ -47,3 +47,12 @@
 /* What a field cannot take as typed, said under it with the button that takes it. */
 .typed-offer { position: fixed; z-index: 20; display: flex; align-items: center; gap: 10px; max-width: 300px; padding: 6px 6px 6px 10px; border-radius: 4px; background: var(--raised); color: var(--text); box-shadow: var(--float); font-size: 12px; line-height: 16px; }
 .typed-offer .btn { flex: none; height: 24px; }
+
+/* About: what the program is made of, each with its licence behind it. */
+.save-dialog.about { width: 560px; max-height: calc(100vh - 48px); }
+.about ul { margin: 0; padding: 0; list-style: none; }
+.about li { border-bottom: 1px solid var(--hair); }
+.about summary { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; cursor: pointer; }
+.about summary span:last-child { flex: none; color: var(--text-2); }
+.about li > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; color: var(--text-2); }
+.about pre { max-height: 30vh; overflow: auto; margin: 0 0 6px; padding: 8px; background: var(--bar); font-size: 11px; line-height: 15px; white-space: pre-wrap; }
