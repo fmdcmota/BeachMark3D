@@ -50,7 +50,7 @@ Windows may warn before the first run.
 
 ![The start page: a button for your own files, and the examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
 
-For a first test, pick **Slider crank press** and press **Run test**. Then try the others, drop in your own design, or draw one with **New mechanism**.
+For a first test, pick **Slider crank press** and press **Run test**. Then try the others, drop in your own design, or draw one with **New mechanism**. The automatic gearbox and the skateboard are large: a test of either takes a minute or two.
 
 **Set it up**
 - Say what drives it, what it works against, and how long it should last. Click the part where a load pushes. Pins, bores, guides and gears are measured from the parts.
