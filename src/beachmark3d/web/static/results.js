@@ -11,6 +11,7 @@ import { failureIcon, icon } from "./icons.js";
 import { missingAlert, testWords, withoutMissing } from "./notices.js";
 import * as setup from "./setup.js";
 import * as tests from "./tests.js";
+import { targetHtml } from "./targets.js";
 import * as tree from "./tree.js";
 import { cap, duration, esc, fmt, nice, percent, prose, quantity, times } from "./text.js";
 import { fieldName, isJointQuestion } from "./words.js";
@@ -383,6 +384,7 @@ function answerHtml(app, report, testing, gauge) {
     (h.unseen ? `<p class="down" data-key="unseen">${icon("warning")}<span>${esc(h.unseen)}</span></p>` : "") +
     (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)} ${link("ask", "gravity.direction", "Set which way is down")}</span></p>` : "") +
     under +
+    targetHtml(report) +
     `<div class="gauge${app.state.stale || app.state.busy ? " stale" : ""}" data-key="gauge">` +
     `${gaugeHtml({ ...gauge.input, bare: h.state === "no" }, gauge.width)}</div>` +
     `<p class="fine quiet small" data-key="disclaimer">${said}` +

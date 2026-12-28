@@ -11,6 +11,7 @@ Newest first. One line for each thing that a person using the program would noti
 - Save a view (camera, cut, hidden parts) and pin a note to a place on a part; chosen ones go at the end of the report.
 - A project file, `name.beach`, holds the design, setup, the last ten tests, views and notes; New, Open project, Save (Ctrl+S) and Save as, a mark in the title while unsaved, and a copy kept in case the program stops.
 - Run-up and impact now counts the pull of a belt or chain and the sideways thrust of helical teeth; before, bearing loads came out far too small there.
+- Targets: say the reserve and the mass you want (Results or Study, Targets), and the results and the report open with met, not met or can't say.
 - Run-up and impact (Results): how fast it gets going, whether it stalls, and what a landing or an end stop does to each joint.
 - "Play at the output" says how loose the machine is, new and after so many hours of wear.
 - "It broke": say what broke and when, and see whether the test saw it coming and what each input would have to be.

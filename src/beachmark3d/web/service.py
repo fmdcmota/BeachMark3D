@@ -103,7 +103,7 @@ _RESERVED |= {f"{p}{i}" for p in ("COM", "LPT") for i in "0123456789¹²³"}
 _LOADCASE_KEYS = frozenset(
     (
         "drive duty load no_external_load gravity joint gear contact part size measured pair case "
-        "clutch shift"
+        "clutch shift target"
     ).split()
 )
 

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import experiments, shifting, standard, units
+from . import experiments, shifting, standard, targets, units
 from .checks import belt, spring
 from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
@@ -1187,7 +1187,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "clutch",
         "shift",
     )
-    r.keys(data, [*top, "part", "size", "measured", "case"], "top level")
+    r.keys(data, [*top, "part", "size", "measured", "case", "target"], "top level")
     library = Library.load()
     r.errors.extend(library.own(data.get("material", [])))
     printer = r.printer(data.get("printer", {}))
@@ -1229,6 +1229,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         r.errors.extend(cases.split(data)[1])
     r.clashes(data)
     r.screws(interfaces)
+    target = targets.read(r, data.get("target"))
     if r.errors:
         raise LoadCaseError(path, r.errors)
 
@@ -1244,6 +1245,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         mech.gravity, mech.down_given = gravity, True
     mech.interfaces.update({n: i for n, i in interfaces.items() if i})
     mech.open_joints, mech.open_parts = r.open_joints, r.open_parts
+    mech.target = target
     mech.gears.update(gears)
     mech.belts.update(belts)
     mech.clutches, mech.shifts, mech.gear_engaged = clutches, shifts, engaged

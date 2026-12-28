@@ -334,6 +334,7 @@ not look at there. It never says which input it was.
 
 **Play at the output** (Results tab) says how loose the machine is at its output, new and after so
 many hours, with a chart through the cycle and what each joint adds.
+Targets are typed in one small box (the Targets command) and answered at the top of the results, under the verdict: met, not met or can't say, with one line for each. No tick and no colour for met.
 
 ## Assumptions made while planning
 

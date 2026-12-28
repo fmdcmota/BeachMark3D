@@ -1,0 +1,10 @@
+/* Targets at the top of the results and the dialog that sets them */
+.targets { display: grid; gap: 4px; padding: 8px 0 2px; border-top: 1px solid var(--hair); font-size: 12px; line-height: 16px; }
+.targets h3 { font-size: 13px; line-height: 18px; }
+.targets h3.quiet { color: var(--text); }
+.targets ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.targets li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
+.save-dialog form > label.tg-row { grid-template-columns: minmax(0, 1fr) 110px; align-items: center; gap: 12px; color: var(--text); font-size: 13px; }
+.tg-num input { width: 100%; min-width: 0; }
+.tg-problem:empty { display: none; }
+.tg-problem { color: var(--bad); }

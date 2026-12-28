@@ -14,7 +14,7 @@ from html import escape
 
 import numpy as np
 
-from . import __version__, experiments, names, printing
+from . import __version__, experiments, names, printing, targets
 from .checks.base import Context
 from .library import Library
 from .model import Origin, Value
@@ -633,6 +633,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "seed": ctx.sampler.seed,
         "verdict": " ".join(filter(None, [*said, ranking.verdict])),
         "works": works,
+        "target": targets.judge(ctx, ranking),
         "ranking_note": ranking.note,
         "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
         "confidence": ranking.confidence,
@@ -1282,6 +1283,9 @@ def _answer(d: dict) -> str:
     out += [_p(p) for p in rest]
     sure = _sureness(d)
     out += [_p(sure)] if sure else []
+    if d.get("target"):
+        rows = " ".join(f"{r['what']}: {r['state']}. {r['said']}" for r in d["target"]["rows"])
+        out.append(_p(_words(f"Targets {d['target']['state']}. {rows}")))
     if d["not_assessed"]:
         names = []
         for n in d["not_assessed"]:

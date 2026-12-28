@@ -13,6 +13,7 @@ import { driveOf, plan } from "./clash.js";
 import { copyText } from "./clipboard.js";
 import { csvBlob, csvOf } from "./csv.js";
 import { shownNumber, siText, typedUnit } from "./inch.js";
+import { provideTargets } from "./targets.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
@@ -957,6 +958,7 @@ export function mount(root, app, { chart }) {
   for (const [id, mode] of [["sweep", "sweep"], ["sweep2", "map"], ["optimise", "best"], ["swapmat", "materials"]]) {
     app.provide(id, { run: () => open(mode), on: () => here() && s.mode === mode, can: () => (s.running ? "Not while a study runs" : true) });
   }
+  provideTargets(app);
   app.provide("keep", { run: take, can: () => (shown()?.chosen && !s.running && !outdated(shown()) ? true : "Choose a point of the sweep first") });
   app.provide("table", {
     on: () => s.asTable,

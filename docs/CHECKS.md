@@ -1480,6 +1480,15 @@ The motion shown while drawing comes from the drawn pose: every pin holds two pl
 
 Assumed in the files written: printed pins 0.4 mm smaller than their bores, pins held on one side only, a wear limit of 0.3 mm, and, for a shaft in two ball bearings, a mild steel 8 mm shaft in 608 bearings (C 3.45 kN, C0 1.37 kN, f0 12; take the figures of the bearing you buy). Motor torque, running time and loads are written only when given. Parts are put in layers by their outlines in plan view over the motion; the app's own clash check on the solids is the second look. Pins have no retaining heads, so how the parts are held on along their pins is not drawn or checked.
 
+## Targets (`[target]`)
+
+A target of reserve and share holds when at least that share of the samples have every checked
+failure at or above the reserve, all in the same sample. It is never met while anything is not
+assessed or only part worked out; it is not met if what was checked already falls short, unless
+a load is left out. A failure that rests on an unconfirmed guess can only make it "can't say".
+Mass targets take the typical masses, without their spread. Printed parts are those whose
+material is a printed one. This counts results and adds no physics, so it has no source; the
+tests count the shares by hand.
 
 ## What is not checked at all
 
