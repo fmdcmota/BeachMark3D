@@ -19,7 +19,7 @@ from ..api import InputError
 from . import curves, flat, plain
 from .curves import TURN
 from .step import Tree
-from .surfaces import Cone, Plane, surface
+from .surfaces import Ball, Cone, Plane, surface
 from .text import File, damaged
 
 CHORD = 0.01  # mm between a curve and the straight pieces put for it
@@ -392,7 +392,47 @@ class _Mesher:
             outer = max(range(len(rings)), key=lambda n: abs(flat.area(points, rings[n])))
             rings.insert(0, rings.pop(outer))
             return flat.triangles(points, rings)
-        return _Curved(self, s, face.same).lay(loops)
+        if not isinstance(s, Ball):
+            return _Curved(self, s, face.same).lay(loops)
+        # A ball is the same whichever way its axis points, so the axis is put where it is
+        # least in the way; what was written is the second choice.
+        problem = None
+        for rot in [*self.axes(s, [loop for loop, _ in loops]), None]:
+            added = len(self.blocks), self.count
+            turned, mine = s, loops
+            if rot is not None:
+                turned = Ball(s.at, rot, s.radius)
+                p = self.points()
+                mine = [(loop, turned.flat(p[loop]).tolist()) for loop, _ in loops]
+            try:
+                return _Curved(self, turned, face.same).lay(mine)
+            except ValueError as error:
+                problem = error
+                del self.blocks[added[0] :]
+                self.count = added[1]
+        raise problem
+
+    def axes(self, s, loops):
+        """Frames for a face of a ball: its equator through the middle of the face, or along
+        its edge where the face is half the ball or more."""
+        if not loops:
+            return
+        p = self.points()
+        on = [(p[loop] - s.at) / s.radius for loop in loops]
+        every = np.concatenate(on)
+        middle = every.mean(0)
+        size = np.linalg.norm(middle)
+        if size > 0.3 and (every @ middle / size > 0.15).all():
+            x = middle / size
+            z = np.cross(x, np.eye(3)[np.argmin(np.abs(x))])
+        else:
+            z = np.cross(on[0], np.roll(on[0], -1, axis=0)).sum(0)
+            if not np.linalg.norm(z) > 1e-6:
+                return
+            x = np.cross(z, np.eye(3)[np.argmin(np.abs(z))])
+        z = z / np.linalg.norm(z)
+        x = x / np.linalg.norm(x)
+        yield np.column_stack([x, np.cross(z, x), z])
 
 
 class _Curved:

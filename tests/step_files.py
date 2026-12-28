@@ -676,3 +676,81 @@ def one(build, *args, full="halves", unit_name="mm", **more) -> tuple[str, float
     part, volume = build(w, "part", *args, **more)
     w.assembly("all", [(part, V((0, 0, 0)), (0, 0, 1), (1, 0, 0))], unit_name)
     return w.text(), volume
+
+
+def rounded_box(w: Writer, name, size, r, tilt=(0, 0, 1), **more):
+    """A block with every edge rounded: flats, quarter cylinders and an eighth of a ball at each
+    corner. `tilt` is the axis of the balls' own frames, which a CAD program picks as it likes."""
+    a, b, c = size
+    inner = [(r, a - r), (r, b - r), (r, c - r)]  # where the flats end
+    outer = [(0, a), (0, b), (0, c)]
+    corners, edges = {}, {}
+
+    def corner(sign, axis):
+        """The point of corner `sign` (0 or 1 each way) that lies on the face across `axis`."""
+        key = sign, axis
+        if key not in corners:
+            corners[key] = w.corner([outer[k][sign[k]] if k == axis else inner[k][sign[k]] for k in range(3)])
+        return corners[key]
+
+    def normal(axis, side):
+        return V([(2 * side - 1) if k == axis else 0 for k in range(3)])
+
+    def centre(sign):
+        return V([inner[k][sign[k]] for k in range(3)])
+
+    def arc(sign, i, j):
+        """The quarter circle at a corner from the face across i to the face across j."""
+        key = "arc", sign, frozenset((i, j))
+        if key not in edges:
+            z = unit(np.cross(normal(i, sign[i]), normal(j, sign[j])))
+            edges[key] = (w.arc(corner(sign, i), corner(sign, j), centre(sign), z, r), i)
+        e, first = edges[key]
+        return e if first == i else -e
+
+    def line(one, two, axis):
+        """The straight edge on the face across `axis` between two corners."""
+        key = "line", frozenset((one, two)), axis
+        if key not in edges:
+            edges[key] = (w.line(corner(one, axis), corner(two, axis)), one)
+        e, first = edges[key]
+        return e if first == one else -e
+
+    faces = []
+    for axis in range(3):
+        i, j = (axis + 1) % 3, (axis + 2) % 3
+        for side in (0, 1):
+            turn = [(0, 0), (1, 0), (1, 1), (0, 1)] if side else [(0, 0), (0, 1), (1, 1), (1, 0)]
+            signs = []
+            for u, v in turn:
+                s = [0, 0, 0]
+                s[axis], s[i], s[j] = side, u, v
+                signs.append(tuple(s))
+            run = [line(signs[n], signs[(n + 1) % 4], axis) for n in range(4)]
+            at = [outer[k][side] if k == axis else 0 for k in range(3)]
+            faces.append(w.plane(at, normal(axis, side), [w.loop(*run)]))
+    for along in range(3):  # the rounded edges
+        i, j = (along + 1) % 3, (along + 2) % 3
+        for u in (0, 1):
+            for v in (0, 1):
+                low, high = [0, 0, 0], [0, 0, 0]
+                low[i] = high[i] = u
+                low[j] = high[j] = v
+                high[along] = 1
+                low, high = tuple(low), tuple(high)
+                # Anticlockwise seen from outside, whichever quarter this is.
+                p, q = (i, j) if (u + v) % 2 == 0 else (j, i)
+                run = [line(low, high, p), arc(high, p, q), line(high, low, q), arc(low, q, p)]
+                at = centre(low)
+                s = w.add(f"CYLINDRICAL_SURFACE ( 'NONE', #{w.place(at, [1 if k == along else 0 for k in range(3)])}, {r:.18f} )")
+                faces.append(w.face(s, [w.loop(*run)], True))
+    for n in range(8):
+        sign = (n & 1, n >> 1 & 1, n >> 2 & 1)
+        order = (0, 1, 2) if sum(sign) % 2 == 1 else (0, 2, 1)
+        i, j, k = order
+        run = [arc(sign, i, j), arc(sign, j, k), arc(sign, k, i)]
+        s = w.add(f"SPHERICAL_SURFACE ( 'NONE', #{w.place(centre(sign), unit(tilt))}, {r:.18f} )")
+        faces.append(w.face(s, [w.loop(*run)], True))
+    x, y, z = a - 2 * r, b - 2 * r, c - 2 * r
+    volume = x * y * z + 2 * r * (x * y + y * z + z * x) + math.pi * r * r * (x + y + z) + 4 / 3 * math.pi * r**3
+    return w.solid(name, faces, **more), volume
