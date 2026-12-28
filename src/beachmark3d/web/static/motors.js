@@ -103,7 +103,8 @@ export function mount(root, app) {
     const kind = root.querySelector('[data-filter="kind"]').value;
     status.textContent = found.why;
     status.hidden = !found.why;
-    scroll.innerHTML = table(shown(found.rows, kind, volts.value), app.state.loadcase?.drive);
+    // With nothing read at all, what stands above says why, and no filter is to blame.
+    scroll.innerHTML = found.rows.length || !found.why ? table(shown(found.rows, kind, volts.value), app.state.loadcase?.drive) : "";
     scroll.scrollTop = at;
   };
 
