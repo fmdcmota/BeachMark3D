@@ -296,7 +296,7 @@ function node(p) {
 }
 
 /** The colour of a reserve: the program's own scale, mixed into the pane so that ink reads on it. */
-export const paint = (reserve, share = reserve < 1 ? 62 : 34) => `color-mix(in srgb, rgb(${ramp(risk(reserve)).map(Math.round).join(", ")}) ${share}%, var(--panel))`;
+export const paint = (reserve, share = reserve < 1 ? 50 : 24) => `color-mix(in srgb, rgb(${ramp(risk(reserve)).map(Math.round).join(", ")}) ${share}%, var(--panel))`;
 
 export const HOLDS = "all that was checked holds";
 
@@ -491,7 +491,7 @@ export function barsDrawing(done, width, height) {
     out += `<line class="${level === 1 ? "st-one" : "st-grid"}" x1="${n1(X(level))}" x2="${n1(X(level))}" y1="${top - 4}" y2="${n1(top + step * rows.length)}"/>`;
     out += text(X(level), 11, `${level}×`, level === 1 ? "st-strong" : "", "middle");
   }
-  out += text(x1 + 12, 11, "Nearest to failing");
+  out += text(x1 + 28, 11, "Nearest to failing");
   rows.forEach((r, k) => {
     const y = top + k * step;
     const mid = y + step / 2 + 4;

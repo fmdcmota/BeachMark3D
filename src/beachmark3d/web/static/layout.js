@@ -82,8 +82,9 @@ export function mountLayout(app) {
   function drawTabs(bar, tabs, open, place) {
     const html = tabs.length < 2 ? "" : tabs.map(([name, words]) => {
       const { count = "", mark = "" } = (name === "right" ? pane(rightPage()) : pane(name)).dataset;
+      const said = name === "right" && rightPage() === "study" ? "Study" : words;
       return `<button type="button" role="tab" data-tab="${name}" aria-selected="${name === open}"` +
-        ` tabindex="${name === open ? 0 : -1}"${mark ? ` class="${esc(mark)}"` : ""}>${words}${
+        ` tabindex="${name === open ? 0 : -1}"${mark ? ` class="${esc(mark)}"` : ""}>${said}${
           count ? ` <span class="num">${esc(count)}</span>` : ""}</button>`;
     }).join("");
     bar.hidden = !html;
