@@ -597,8 +597,10 @@ export function createImport(app, root) {
       return names.length ? { parts: names, colours: names.map(() => COLOURS[1]), moving: [] } : null;
     }
     if (ui.step === "materials") return one(ui.hover ?? ui.part);
-    if (ui.step === "ground") const [first, joints] = candidates()[0] ?? [];
+    if (ui.step === "ground") {
+      const [first, joints] = candidates()[0] ?? [];
       return one(ui.hover ?? ui.candidate ?? ground() ?? (joints ? first : null), 0);
+    }
     if (ui.step === "parts" && ui.gap) {
       const [name, i] = ui.gap.split("|");
       const body = design().bodies.find((b) => b.name === name);
