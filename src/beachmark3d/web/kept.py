@@ -1,7 +1,8 @@
 """What the page must not forget, kept in the data folder.
 
 The page's own storage belongs to its address, so it is lost when the port changes. Only the
-names below are kept: the designs opened lately, the layout and the commands used lately.
+names below are kept: the designs opened lately, the layout, the commands used lately, your
+own keys and quick toolbar, and whether the tour was offered.
 """
 
 from __future__ import annotations
@@ -18,6 +19,9 @@ STORAGE = {
     "parts": "beachmark-parts",
     "materials": None,
     "printer": None,
+    "keys": "beachmark-keys",
+    "quick": "beachmark-quick",
+    "tour": "beachmark-tour",
 }
 MOST_SMALL = 64 * 1024  # characters; the layout and the commands used are far smaller
 

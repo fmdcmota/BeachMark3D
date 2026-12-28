@@ -42,7 +42,7 @@ export function mountRibbon(app) {
     <span class="grow"></span>
     <button type="button" class="find with-design" data-do="search">${icon("search")}<span class="grow">Find a command</span><kbd>${keyOf("search")}</kbd></button>
     ${button(app, "theme", "bare")}
-    <button type="button" class="cmd bare" data-menu="help" aria-haspopup="menu" aria-label="Help" data-tip="Help" data-keys="${keyOf("keys")}">${icon("question")}</button>`;
+    <button type="button" class="cmd bare" data-menu="help" aria-haspopup="menu" aria-label="Help" data-tip="Help" data-keys="${keyOf("help")}">${icon("question")}</button>`;
   bar.innerHTML = `<div class="groups"></div>
     <div class="test" role="group" aria-label="Test">
       <span class="go"></span>
@@ -157,7 +157,7 @@ export function mountRibbon(app) {
       if (space === "setup") tab.dataset.count = needed || "";
     }
     const differs = design && app.fileDiffers();
-    $("[data-do=save]", top).classList.toggle("unsaved", Boolean(differs));
+    $("[data-do=save]", top)?.classList.toggle("unsaved", Boolean(differs));
     const share = app.progress?.share ?? null;
     document.title = design ? `${share === null ? "" : `${Math.round(100 * share)}% `}${design.name}${differs ? "*" : ""} - BeachMark3D` : "BeachMark3D";
     page.dataset.main = main ?? "";
@@ -202,9 +202,11 @@ export function mountRibbon(app) {
     }
     if (e.target.closest("[data-see]") && app.state.result) app.layout.open("results");
   });
-  $("[data-do=undo]", top).addEventListener("contextmenu", (e) => {
+  top.addEventListener("contextmenu", (e) => {
+    const undo = e.target.closest("[data-do=undo]");
+    if (!undo) return;
     e.preventDefault();
-    if (app.can("undo")) openMenu(e.currentTarget, app.undoNames().map((text, i) => ({ text, run: () => app.undo(i + 1) })));
+    if (app.can("undo")) openMenu(undo, app.undoNames().map((text, i) => ({ text, run: () => app.undo(i + 1) })));
   });
   draw();
 }

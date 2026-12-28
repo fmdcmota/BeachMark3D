@@ -9,7 +9,7 @@ export const VERSION = "0.1.0";
 const $ = (selector) => document.querySelector(selector);
 
 /** Keys that are no command, for the list. */
-const OTHERS = {
+export const OTHERS = {
   Model: [["← → ↑ ↓", "Turn, with the model chosen"], ["+ −", "Nearer and farther"]],
   Measuring: [["Backspace", "Take the last place back"], ["Ctrl+C", "Copy what was measured"], ["Escape", "Stop measuring"]],
   Playing: [["← →", "One step, on the running time"], ["PageUp PageDown", "Ten steps"], ["Home End", "Start and end"]],
@@ -25,8 +25,8 @@ export function matches(keys, e) {
   const names = keys.split("+").map((n) => n || "+");
   const key = names.pop();
   if (names.includes("Ctrl") !== Boolean(e.ctrlKey || e.metaKey) || names.includes("Alt") !== Boolean(e.altKey)) return false;
-  // "?" is typed with Shift on most keyboards and without on some.
-  if (key !== "?" && names.includes("Shift") !== Boolean(e.shiftKey)) return false;
+  // A sign such as "?" is typed with Shift on some keyboards and without on others.
+  if (!/^[^a-z0-9 ]$/i.test(key) && names.includes("Shift") !== Boolean(e.shiftKey)) return false;
   return (NAMES[key] ?? key).toLowerCase() === String(e.key).toLowerCase();
 }
 
@@ -93,7 +93,7 @@ export function mountKeys(app) {
 
 // ---------------------------------------------------------------- areas and groups
 
-const AREAS = [".top", ".ribbon", ".tree-pane", ".setup-pane", ".strip", ".view", ".dock", ".right", ".foot"];
+const AREAS = [".help-pane", ".top", ".ribbon", ".tree-pane", ".setup-pane", ".strip", ".view", ".dock", ".right", ".foot"];
 const FOCUSABLE = 'button, input, select, summary, a[href], [tabindex]';
 const shown = (el) => el.checkVisibility({ visibilityProperty: true });
 const usable = (el) => !el.disabled && el.tabIndex >= 0 && shown(el);

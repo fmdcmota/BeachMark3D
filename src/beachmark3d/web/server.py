@@ -31,6 +31,7 @@ _TYPES = {
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",
     ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
     ".LICENSE": "text/plain; charset=utf-8",
 }
 _POLICY = "; ".join(
@@ -135,7 +136,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._ours():
             return
-        file = _static(unquote(urlsplit(self.path).path))
+        path = unquote(urlsplit(self.path).path)
+        file = _checks_doc() if path == "/help/checks.md" else _static(path)
         if file is None:
             self._send(404, "text/plain; charset=utf-8", b"not found")
             return
@@ -264,6 +266,14 @@ def _theme_script(settings: Path) -> bytes:
     if chosen != "system":
         change = f'setItem("beachmark-theme", "{chosen}")'
     return f"try {{ localStorage.{change}; }} catch {{}}\n".encode()
+
+
+def _checks_doc() -> Path | None:
+    """The reference of the checks, which the help shows: the copy that building the package
+    put beside the data, else the one of the source folder."""
+    package = STATIC.parents[1]
+    copies = [package / "data" / "CHECKS.md", package.parents[1] / "docs" / "CHECKS.md"]
+    return next((file for file in copies if file.is_file()), None)
 
 
 def _static(path: str) -> Path | None:

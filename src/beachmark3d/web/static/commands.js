@@ -40,7 +40,9 @@ export const COMMANDS = [
   ["units", "Units", "Units: metric or inch", "ruler", { needs: "units", tip: "Any field also takes another unit typed in" }],
   ["area", "Next area", "Next area", "sidebar", { key: "F6", needs: "free" }],
   ["areaback", "Area before", "Area before", "sidebar", { key: "Shift+F6", needs: "free" }],
-  ["keys", "Keyboard shortcuts", "Keyboard shortcuts", "keyboard", { key: "F1", also: "?", needs: "free" }],
+  ["help", "Help", "Help on what is in use", "question", { key: "F1", needs: "free", tip: "About the command under the pointer, the field, or the failure chosen" }],
+  ["tour", "Tour", "Two-minute tour", "play", { needs: "free", tip: "Look, move, test, read, change and compare, on a small mechanism" }],
+  ["keys", "Keyboard shortcuts", "Keyboard shortcuts", "keyboard", { key: "?", needs: "free", tip: "Every key, to see, change or print, and the quick toolbar" }],
   ["checksdoc", "How the checks work", "How the checks work", "report", { needs: "free", tip: "Formulas, limits and sources" }],
   ["about", "About", "About BeachMark3D", "info", { needs: "free" }],
 
@@ -200,7 +202,7 @@ export const BAR = {
 export const MENUS = {
   file: "newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
   view: "solid reserve clear stress - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
-  help: "keys checksdoc about",
+  help: "help tour keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",
   joint: "props look axis itsfail - drivethis alike rename uncheck",
   mode: "look props changes - wholelife copytext",

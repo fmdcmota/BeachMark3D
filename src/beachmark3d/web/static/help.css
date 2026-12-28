@@ -1,0 +1,52 @@
+/* The help pane, over the right side of the frame; the shortcuts; the tour. */
+.help-pane { position: fixed; z-index: 30; right: 0; top: 116px; bottom: 24px; width: max(340px, var(--right-size, 392px)); max-width: 100vw; box-shadow: var(--float); }
+.help-pane[hidden] { display: none; }
+.help-pane .pane-head { padding-left: 16px; }
+.hp-find { flex: none; padding: 8px 16px; box-shadow: inset 0 -1px 0 var(--hair-2); }
+.hp-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 24px; }
+.hp-body h3 { margin: 14px 0 6px; font-size: 15px; line-height: 20px; }
+.hp-body h4 { margin: 14px 0 4px; font-size: 13px; line-height: 18px; }
+.hp-body p, .hp-body ul, .hp-body ol { margin: 6px 0; }
+.hp-body ul, .hp-body ol { padding-left: 18px; }
+.hp-body li { margin: 3px 0; }
+.hp-body .hp-links { padding: 0; list-style: none; }
+.hp-body pre { margin: 8px 0; padding: 8px 10px; overflow-x: auto; background: var(--field); border-radius: 3px; font-size: 11px; line-height: 16px; }
+.hp-body:focus-visible { outline: 1px solid var(--edge-2); outline-offset: -3px; }
+.hp-body code { font-size: 12px; }
+.hp-body .near { color: var(--warn); }
+.hp-table { overflow-x: auto; }
+.hp-body table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
+.hp-body th, .hp-body td { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; box-shadow: inset 0 -1px 0 var(--hair-2); }
+.hp-commands, .hp-facts { margin: 6px 0; }
+.hp-commands > div, .hp-facts > div { display: flex; justify-content: space-between; gap: 12px; min-height: 24px; align-items: center; }
+.hp-body dd { margin: 0; }
+
+.save-dialog.shortcuts { width: 640px; max-height: calc(100vh - 32px); }
+.shortcuts form { gap: 10px; }
+.shortcuts .actions { display: flex; align-items: center; gap: 8px; }
+.ks-said { min-height: 16px; margin: 0; }
+.ks-list { height: min(440px, calc(100vh - 270px)); overflow: auto; box-shadow: inset 0 0 0 1px var(--hair-2); border-radius: 3px; }
+.ks-list table { width: 100%; border-collapse: collapse; }
+.ks-list th, .ks-list td { padding: 3px 8px; text-align: left; vertical-align: middle; box-shadow: inset 0 -1px 0 var(--hair-2); }
+.ks-list th { font-weight: 500; }
+.ks-list thead th { position: sticky; top: 0; background: var(--raised); font-size: 12px; color: var(--text-2); }
+.ks-key { min-width: 110px; }
+
+.tour { position: fixed; z-index: 29; width: 340px; max-width: calc(100vw - 24px); padding: 14px 16px; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.tour h3 { margin: 2px 0 6px; font-size: 15px; line-height: 20px; }
+.tour p { margin: 0 0 10px; }
+.tour .actions { display: flex; align-items: center; gap: 8px; }
+
+.key-sheet { display: none; }
+@media print {
+  body.printing-keys { display: block; width: auto; height: auto; overflow: visible; background: #fff; color: #000; }
+  body.printing-keys > :not(.key-sheet) { display: none !important; }
+  body.printing-keys > .key-sheet { display: block; font-size: 10px; line-height: 14px; }
+  .key-sheet h1 { font-size: 16px; }
+  .key-sheet h2 { margin: 8px 0 2px; font-size: 11px; }
+  .key-sheet .ks-columns { columns: 3; column-gap: 20px; }
+  .key-sheet .ks-columns > div { break-inside: avoid; }
+  .key-sheet dl { margin: 0; }
+  .key-sheet dl > div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #ccc; }
+  .key-sheet dd { margin: 0; font-weight: 600; white-space: nowrap; }
+}
