@@ -308,7 +308,7 @@ const section = (key, title, body, note = "") =>
   `${body}</section>`;
 
 /** A number and its unit stay on one line. */
-const tied = (text) => esc(text).replace(/(\d) (h|min|s)\b/g, "$1&nbsp;$2");
+const tied = (text) => esc(text).replace(/(\d) (h|min|s|N·m|N|mm)(?![\w·])/g, "$1&nbsp;$2");
 
 /** The second line of the answer. While a test runs it says so in the same place. */
 function second(line, testing, cls) {
@@ -601,7 +601,6 @@ export function moment(motion, at) {
 }
 
 function tableHtml(app, report, diff, showAll, open) {
-  const title = report.works.once ? "Once it moves, what fails first" : "Failures";
   if (!report.ranking.length) {
     return section("table", "Failures", `<p>${esc(report.ranking_note || "Nothing could be ranked.")}</p>`);
   }
@@ -610,7 +609,7 @@ function tableHtml(app, report, diff, showAll, open) {
   const all = report.ranking.length;
   return section(
     "table",
-    title,
+    "Failures",
     `<div class="columns quiet tiny" data-key="columns" title="How many times larger the loads could be">` +
       `<span class="order">Failure</span>` +
       `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span></div>` +
