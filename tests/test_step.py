@@ -53,6 +53,10 @@ SHAPES = {
     "bead": (ws.bead, 8, 3),
     "bead with a tilted axis": (ws.bead, 8, 3, (1, 2, 3)),
     "rounded block": (ws.rounded_box, (30, 20, 10), 3),
+    "hollow of half a ball": (ws.dimple, 6, "caps"),
+    "hollow of two quarter balls": (ws.dimple, 6, "quarters"),
+    "countersink": (ws.countersunk, 3, 2),
+    "free-form top written inwards": (ws.wave_turned, 40, 20, [6, 12, 2, 9]),
 }
 
 
@@ -288,3 +292,35 @@ def test_five_hundred_parts():
     tree = outline(w.text())
     assert len(tree.uses) == 500 and len({u.name for u in tree.uses}) == 500
     check(solids(tree)["block"], block[1])
+
+
+def test_a_copy_placed_as_a_mapped_item():
+    w = ws.Writer()
+    (_, rep, origin), exact = ws.plate(w, "block", (10, 8, 2), [(5, 4, 1)])
+    at = w.place((100, 0, 0), (1, 0, 0), (0, 1, 0))
+    source = w.add(f"REPRESENTATION_MAP ( #{origin}, #{rep} )")
+    item = w.add(f"MAPPED_ITEM ( 'NONE', #{source}, #{at} )")
+    mine = w.add(f"SHAPE_REPRESENTATION ( 'holder', ( #{item} ), #{w.context()} )")
+    w.product("holder", mine)
+    # The block itself is then no product of its own.
+    text = w.text().replace("PRODUCT_DEFINITION ( 'UNKNOWN'", "PRODUCT_WAS ( 'UNKNOWN'", 1)
+    tree = outline(text)
+    part = solids(tree)["holder"]
+    check(part, exact)
+    assert part.points.max(0)[0] == pytest.approx(100)
+    assert np.ptp(part.points, axis=0) == pytest.approx([2, 10, 8])
+
+
+def test_solids_with_no_products():
+    w = ws.Writer()
+    _, exact = ws.plate(w, "block", (10, 8, 2), [])
+    text = w.text().replace("PRODUCT_DEFINITION (", "PRODUCT_WAS (")
+    check(read(text)["block"], exact)
+
+
+def test_two_loops_that_meet_in_one_point():
+    w = ws.Writer()
+    (part, exact) = ws.plate(w, "p", (20, 10, 2), [(5, 5, 5)])
+    w.assembly("a", [(part, ws.V((0, 0, 0)), (0, 0, 1), (1, 0, 0))])
+    for p in solids(outline(w.text())).values():
+        assert p.gaps or volume(p.points, p.triangles) == pytest.approx(exact, rel=0.01)

@@ -1,7 +1,6 @@
 # ruff: noqa: E501, E731, E741, B023 - the lines of a STEP file are long
 """Writes STEP files of our own, laid out as SolidWorks lays them out.
 
-
 `full` says how a full cylinder is written: "halves" (SolidWorks with "split periodic
 faces", seen in a real file), "loops" (one face with two closed circles) or "seam" (one
 face whose loop runs along the same line twice, as OpenCascade programs write it).
@@ -1029,3 +1028,79 @@ def gripper(full="halves", swap=False, own_rep=False, schema="AUTOMOTIVE_DESIGN"
         (top, V((0, 70, 0)), (0, 0, 1), (1, 0, 0)),
     ], "mm", swap)  # fmt: skip
     return w.text(), {"base plate": v1, "shaft": v2 * 25.4**3, "lever": v3, "ball": v4, "cover": v5}
+
+
+def block_faces_but_top(w: Writer, a, b, h):
+    """(the other five faces of a block from (0,0,0), the loop of its top)."""
+    faces = box_faces(w, (0, 0, 0), (a, b, h))
+    top = faces.pop()
+    bound = int(w.lines[top - 1].split("( #")[1].split(" )")[0])
+    loop = int(w.lines[bound - 1].split("#")[1].split(",")[0])
+    return faces, loop
+
+
+def dimple(w: Writer, name, r, style="caps", **more):
+    """A block with half a ball hollowed out of its top: a face that looks inwards."""
+    a, h = 4 * r, 2 * r
+    faces, top = block_faces_but_top(w, a, a, h)
+    c = V((2 * r, 2 * r, h))
+    surface = lambda: w.add(
+        f"SPHERICAL_SURFACE ( 'NONE', #{w.place(c, (0, 0, 1), (1, 0, 0))}, {r:.18f} )"
+    )
+    east, west = w.corner(c + (r, 0, 0)), w.corner(c - (r, 0, 0))
+    rim = [w.arc(east, west, c, (0, 0, 1), r), w.arc(west, east, c, (0, 0, 1), r)]
+    faces.append(w.plane((0, 0, h), (0, 0, 1), [top, w.loop(*[-e for e in reversed(rim)])]))
+    if style == "caps":  # one face: the whole bowl
+        faces.append(w.face(surface(), [w.loop(*rim)], False))
+    else:  # two quarters met along a half circle under the rim
+        under = w.arc(east, west, c, (0, 1, 0), r)  # through the bottom
+        faces.append(w.face(surface(), [w.loop(rim[0], -under)], False))
+        faces.append(w.face(surface(), [w.loop(under, rim[1])], False))
+    return w.solid(name, faces, **more), a * a * h - 2 / 3 * math.pi * r**3
+
+
+def countersunk(w: Writer, name, r, deep, **more):
+    """A block with a countersink of 90 degrees ending in a hole of radius r right through."""
+    a, h = 6 * r, 3 * r
+    z = (0, 0, 1)
+    square = [(0, 0), (a, 0), (a, a), (0, a)]
+    p = [w.corner((x, y, level)) for level in (0, h) for x, y in square]
+    low = [w.line(p[i], p[(i + 1) % 4]) for i in range(4)]
+    top = [w.line(p[4 + i], p[4 + (i + 1) % 4]) for i in range(4)]
+    up = [w.line(p[i], p[i + 4]) for i in range(4)]
+    faces = [
+        w.plane(p[i][1], n, [w.loop(low[i], up[(i + 1) % 4], -top[i], -up[i])])
+        for i, n in enumerate([(0, -1, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0)])
+    ]
+    x, y = 3 * r, 3 * r
+    rings = [
+        w.ring((x, y, 0), z, r),
+        w.ring((x, y, h - deep), z, r),
+        w.ring((x, y, h), z, r + deep),
+    ]
+    bore = lambda: w.add(f"CYLINDRICAL_SURFACE ( 'NONE', #{w.place((x, y, 0), z)}, {r:.18f} )")
+    sink = lambda: w.add(
+        f"CONICAL_SURFACE ( 'NONE', #{w.place((x, y, h - deep), z)}, {r:.18f}, {math.pi / 4:.18f} )"
+    )
+    faces += w.tube(rings[0], rings[1], bore, False) + w.tube(rings[1], rings[2], sink, False)
+    under = [w.loop(*[-e for e in reversed(low)]), w.loop(*rings[0][0])]
+    over = [w.loop(*top), w.loop(*[-e for e in reversed(rings[2][0])])]
+    faces += [w.plane((0, 0, 0), (0, 0, -1), under), w.plane((0, 0, h), z, over)]
+    wide = r + deep
+    sunk = math.pi * deep / 3 * (r * r + r * wide + wide * wide) - math.pi * r * r * deep
+    return w.solid(name, faces, **more), a * a * h - math.pi * r * r * h - sunk
+
+
+def wave_turned(w: Writer, name, a, b, heights, **more):
+    """The block with a free-form top, its surface written facing into the block."""
+    d, volume = wave(w, name, a, b, heights, **more)
+    i = next(i for i, t in enumerate(w.lines) if t.startswith("B_SPLINE_SURFACE_WITH_KNOTS"))
+    head, rows = w.lines[i].split(", 3, 1, ( ", 1)
+    net, tail = rows.split(" ), .UNSPECIFIED.", 1)
+    turned = ", ".join(reversed([r + ")" for r in net.rstrip(")").split("), ")]))
+    w.lines[i] = f"{head}, 3, 1, ( {turned} ), .UNSPECIFIED.{tail}"
+    face = next(
+        j for j, t in enumerate(w.lines) if t.startswith("ADVANCED_FACE") and f"#{i + 1}, .T." in t
+    )
+    w.lines[face] = w.lines[face].replace(f"#{i + 1}, .T.", f"#{i + 1}, .F.")
+    return d, volume

@@ -390,17 +390,17 @@ class _Mesher:
         s = face.surface
         loops = [(a, w) for a, w in zip(face.loops, face.uv or [], strict=False) if len(a) > 1]
         if s.plane:
-            points = {}
+            # Corners are numbered in order, so that two loops may meet in one point.
+            ids, points, rings = [], [], []
             for loop, uv in loops:
-                points.update(
-                    (i, (round(u, 7), round(v, 7))) for i, (u, v) in zip(loop, uv, strict=True)
-                )
-            if not loops:
+                rings.append(list(range(len(ids), len(ids) + len(loop))))
+                ids += loop
+                points += [(round(u, 7), round(v, 7)) for u, v in uv]
+            if not rings:
                 raise ValueError("a flat face with no edges")
-            rings = [loop for loop, _ in loops]
             outer = max(range(len(rings)), key=lambda n: abs(flat.area(points, rings[n])))
             rings.insert(0, rings.pop(outer))
-            return flat.triangles(points, rings)
+            return [(ids[a], ids[b], ids[c]) for a, b, c in flat.triangles(points, rings)]
         if not isinstance(s, Ball):
             return _Curved(self, s, face.same).lay(loops)
         # A ball is the same whichever way its axis points. Where the written axis is in the
