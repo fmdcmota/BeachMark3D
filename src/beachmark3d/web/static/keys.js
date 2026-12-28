@@ -11,6 +11,7 @@ const $ = (selector) => document.querySelector(selector);
 /** Keys that are no command, for the list. */
 const OTHERS = {
   Model: [["← → ↑ ↓", "Turn, with the model chosen"], ["+ −", "Nearer and farther"]],
+  Measuring: [["Backspace", "Take the last place back"], ["Ctrl+C", "Copy what was measured"], ["Escape", "Stop measuring"]],
   Playing: [["← →", "One step, on the running time"], ["PageUp PageDown", "Ten steps"], ["Home End", "Start and end"]],
   "Lists and fields": [["↑ ↓", "Move in a list or a group"], ["← →", "Close and open a group of parts"],
     ["Shift+F10", "Menu of a part, joint or failure"], ["Tab", "Next group or field"],

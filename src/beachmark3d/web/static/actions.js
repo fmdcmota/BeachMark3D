@@ -220,15 +220,6 @@ export function provideCommands(app, files) {
 
   // ---------------------------------------------------------------- the view
 
-  const tool = (selector) => ({ run: press(`.strip ${selector}`), on: () => $(`.strip ${selector}`)?.getAttribute("aria-pressed") === "true" });
-  provide("solid", tool("[data-mode=solid]"));
-  provide("reserve", tool("[data-mode=risk]"));
-  provide("clear", tool("[data-mode=xray]"));
-  for (const id of ["forces", "joints", "paths"]) provide(id, tool(`[data-toggle=${id}]`));
-  provide("section", tool("[data-section]"));
-  provide("exploded", tool("[data-apart]"));
-  provide("fit", () => app.emit("fit"));
-  provide("home", press(".viewcube-home"));
   provide("grid", { on: () => state.view.grid !== false, run() {
     state.view.grid = state.view.grid === false;
     app.emit("view", state.view);
@@ -241,7 +232,6 @@ export function provideCommands(app, files) {
     if (!place) return null;
     return place.body ? { kind: "body", name: place.body } : { kind: place.kind, name: place.name };
   }
-  provide("look", { can: () => Boolean(placeOf(state.selected)) || "Its place is not known", run: () => app.viewer?.focus(placeOf(state.selected)) });
   provide("axis", { can: () => Boolean(joint().quat) || "Its axis is not known", run() {
     const [x, y, z, w] = joint().quat;
     app.viewer?.look([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]); // the frame's own Z
