@@ -6,7 +6,7 @@
 
 Beach marks are the rings that a fatigue crack leaves on a broken part.
 
-It opens assemblies from SolidWorks and other CAD programs, saved as STEP, and those written in Partdown, the CAD language behind 3D Builds. Programs like these test one part at a time. This one covers what happens between the parts: friction at one joint loads the next, a bush wears out, a motor stalls.
+It opens assemblies from SolidWorks and other CAD programs, saved as STEP, and those written in Partdown, the CAD language behind 3D Builds. You can also draw a mechanism in it. CAD programs mostly test one part at a time. This one covers what happens between the parts: friction at one joint loads the next, a bush wears out, a motor stalls.
 
 > Results are estimates for comparing designs. They are not a certification.
 
@@ -50,18 +50,31 @@ Windows may warn before the first run.
 
 ![The start page: a button for your own files, and six examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
 
-For a first test, pick **Slider crank press** and press **Run test**. Then try the others, or drop in your own design:
+For a first test, pick **Slider crank press** and press **Run test**. Then try the others, drop in your own design, or draw one with **New mechanism**.
 
-- **Watch it move**, cut it open, pull it apart, or look through it.
-- **Say what it does:** what drives it, what it works against, and how long it should last. Click the part where a load pushes. Pins, bores, guides and gears are measured from the parts. Before the test you see what was typed, what is assumed and what will not be checked.
-- **Test it.** It says first whether the mechanism moves at all: whether the motor can start it, whether friction locks it, whether parts run into each other. Then the parts take the colour of how near they are to failing, and the list says what goes first and why.
-- **Choose a motor** from a table of real motors and servos, with the makers' figures, each judged on your mechanism.
-- **Play its whole life** to see wear and heat build up until something gives.
-- **Apply a suggested change** and test again. Every suggestion was tried on the whole mechanism first.
-- **Study** one size over a range, two at once, or a part in every material, to find the value that holds.
-- **Find it by experiment.** Where friction or wear decides the answer, it says how to measure them at home, with a ramp or with kitchen scales and a calliper, and uses what you found.
-- **List the parts:** what to print and what to buy, with mass, size and cost from your price per kg.
-- **Save** a report, a picture, a short film, or the results as data.
+**Set it up**
+- Say what drives it, what it works against, and how long it should last. Click the part where a load pushes. Pins, bores, guides and gears are measured from the parts.
+- Give it several jobs, each with its own speed, loads and share of the time, and count starts and stops.
+- Pick bearings, screws, dowel pins, bushes and round bar from tables of standard parts, search for a bearing that lasts, or add your own materials.
+- Before the test you see what was typed, what is assumed and what will not be checked.
+
+**Test it**
+- It says first whether the mechanism moves at all: whether the motor can start it, whether friction locks it, whether parts run into each other.
+- Then the parts take the colour of how near they are to failing, and the list says what goes first, when and why.
+- **Whole life** plays wear and heat until something gives. **Run-up** follows the start, a landing or an end stop through time. **Stress** colours one part under the loads that the mechanism puts on it. **Every gear** tests a gearbox in each gear.
+- **If it jams** says what the motor breaks when something blocks it. **It broke** starts from a part that did fail, and asks whether the test saw it coming.
+
+**Make it better**
+- Every suggested change was tried on the whole mechanism first. Apply it and test again.
+- Set targets for reserve and mass. Study one size over a range, two at once, or a part in every material.
+- Choose a motor from a table of real motors and servos, with the makers' figures, each judged on your mechanism.
+- Where friction or wear decides the answer, it says how to measure them at home, and uses what you found.
+
+**Take it away**
+- A report, a drawing sheet with sizes and balloons, a parts list with mass and cost, a film of it moving or coming apart, or the results as data.
+- One project file, `name.beach`, keeps the design, the setup, the last tests, views and notes. Millimetres or inches.
+
+Press **F1** on anything to have it explained.
 
 ![The whole life of a planetary gearbox: the pins of the planets glow red on the model, and under it a time line from one second to beyond the wanted 100 hours shows when each failure comes.](docs/images/life.webp)
 
@@ -120,13 +133,13 @@ To try another size without editing a part, give it in the load case, as `thick 
 
 In SolidWorks: **File > Save As > STEP AP214**, for the whole assembly. Then press **SolidWorks** in the app and choose the file, or run `beachmark import machine.step -o machine`.
 
-A STEP file holds the parts and where they stand, but not the mates. So the program looks for joints in the shapes (a pin in a hole, a block in a slot) and shows what it found and why. You accept, change or refuse each one, and nothing counts as a joint until you do. Then come the materials and what drives it. When the design changes, save it again and open it over the old one: your answers stay with the parts they belong to.
+A STEP file holds the parts and where they stand, but not the mates. A macro for SolidWorks, [beachmark3d-mates.swb](src/beachmark3d/solidworks/beachmark3d-mates.swb), writes them to a file beside it, with the materials and masses, and the joints are then proposed from your mates. **The macro has not yet been run in SolidWorks**, so tell us what happens. Without it, the program looks for joints in the shapes (a pin in a hole, a block in a slot) and shows what it found and why. You accept, change or refuse each one, and nothing counts as a joint until you do. Then come the materials and what drives it. When the design changes, save it again and open it over the old one: your answers stay with the parts they belong to. **For SolidWorks**, in Results, lists the changes to make there, and ticks them off when the new file has them.
 
 It does not find gears, screws, belts, springs or cams in a STEP file; add gears and screws by hand. It has been tried only with files that we wrote ourselves, not yet with one that a CAD program saved, so check the volumes and joints that it shows. A part whose shape it cannot read for certain is not weighed, and says so.
 
 ### Results as data
 
-The JSON holds the same results, plus a list of changes as parameter, from, to and reason, so a script or an assistant can apply them and run again.
+The JSON holds the same results, plus a list of changes as parameter, from, to and reason, so a script or an assistant can apply them and run again. [Scripting](docs/SCRIPTING.md) shows how to test a hundred versions from Python.
 
 ## Reading the result
 
@@ -144,8 +157,13 @@ The JSON holds the same results, plus a list of changes as parameter, from, to a
 | Plain pin or bush | crushing, pin shear, bending and fatigue, wear, overheating |
 | Slider | crushing, wear, overheating, jamming |
 | Ball or roller bearing | rating life, static load |
-| Spur gears | tooth bending, fatigue, surface pressure, wear, overheating of plastic teeth |
-| Link, shaft | yielding, fatigue, buckling, tearing and fatigue of pin eyes |
+| Spur and helical gears | tooth bending, fatigue, surface pressure, wear, overheating of plastic teeth |
+| Bevel gears | tooth bending, and the push on both shafts |
+| Worm and wheel | tooth bending, surface pressure, wear, overheating, whether it holds the load |
+| Belts and chains | slipping, breaking, a toothed belt that jumps |
+| Clutches and brakes | slipping, pressure on the lining |
+| Springs | set, fatigue, coils that close, folding, hooks |
+| Link, shaft | yielding, fatigue, buckling, tearing and fatigue of pin eyes; printed parts with their walls and infill |
 | A part of any shape | yielding and fatigue, from cuts through the shape along the way the load takes |
 | Screw, lead screw, press fit | yielding, stripped threads, wear, slipping, split hub |
 | Cam contact, with a force you give | surface yielding |
@@ -156,11 +174,13 @@ Formulas, limits and sources are in [docs/CHECKS.md](docs/CHECKS.md).
 
 ## What it cannot do
 
-- It does not cover impact, backlash, or motion driven by a cam. The motion is as you give it: a motor too weak for it is reported, not slowed.
-- It does not check cords on drums. Belts and chains are worked out between two shafts that turn the same way, without idlers.
+- **Nothing in it has yet been compared with a part broken on the bench.** [Proof](docs/PROOF.md) puts 50 of its answers beside published ones: 42 agree within 0.5 %, and the page says where the other 8 differ, 4 of them on the unsafe side. There is a [wear test you can run](experiments/bush_wear/README.md).
+- In the test of one cycle the motion is as you give it: a motor too weak for it is reported, not slowed. **Run-up** does slow it, but treats parts as stiff, holds clutches closed, and does not follow bevel or worm gears.
+- **Stress** is one part at a time, in a material that springs back, with a coarse mesh. It says how sure its peak is, and it does not replace a stress program for a part that decides the design.
+- Swings between one job and the next are not counted for cracking. It says so.
+- It does not check cords on drums, idlers, spiral bevel gears, or clutch heat.
 - It does not read SolidWorks' own files (`.sldasm`, `.sldprt`), only STEP. An STL can stand in for the shape of one part.
-- It is not a stress analysis. The colours show the reserve of a whole part or joint, not stress from point to point.
-- It is not a certification, and nothing in it has yet been compared with a part broken on the bench. See [Validation](docs/VALIDATION.md).
+- It is not a certification.
 
 ## More
 
