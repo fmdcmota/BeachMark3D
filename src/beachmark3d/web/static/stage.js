@@ -15,6 +15,7 @@ import { mountDrag } from "./drag.js";
 import { mountGap } from "./gap.js";
 import { mountMeasure } from "./measure.js";
 import { mountPush } from "./push.js";
+import { mountSprings } from "./springs-view.js";
 import { viewHead } from "./view-head.js";
 import { NOT_DRAWN, Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
@@ -46,6 +47,7 @@ export function mountStage({ strip, view: root }, app, start) {
   mountPush(app, viewer, beside);
   mountDrag(app, viewer, root);
   mountGap(app, viewer, root);
+  mountSprings(app, viewer);
   const key = legend(root, () => app.do("first"));
   viewer.legend = key;
   const room = roomFor(viewer, root, strip);

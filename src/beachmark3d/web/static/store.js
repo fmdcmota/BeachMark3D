@@ -24,7 +24,7 @@ async function matesFor(given, step) {
 const NATIVE = /\.(sldasm|sldprt)$/i;
 export const NATIVE_WORDS = "SolidWorks files cannot be read here. In SolidWorks: File, Save As, STEP AP214. Then open that file.";
 // What a .toml file holds when it is meant as a setup.
-const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size|clutch|shift)\b|no_external_load\b)/m;
+const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|spring|part|size|clutch|shift)\b|no_external_load\b)/m;
 // A test of a large design holds a few megabytes, so not every one can be kept for ever.
 const MOST_TESTS = 40;
 const MOST_DESIGNS = 4; // whose tests are kept in memory

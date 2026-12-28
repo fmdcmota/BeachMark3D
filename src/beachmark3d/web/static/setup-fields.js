@@ -486,7 +486,7 @@ export function requiredPaths(loadcase, schema, sweep = isSweep(loadcase?.drive)
   }
   if (!loadcase?.no_external_load) {
     const loads = loadcase?.load ?? [];
-    if (!loads.length) paths.push("load");
+    if (!loads.length && !filled(loadcase?.spring)) paths.push("load");
     loads.forEach((load, i) => {
       paths.push(`load.${i}.body`, `load.${i}.${"moment" in load ? "moment" : "force"}`, `load.${i}.direction`);
     });
@@ -516,7 +516,7 @@ export function requiredPaths(loadcase, schema, sweep = isSweep(loadcase?.drive)
 
 export function isAnswered(loadcase, path) {
   if (path === "load" || path === "no_external_load") {
-    return !!loadcase?.no_external_load || filled(loadcase?.load);
+    return !!loadcase?.no_external_load || filled(loadcase?.load) || filled(loadcase?.spring);
   }
   const value = getPath(loadcase, path);
   // A word where a number belongs is not an answer.

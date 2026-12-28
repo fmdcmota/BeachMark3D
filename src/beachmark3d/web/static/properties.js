@@ -44,6 +44,7 @@ export function pageOf(state, path) {
   if (table === "gravity") return { kind: "room" };
   if (["drive", "output"].includes(table)) return { kind: table };
   if (table === "no_external_load") return { kind: "loads" };
+  if (table === "spring") return { kind: "loads" };
   if (table === "load") return loadcase?.load?.[name] ? { kind: "load", name: Number(name) } : { kind: "loads" };
   if (table === "gear") return loadcase?.gear?.[name] ? { kind: "gear", name } : { kind: "gears" };
   if (table === "belt") return loadcase?.belt?.[name] ? { kind: "belt", name } : { kind: "belts" };

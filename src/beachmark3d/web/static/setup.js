@@ -15,6 +15,7 @@ import { cap, esc, fmt, nice, unit as shownUnit } from "./text.js";
 import { sizeName } from "./tree.js";
 import { fieldName } from "./words.js";
 
+import { springFields } from "./setup-springs.js";
 export * from "./setup-fields.js";
 export { fieldName, problemList } from "./words.js";
 
@@ -522,7 +523,8 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const wanted = missing.has("load");
     return `${fault("load")}${wanted ? small("Say what pushes on it, or that nothing does", "near pf-lone") : ""}${items}
       ${none ? "" : adding("add-load", "Add a load", `data-path="load" ${wanted ? "data-missing" : ""}`)}
-      ${toggle("no_external_load", "Nothing pushes on it", none, 'data-act="none"')}`;
+      ${toggle("no_external_load", "Nothing pushes on it", none, 'data-act="none"')}
+      ${springs.list()}`;
   }
   const loadWords = (l) => {
     const kind = "moment" in l ? "moment" : "force";
@@ -853,6 +855,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
   };
 
   function write(path, value) {
+    if (springs.write(path, value)) return;
     if (!path.startsWith("load.")) return set(path, value);
     const [, i, ...rest] = splitPath(path);
     ui.edited.add(path);
@@ -890,6 +893,10 @@ export function setupForm(root, app, { draw, size, grouped }) {
     for (const key of ["low", "high"]) if (range[key] === undefined) delete range[key];
     write(path, range.low ?? range.high ? range : range.value);
   }
+
+  const springs = springFields({ select, quantity, triple, group, fault }, app);
+  Object.assign(clicks, springs.clicks);
+  Object.assign(changes, springs.changes);
 
   root.addEventListener("click", (event) => {
     const summary = event.target.closest("summary[data-open]");

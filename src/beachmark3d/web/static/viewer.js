@@ -1037,6 +1037,7 @@ export class Viewer {
       this.#glow(); // what the section takes away does not glow
     }
     this.#placeForces();
+    this.onPose?.(); // what is drawn between parts follows them
     this.stale = true;
     this.invalidate();
   }
