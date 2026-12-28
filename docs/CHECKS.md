@@ -165,11 +165,11 @@ For motor heat, tau is `warm_up`, the reserve is r / sqrt(f) and share is r^2. W
 | `<name>.surface_yield` | contact surface yields | cam contact | overload | force, r1, r2, width, a, b |
 | `<name>.pressure` | plastic surface is crushed | cam contact with a plastic | overload | force, r1, r2, width, a, b |
 | (never calculated) | contact fatigue (pitting) | cam contact | reported only | none can help |
-| `<part>.yield` | part yields | `link`, `shaft` | overload | from, to, section, material |
-| `<part>.fatigue` | part cracks from fatigue | `link`, `shaft` | fatigue | from, to, section, material |
-| `<part>.buckling` | link buckles | `link` in compression | overload | from, to, section, material |
-| `<part>.eye` | an eye of the link tears | `link` | overload | eye_width, edge, thickness, pin d |
-| `<part>.eye_fatigue` | an eye of the link cracks | `link` | fatigue | eye_width, edge, thickness, pin d |
+| `<part>.yield` | part yields | `link`, `shaft`, `shape` | overload | from, to, section, material |
+| `<part>.fatigue` | part cracks from fatigue | `link`, `shaft`, `shape` | fatigue | from, to, section, material |
+| `<part>.buckling` | link buckles | `link` or `shape` in compression | overload | from, to, section, material |
+| `<part>.eye` | an eye of the link tears | `link`, `shape` | overload | eye_width, edge, thickness, pin d |
+| `<part>.eye_fatigue` | an eye of the link cracks | `link`, `shape` | fatigue | eye_width, edge, thickness, pin d |
 | `<mesh>.mesh` | teeth do not mesh | gear | works | teeth, module, pressure angle |
 | `<joint>.fit` | too tight to move | `plain_pin`, `slider` | works | clearance, unless drawn |
 | `drive.stall` | motor stalls | drive | function | motor_torque or motor_force |
@@ -972,6 +972,59 @@ Goodman rule from the lowest to the highest sigma, Sf and Su times the layer fac
 | `eye_stress_factor` kt | 3.5 | 2.5 to 5.0 |
 
 kt is judgement. Stress cycles are counted on the size of the force. So a sideways load that reverses is not seen as a swing; a note appears when the sideways part is over 0.3 of the force. There is no surface or size factor. A wider eye is suggested.
+
+## Parts checked from their shape (`[part.<name>]`, `type = "shape"`)
+
+For an imported part with load at two joints. No size is given: the part is cut through where it is drawn.
+
+```toml
+[part.coupler]
+type = "shape"
+from = "crank on pin[0]"   # any moving joint of the part, or of a part fixed to it
+to = "rocker on pin[2]"
+layers = "z"               # printed parts, as for a link
+```
+
+`from` and `to` of a link or shaft may also name a moving joint of a part that "No movement" joints hold to this one, such as a pin pressed into it. Its load is taken where that joint is.
+
+A newly imported part is offered this way when it, with what is fixed to it, has two moving joints that are not on one line.
+
+**Cuts.** 41 planes square to the line from `from` to `to`, spread over the stretch between the joints and on to any load beyond them, leaving out what lies within the radius of each joint's hole (else its pin) plus 0.5 mm: the eyes have their own check. Each hole through the part is cut through its middle too. Loads are those of a link; between two loads N, V and T are constant and M is linear.
+
+```
+of a cut, from its edges (a to b, material at the left), origin at its centroid:
+w   = ay bz - by az
+A   = sum w / 2
+Syy = sum w (ay^2 + ay by + by^2) / 12        Szz the same in z
+Syz = sum w (ay bz + 2 ay az + 2 by bz + by az) / 24
+
+moments carried from the line to the centroid (cy, cz) of the cut:
+M2' = M2 - cz N        M3' = M3 + cy N        T' = T - (cy V3 - cz V2)
+stress at (y, z) = N/A + p y + q z     with   [Syy Syz; Syz Szz] [p q] = [-M3'  M2']
+```
+
+The stress is taken at the outermost corners of every cut at every step. The move to the centroid is what a straight bar leaves out: a bent or one-sided part is pulled crooked.
+
+- **Bends or yields** (`<part>.yield`): as for a link, shear 1.5 V/A and twist added by von Mises, the layer factor on tension.
+- **Cracks from repeated load** (`<part>.fatigue`): Goodman as for a link, on the normal stress alone.
+- **Buckles** (`<part>.buckling`): Euler or Johnson with the smallest principal second moment of any cut, K = 1, the length between the joints.
+- **Eyes**: as for a link, if `eye_width`, `edge` and `thickness` are given; otherwise listed as not assessed.
+
+Twist is worked out only for a cut that is near a solid rectangle: in one piece with no hollow, sides at most 3 to 1, filling at least 0.8 of the rectangle with the same moments of area. Then `tau = |T'| (3 + 1.8 short/long) / (long short^2)`.
+
+| Assumed value | Default | Range | Where |
+|---|---|---|---|
+| `bend_factor` | 1.2 | 1.0 to 1.5 | a cut at a bend or step, both strength checks |
+| `hole_factor` | 2.0 | 1.5 to 3.0 | a cut through a hole, cracking only |
+| `layer_factor`, `surface_factor` | as for a link | | |
+
+A bend or step is where the centroid moves by more than a quarter of the depth from one cut to the next, or where the direction the centroids run turns by more than 0.25 rad within one depth either side. Winkler's curved bar gives the size of the first factor: the straight formula reads a rectangle 7% low at a bend radius of 5 depths, 20% at 2 and 52% at 1.
+
+**Can't say**, with the reason, for: a mesh that is not closed or has a gap the reader named; more than one separate solid; loaded joints at a third place; plates and shells (a cut wider than the joints are apart and more than 5 to 1); a twist over a quarter of the largest bending moment where the section is not near a rectangle; nothing between the two holes to cut; a part that was not imported.
+
+**What it leaves out.** Parts that run well across the line between their joints (the arms of a C, a sharp elbow) are cut aslant, which reads low, by up to half at 45 degrees; the result says when this is so. No stress concentration at shoulders, grooves or inner corners. A notch between two cuts is not seen. Parts fixed to it add no section. Nothing about how it bends out of shape, or about plates, contact or glued joints. A cut in several pieces is taken to bend as one. Only the cuts that can be the worst are followed in every sample, and the answer may be 0.2% high for it.
+
+**What a pane should show.** Each result has `places[<mode>]` with `body`, `at` (the middle of the cut, mm, world, at the first step) and `cut`, a list of closed outlines, each a list of [x, y, z] in the same frame: draw them as thin lines that move with `body`, and no colour map over the part. `said` of the result is the sentence to show ("Coupler is most loaded ... from ...: ... MPa. The section there is ... mm²."). For the setup, an imported body in the design carries `end_joints`, the names that "Joint at one end" and "Joint at the other" should offer for it (the list today holds only joints of the part itself, so a pin held in the part is missing from it).
 
 ## Shafts (`[part.<name>]`, `type = "shaft"`)
 
