@@ -346,3 +346,27 @@ def test_a_misspelt_size_of_a_sub_assembly_is_said(tmp_path):
     (gap,) = read(tmp_path / "main.asm").gaps
     assert (gap.where, gap.effect) == ("lever", "override ignored")
     assert gap.reason == "no such parameter 'raech' (did you mean 'reach'?)"
+
+
+@pytest.mark.parametrize(
+    "line, says",
+    [
+        ("b = cut(extrude(h, 10 mm))", "draw the outline first"),
+        ("cut(h)", "has no name"),
+        ("b = a - extrude(h, 20 mm)", "difference(a, c)"),
+        ("b = extrude(h, 20 mm, bothh: true)", "did you mean 'both'"),
+    ],
+)
+def test_a_step_that_is_not_read_says_so(tmp_path, line, says):
+    (tmp_path / "a.part.txt").write_text(
+        'partdown 3\npart "A" {\n  sketch s on xy { outline = circle(d: 40 mm) }\n'
+        "  a = extrude(s, 10 mm)\n  sketch h on xy { outline = circle(d: 8 mm) }\n"
+        f"  {line}\n}}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.asm.txt").write_text(
+        'partdown 3\nassembly "A" {\n  use a = part("a.part")\n  ground a\n}\n',
+        encoding="utf-8",
+    )
+    said = [f"{g.where} {g.reason}" for g in read(tmp_path / "main.asm.txt").gaps]
+    assert any(says in s and "line 6" in s for s in said), said

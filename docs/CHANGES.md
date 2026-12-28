@@ -58,3 +58,5 @@ Newest first. One line for each thing that a person using the program would noti
 - The steps of an import, and what comes before a test, are under tabs named for them; notes name Gravity as the app does.
 - Starts and stops now load a screw's thread in full, each run counts as a start, and the swing between jobs is said to be left out.
 - A Jobs pane in Set up, and in Results a table of the failures against the jobs.
+- Motors no longer blames a filter when nothing could be read.
+- A step of a part file that is not read, such as cut(extrude(...)), is now named with its line and with what to write instead.

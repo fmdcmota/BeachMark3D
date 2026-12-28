@@ -275,6 +275,9 @@ def _read_part(
                 _frame(part, name, Parser(toks, 3))
             elif word == "sketch":
                 _sketch(part, sketches, gears, toks, source)
+            elif said := _not_drawn(toks, assigns):
+                why, effect = said
+                part.gaps.append(Gap(f"{path.stem} line {line}", why, effect, source))
             elif assigns and toks[2][1] == "extrude":
                 _extrude(part, sketches, word, Parser(toks, 2))
         except Refused:
@@ -309,6 +312,50 @@ def _read_part(
     if len(gears) == 1:
         _gear(part, *gears[0])
     return part
+
+
+_OUTLINED = ("extrude", "revolve", "cut")
+_OPTIONS = {"height", "depth", "from", "down", "both", "draft", "outside", "wrap"}
+_FORMS = {"import", "loft", "along", "axis", "above", "below", "sew", "surface", "skin"}
+
+
+def _not_drawn(toks: list, assigns: bool) -> tuple[str, str] | None:
+    """A step that would change the solid and is written in a way that is not read, with what
+    to write instead. Such a step must not pass in silence: the part would be the wrong part."""
+    start = 2 if assigns else 0
+    if len(toks) <= start + 1:
+        return None
+    try:
+        node = Parser(toks, start).expr()
+    except Exception:
+        return None
+    left_out = "that step is left out of the part"
+    if node[0] == "bin":
+        if not (_builds(node[2]) or _builds(node[3])):
+            return None
+        how = "solids cannot be added or taken away with + or -"
+        return f"{how}; write 'b = difference(a, c)' or 'b = union(a, c)'", left_out
+    if node[0] != "call" or node[1][0] != "name" or node[1][1] not in _OUTLINED:
+        return None
+    word, args, options = node[1][1], node[2], node[3]
+    if not assigns:
+        return f"'{word}(...)' has no name; write 'name = {word}(...)'", left_out
+    if args and args[0][0] == "call":
+        return (
+            f"'{word}({args[0][1][-1]}(...))' is not read; draw the outline first, as "
+            f"'sketch s on xy {{ outline = ... }}', then write '{word}(s, ...)'",
+            left_out,
+        )
+    unknown = sorted(set(options) - _OPTIONS)
+    if word != "revolve" and unknown and not set(options) & _FORMS:
+        close = difflib.get_close_matches(unknown[0], _OPTIONS, n=1)
+        hint = f"; did you mean '{close[0]}'?" if close else ""
+        return f"'{word}' has no '{unknown[0]}'{hint}", "that option is not used"
+    return None
+
+
+def _builds(node: tuple) -> bool:
+    return node[0] == "call" and node[1][0] == "name" and node[1][1] in _OUTLINED
 
 
 def _imports(toks: list, used: dict[str, str]):
