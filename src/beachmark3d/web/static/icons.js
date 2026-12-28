@@ -130,6 +130,7 @@ const FAILURES = {
   bearing_life: "pitting",
   stall: "stall", jam: "stall", speed: "stall", travel: "stall", start: "stall", heat: "overheat",
   drives_back: "loosen", press_slip: "slip", thread_strip: "strip",
+  mesh: "slip", fit: "stall", range: "stall", output: "stall", clash: "crush",
 };
 
 export function failureIcon(mode) {

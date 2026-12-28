@@ -4,6 +4,18 @@ This is the reference for every check in `src/beachmark3d/checks`, for the loads
 
 ## Reading the results
 
+**Whether it works** comes first. Results of kind `works` (the motion, parts that hit, teeth, joint play, friction, the motor, a screw driven back) are not ranked. With p the share of samples in which one of them fails, leaving out those that rest on an unconfirmed default, the verdict is the first of these that fits:
+
+| State | When |
+|---|---|
+| Won't | p of 50% or more; "probably" below 90% |
+| Only just | some such result fails in 5% of samples or more, or at typical values |
+| Can't say | something that could stop it was not checked |
+| Only just | a typical reserve is below 1.3 |
+| Works, by this estimate | otherwise |
+
+A small gap (no clearance given for a joint, parts not tested for hitting) does not stop "works", and the verdict names it. Nothing is ranked when the motion is blocked, the teeth do not mesh, the output does not move, or friction locks it in the typical case.
+
 **Load reserve.** The reserve of a failure is the factor by which the loads could be multiplied before that failure just happens within the wanted life. Below 1 it fails. Some checks do not follow this exactly:
 
 | Check | What the reserve really is |
@@ -155,7 +167,7 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 
 **Starting.** The loads are solved again where the motion sets off (the start, and the far end of a sweep), barely moving, with every friction coefficient times `static_friction`. A drive that turns on and on may have stopped anywhere, so it is started from every step of the cycle and the worst is reported; that result always counts as a guess. To save time, the nominal case and 64 samples pick the worst steps, and the other samples are solved at those (judgement). While `static_friction` is the default, this result is marked as resting on a guess, and alone says no more than that the motor only just starts it.
 
-**Locking.** Every friction coefficient in the loads is multiplied by 1.5; if the mechanism then locks at any step or end of a sweep, the factor at which it first does is found by halving, to 1%. The reserve is that factor, divided in each sample by how rough the joint with most friction in the effort is against its nominal value, and kept on the side of 1 that the sample itself shows. A lock beyond 1.5 is not reported (the 1.5 is judgement). It is not assessed where a joint that moves under load has no friction value. The exception is a driven turning joint with no `[joint]` table: that is taken to be the motor's own bearing, which the rated torque allows for, and the results say so. For a driven slider, a push more than L/(2 mu) beside it locks it at any force. A slider whose load is more than half from tilting (judgement) is offered a guide 1.5 / factor times as long, or a push within L/(3 mu).
+**Locking.** Every friction coefficient in the loads is multiplied by 1.5; if the mechanism then locks at any step or end of a sweep, the factor at which it first does is found by halving, to 1%. The reserve is that factor, divided in each sample by how rough the joint with most friction in the effort is against its nominal value, and kept on the side of 1 that the sample itself shows. A lock beyond 1.5 is not reported (the 1.5 is judgement). It is not assessed where a joint that moves under load has no friction value. The exception is a driven turning joint with no `[joint]` table: that is taken to be the motor's own bearing, which the rated torque allows for, and the results say so. For a driven slider, a push more than L/(2 mu) beside it locks it at any force, so a sliding drive without `at` cannot be passed: it is a gap that says so, unless that distance is 10 times the length of the slide or more (judgement). A slider whose load is more than half from tilting (judgement) is offered a guide 1.5 / factor times as long, or a push within L/(3 mu).
 
 **Travel.** The motor is taken to be fitted so that its travel begins at one end of the sweep. A drive that turns on and on fails any travel.
 

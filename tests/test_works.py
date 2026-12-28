@@ -12,9 +12,7 @@ N = 101  # the nominal case and 100 samples
 LOCKS = "friction locks it at 72 deg"
 
 
-def make(
-    ident, nominal, failing=None, say="", kind="works", guessed=False, fixes=(), figures=()
-):
+def make(ident, nominal, failing=None, say="", kind="works", guessed=False, fixes=(), figures=()):
     """A result with this nominal reserve, that fails in `failing` of the 100 samples."""
     where = ident.rsplit(".", 1)[0]
     failing = (100 if nominal < 1 else 0) if failing is None else failing
@@ -107,7 +105,7 @@ def test_a_gap_that_matters_leaves_the_answer_open_unless_something_fails():
     )
     state, said = verdict([make("drive.speed", 0.5, say="too slow")], [gap()])
     assert state == "no"
-    assert said == "It won't work: too slow. Not checked: the motor's torque is not given."
+    assert said == ("It won't work: too slow. 1 thing about whether it works was not checked.")
 
 
 def test_the_change_for_an_open_answer_is_to_give_what_is_missing():
@@ -115,13 +113,12 @@ def test_the_change_for_an_open_answer_is_to_give_what_is_missing():
     assert report.to_dict(ctx, ranking)["works"]["change"] == "To find out, give the motor torque."
 
 
-def test_a_minor_gap_is_named_in_the_same_breath():
+def test_a_minor_gap_is_counted_with_the_answer():
     pins = gap("no clearance is given for 4 joints", "whether the pins turn freely", minor=True)
     state, said = verdict([make("drive.stall", 1.7, say="enough")], [pins])
     assert state == "yes"
     assert said == (
-        "It works, by this estimate: enough, but whether the pins turn freely was not checked: "
-        "no clearance is given for 4 joints."
+        "It works, by this estimate: enough. 1 thing about whether it works was not checked."
     )
 
 
@@ -144,10 +141,18 @@ def test_joints_that_may_be_tight_are_told_as_one():
     (check,) = ranking.works.checks
     assert len(check.also) == 2
     assert ranking.works.verdict == (
-        "It works, by this estimate, but only just: the 0.2 mm of play at 3 joints is close "
+        "It works, by this estimate. To try first: the 0.2 mm of play at 3 joints is close "
         "to the 0.15 mm that printing usually takes off."
     )
     assert report.to_dict(ctx, ranking)["works"]["checks"][0]["title"] == "Play at 3 joints"
+
+
+def test_a_motion_that_passes_is_not_listed_as_a_failure():
+    mode = make("motion.range", np.inf)
+    mode.title = "cannot make its motion"
+    modes = [mode]
+    (check,) = judged(modes)[1].works.checks
+    assert check.said == "it can make its whole motion"
 
 
 def test_the_largest_share_is_named_and_ties_go_by_the_order_of_checks():

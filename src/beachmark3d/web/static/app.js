@@ -514,7 +514,7 @@ const layout = mountLayout(app);
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
 tree.mount($(".tree-pane"), app);
 setup.mount($(".setup-pane"), app);
-results.mount($(".right"), app);
+results.mount($(".right-in"), app);
 watchClashes(app);
 timeline.mount($(".bottom"), app);
 keptBar();

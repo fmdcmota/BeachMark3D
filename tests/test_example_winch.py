@@ -7,7 +7,6 @@ import pytest
 from fakes import every_mode
 
 from beachmark3d.api import analyse
-from beachmark3d.checks.run import run_checks
 
 FOLDER = Path(__file__).parents[1] / "examples" / "geared_winch"
 

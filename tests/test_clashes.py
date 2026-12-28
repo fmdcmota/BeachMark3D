@@ -40,7 +40,7 @@ def mech():
 
 def test_a_deep_hit_is_a_failure_said_in_words(mech):
     (mode,), missed, notes = judge(mech, sent(record()))
-    assert mode.kind == "clash" and mode.reserve[0] == 0
+    assert mode.kind == "works" and mode.reserve[0] == 0
     assert mode.said.startswith(
         "Rod hits base at 72 deg, 20% into the cycle, 3.1 mm deep, near x 40, y 2, z 0 mm."
     )
@@ -107,10 +107,12 @@ def test_a_test_with_a_clash_puts_it_first_in_the_report_and_the_model():
     result = service.handle("run", payload)
     assert result["ok"], result
     report = result["report"]
-    first = report["ranking"][0]
-    assert (first["name"], first["kind"], first["rank"]) == ("Rod hits base", "clash", 1)
-    assert report["verdict"].startswith("It will not work: rod hits base at 72 deg")
-    place = result["places"][first["mode"]]
+    first = report["works"]["checks"][0]
+    assert (first["title"], first["state"]) == ("Rod hits base", "fails")
+    assert not any(row["mode"] == first["id"] for row in report["ranking"])
+    assert report["verdict"].startswith("It won't work: rod hits base at 72 deg")
+    assert "Change first: move rod or base aside" in report["verdict"]
+    place = result["places"][first["id"]]
     assert place["t"] == 0.2
     assert [body for body, _ in place["meet"]] == ["rod", "base"]
     assert "Rod hits base at 72 deg" in result["html"]

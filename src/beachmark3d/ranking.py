@@ -31,9 +31,10 @@ def answer(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> 
     if jam is not None and ctx.sampler.n > 1:
         moving = np.flatnonzero(~jam[1:]) + 1
     few = moving is not None and len(moving) < min(MOVING, ctx.sampler.n - 1)
-    if few or any(map(_no_loads, modes)):
-        influences = _influences(ctx, [], slice(None), None, None)
-        ranking = Ranking(NOT_RANKED, "", None, [], influences, list(not_assessed))
+    if few or ctx.motion.blocked or any(map(_no_loads, modes)):
+        influences = [] if ctx.motion.blocked else _influences(ctx, [], slice(None), None, None)
+        unsure = "too close to call"
+        ranking = Ranking(NOT_RANKED, unsure, None, [], influences, list(not_assessed))
         ranking.note = NOT_RANKED
     else:
         ranking = rank(ctx, parts, not_assessed, moving)

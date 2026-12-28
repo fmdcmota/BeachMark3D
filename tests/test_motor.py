@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from fakes import Library, exact
 
-from beachmark3d import loadcase, names, trial
+from beachmark3d import loadcase, names, trial, works
 from beachmark3d.checks.base import Context
 from beachmark3d.checks.run import run_checks
 from beachmark3d.model import Body, Drive, Duty, Frame, Interface, Joint, Load, Mechanism, Origin
@@ -273,6 +273,33 @@ def test_on_the_axis_there_is_nothing_to_lock():
     modes, _ = checked(carriage(0.02, at=False))
     assert "drive.jam" not in modes
     assert figure(modes["drive.stall"], "peak demand") == pytest.approx(10, rel=1e-3)
+
+
+def judged(mech):
+    library, sampler = Library(), Sampler(200)
+    ctx = Context(mech, solve(mech, sampler, library), sampler, library)
+    return works.judge(ctx, *run_checks(ctx))
+
+
+def test_a_slide_pushed_nobody_knows_where_cannot_be_passed():
+    verdict = judged(carriage(0.02, at=False))
+    assert verdict.state == "unknown"
+    assert verdict.verdict.startswith(
+        "Can't say whether it works: where the motor pushes carriage is not given, and more "
+        "than 25 mm beside rail it locks."
+    )
+
+
+def test_pushed_beside_its_rail_the_carriage_does_not_move():
+    verdict = judged(carriage(0.02))
+    assert verdict.state == "no"
+    assert "friction locks it at 20 mm" in verdict.verdict
+
+
+def test_a_push_that_would_lock_only_far_outside_the_part_is_no_gap():
+    # L / (2 mu) is ten lengths or more at a friction of 0.05 or less.
+    _, missed = checked(carriage(0.02, at=False, friction=0.04))
+    assert not [m for m in missed if m.needs == ("[drive] at",)]
 
 
 def test_the_push_acts_where_it_is_given():

@@ -164,7 +164,8 @@ flowchart LR
 | `solver` | One full cycle, and every joint reaction in every sample |
 | `checks` | One function for each failure mode. A missing input gives "can't assess" |
 | `sampling` | Draws the uncertain inputs and remembers them |
-| `clashes` | Turns parts that the app found running into each other into failures, ahead of wear and breakage |
+| `clashes` | Turns parts that the app found running into each other into reasons why it does not work |
+| `works` | Whether it works at all, from the results of kind `works`, said before what fails first |
 | `ranking` | Reserve, lead share, influences and the verdict |
 | `trial` | Puts each suggested change into the mechanism and works it out again |
 | `report` | One dictionary, three outputs |

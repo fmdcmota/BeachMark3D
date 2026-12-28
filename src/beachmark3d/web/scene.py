@@ -342,7 +342,7 @@ def _meeting(motion: Motion, mode) -> dict:
 def _place(mech: Mechanism, motion: Motion, mode):
     where = mode.where
     # A pair of gears may be called drive too.
-    motor = where == "drive" and mode.part in ("motor", "mechanism")
+    motor = where in ("drive", "motion") and mode.part in ("motor", "mechanism")
     # A joint may share a part's name. A bar has no joint checks of that name.
     if where in mech.members and where not in mech.interfaces:
         return "body", where, where, _middle(mech, motion, where), where

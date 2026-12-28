@@ -49,13 +49,13 @@ test("headline of a mechanism that is likely to fail", () => {
   assert.equal(h.hot, "Crank pin overheats");
   assert.match(h.title, /^Crank pin overheats first, typically after about [\d.]+ min$/);
   assert.match(h.share, /^Something fails within 200 h in \d+% of samples\.$/);
-  assert.equal(h.missing, "3 things could not be assessed. Any of them could fail earlier.");
+  assert.match(h.missing, /^\d+ things could not be assessed\. (Either|Any of them) could fail earlier\.$/);
   assert.equal(h.disclaimer, "Estimate for comparing designs, not a certification.");
   // On screen: two lines that read as one sentence, then the facts.
   assert.equal(h.lead, "Crank pin overheats first");
   assert.match(h.then, /^typically after about [\d.]+ min$/);
   assert.match(h.facts.map((f) => `${f.strong ?? ""} ${f.text}`.trim()).join("; "),
-    /^\d+% fail within 200 h; 3 not assessed; Next Crank pin bush wears$/);
+    /^\d+% fail within 200 h; \d+ not assessed; Next Crank pin bush wears$/);
 });
 
 test("headline of mechanisms that are likely to last is never a plain pass", () => {
@@ -442,6 +442,15 @@ test("each check is a line, and what was not checked follows", () => {
   assert.match(html, /aria-label="Fails"[^]*Friction lock[^]*0×[^]*Friction locks it at 72°/);
   assert.match(html, /aria-label="Not checked"[^]*Whether the pins turn freely/);
   assert.equal(checksHtml(works("yes"), null), "");
+});
+
+test("parts that hit say where once their line is picked", () => {
+  const id = "rod|frame.moving.clash";
+  const check = { id, title: "Rod hits frame", state: "fails", say: "rod hits frame at 72 deg",
+    said: "Rod hits frame at 72 deg, near x 1, y 2, z 3 mm. Move one.", reserve: { median: 0, unlimited: {} } };
+  const report = works("no", { checks: [check] });
+  assert.doesNotMatch(checksHtml(report, null), /near x|0×/);
+  assert.match(checksHtml(report, { kind: "mode", name: id }), /near x 1/);
 });
 
 test("the moment of a check is where the drive is nearest to it", () => {

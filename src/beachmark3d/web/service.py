@@ -429,6 +429,7 @@ def _analysed(payload: dict):
             steps=_STEPS,
             folder=folder,
             masses=masses,
+            shapes=lambda: _read(folder, main, _params(payload), True),
             clashes=payload.get("clashes"),
         )
 

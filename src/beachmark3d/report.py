@@ -454,6 +454,7 @@ def _check(c: Check) -> dict:
         "reserve": _range(c.reserve, "", "unlimited"),
         "share": _num(c.share),
         "say": c.said,
+        "said": m.said,
         "where": m.where,
         "at": _moment(m.at),
         "figures": _mode(m)["figures"],
@@ -792,7 +793,7 @@ def _text_rows(rows: list[dict]) -> list[str]:
             f"{r['name']} ({r['kind']}, {r['mode']})",
             _pct(r["lead_share"]),
             _pct(r["fail_share"]),
-            "none" if r["kind"] == "clash" else _reserve(r["reserve"]),
+            _reserve(r["reserve"]),
             _life(r["life"]),
         )
         for r in rows
@@ -816,7 +817,12 @@ _STATES = {"fails": "fails", "close": "only just", "passes": "passes"}
 def _work_rows(works: dict) -> list[tuple[str, str, str, str]]:
     """State, what was checked, reserve and reason: the checks, then what was not checked."""
     rows = [
-        (_STATES[c["state"]], c["title"], _bound(c["reserve"], "median"), names.cap(c["say"]))
+        (
+            _STATES[c["state"]],
+            c["title"],
+            _bound(c["reserve"], "median"),
+            c["said"] or names.cap(c["say"]),
+        )
         for c in works["checks"]
     ]
     for n in works["not_assessed"]:
@@ -878,12 +884,9 @@ def to_text(d: dict) -> str:
         out.append("  Nothing was reported as not assessed.")
 
     out += ["", "WHAT TO CHANGE"]
-    said = [m["said"] for m in d["modes"] if m["said"]]
-    for line in said:
-        out += _wrap(line)
     for c in d["changes"]:
         out += _wrap(_advice(c))
-    if not d["changes"] and not said:
+    if not d["changes"]:
         out.append("  No change is suggested.")
 
     out += ["", "WHAT THIS RESTS ON"]
@@ -1200,11 +1203,6 @@ def _ranking_table(d: dict, rows: list[dict], decades: int) -> str:
         reserve = r["reserve"]
         low, mid, high = (_bound(reserve, k) for k in ("low", "median", "high"))
         bad = " bad" if _fails(reserve) else ""
-        if r["kind"] == "clash":
-            figures, scale = "none", ""
-        else:
-            figures = f"{_e(mid)}<span> ({_e(low)} to {_e(high)})</span>"
-            scale = _range_mark(reserve, decades)
         body.append(
             f'<tr><td class="num">{r["rank"]}</td>'
             f'<td class="name">{_e(r["name"])}'
@@ -1212,8 +1210,9 @@ def _ranking_table(d: dict, rows: list[dict], decades: int) -> str:
             f'<td class="num" data-label="{first}">{_e(_pct(r["lead_share"]))}</td>'
             f'<td class="num" data-label="Fails within">{_e(_pct(r["fail_share"]))}</td>'
             f'<td class="time" data-label="Time to failure">{_e(_tight(_life(r["life"])))}</td>'
-            f'<td class="num reserve{bad}" data-label="Reserve"><div>{figures}</div></td>'
-            f'<td class="scale">{scale}</td></tr>'
+            f'<td class="num reserve{bad}" data-label="Reserve"><div>{_e(mid)}'
+            f"<span> ({_e(low)} to {_e(high)})</span></div></td>"
+            f'<td class="scale">{_range_mark(reserve, decades)}</td></tr>'
         )
     return (
         '<table class="ranking stack"><thead><tr><th scope="col" class="num">#</th>'
@@ -1304,10 +1303,8 @@ def _missing_section(d: dict) -> list[str]:
 
 def _change_section(d: dict, failures: dict) -> list[str]:
     out = ["<h2>What to change</h2>"]
-    said = [m["said"] for m in d["modes"] if m["said"]]
-    out += [_p(line) for line in said]
     if not d["changes"]:
-        return out if said else [*out, "<p>No change is suggested.</p>"]
+        return [*out, "<p>No change is suggested.</p>"]
     rows = [
         [
             _e(names.cap(_change(c, names.of_input(c["parameter"])))),

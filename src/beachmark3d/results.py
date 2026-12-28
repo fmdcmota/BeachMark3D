@@ -235,7 +235,7 @@ class Mode:
     id: str  # "<where>.<mode>", unique
     where: str  # joint, body, gear mesh or contact
     part: str  # the part that gives way
-    kind: str  # overload, fatigue, wear, heat, function or clash
+    kind: str  # overload, fatigue, wear, heat, function, or works: then the machine does not work
     title: str  # "bush wears past its limit"
     reserve: np.ndarray  # (n,)
     cycles: np.ndarray  # (n,)
@@ -246,6 +246,10 @@ class Mode:
     fixes: list[Suggestion] = field(default_factory=list)
     # What was missing from the calculation. A pass is then not reported, only this.
     partial: NotAssessed | None = None
+    # For the kind "works" only.
+    say: str = ""  # its clause in the verdict, "friction locks it at 72 deg"
+    at: tuple[float, str, str] | None = None  # where in the motion: SI value, unit, joint
+    guessed: bool = False  # it rests on a default nobody confirmed, so alone it cannot say no
     said: str = ""  # the finding in a sentence, where the title and figures do not say it
     # For parts that hit: {t: share of the cycle, parts: [(body, point in it, m)], drawn}
     meet: dict | None = None

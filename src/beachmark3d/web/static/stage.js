@@ -293,13 +293,15 @@ export function spots(design, result, size, hours) {
   const wanted = result.report.life_wanted.value;
   const worst = new Map();
   const out = [];
-  for (const row of result.report.ranking) {
-    const place = result.places[row.mode];
-    // Both parts of a clash are painted where they meet.
-    for (const [body, at] of place?.meet ?? []) {
+  // Both parts of a clash are painted where they meet.
+  for (const { meet = [] } of Object.values(result.places)) {
+    for (const [body, at] of meet) {
       out.push({ at, bodies: [body], axis: [0, 0, 1], half: 0, core: 0, reach: size * 0.1, value: 1 });
     }
-    if (!place || place.meet || place.kind === "drive") continue; // a stall says nothing of the joint that turns
+  }
+  for (const row of result.report.ranking) {
+    const place = result.places[row.mode];
+    if (!place || place.kind === "drive") continue; // a stall says nothing of the joint that turns
     const value = hours == null ? risk(row.reserve.median) : PAINTED * Math.min(1.05, damageAt(row, hours, wanted));
     // Each gear of a pair has its own reserve.
     const id = JSON.stringify([place.kind, place.name, place.kind === "mesh" && place.body]);
@@ -378,7 +380,7 @@ function tags(app) {
 }
 
 const reserveOf = (row) =>
-  row.reserve.median == null || row.kind === "clash" ? "" : `<span class="reserve num">${times(row.reserve.median)}</span>`;
+  row.reserve.median == null ? "" : `<span class="reserve num">${times(row.reserve.median)}</span>`;
 
 /** Write a label: the rank of a failure, its name, and the figure that goes with the colours. */
 function fill(el, row, figure) {

@@ -20,11 +20,28 @@ MOST = 0.5  # from here on it does not work
 SURE = 0.9  # and from here on not even "probably"
 STATES = ("fails", "close", "passes")
 # The order in which checks are named where they fail equally often.
-ORDER = ("motion.range", "motion.output", "mesh", "drive.jam", "drive.stall", "drive.start", "fit")
+ORDER = (
+    "motion.range",
+    "motion.output",
+    "clash",
+    "mesh",
+    "drive.jam",
+    "drive.stall",
+    "drive.start",
+    "fit",
+)
 # Failures after which "it won't move" is the word, rather than "it won't work".
 STILL = ("drive.jam", "drive.stall", "drive.start", "mesh", "fit")
 # Failures that leave it moving, so that the ranking says what breaks once they are cured.
-CURABLE = ("drive.stall", "drive.start", "drive.speed", "drive.travel", "motion.output", "fit")
+CURABLE = (
+    "drive.stall",
+    "drive.start",
+    "drive.speed",
+    "drive.travel",
+    "motion.output",
+    "clash",
+    "fit",
+)
 # What happens in the samples where a check fails that passes at typical values.
 _HAPPENS = {
     "drive.stall": "the motor stalls",
@@ -36,6 +53,11 @@ _HAPPENS = {
     "mesh": "the teeth of {} do not mesh",
     "fit": "{} binds",
     "drives_back": "the load turns {} backwards",
+}
+# For the results that say nothing when all is well: their title names the failure.
+_PASSES = {
+    "motion.range": "it can make its whole motion",
+    "motion.output": "its output moves",
 }
 
 
@@ -59,15 +81,17 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     checks.sort(key=_first)
     checks = _together(checks)
     gaps = sorted((g for g in missed if g.works), key=lambda g: g.minor)
-    share = _share([m for m in found if not m.guessed], use)
-    nominal = [c.mode.reserve[0] for c in checks]
+    known = [m for m in found if not m.guessed]
+    share = _share(known, use)
     if share >= MOST:
         state = "no"
-    elif _share(found, use) >= SOME or any(r < 1 for r in nominal):
+    # A default nobody confirmed can only speak where it fails at its typical value. Short of
+    # that it is one thing to try, not the answer.
+    elif share >= SOME or any(m.reserve[0] < 1 for m in found):
         state = "barely"
     elif any(not g.minor for g in gaps):
         state = "unknown"
-    elif any(r < CLOSE for r in nominal):
+    elif any(m.reserve[0] < CLOSE for m in known):
         state = "barely"
     else:
         state = "yes" if checks else "unknown"
@@ -84,7 +108,9 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     elif state == "unknown":
         lead = None
     once = state in ("no", "barely") and lead.state == "fails" and _kind(lead.mode) in CURABLE
-    return Works(state, _sentence(state, share, lead, gaps), share, checks, lead, gaps, once)
+    return Works(
+        state, _sentence(state, share, lead, checks, gaps), share, checks, lead, gaps, once
+    )
 
 
 def _share(modes: list[Mode], use: slice) -> float:
@@ -107,6 +133,8 @@ def _check(mode: Mode, use: slice) -> Check:
     else:
         state = "passes"
     said = names.plain(mode.say or mode.title)
+    if nominal >= 1 and not mode.say:
+        said = _PASSES.get(mode.id, said)
     if _kind(mode) == "fit" and mode.figures["lost in printing"][0] > 0:
         said = _play(mode, 1)
     # A clause about the typical case would hide the samples that fail.
@@ -165,24 +193,19 @@ def _first(check: Check) -> tuple:
     return STATES.index(check.state), mode.guessed, -check.share, place, mode.reserve[0]
 
 
-def _sentence(state: str, share: float, lead: Check | None, gaps: list[NotAssessed]) -> str:
-    """One or two sentences: whether it works, why, and what was not looked at."""
-    minor = [g for g in gaps if g.minor]
-    major = [g for g in gaps if not g.minor]
+def _sentence(state: str, share: float, lead: Check | None, checks: list[Check], gaps: list) -> str:
+    """Whether it works and why, what to try first, and how much was not looked at."""
+    open_ = len(gaps)
     if state == "unknown":
+        major = [g for g in gaps if not g.minor]
         if not major:
             return "Can't say whether it works: nothing that could stop it was checked."
         text = f"Can't say whether it works: {_why(major[0])}."
-        more = len(major) - 1
-        if more == 1:
-            text += " 1 other thing was not checked either."
-        elif more:
-            text += f" {more} other things were not checked either."
-        return text
-    if state == "yes":
-        text = "It works, by this estimate" + (f": {lead.said}" if lead else "")
+        open_ -= 1
+    elif state == "yes":
+        text = "It works, by this estimate" + (f": {lead.said}." if lead else ".")
     elif state == "barely" and lead.mode.reserve[0] >= 1:
-        text = f"It works, by this estimate, but only just: {lead.said}"
+        text = f"It works, by this estimate, but only just: {lead.said}."
     else:
         verb = "move" if _kind(lead.mode) in STILL else "work"
         sure = {"barely": "It may not"}.get(state) or (
@@ -191,15 +214,14 @@ def _sentence(state: str, share: float, lead: Check | None, gaps: list[NotAssess
         text = f"{sure} {verb}: {lead.said}"
         if state == "barely" and _kind(lead.mode) == "drive.start" and lead.mode.guessed:
             text += ", if friction at rest is as assumed"
-    if state != "no" and minor:
-        text += f", but {minor[0].title} was not checked: {_why(minor[0])}"
-    text += "."
-    unsaid = gaps if state == "no" else major
-    if state != "yes" and unsaid:
-        if len(unsaid) == 1:
-            text += f" Not checked: {_why(unsaid[0])}."
-        else:
-            text += f" {len(unsaid)} things about whether it works were not checked."
+        text += "."
+    tries = [c for c in checks if c.state == "close" and c.mode.guessed and c is not lead]
+    if state in ("yes", "barely") and tries:
+        text += f" To try first: {tries[0].said}."
+    if open_:
+        other = "other " if state == "unknown" else ""
+        things = f"{open_} {other}thing{'s' if open_ > 1 else ''}"
+        text += f" {things} about whether it works {'were' if open_ > 1 else 'was'} not checked."
     return text
 
 

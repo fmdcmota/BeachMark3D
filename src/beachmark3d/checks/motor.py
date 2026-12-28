@@ -11,14 +11,14 @@ from dataclasses import replace
 import numpy as np
 
 from ..kinematics import nut_lead, screw_nuts, thread_problem
-from ..model import Origin
 from ..names import plain
-from ..results import MissingInput, Mode, NotAssessed, Suggestion
+from ..results import Lock, MissingInput, Mode, NotAssessed, Suggestion
 from ..units import parse_unit
 from .base import Context, overload_cycles
 from .gear import tooth_friction
 
 WANTED = 1.5  # reserve a bigger or faster motor should give
+FAR = 10  # times a slide's length: a push further beside it than this is taken as out of reach
 WORTH_SAYING = 0.1  # share of the drive's work lost at one place
 FLATTERS = (
     "The motor is taken to give the same torque at every speed, which flatters it. Its speed "
@@ -289,14 +289,33 @@ class _Torque:
     def _demand(self, effort, jammed, lost):
         return np.where(jammed, 0.0, np.abs(np.where(jammed, 0.0, effort)) + lost)
 
-    def _mode(self, name, title, reserve, method, figures, limits, inputs, fixes, say="", at=None):
-        if self.drive.rated or self.drive.static.origin is Origin.USER:
-            less, share, where = self._less_friction(reserve)
-            if share >= 0.5:  # then it comes before a bigger motor, and the verdict says so
-                fixes = less + fixes
-                say += f", mostly because of friction at {plain(where)}"
-            else:
-                fixes = fixes + less
+    def _parts(self, motion, t: int, teeth: dict) -> dict[str, float]:
+        """What makes up the effort at step `t` of `motion`, positive where the motor must work."""
+        if motion.jammed[0].any():  # a locked cycle has no peak to take apart
+            return {}
+        way = np.sign(motion.effort[0, t])
+        out = {name: float(way * v[t]) for name, v in motion.parts.items()}
+        out |= {f"friction between the teeth of {name}": float(v) for name, v in teeth.items()}
+        total = sum(map(abs, out.values()))
+        return {name: v for name, v in out.items() if abs(v) > 1e-3 * total}
+
+    def _part_figures(self, parts: dict) -> dict:
+        return {f"from {name}": (v, self.unit) for name, v in parts.items()}
+
+    def _mode(
+        self, name, title, reserve, method, figures, limits, inputs, fixes, parts, say="", at=None
+    ):
+        share, less = self._less_friction(reserve, parts)
+        # At a dead point less friction is no help, unless friction is what stops it.
+        if self._dead() and reserve[0] > 0:
+            less = []
+        # A motor is the dearer cure where friction is most of the trouble.
+        if share >= 0.5:
+            fixes = less + fixes
+            where = less[0].parameter.removesuffix(".friction")
+            say += f", mostly because of friction at {plain(where)}"
+        else:
+            fixes = fixes + less
         return Mode(
             f"drive.{name}",
             "drive",
@@ -324,6 +343,9 @@ class _Torque:
             return "the motor has nothing to push against"
         return f"the motor has {_times(reserve)} times what it {takes}"
 
+    def _dead(self) -> bool:
+        return self.ctx.motion.unsure.get("drive", ("",))[0] == "the load at a dead point"
+
     def _bigger(self, reserve, need, why) -> list[Suggestion]:
         """A motor with `WANTED` times `need`, the nominal effort that stops this one."""
         # At a dead point the need only shows how near a step came to it.
@@ -333,29 +355,25 @@ class _Torque:
         now, to = float(self.have[0] / scale), _round_up(WANTED * need / scale)
         return [Suggestion(self.limit_name, "increase", now, to, self.unit, why)]
 
-    def _less_friction(self, reserve) -> tuple[list[Suggestion], float, str]:
-        """Name the joint or mesh where friction takes most of the drive's work."""
-        motion = self.ctx.motion
-        none = [], 0.0, ""
-        if not reserve[0] < WANTED or motion.jammed[0].any():
-            return none
-        speed = (motion.slip if self.linear else motion.spin)[self.drive.joint]
-        even = self.even if np.ndim(self.even) == 0 else self.even[0]
-        given = motion.effort[0] * speed
-        work = np.mean(np.maximum(given + even * np.abs(speed), 0.0))
-        lost = {k: float(np.mean(v)) for k, v in motion.friction_power.items()} | self.teeth
-        if not lost or work <= 0:
-            return none
-        where = max(lost, key=lost.get)
-        share = min(lost[where] / work, 1.0)
-        if share < WORTH_SAYING:
-            return none
-        why = (
-            f"friction at {where} takes {share:.0%} of the work the motor does: lubricate it, "
-            "change the materials or fit a bearing"
-        )
-        fix = Suggestion(f"{where}.friction", "decrease", None, None, "", why)
-        return [fix], share, where
+    def _less_friction(self, reserve, parts: dict) -> tuple[float, list[Suggestion]]:
+        """Name the joint or mesh whose friction takes most of the effort at its peak."""
+        rubbed = {
+            name.removeprefix("friction at ").removeprefix("friction between the teeth of "): name
+            for name in parts
+            if name.startswith("friction ")
+        }
+        if not reserve[0] < WANTED or not rubbed:
+            return 0.0, []
+        where = max(rubbed, key=lambda w: parts[rubbed[w]])
+        share = min(parts[rubbed[where]] / sum(parts.values()), 1.0)
+        if not share >= WORTH_SAYING:
+            return 0.0, []
+        iface = self.ctx.mech.interfaces.get(where)
+        cure = "lubricate it, change the materials or fit a bearing"
+        if share >= 0.5 and iface and iface.kind == "plain_pin":
+            cure = "try a ball or thrust bearing, or grease, there"
+        why = f"{rubbed[where]} takes {share:.0%} of the {self.noun}: {cure}"
+        return share, [Suggestion(f"{where}.friction", "decrease", None, None, "", why)]
 
     def _stall(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -412,8 +430,19 @@ class _Torque:
                 if slow > 1:
                     said = "leaves the motor more of its torque"
                     fixes.append(_slower(drive, slow, self.linear, said))
-        title = "motor stalls"
-        return self._mode("stall", title, reserve, method, figures, limits, inputs, fixes, say, at)
+        return self._mode(
+            "stall",
+            "motor stalls",
+            reserve,
+            method,
+            figures,
+            limits,
+            inputs,
+            fixes,
+            self.peak,
+            say,
+            at,
+        )
 
     def _start(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -465,12 +494,12 @@ class _Torque:
             limits,
             ["drive.static_friction"],
             fixes,
+            parts,
             say,
             at,
         )
-        at = (float(position), _units(self.ctx)[0], drive.joint)
         # Where it will have stopped is not known either.
-        return replace(mode, at=at, guessed=anywhere or drive.static.assumed)
+        return replace(mode, guessed=anywhere or drive.static.assumed)
 
     def _heat(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -557,11 +586,34 @@ def _own_bearing(ctx: Context) -> list[str]:
     ]
 
 
+def _unplaced_push(ctx: Context, missed: list[NotAssessed]) -> None:
+    """Where a sliding drive pushes decides whether it locks, so it is not passed without."""
+    drive = ctx.mech.drive
+    if not _linear(ctx) or drive.at is not None:
+        return
+    iface, mu = ctx.mech.interfaces.get(drive.joint), ctx.motion.mu.get(drive.joint)
+    path = ctx.motion.path
+    body = plain(path.link.pushed() if path else ctx.mech.joints[drive.joint].child)
+    reason = f"where the motor pushes {body} is not given"
+    if iface and iface.kind == "slider" and "length" in iface.dims and mu is not None:
+        length = iface.dims["length"].nominal
+        offset = length / (2 * mu[0])
+        if offset >= FAR * length:  # nobody pushes that far beside it
+            return
+        beside = _said(offset, "mm")
+        reason += f", and more than {beside} beside {plain(drive.joint)} it locks"
+    # Ahead of the other gaps, as the verdict gives the first one as its reason.
+    missed.insert(
+        0, NotAssessed("drive", "where the drive pushes", reason, ("[drive] at",), works=True)
+    )
+
+
 def _jam(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     """How near friction is to locking the mechanism, at any force."""
     motion, peaks, drive = ctx.motion, ctx.motion.peaks, ctx.mech.drive
     if drive is None:
         return
+    _unplaced_push(ctx, missed)
     own = [drive.joint] if _own_bearing(ctx) else []
     loose = [name for name in motion.frictionless if name not in own]
     if loose:
@@ -619,18 +671,9 @@ def _jam(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             figures=figures | _offset(ctx),
             limits=_own_bearing(ctx),
             inputs=[k for k in ctx.sampler.records if k.endswith(".friction")],
-            fixes=[
-                Suggestion(
-                    "friction",
-                    "decrease",
-                    None,
-                    None,
-                    "",
-                    "lubricate or change materials, or lengthen the sliding guides",
-                )
-            ],
-            say=f"friction locks it {there}",
-            at=at,
+            fixes=_unlock(ctx, lock, jammed[0]),
+            say=say,
+            at=(position, unit, drive.joint),
         )
     )
 

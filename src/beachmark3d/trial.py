@@ -173,6 +173,9 @@ class _Trials:
     def __init__(self, ctx: Context, modes: list[Mode], steps: int):
         self.ctx, self.steps = ctx, steps
         self.before = {m.id: float(m.reserve[0]) for m in modes}
+        # Whether it works is not ranked, so what it was before has to be worked out.
+        now = self._checked(ctx.mech, ctx.motion, ctx.sampler)
+        self.worked = {m.id: float(m.reserve[0]) for m in now.values() if m.kind == "works"}
         self.seen: dict[tuple[str, float], dict[str, Mode] | None] = {}
         self.also: dict[tuple[str, float], str] = {}  # what else the reader has to know
 
@@ -339,7 +342,8 @@ class _Trials:
         weakest = min(
             float(m.reserve[0]) for m in after.values() if m.kind != "works" or self._spoilt(m)
         )
-        if got < 1.1 * old or weakest < 0.99 * min(self.before.values()):
+        floor = min((v for k, v in self.before.items() if k not in self.worked), default=np.inf)
+        if got < 1.1 * old or weakest < 0.99 * floor:
             return None
         short = ", not enough on its own" if got < NEAR else ""
         also = self.also[fix.parameter, size]

@@ -124,9 +124,15 @@ def solve(
     `compare` also solves half a step on, at nominal values, and says which peaks moved.
     """
     path = path or trace(mech, steps)
-    motion = _solve(mech, sampler, library, path, whole=True)
-    if path.ends:
-        motion.ends = _solve(mech, sampler, library, path.ends)
+    try:
+        if mech.output and mech.output.joint in loose_joints(path):
+            raise Undriven(f"nothing drives {mech.output.joint}")
+        motion = _solve(mech, sampler, library, path, whole=True)
+        if path.ends:
+            motion.ends = _solve(mech, sampler, library, path.ends)
+    except Undriven as error:
+        error.path = path
+        raise
     _at_rest(motion, path, mech, sampler, library)
     motion.lock = _lock(mech, library, path) if motion.mu else None
     _past_limits(motion, path, mech)

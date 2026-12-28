@@ -190,6 +190,7 @@ def analyse_mechanism(
     folder: Path | None = None,
     masses: dict | None = None,
     notes: list[str] | None = None,
+    shapes: Callable[[], Mechanism] | None = None,
     clashes: dict | None = None,
 ) -> tuple[Context, Ranking]:
     """`analyse` for a mechanism in memory. It is changed: the load case is added to it.
@@ -204,7 +205,7 @@ def analyse_mechanism(
     from .checks.run import run_checks
     from .library import Library
     from .ranking import answer
-    from .solver import SolveError, solve
+    from .solver import SolveError, Stuck, Undriven, blocked, solve
     from .trial import try_changes
 
     try:
@@ -228,7 +229,8 @@ def analyse_mechanism(
         ctx = Context(mech, motion, sampler, library)
         modes, missed = run_checks(ctx)
         _say_open(mech, missed)
-        hits, untested, remarks = clashing.judge(mech, clashes)
+        hits, untested, remarks = clashing.judge(mech, clashes, sampler.n)
+        modes += hits
         missed += untested
         motion.notes.extend(remarks)
     except SolveError as error:
@@ -236,7 +238,7 @@ def analyse_mechanism(
     except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
     ranking = answer(ctx, modes, missed)
-    ranking.down = _other_down(ctx, steps)
+    ranking.down = "" if motion.blocked else _other_down(ctx, steps)
     if ranking.down:
         ranking.verdict += f" {ranking.down}"
         if ranking.confidence == "clear":

@@ -1,7 +1,7 @@
 """Parts that run into each other, as the app's solids found them.
 
 The search needs solids, which only the app builds. Here what it found is checked like any
-other input and turned into failures of their own kind.
+other input and turned into reasons why the mechanism does not work.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import numpy as np
 
 from . import names
 from .model import Mechanism
-from .results import Mode, NotAssessed, Ranking, Standing
+from .results import Mode, NotAssessed, Suggestion
 
 # Two printed parts each hold about 0.2 mm, so up to 0.4 mm of overlap between them can be
 # the drawing or the printer. Deeper than this it is in the design.
@@ -31,8 +31,10 @@ _SCOPE = (
 KINDS = ("moving", "drawn", "fixed")
 
 
-def judge(mech: Mechanism, data) -> tuple[list[Mode], list[NotAssessed], list[str]]:
-    """The failures, what was not tested, and remarks, from the app's `clashes`: {found,
+def judge(
+    mech: Mechanism, data, samples: int = 1
+) -> tuple[list[Mode], list[NotAssessed], list[str]]:
+    """The clashes, what was not tested, and remarks, from the app's `clashes`: {found,
     untested, meshed}. None means that nothing tested the parts."""
     if data is None or (isinstance(data, dict) and data.get("failed") is True):
         why = (
@@ -40,14 +42,14 @@ def judge(mech: Mechanism, data) -> tuple[list[Mode], list[NotAssessed], list[st
             if data
             else "the command line has no solids of the parts; open the design in the app"
         )
-        return [], [NotAssessed("parts", TITLE, why)], []
+        return [], [NotAssessed("parts", TITLE, why, works=True, minor=True)], []
     try:
         found = [_record(mech, r) for r in _list(data["found"])]
         untested = [(_part(mech, r["part"]), _UNTESTED[r["why"]]) for r in _list(data["untested"])]
         meshed = int(data["meshed"])
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise ValueError(f"the clashes sent with the test cannot be read ({error!r})") from None
-    missed = [NotAssessed(part, TITLE, why) for part, why in untested]
+    missed = [NotAssessed(part, TITLE, why, works=True, minor=True) for part, why in untested]
     notes = [_SCOPE]
     if meshed:
         notes.append("Teeth that mesh were not tested against each other for how they fit.")
@@ -55,7 +57,7 @@ def judge(mech: Mechanism, data) -> tuple[list[Mode], list[NotAssessed], list[st
     for records in _alike(mech, found):
         r = records[0]
         if r["kind"] != "fixed" and r["excess"] > LIMIT:
-            modes.append(_mode(mech, r, len(records) - 1))
+            modes.append(_mode(mech, r, len(records) - 1, samples))
         else:
             notes.append(_remark(mech, r, len(records) - 1))
     modes.sort(key=lambda m: (m.meet["drawn"], -m.figures["depth"][0]))
@@ -147,9 +149,11 @@ def _remark(mech: Mechanism, r: dict, more: int) -> str:
     return f"{said}: within the {LIMIT} mm that drawing and printing give. Check the clearance."
 
 
-def _mode(mech: Mechanism, r: dict, more: int) -> Mode:
+def _mode(mech: Mechanism, r: dict, more: int, samples: int) -> Mode:
     a, b = r["a"], r["b"]
     moving = r["kind"] == "moving"
+    slides = mech.joints[mech.drive.joint].kind == "prismatic"
+    unit = "mm" if slides else "deg"
     where = "near x {:.0f}, y {:.0f}, z {:.0f} mm".format(*(r["world"] + 0.0))
     if moving:
         room = math.ceil((r["excess"] + LIMIT) * 2) / 2
@@ -162,42 +166,26 @@ def _mode(mech: Mechanism, r: dict, more: int) -> Mode:
     else:
         help_ = "If this is not meant, the parts cannot be put together as drawn: move or trim one"
     title = f"hits {names.plain(b)}" if moving else f"overlaps {names.plain(b)} as drawn"
+    found = _sentence(mech, r, more, "hits")
     return Mode(
         id=f"{a}|{b}.{r['kind']}.clash",
         where=a,
         part=a,
-        kind="clash",
+        kind="works",
         title=title,
-        reserve=np.zeros(1),
-        cycles=np.zeros(1),
+        reserve=np.zeros(samples),
+        cycles=np.zeros(samples),
         method="The solids of the parts as drawn, tested against each other over the motion.",
         figures={"depth": (r["depth"] / 1000, "mm")},
-        said=f"{_sentence(mech, r, more, 'hits')}, {where}. {help_}.",
+        say=found[0].lower() + found[1:],
+        at=(r["at"] / 1000 if slides else math.radians(r["at"]), unit, mech.drive.joint)
+        if moving and not r["always"]
+        else None,
+        fixes=[Suggestion(a, "move", None, None, "", help_)],
+        said=f"{found}, {where}. {help_}.",
         meet={
             "drawn": not moving,
             "t": r["share"],
             "parts": [(a, r["points"][0] / 1000), (b, r["points"][1] / 1000)],
         },
     )
-
-
-def put_first(ranking: Ranking, modes: list[Mode]) -> None:
-    """A mechanism whose parts run into each other does not work, whatever wears or breaks."""
-    if not modes:
-        return
-    ranking.standings[:0] = [
-        Standing(m, lead_share=1.0, fail_share=1.0, reserve=(0, 0, 0), life=(0, 0, 0))
-        for m in modes
-    ]
-    first = modes[0].said.split(", near ")[0]
-    if modes[0].meet["drawn"]:
-        verdict = f"Check the drawing first: {first[0].lower()}{first[1:]}. If that is not meant, "
-        verdict += "it will not work."
-    else:
-        verdict = f"It will not work: {first[0].lower()}{first[1:]}."
-    if len(modes) > 1:
-        verdict += f" {len(modes) - 1} more like this."
-    ranking.verdict = f"{verdict} With that put right: {ranking.verdict}"
-    ranking.confidence = "clear"
-    ranking.first_after = None
-    ranking.close = False
