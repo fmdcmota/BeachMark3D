@@ -416,3 +416,22 @@ def test_a_design_that_lacks_a_part_is_never_said_to_work(name, file, part):
     assert part in gap["names"]
     held = set(gap["names"])
     assert not [r for r in report["ranking"] if {r["where"], r["part"]} & held]
+
+
+def test_a_mechanism_is_shown_moving_before_any_speed_is_typed(sample):
+    name = next(n for n in sample["files"] if n.endswith(".toml"))
+    text = sample["files"][name]
+    bare = "\n".join(line for line in text.splitlines() if not line.startswith("speed"))
+    assert bare != text
+    files = sample["files"] | {name: bare}
+    got = ask("open", payload(sample, files=files))
+    motion = got["design"]["motion"]
+    assert motion["looking"] and motion["period"] == 4  # one turn at 15 rpm
+    assert "speed" not in got["draft"]["drive"]
+    at_30 = ask("move", payload(sample, drive={"joint": "main_bearing", "speed": "30 rpm"}))
+    for body, track in at_30["motion"]["bodies"].items():
+        for key in ("pos", "quat"):
+            for ours, theirs in zip(motion["bodies"][body][key], track[key], strict=True):
+                assert ours == pytest.approx(theirs, abs=1e-6)
+    refused = service.handle("run", payload(sample, files=files, loadcase=got["draft"]))
+    assert not refused["ok"] and "speed" in json.dumps(refused)

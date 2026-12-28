@@ -86,11 +86,13 @@ export function hide(app, how, name = app.state.selected?.kind === "body" && app
   const all = app.state.design?.bodies.map((b) => b.name) ?? [];
   if (how === "all") return app.show(all, true);
   if (!all.includes(name)) return;
+  const also = name === app.state.selected?.name ? app.state.also ?? [] : []; // chosen with Shift
+  const names = [name, ...also.filter((other) => other !== name)];
   if (how === "others") {
-    app.show([name], true);
-    return app.show(all.filter((other) => other !== name), false);
+    app.show(names, true);
+    return app.show(all.filter((other) => !names.includes(other)), false);
   }
-  app.show([name], app.state.hidden.has(name));
+  app.show(names, app.state.hidden.has(name));
 }
 
 /** A failure in one line, to paste into a message. */

@@ -40,7 +40,7 @@ test("a large button has a large icon", () => {
 test("what is not there yet needs a part that is named, and all else is provided", () => {
   for (const { id, needs } of COMMANDS) {
     const coming = needs.some((n) => MODULES[n]);
-    const provided = new RegExp(`provide\\("${id}"`).test(scripts) || ["left", "right", "bottom", "solid", "reserve", "clear", "forces", "joints", "paths"].includes(id);
+    const provided = new RegExp(`provide\\("${id}"`).test(scripts) || ["left", "right", "bottom", "solid", "reserve", "clear", "wire", "forces", "joints", "paths"].includes(id);
     assert.ok(provided || coming, id);
   }
 });

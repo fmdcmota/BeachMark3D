@@ -366,7 +366,8 @@ export function mount(root, app) {
       if (standIn) {
         head = (value) =>
           `<span class="tm-what clip">${esc(series.label)}</span>${value}` +
-          `<span class="tm-note quiet small clip">at a stand-in speed until you say how it is driven</span>`;
+          `<span class="tm-note quiet small clip">${series.unit === "deg" ? "Shown at 15 rpm" : "Shown with a stroke in 4 s"} ` +
+          `for looking. No speed has been given.</span>`;
       }
     }
     return [lineStrip({ ...series, head, period: m.period }), series.values];

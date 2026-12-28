@@ -92,6 +92,8 @@ _TITLES = {
 }
 _STEPS = 72
 _PREVIEW_STEPS = 64  # positions only; fewer would need two solver strides for each step
+# What a mechanism is shown at before a speed is typed. The places are the same at any speed.
+_LOOK_SPEED, _LOOK_STROKE = "15 rpm", "4 s"
 _MOST_FILES = 500
 _MOST_TEXT = 32 * 1024 * 1024  # characters, all files of one design
 _DESIGN_FILE = re.compile(r"\.(asm|part)(\.txt)?$|\.(json|toml|mesh)$", re.IGNORECASE)
@@ -392,13 +394,40 @@ def _preview(mech: Mechanism, draft: dict) -> dict | None:
     if not isinstance(table, dict) or "joint" not in table:
         return None
     if "speed" not in table and not ("sweep" in table and "stroke_time" in table):
-        return None
+        return _look(mech, table)
     try:
         return _motion(mech, table)
     except (loadcases.LoadCaseError, SolveError) as error:
         why = "; ".join(getattr(error, "errors", [str(error)]))
         mech.gaps.append(Gap("motion", why, "there is no preview of the motion"))
         return None
+
+
+def _look(mech: Mechanism, table: dict) -> dict | None:
+    """The motion at a stand-in speed, to look at before a speed has been typed.
+
+    The places of the parts do not depend on the speed. It is marked "looking", and the
+    mechanism is left without a drive, so that nothing else takes the speed for given.
+    """
+    joint = mech.joints.get(table["joint"]) if isinstance(table["joint"], str) else None
+    if joint is None or joint.kind == "fixed":
+        return None
+    given, sweep = mech.drive, table.get("sweep")
+    if sweep is None and joint.limit is not None:
+        unit, scale = ("mm", 1e-3) if joint.kind == "prismatic" else ("deg", math.pi / 180)
+        sweep = [f"{v / scale} {unit}" for v in joint.limit]
+    if sweep is not None:
+        stand_in = {"sweep": sweep, "stroke_time": _LOOK_STROKE}
+    elif joint.kind == "revolute":
+        stand_in = {"speed": _LOOK_SPEED}
+    else:
+        return None
+    try:
+        return _motion(mech, {"joint": joint.name} | stand_in) | {"looking": True}
+    except (loadcases.LoadCaseError, SolveError):
+        return None  # a stand-in need not suit every mechanism
+    finally:
+        mech.drive = given
 
 
 # Actions

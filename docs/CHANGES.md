@@ -36,6 +36,9 @@ Newest first. One line for each thing that a person using the program would noti
 - F1 opens help on the command, field or failure in use; ? shows every key, to change or print, and what stands in the quick toolbar; a two-minute tour is offered once.
 - Clutches, brakes and one-way clutches, and gears that engage them: a table to tick, the gear beside Run test, and a test of every gear.
 - An STL that doesn't look like the part it is named after is asked about before it takes the part's place.
+- "Smallest gap" says how close two parts come over a cycle, which two they are and at what angle, and goes there.
+- Turn with the middle button, zoom to the pointer, zoom to a box, standard views on Alt+1 to 7, wireframe, Shift+click for several parts, and a handle that drags the section.
+- Take hold of a moving part and drag it: the mechanism follows. A mechanism turns as soon as its driven joint is known, and what nothing moves is faded and named.
 - With a joint of an imported assembly undecided, the answer is "Can't say", and it names that joint first.
 - Clicking the end of a pin to place a load takes its axis, and offers the parts that turn on it.
 - A turned or extruded STEP surface over a curve trimmed the other way round is read and weighed.

@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { failureIcon, icon, MARK, names } from "../../src/beachmark3d/web/static/icons.js";
 
-const WANTED = `open save undo redo run stop report picture settings theme sidebar results search close
+const WANTED = `wire open save undo redo run stop report picture settings theme sidebar results search close
   plus minus more chevron check warning question info pick target eye eye-off lock play pause step loop
   part joint turn slide turn-slide fixed gear motor load moment clock temperature material ruler
   solid heat glass forces joints paths explode section grid fit home

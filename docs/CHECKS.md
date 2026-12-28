@@ -251,6 +251,12 @@ hole on both sides.
 
 A part that moves and has no mass, or a mass and no centre, is weighed from its drawn shape and material, on a grid of 40 cells each way, and the loads are found once more with it. If what the motor must give, holding, running or starting, then differs by more than a tenth and by more than 5% of the motor's torque or force, or the parts lock where they did not (all judgement), the verdict is that it can't say, and says what to give. So it is where the design gives no size or material to weigh the part by. The weight worked out is never used in the results.
 
+## Smallest gap while moving
+
+Not a failure check: a figure to read. For each two parts that are not joined, not fixed together and not in mesh, and that move against each other, the smallest distance between their drawn facets over one cycle. The distance between two triangles is the least of the distances between their sides and from each corner to the other triangle, and 0 where one passes through the other (C. Ericson, [Real-Time Collision Detection](https://realtimecollisiondetection.net/), 2005, 5.1.5 and 5.1.9). Between two looks neither part moves further than they are clear of the smallest so far, so that no nearer place is stepped over by more than 0.05 mm.
+
+Limits: round faces are drawn with flat facets, so that a gap between round faces differs from the drawn size by what the facets stand off it. Gaps beyond 25 mm are not looked for. Joined parts are left out, though one may pass close to the other away from the joint. Parts that touch or run into each other are named and not counted. Nothing bends, and no joint has play.
+
 ## Motors and servos (`[drive]`)
 
 All of these are optional. A drive is taken to be a **servo** if it has `motor_travel`, a speed written as a time for 60 degrees, or "servo" in the name of its joint or part.

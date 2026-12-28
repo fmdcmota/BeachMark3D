@@ -65,6 +65,7 @@ export const COMMANDS = [
   ["parts", "Parts list", "Parts list: what to print and what to buy", "table", { tip: "Each part with how many, its material, mass and longest side, and the cost from your price per kg" }],
   ["weigh", "Weigh it", "Weigh it against SolidWorks", "mass", { needs: "solidworks", why: "Only for a design from SolidWorks", tip: "Its mass of each part beside what was read here" }],
   ["mass", "Mass and centre", "Mass and centre of mass", "mass", { needs: "mass part", tip: "Worked out from the drawing, or as you weighed it" }],
+  ["gap", "Smallest gap", "Smallest gap while moving", "measure", { needs: "drawn", tip: "The closest that two parts come which are not joined, over one cycle" }],
   ["move", "Move by hand", "Move a joint by hand", "turn", { needs: "move joint", tip: "Drag the mechanism through its travel without a test" }],
   ["clashes", "Clashes", "Find parts that run into each other", "clash", { needs: "clashes", tip: "Over the whole cycle. Every test does this too" }],
   ["designs", "Compare designs", "Compare with another design", "compare", { needs: "designs", tip: "Two files side by side: sizes, materials and the answer" }],
@@ -132,6 +133,7 @@ export const COMMANDS = [
   ["reserve", "Reserve", "Painted by reserve", "heat", { key: "2", needs: "drawn fresh", tip: "How far each place is from failing. Not a stress map" }],
   ["stress", "Stress", "Stresses in a part", "heat", { needs: "drawn idle", tip: "Finite elements on one part, with the loads the mechanism puts on it" }],
   ["clear", "Transparent", "Transparent parts", "glass", { key: "3", needs: "drawn", tip: "So that joints and forces show" }],
+  ["wire", "Wireframe", "Edges only", "wire", { key: "4", needs: "drawn", tip: "The edges of the parts, without their faces" }],
   ["forces", "Forces", "Forces", "forces", { key: "G", needs: "drawn", tip: "Loads, and the force at each joint as it moves" }],
   ["joints", "Joints", "Joints and their axes", "joints", { key: "J", needs: "drawn" }],
   ["paths", "Paths", "Path of each joint", "paths", { key: "P", needs: "drawn" }],
@@ -142,6 +144,10 @@ export const COMMANDS = [
   ["grid", "Grid", "Grid on the floor", "grid", {}],
   ["fit", "Fit", "Fit the model in the view", "fit", { key: "F", needs: "drawn" }],
   ["home", "First view", "First view", "home", { key: "Home", needs: "drawn", tip: "The cube has the six sides" }],
+  ["zoomarea", "Zoom to area", "Zoom to a box you draw", "search", { key: "Shift+Z", needs: "drawn", tip: "Drag a box over the model" }],
+  ["views", "Views", "Standard views", "home", { needs: "drawn" }],
+  ...["Front", "Back", "Left", "Right", "Top", "Bottom", "Isometric"].map((side, i) =>
+    [`view${side.toLowerCase()}`, side, `${side} view`, "home", { key: `Alt+${i + 1}`, needs: "drawn" }]),
 
   // On what is chosen: right click, and beside it in the view
   ["stdparts", "Standard parts", "Standard parts", "part", { needs: "free", tip: "Bearings, screws, pins and bushes with their sizes and ratings, and which bearing lasts here" }],
@@ -177,7 +183,7 @@ export const BAR = {
   design: [
     ["Files", 2, "+open +newmech +solidworks saveproject ~example ~addfile changehere openproject newproject savedparts"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
-    ["Look into", 3, "+measure mass weigh clashes move"],
+    ["Look into", 3, "+measure mass weigh clashes gap move"],
     ["Data", 4, "+library stdparts parts filter resetall rename units"],
     ["Beside another", 4, "+designs"],
     ["Take out", 4, "+export"],
@@ -212,7 +218,8 @@ export const BAR = {
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
   file: "newproject openproject saveproject saveprojectas - newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
-  view: "saveview pinnote viewsnotes - solid reserve clear stress - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
+  view: "saveview pinnote viewsnotes - solid reserve clear stress wire - forces joints paths labels grid - section exploded measure - fit zoomarea home views: look axis - left right bottom slim usual - theme:",
+  views: "viewfront viewback viewleft viewright viewtop viewbottom viewisometric",
   help: "help tour keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",
   joint: "props look axis itsfail - drivethis alike rename uncheck",

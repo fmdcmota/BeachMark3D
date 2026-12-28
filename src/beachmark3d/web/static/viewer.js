@@ -59,6 +59,10 @@ export class Viewer {
     this.camera.up.set(0, 0, 1);
     this.controls = new T.OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = !still.matches;
+    // As in CAD: the middle button turns (with Ctrl it moves the view), and the wheel zooms to
+    // where the pointer is.
+    this.controls.zoomToCursor = true;
+    this.controls.mouseButtons = { LEFT: 0, MIDDLE: 0, RIGHT: 2 }; // 0 turns, 2 moves
     this.controls.dampingFactor = 0.085;
     this.controls.addEventListener("change", () => this.invalidate());
     this.controls.addEventListener("start", () => {
@@ -506,25 +510,28 @@ export class Viewer {
   setOptions(change) {
     const o = Object.assign(this.options, change);
     const xray = o.mode === "xray";
-    for (const { mesh, pen, material } of this.bodies.values()) {
+    for (const [name, { mesh, pen, material }] of this.bodies) {
       const { uniforms } = material.userData;
+      const faded = !xray && this.loose?.has(name); // nothing moves it
       uniforms.uRisk.value = o.mode === "risk" ? 1 : 0;
       uniforms.uXray.value = xray ? 1 : 0;
       uniforms.uNeutral.value.set(this.stage.neutral);
-      material.transparent = xray;
-      material.opacity = xray ? 0.17 : 1;
-      material.depthWrite = !xray;
+      material.transparent = xray || faded;
+      material.opacity = xray ? 0.17 : faded ? 0.3 : 1;
+      material.depthWrite = !xray && !faded;
       material.side = xray ? T.FrontSide : T.DoubleSide;
       material.clippingPlanes = o.section ? [this.clip] : null;
       material.needsUpdate = true;
       if (!mesh) continue;
-      mesh.castShadow = !xray;
+      mesh.castShadow = !xray && o.mode !== "wire";
+      // Wireframe: the surface is not drawn, the edges are.
+      material.visible = o.mode !== "wire";
       pen.clippingPlanes = material.clippingPlanes;
       pen.needsUpdate = true;
     }
     if (o.section) this.#cutAt(o.section);
     this.contact.cut(o.section ? [this.clip] : null); // what is taken away throws no shadow
-    for (const entry of this.bodies.values()) this.#capped(entry, Boolean(o.section) && !xray);
+    for (const entry of this.bodies.values()) this.#capped(entry, Boolean(o.section) && !xray && o.mode !== "wire");
     this.#highlight();
     this.#glow();
     if (this.paths) this.paths.visible = o.paths;
@@ -541,6 +548,31 @@ export class Viewer {
     this.apart = this.slide.to;
     this.slide = null;
     this.setPhase(this.phase);
+  }
+
+  /** Draw these parts faded: nothing moves them. */
+  setLoose(names) {
+    const next = new Set(names);
+    if (next.size === (this.loose?.size ?? 0) && names.every((n) => this.loose?.has(n))) return;
+    this.loose = next;
+    if (this.design) this.setOptions({});
+  }
+
+  /** A point of the model in the axes of a part as it is shown, for `pathOf`. */
+  toPart(name, point) {
+    return this.bodies.get(name).group.worldToLocal(point.clone());
+  }
+
+  /** A point [x, y, z] in mm on the screen, in px of the view, or null when it is behind the eye. */
+  screenOf(point) {
+    return this.#onScreen(P2.set(...point));
+  }
+
+  /** Where that point is seen at each step of the motion: [x, y] in px, or null behind the eye. */
+  pathOf(name, local) {
+    const track = this.motion.bodies[name];
+    const [at, turn] = [new T.Vector3(), new T.Quaternion()];
+    return track.pos.map((pos, i) => this.#onScreen(at.copy(local).applyQuaternion(turn.set(...track.quat[i])).add(P2.set(...pos))));
   }
 
   /** Ease the parts to `to` of the way apart. Small steps, as from the slider, come at once. */
@@ -1444,7 +1476,7 @@ export class Viewer {
       const clicked = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5;
       down = null;
       if (!clicked) return;
-      if (!this.tool) this.handlers.pick?.(pick(e));
+      if (!this.tool) this.handlers.pick?.(pick(e), e);
       else if (e.button === 0) this.tool.press(...spot(e));
     });
     let waiting = false;
@@ -1473,15 +1505,45 @@ export class Viewer {
       e.preventDefault();
       this.#nudge(turn ?? [0, 0], zoom ?? 1);
     });
+    // Double click on the model puts that place in the middle. Beside it, or twice with the
+    // middle button, all of it is shown.
     this.canvas.addEventListener("dblclick", (e) => {
       if (this.tool) return;
-      const ref = pick(e);
-      if (ref) this.focus(ref);
+      const found = this.hit(...spot(e));
+      if (found) this.centreOn(found.point);
       else this.fit();
+    });
+    let middle = 0;
+    this.canvas.addEventListener("mousedown", (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault(); // or the page would start to scroll with the pointer
+      if (e.timeStamp - middle < 400) this.fit();
+      middle = e.timeStamp;
     });
   }
 
   // ---------------------------------------------------------------- camera
+
+  /** Bring a point of the model to the middle of the view, as near as it was. */
+  centreOn(point) {
+    const way = this.camera.position.clone().sub(this.controls.target);
+    this.framed = null;
+    this.#fly(point, way.clone().normalize(), way.length(), true);
+  }
+
+  /** Fill the view with a box drawn on it, [x0, y0, x1, y1] in px. */
+  zoomTo([x0, y0, x1, y1]) {
+    const { width, height } = this.view;
+    const share = Math.max(Math.abs(x1 - x0) / width, Math.abs(y1 - y0) / height);
+    RAY.setFromCamera(new T.Vector2((x0 + x1) / width - 1, 1 - (y0 + y1) / height), this.camera);
+    const way = this.camera.position.clone().sub(this.controls.target);
+    const ahead = way.clone().normalize().negate();
+    const along = RAY.ray.direction.dot(ahead);
+    if (!(share > 0) || along <= 0) return;
+    const middle = RAY.ray.at(way.length() / along, new T.Vector3());
+    this.framed = null;
+    this.#fly(middle, ahead.negate(), Math.max(way.length() * share, this.controls.minDistance), true);
+  }
 
   /** All of the design in view, from the direction it is seen from now. */
   fit(ease = true) {
@@ -2357,6 +2419,7 @@ function around(count, phase) {
   return [(i + count) % count, (i + 1) % count, x - i];
 }
 
+const P2 = new T.Vector3();
 const [P, Q, H, RAY] = [new T.Vector3(), new T.Quaternion(), new T.Object3D(), new T.Raycaster()];
 
 function between(track, phase, object) {

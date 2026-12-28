@@ -11,6 +11,8 @@ import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, legend } from "./legend.js";
 import { mountBeside } from "./beside.js";
+import { mountDrag } from "./drag.js";
+import { mountGap } from "./gap.js";
 import { mountMeasure } from "./measure.js";
 import { mountPush } from "./push.js";
 import { viewHead } from "./view-head.js";
@@ -42,6 +44,8 @@ export function mountStage({ strip, view: root }, app, start) {
   const beside = root.parentElement.querySelector(".beside");
   mountMeasure(app, viewer, beside);
   mountPush(app, viewer, beside);
+  mountDrag(app, viewer, root);
+  mountGap(app, viewer, root);
   const key = legend(root, () => app.do("first"));
   viewer.legend = key;
   const room = roomFor(viewer, root, strip);
@@ -86,7 +90,8 @@ export function mountStage({ strip, view: root }, app, start) {
   /** Outline what is chosen, both gears of a pair, and what is pointed at. */
   const outline = () => {
     const { design, result, selected, hovered } = app.state;
-    viewer.select(outlined(design, result, selected));
+    const more = (app.state.also ?? []).map((name) => ({ kind: "body", name })); // chosen with Shift
+    viewer.select([...outlined(design, result, selected), ...more]);
     viewer.hover(outlined(design, result, hovered)[0] ?? null);
   };
 
@@ -179,6 +184,7 @@ export function mountStage({ strip, view: root }, app, start) {
     const drawn = shown.kind === "body" || app.state.design.joints.some((j) => j.name === shown.name);
     viewer.focus(drawn ? shown : { kind: "body", name: place.body });
   });
+  app.on("also", outline);
   app.on("hover", (ref) => {
     markTags(root, viewer, ref, "lit");
     outline();
@@ -232,8 +238,9 @@ export function mountStage({ strip, view: root }, app, start) {
       () => picked(null));
   });
   app.on("design", ({ fresh }) => fresh && picked(null));
-  viewer.on("pick", (ref) => {
-    if (!picking) app.select(ref);
+  viewer.on("pick", (ref, event) => {
+    if (!picking && event?.shiftKey && ref?.kind === "body") app.chooseAlso(ref.name);
+    else if (!picking) app.select(ref);
     else if (ref?.kind === picking.want) picked(ref);
   });
   viewer.on("hover", (ref) => app.hover(ref));

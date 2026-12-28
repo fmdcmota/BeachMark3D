@@ -462,6 +462,7 @@ export function createApp() {
       job?.say("Drawing the parts");
       await (drawing = draw(answer.design, false));
       if (turn !== opened) return false;
+      app.state.standIn = Boolean(answer.design.motion?.looking);
       if (answer.design.motion) play();
       else preview();
       return true;
@@ -1479,9 +1480,9 @@ export function createApp() {
     const turns = joint?.kind === "revolute";
     if (joint?.limit) {
       const unit = turns ? "deg" : "mm";
-      return { joint: name, sweep: joint.limit.map((x) => `${x} ${unit}`), stroke_time: "2 s" };
+      return { joint: name, sweep: joint.limit.map((x) => `${x} ${unit}`), stroke_time: "4 s" };
     }
-    return turns ? { joint: name, speed: "20 rpm" } : null;
+    return turns ? { joint: name, speed: "15 rpm" } : null;
   }
 
   return app;

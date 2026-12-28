@@ -66,3 +66,9 @@ button.tag { pointer-events: auto; }
 @media (max-width: 860px) {
   .tag::after { content: ""; position: absolute; inset: -9px; }
 }
+.loose-line { position: absolute; left: 50%; bottom: 52px; translate: -50% 0; max-width: min(520px, 90%); padding: 4px 10px; background: var(--panel); border: 1px solid var(--hair-2); border-radius: 6px; color: var(--text-2); font-size: 13px; text-align: center; text-wrap: balance; }
+.still-note { position: absolute; pointer-events: none; padding: 2px 8px; background: var(--panel); border: 1px solid var(--hair-2); border-radius: 4px; font-size: 13px; }
+.zoom-box { position: absolute; pointer-events: none; border: 1px dashed var(--ink); }
+.gap-card { position: absolute; left: 12px; bottom: 52px; max-width: min(380px, 80%); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; background: var(--panel); border: 1px solid var(--hair-2); border-radius: 6px; font-size: 13px; }
+.gap-card > span { flex: 1 1 100%; }
+.cut-knob { position: absolute; width: 18px; height: 18px; translate: -50% -50%; padding: 0; border: 2px solid var(--panel); border-radius: 9px; background: var(--ink); cursor: grab; touch-action: none; }

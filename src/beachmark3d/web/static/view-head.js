@@ -8,7 +8,7 @@ import { numberFields } from "./number-field.js";
 import { parseQuantity } from "./setup-fields.js";
 import { shown, typedUnit } from "./inch.js";
 
-const BAR = ["fit look", "solid reserve clear", "forces joints paths", "section exploded measure hide"];
+const BAR = ["fit look", "solid reserve clear wire", "forces joints paths", "section exploded measure hide"];
 
 /** Where a cut stands, in mm along its axis, and back: from 0 to 1 through the design. */
 export const cutPlace = ({ min, max }, axis, share) => min[axis] + (max[axis] - min[axis]) * share;
@@ -102,7 +102,7 @@ export function viewHead(strip, root, app, viewer, placesOf) {
     axes.at((axes.indexOf(e.target) + step) % axes.length).focus();
   });
 
-  for (const [id, mode] of [["solid", "solid"], ["reserve", "risk"], ["clear", "xray"]]) {
+  for (const [id, mode] of [["solid", "solid"], ["reserve", "risk"], ["clear", "xray"], ["wire", "wire"]]) {
     app.provide(id, { run: () => show({ mode }), on: () => o.mode === mode });
   }
   for (const id of ["forces", "joints", "paths"]) app.provide(id, { run: () => show({ [id]: !o[id] }), on: () => o[id] });

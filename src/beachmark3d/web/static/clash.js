@@ -120,6 +120,8 @@ function boxAt(box, pose) {
 const apart = (a, b) =>
   Math.hypot(...[0, 1, 2].map((k) => Math.max(0, a.min[k] - b.max[k], b.min[k] - a.max[k])));
 
+export { poseAt, seen, travel, turn };
+
 // ---------------------------------------------------------------- how deep
 
 /** How thick an overlap is: the least width across its faces, but for a thin shell, such as

@@ -231,6 +231,13 @@ thick = "10 mm"
 
 The sizes are put into the design before anything is read from it, so `=rod.thick` above is then 10 mm. They take the same units as in the app, and a part or size that is not there is an error. `[measured.<part>]` holds `volume_mm3`, `com` (mm) and `inertia_mm5` of a drawn shape. The app writes it so that `beachmark run` weighs the parts as the app did, since the command line draws none; it gives the mass of a part that has none otherwise, and the centre of mass and inertia that go with a mass given without them. Take it out if you change a size by hand.
 
+### Seeing it move, and the view
+
+- As soon as the driven joint is known the mechanism is shown moving, at 15 rpm or a stroke in 4 s where no speed has been typed. The places of the parts do not depend on the speed. The chart says so, the setup is not touched and a test still asks for the speed.
+- Dragging a part follows the motion that is already known: the step at which the point taken hold of lies nearest to the pointer on the screen, never more than a sixth of a turn away in one move. Escape goes back. There is no dragging with two free movements and no force while dragging.
+- Parts that no chain of joints ties to what stands still are drawn faded and named under the view.
+- The mouse follows CAD habit: left drag on a moving part moves it, left or middle drag beside it turns, Ctrl+middle or right drag moves the view, the wheel zooms to the pointer, a double click centres a place. Number keys 1 to 4 choose how the parts are drawn, so the standard views are on Alt+1 to 7.
+
 ## The frame and its panes
 
 `index.html` holds one grid with a place for everything. `layout.js` decides what stands where, `ribbon.js` draws the two rows at the top, `commands.js` is the one table of commands, and `actions.js` says what each does. A pane is one script with `mount(root, app)`, called once from `app.js`, and one style sheet.
