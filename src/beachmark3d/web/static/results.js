@@ -1291,7 +1291,7 @@ export function mount(root, app) {
   app.on("view", draw);
   app.on("loadcase", draw);
   app.on("design", (what) => {
-    if (what?.fresh) before = applied = about = null;
+    if (what?.fresh) before = about = null;
     draw();
   });
   app.on("error", draw);
