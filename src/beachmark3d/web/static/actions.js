@@ -1,6 +1,7 @@
 // What each command does, by the state and the events of the app, so that it goes on working when a
 // pane is drawn in another way. A pane that knows better provides its own instead.
 
+import { copyText } from "./clipboard.js";
 import { showAbout, showKeys, area } from "./keys.js";
 import { failureText } from "./menus.js";
 import { isToothed, joinPath, KINDS, progress } from "./setup.js";
@@ -185,8 +186,7 @@ export function provideCommands(app, files) {
   provide("copytext", async () => {
     const { report } = state.result;
     const mode = chosen("mode") ?? report.ranking[0].mode;
-    await navigator.clipboard.writeText(failureText(report, mode));
-    app.say("Copied");
+    await copyText(app, failureText(report, mode));
   });
   const others = () => state.tests.filter((t) => t.result !== state.result).reverse();
   const since = (t) => t.changed?.join(", ") || "first test";

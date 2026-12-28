@@ -9,7 +9,7 @@
 // size there where it can, and "Use this value" puts it into the design.
 
 import { post } from "./api.js";
-import { driveOf, plan } from "./clash.js";
+import { copyText } from "./clipboard.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
@@ -909,8 +909,7 @@ export function mount(root, app, { chart }) {
 
   async function copyTable(done) {
     const data = done.up ? mapRows(done) : done.read.table;
-    await navigator.clipboard.writeText(data.map((row) => row.join("\t")).join("\n"));
-    app.say("Table copied");
+    await copyText(app, data.map((row) => row.join("\t")).join("\n"), "Table copied");
   }
 
   // ------------------------------------------------------------ commands

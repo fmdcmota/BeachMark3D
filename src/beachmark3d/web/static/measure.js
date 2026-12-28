@@ -2,6 +2,7 @@
 // between. Sizes that the design states are exact. Those taken from the drawn triangles say so.
 
 import * as T from "./vendor/three.js";
+import { copyText } from "./clipboard.js";
 import { icon } from "./icons.js";
 import { cap, esc, nice } from "./text.js";
 
@@ -344,8 +345,7 @@ export function mountMeasure(app, viewer, layer) {
   async function copy() {
     const found = result();
     if (!found?.rows.length) return;
-    await navigator.clipboard.writeText(asText(picks, found));
-    app.say("Copied");
+    await copyText(app, asText(picks, found));
   }
 
   box.addEventListener("click", (e) => {
