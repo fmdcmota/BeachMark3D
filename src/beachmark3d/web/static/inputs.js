@@ -25,7 +25,7 @@ const AIR = "Still or gently moving air";
 // [value in the unit of the field, how far it may be from that, why], as docs/CHECKS.md has them.
 const USUAL = {
   "drive.static_friction": ["1.25", "1.0 to 1.6", "Friction at rest over friction in motion"],
-  "drive.continuous_share": ["0.35", "0.2 to 0.5", "What a motor can give all the time without overheating"],
+  "drive.continuous_share": ["0.25", "0.2 to 0.3", "What a motor can give all the time without overheating"],
   "drive.warm_up": ["5", "1 to 20", "How soon a small motor is warm"],
   "duty.ambient": ["25", "15 to 35", "An ordinary room"],
   "plain_pin.h": ["10", "5 to 25", AIR],

@@ -33,8 +33,8 @@ globalThis.fetch = async (url) => ({ json: async () => ({ ok: true, ...server[ur
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** Until the browser's storage holds what `holds` looks for; it gives up after 5 s. */
 async function stored(holds) {
-  for (let i = 0; i < 500 && !holds(kept?.[0]); i++) await wait(10);
-  assert.ok(holds(kept?.[0]), "it was never stored");
+  for (let i = 0; i < 500 && !holds(kept?.list[0]); i++) await wait(10);
+  assert.ok(holds(kept?.list[0]), "it was never stored");
 }
 
 beforeEach(() => (kept = undefined));
@@ -90,7 +90,7 @@ test("a name does not take away the earlier work that is offered", async () => {
   app.redo();
   await wait(1200); // the work is kept a second after a change
   assert.equal(app.state.kept?.restored, false);
-  assert.equal(kept[0].work.loadcase.duty.life, "9 h");
+  assert.equal(kept.list[0].work.loadcase.duty.life, "9 h");
   app.useKept();
   assert.equal(app.state.loadcase.duty.life, "9 h");
   assert.equal(app.named(rod), "Main rod");
