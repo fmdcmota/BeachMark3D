@@ -327,7 +327,7 @@ export function createImport(app, root) {
   function fresh() {
     return {
       step: null, open: null, row: null, hover: null, edit: null, gap: null, candidate: null,
-      part: null, said: null, again: null, ground: null, error: null, waiting: false,
+      part: null, said: null, again: null, ground: null, error: null, waiting: false, picking: false,
     };
   }
 
@@ -381,7 +381,7 @@ export function createImport(app, root) {
   const groundStep = () => {
     const now = ground();
     const list = candidates();
-    const chosen = ui.candidate ?? now ?? list[0]?.[0];
+    const chosen = ui.candidate ?? now ?? (list[0]?.[1] ? list[0][0] : null);
     return `
       <h3>What stands still?</h3>
       <p class="quiet">Click the part in the view, or pick it here. Everything else is measured from it.</p>
@@ -389,9 +389,10 @@ export function createImport(app, root) {
         <label class="im-item" data-key="${esc(name)}" data-show="${esc(name)}">
           <input type="radio" name="im-ground" value="${esc(name)}"${name === chosen ? " checked" : ""}>
           <span class="grow clip">${esc(cap(nice(name)))}</span>
-          <span class="small quiet">${n ? `${count(n, "contact")}${i === 0 && !now ? ", offered first" : ""}` : "touches nothing"}</span>
+          <span class="small quiet">${n ? `in ${count(n, "proposed joint")}${i === 0 && !now ? ", offered first" : ""}` : "in none proposed"}</span>
         </label>`).join("")}</div>
-      <button type="button" class="btn primary" data-do="ground" data-part="${esc(chosen ?? "")}">${esc(cap(nice(chosen ?? "")))} stands still</button>`;
+      <button type="button" class="btn primary" data-do="ground" data-part="${esc(chosen ?? "")}"${chosen ? "" : " disabled"}>${
+        chosen ? `${esc(cap(nice(chosen)))} stands still` : "Pick the part that stands still"}</button>`;
   };
 
   const rows = () => orderRows(proposals());
@@ -428,7 +429,8 @@ export function createImport(app, root) {
     const part = (key, label, i) => `<label class="im-field">${swatch(i)}<span>${label}</span>
       <select class="select" data-edit="${key}">${names.map((n) => option(n, cap(nice(n)), n === e[key])).join("")}</select></label>`;
     const round = cylinders(design(), meshes, [e.a, e.b]);
-    const own = e.axis && !round.some((c) => c.at === e.axis.at);
+    const same = (c) => String([c.at, c.axis]) === String([e.axis?.at, e.axis?.axis]);
+    const own = e.axis && !round.some(same);
     return `<form class="im-edit" aria-label="${e.id ? "Change the joint" : "Add a joint"}">
       <h3>${e.id ? "Change the joint" : "Add a joint"}</h3>
       <label class="im-field"><span>Kind</span><select class="select" data-edit="kind">
@@ -436,7 +438,7 @@ export function createImport(app, root) {
       ${part("b", "Part", 1)}${part("a", e.kind === "fixed" ? "Held by" : "On", 0)}
       ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Axis</span><select class="select" data-edit="axis">
         ${e.axis ? (own ? option("keep", "as proposed", true) : "") : option("", "choose an axis", true)}
-        ${round.map((c, i) => option(String(i), c.text, c.at === e.axis?.at)).join("")}</select></label>
+        ${round.map((c, i) => option(String(i), c.text, i === round.findIndex(same))).join("")}</select></label>
       <button type="button" class="btn" data-do="pick"${round.length ? "" : " disabled"}>Pick a hole or pin in the view</button>
       ${round.length ? "" : '<p class="small near">Neither part has a round face.</p>'}`}
       ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Pin fixed in</span><select class="select" data-edit="holder">
@@ -595,7 +597,8 @@ export function createImport(app, root) {
       return names.length ? { parts: names, colours: names.map(() => COLOURS[1]), moving: [] } : null;
     }
     if (ui.step === "materials") return one(ui.hover ?? ui.part);
-    if (ui.step === "ground") return one(ui.hover ?? ui.candidate ?? ground() ?? candidates()[0]?.[0], 0);
+    if (ui.step === "ground") const [first, joints] = candidates()[0] ?? [];
+      return one(ui.hover ?? ui.candidate ?? ground() ?? (joints ? first : null), 0);
     if (ui.step === "parts" && ui.gap) {
       const [name, i] = ui.gap.split("|");
       const body = design().bodies.find((b) => b.name === name);
@@ -608,12 +611,12 @@ export function createImport(app, root) {
     return null;
   }
 
-  function view(look = false) {
+  function view() {
     const spec = app.viewer ? picture() : null;
     const key = spec ? JSON.stringify([spec.parts, spec.moving, spec.turn, spec.slide, spec.axis, spec.faces?.ranges]) : "";
     if (key === shown) return;
     shown = key;
-    app.viewer?.showPair(spec && { ...spec, look: look || Boolean(spec) });
+    app.viewer?.showPair(spec && { ...spec, look: spec.parts.length === 2 });
     if (spec && app.clock.playing) app.clock.set({ playing: false });
   }
 
@@ -704,12 +707,18 @@ export function createImport(app, root) {
     return decide(answers, `The same for ${count(n, "joint")}`);
   }
 
+  /** The pick is ended by asking for it again, as the view has it. */
+  const stopPick = () => ui.picking && app.emit("pick", { want: "body" });
+
   function pickAxis() {
+    if (ui.picking) return stopPick();
     const e = ui.edit;
+    ui.picking = true;
     app.emit("pick", {
       want: "body",
       words: "Click the hole or pin that the joint turns or slides on",
       done(ref) {
+        ui.picking = false;
         if (!ref || ui.edit !== e) return;
         const round = cylinders(design(), meshes, [e.a, e.b]).filter((c) => c.part === ref.name);
         const hit = app.viewer.lastHit;
@@ -721,6 +730,7 @@ export function createImport(app, root) {
   }
 
   function choose(to) {
+    stopPick();
     [ui.step, ui.edit, ui.hover, ui.gap, ui.again, ui.open] = [to, null, null, null, null, true];
     render();
     if (to === "joints") focusRow();
@@ -758,7 +768,7 @@ export function createImport(app, root) {
     add: () => edit(null),
     join: (button) => edit(null, button.dataset.part),
     leave: (button) => decide({}, `Left out ${nice(button.dataset.part)}`, { leave_out: [button.dataset.part] }),
-    cancel: () => ((ui.edit = null), render(), focusRow()),
+    cancel: () => (stopPick(), (ui.edit = null), render(), focusRow()),
     save,
     same,
     pick: pickAxis,
@@ -824,7 +834,7 @@ export function createImport(app, root) {
   });
 
   el.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && ui.edit) {
+    if (e.key === "Escape" && ui.edit && !ui.picking) {
       e.stopPropagation();
       return ACTS.cancel();
     }
