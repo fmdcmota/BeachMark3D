@@ -706,4 +706,7 @@ class _Mates:
 
 def apply(mech: Mechanism, data: dict, uses, parts, file: str = "") -> None:
     """Put what a mates file says on a design that was just read from its STEP file."""
-    _Mates(mech, data, uses, parts).run(file)
+    try:
+        _Mates(mech, data, uses, parts).run(file)
+    except (TypeError, ValueError, KeyError, AttributeError) as error:
+        raise InputError(f"the mates file is damaged: {error}") from error

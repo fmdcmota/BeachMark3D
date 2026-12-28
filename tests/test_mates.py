@@ -22,6 +22,7 @@ from mates_files import (
 from mesh_parts import four_bar, gripper, slide
 from test_import import reader  # noqa: F401 - the STEP reader stood in for
 
+from beachmark3d import cli
 from beachmark3d.api import InputError
 from beachmark3d.cad import design, mates
 
@@ -207,3 +208,19 @@ def test_parts_in_the_axes_of_their_component_are_found_too(reader):  # noqa: F8
     mech = read(reader, machine, written(parts, [row]))
     found = next(p for p in mech.proposals if set(p.parts) == {"pin", "lever"})
     np.testing.assert_allclose(found.at[:2], [0.02, 0.02], atol=1e-9)
+
+
+def test_a_damaged_entry_is_refused_in_words(reader):  # noqa: F811
+    machine = gripper()
+    text = gripper_mates(machine).replace('"kind": 4', '"kind": "four"')
+    with pytest.raises(InputError, match="damaged"):
+        read(reader, machine, text)
+
+
+def test_the_command_line_finds_the_mates_file_by_its_name(reader, tmp_path, capsys):  # noqa: F811
+    machine = gripper()
+    reader(machine)
+    (tmp_path / "gripper.STEP").write_text("ISO-10303-21;")
+    (tmp_path / "gripper.mates.json").write_text(gripper_mates(machine))
+    assert cli.main(["import", str(tmp_path / "gripper.STEP"), "-o", str(tmp_path / "out")]) == 0
+    assert "Read 4 mates from gripper.mates.json" in capsys.readouterr().out
