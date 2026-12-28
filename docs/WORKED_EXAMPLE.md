@@ -16,7 +16,9 @@ A motor turns a crank. The crank pushes a ram against a 30 N press force through
 | rod section | | 10 mm x 8 mm | CAD |
 | press force, always against the motion | F | 30 N | load case |
 | speed | n | 60 rpm, so ω = 2π rad/s | load case |
-| motor torque available | | 0.8 N·m | load case |
+| motor: Pololu 37D 70:1 12 V, stall torque | | 27 kg·cm = 2.648 N·m | [its maker](https://www.pololu.com/category/116/37d-metal-gearmotors), read 28 December 2026 |
+| its speed with no load | | 150 rpm | the same |
+| what its gearbox takes: all the time, for a moment | | 10 and 25 kg·cm = 0.981 and 2.452 N·m | the same |
 | wanted life | | 200 h = 720,000 cycles | load case |
 | wear allowed in each joint | | 0.3 mm | load case |
 | friction, PLA on steel, dry | μ | 0.40 (0.11 to 0.55) | material table, a judgement within published values |
@@ -159,8 +161,19 @@ mean T                    = 0.3986 N·m
 ## 5. Will the motor turn it?
 
 ```
-reserve = 0.8 / 0.6121 = 1.31
+torque left at 60 rpm = 2.648 x (1 - 60/150) = 1.589 N·m
+reserve = 1.589 / 0.6121 = 2.60
 ```
+
+A motor gives less the faster it turns: here in a straight line from 2.648 N·m at standstill to nothing at 150 rpm. It has three more things to pass, each a reserve of its own:
+
+```
+to start:     2.648 / 0.654 = 4.05        friction at rest is 1.25 times that in motion
+stays cool:   0.25 x 2.648 / 0.399 = 1.66  a quarter of the stall torque, held all day
+its gearbox:  0.981 / 0.399 = 2.46        and for a moment 2.452 / 0.612 = 4.0; the lesser counts
+```
+
+The quarter is [Pololu's advice](https://www.pololu.com/product/3255/faqs); Robotis says a fifth for [one of its servos](https://emanual.robotis.com/docs/en/dxl/x/xl320/). The stall torque itself is worked out by the maker from lighter loads and is not reached in use.
 
 ## 6. Are the pins and the rod strong enough?
 
@@ -292,7 +305,7 @@ Two reserves are below 1, and almost the same. Heat comes first because it takes
 | **crank pin overheats** | **0.73, after 262 s** | 0.730, after 262 s |
 | crank-pin bush wears out | 0.72, after 144 h | 0.721, after 144 h |
 | main bearing overheats | 1.11 | 1.110 |
-| motor stalls | 1.31 | 1.307 |
+| motor stalls | 2.60 | 2.595 |
 | main-bearing bush wears out | 1.44 | 1.446 |
 | wrist-pin bush wears out | 4.6 | 4.580 |
 | guide wears out | 5.1 | 5.085 |

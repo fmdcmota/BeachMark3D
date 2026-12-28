@@ -176,6 +176,7 @@ For motor heat, tau is `warm_up`, the reserve is r / sqrt(f) and share is r^2. W
 | `drive.jam` | friction locks the mechanism | drive | function | none |
 | `drive.speed` | motor too slow to follow | drive | function | motor_speed |
 | `drive.travel` | motor cannot turn that far | drive | function | motor_travel |
+| `drive.gearbox` | motor's gearbox is overloaded | drive | function | gearbox_steady or gearbox_peak (turning joints) |
 | `drive.start` | motor cannot start it, or friction at rest locks it | drive | function | motor_torque or motor_force |
 | `drive.heat` | motor overheats | drive | heat | motor_torque and motor_speed, or a servo (turning joints) |
 
@@ -210,7 +211,8 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 | `at` | Where on the part a sliding drive pushes: a frame name or `[x, y, z]` | On the joint's axis, listed as assumed |
 | `motor_travel` | How far a servo can turn or push | Not checked; for a servo or a linear actuator, listed as not checked: how far it reaches |
 | `static_friction` | Friction at rest over friction in motion | 1.25 (1.0 to 1.6) |
-| `continuous_share` | Share of the stall torque allowed all the time | 0.25 (0.15 to 0.4), after Pololu's advice to keep a steady load near 25% of stall torque (https://www.pololu.com/category/115) |
+| `continuous_share` | Share of the stall torque allowed all the time | 0.25 (0.2 to 0.3): Pololu advises keeping a steady load around 25% of stall torque or less (https://www.pololu.com/product/3255/faqs), Robotis a fifth or less for its XL-320 (https://emanual.robotis.com/docs/en/dxl/x/xl320/) |
+| `gearbox_steady`, `gearbox_peak` | What the motor's gearbox takes all the time, and for a moment | not checked |
 | `warm_up` | Time constant with which the motor warms | 5 min (1 to 20 min) |
 
 **What was not given.** Where the motor's speed, or the stroke or travel of a servo or actuator, is missing, a verdict that says it works says in its first sentence that this was taken for granted. A linear actuator's heating is not worked out at all.
@@ -228,6 +230,10 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 **Too slow.** Where the speed takes more than half of the motor's torque where it falls short, the verdict says the motor is too slow, and offers a longer time or a faster motor, not a stronger one.
 
 **Overheating.** The effort asked all the time is the larger of the mean over the cycle and the torque to stand still at an end of a sweep, averaged over both ways of coming to rest so that friction cancels. It assumes the motor stays powered there. The time to fail is `-warm_up ln(1 - reserve^2)`, from a cold start. This is a rough guide: heating really goes with the mean of the torque squared, so a peaky load is flattered, and only the maker's continuous torque is reliable.
+
+**Gearbox.** The reserve is the lesser of `gearbox_steady` over mean torque of the cycle, and `gearbox_peak` over the largest torque while running. Friction at rest is not counted, and neither is a shock. Without either limit, nothing is said.
+
+**Choosing a motor.** The app has a table of real motors and servos (`data/motors.toml`), each figure read on its maker's page, or for FEETECH on Pololu's, who sells them; the page and the date are kept with it, and a figure the page does not give is left out. Every one is put on the machine in turn: the motion and the loads are found once, and only the motor checks are run again, at typical values. Those where everything known has a reserve of 1.3 or more come first, the smallest stall torque first; then those with less to spare; then those where something cannot be said; then those that fail. A choice writes the motor's values into `[drive]`, with `motor` and `motor_source`, and typing over one of them drops the name. A servo of the ordinary kind cannot turn on and on; a gear motor in a sweep needs switches or an encoder, which the table does not ask about. Stall torques are mostly the maker's own reckoning, not a promise of what the motor gives in use.
 
 **What takes the effort.** The stall and start results split the effort at its peak into weight, inertia, each load, the friction at each joint and between each pair of teeth. The parts add up to it; a negative one helps the motor. When a motor is short of torque (reserve below 1.5), the joint or mesh whose friction takes most of it is named, with its share, if that is a tenth or more. From half upwards that fix comes before a bigger motor (both shares are judgement).
 

@@ -8,8 +8,9 @@ A cord on the handle, right of the middle, drags with 4 N and pulls 3 N sideways
 
 ## Answer
 
-Nothing assessed fails within 200 hours. The motor is nearest its limit: 0.56 N*m
-needed of 0.8 N*m. The right hinge carries about twice the radial load of the left
+Nothing assessed fails within 200 hours. The motor, a real
+[Pololu 37D 70:1 12 V](https://www.pololu.com/category/116/37d-metal-gearmotors), is nearest its
+limit: what it can hold all day is 1.4 times what the lid asks all the time. The right hinge carries about twice the radial load of the left
 (5.1 N against 2.7 N). The box and lid themselves are not checked for strength.
 
 ## "Not fixed by statics"

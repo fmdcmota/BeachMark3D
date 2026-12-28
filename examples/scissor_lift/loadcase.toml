@@ -4,7 +4,14 @@
 joint = "lead_screw"
 sweep = ["0 deg", "-734 deg"]  # 2.0 turns, low to high
 stroke_time = "8 s"
-motor_torque = "1.0 N*m"  # a small gear motor on the wheel end
+# A real gear motor, with its figures as its maker's page gave them.
+motor = "Pololu 25D HP 12 V 75:1"
+motor_source = "https://www.pololu.com/category/115/25d-metal-gearmotors read 2026-12-28"
+motor_torque = "22 kg*cm"
+motor_speed = "130 rpm"
+continuous_share = "0.25"
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
 
 [duty]
 life = "100 h"

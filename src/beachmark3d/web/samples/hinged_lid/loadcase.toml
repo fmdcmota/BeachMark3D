@@ -4,7 +4,14 @@
 joint = "hinge_left"
 sweep = ["0 deg", "100 deg"]  # out and back, shut to open
 stroke_time = "2 s"
-motor_torque = "0.8 N*m"
+# A real gear motor, with its figures as its maker's page gave them.
+motor = "Pololu 37D 70:1 12 V"
+motor_source = "https://www.pololu.com/category/116/37d-metal-gearmotors read 2026-12-28"
+motor_torque = "27 kg*cm"
+motor_speed = "150 rpm"
+continuous_share = "0.25"
+gearbox_steady = "10 kg*cm"
+gearbox_peak = "25 kg*cm"
 
 [output]
 joint = "hinge_left"  # the lid

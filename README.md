@@ -53,15 +53,17 @@ beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.
 The sample is a small press: a motor turns a crank, and a rod pushes a ram. It takes a few seconds, and the answer starts like this (shortened):
 
 ```
-Slider crank press: Most likely to fail first: crank pin overheats, typically after about 3.4
-minutes (first in 51% of samples). Something fails within the wanted 200 hours in 82% of
-samples. 2 things could not be assessed, and either could fail earlier.
-Confidence: leaning
+Slider crank press: It works, by this estimate, if no parts run into each other, which only the
+app checks. The motor's gearbox takes 2.5 times what it is asked for. [...] Most likely to fail
+first: crank pin overheats, typically after about 3.3 minutes (first in 53% of samples).
+Something fails within the wanted 200 hours in 82% of samples. 4 things could not be assessed,
+and any of them could fail earlier.
+Confidence in what fails first: leaning
 Estimate for comparing designs, not a certification.
 
 RANKING (wanted life 200 h)
 #   failure                             first fails reserve (5 to 95)    time to failure
-1   Crank pin overheats                 51%   58%   0.88 (0.37 to 3)     7.14 min
+1   Crank pin overheats                 53%   58%   0.88 (0.37 to 3)     3.31 min
 2   Crank pin bush wears past its limit 23%   58%   0.73 (0.053 to 6)    146 h
 3   Main bearing overheats              6%    32%   1.3 (0.56 to 4.7)    beyond the wanted life
 

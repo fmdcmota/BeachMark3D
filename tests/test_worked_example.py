@@ -11,7 +11,11 @@ from beachmark3d.api import analyse
 SAMPLE = Path(__file__).parent.parent / "examples" / "slider_crank"
 
 RESERVES = {
-    "drive.stall": 0.8 / 0.6121,
+    # 27 kg·cm at standstill and 150 rpm free, so 60% of it is left at 60 rpm.
+    "drive.stall": 2.6478 * (1 - 60 / 150) / 0.6121,
+    "drive.start": 2.6478 / 0.654,
+    "drive.heat": 0.25 * 2.6478 / 0.3986,
+    "drive.gearbox": 10 * 0.0980665 / 0.3986,
     "crank_pin.bush_wear": 3e-4 / 5.78e-10 / 720_000,
     "main_bearing.bush_wear": 3e-4 / 2.89e-10 / 720_000,
     "wrist_pin.bush_wear": 3e-4 / 9.10e-11 / 720_000,

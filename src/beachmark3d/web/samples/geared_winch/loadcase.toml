@@ -4,7 +4,14 @@
 [drive]
 joint = "motor"
 speed = "60 rpm"
-motor_torque = "0.3 N*m"  # rated torque of the gear motor
+# A real gear motor, with its figures as its maker's page gave them.
+motor = "Pololu 25D HP 12 V 34:1"
+motor_source = "https://www.pololu.com/category/115/25d-metal-gearmotors read 2026-12-28"
+motor_torque = "11 kg*cm"
+motor_speed = "300 rpm"
+continuous_share = "0.25"
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
 
 [output]
 joint = "bush"  # the shaft that carries the drum
