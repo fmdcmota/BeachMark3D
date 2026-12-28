@@ -73,6 +73,21 @@ export function jointSymbol(kind) {
 }
 
 /** HTML labels that stay beside points of the model. */
+/** Whether a line runs through a box, both in px. */
+export function crosses([x1, y1, x2, y2], left, top, right, bottom) {
+  let [from, to] = [0, 1];
+  for (const [start, run, low, high] of [[x1, x2 - x1, left, right], [y1, y2 - y1, top, bottom]]) {
+    if (Math.abs(run) < 1e-9) {
+      if (start < low || start > high) return false;
+      continue;
+    }
+    const [a, b] = [(low - start) / run, (high - start) / run];
+    from = Math.max(from, Math.min(a, b));
+    to = Math.min(to, Math.max(a, b));
+  }
+  return from <= to;
+}
+
 export class Labels {
   constructor(root) {
     this.root = root;
@@ -104,10 +119,16 @@ export class Labels {
 
   /** `ceiling` is the height, in px, above which labels that stand clear are put. `room` says
    *  how much of each side of the view is taken by what lies over it. Points for which `gone` holds
-   *  are in the part that a section takes away. */
-  update(camera, width, height, ceiling, { top = 0, bottom = 0, left = 0, right = 0 } = {}, gone = () => false) {
+   *  are in the part that a section takes away. `lines` are what is drawn over the model, each
+   *  [from, to]: a label beside a point stands clear of them where it can. */
+  update(camera, width, height, ceiling, { top = 0, bottom = 0, left = 0, right = 0 } = {}, gone = () => false, lines = []) {
     const point = new T.Vector3();
     const placed = [];
+    const onScreen = (v) => {
+      point.copy(v).project(camera);
+      return [((point.x + 1) / 2) * width, ((1 - point.y) / 2) * height];
+    };
+    const drawn = lines.map(([from, to]) => [...onScreen(from), ...onScreen(to)]);
     // Those that may give way come last.
     for (const item of [...this.items].sort((a, b) => a.aside - b.aside)) {
       item.where(point);
@@ -131,10 +152,14 @@ export class Labels {
       let [x0, y0] = [x + item.lift[0], y + item.lift[1] - h / 2];
       if (item.aside) {
         const sides = [[8, -h - 4], [-w - 8, -h - 4], [8, 4], [-w - 8, 4], [-w / 2, -h - 16], [-w / 2, 16]];
-        const found = sides
-          .map(([dx, dy]) => [x + dx, y + dy])
-          .find(([l, t]) => l >= left + 4 && l + w <= width - right - 4 && t >= top + 4 && t + h <= height - bottom - 4
+        const open = sides
+          .map(([dx, dy], side) => [x + dx, y + dy, side])
+          .filter(([l, t]) => l >= left + 4 && l + w <= width - right - 4 && t >= top + 4 && t + h <= height - bottom - 4
             && free(l, t));
+        // It keeps the side it had while that is clear, so that it does not jump about in motion.
+        const clear = open.filter(([l, t]) => !drawn.some((line) => crosses(line, l - 1, t + 1, l + w + 1, t + h - 1)));
+        const found = clear.find(([, , side]) => side === item.side) ?? clear[0] ?? open[0];
+        item.side = found?.[2];
         item.el.style.display = found ? "" : "none";
         if (!found) continue;
         [x0, y0] = found;

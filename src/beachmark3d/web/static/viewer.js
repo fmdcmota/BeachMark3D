@@ -1876,7 +1876,8 @@ export class Viewer {
   draw() {
     this.#render();
     const { width, height } = this.view;
-    this.labels.update(this.camera, width, height, this.#top(height), this.room, (at) => this.#cutAway(at));
+    const arrows = (this.arrows ?? []).filter((a) => a.arrow.group.visible).map((a) => [a.start, a.tip]);
+    this.labels.update(this.camera, width, height, this.#top(height), this.room, (at) => this.#cutAway(at), arrows);
     this.cube.update(this.camera.matrixWorldInverse.elements);
     this.#measurePace();
   }

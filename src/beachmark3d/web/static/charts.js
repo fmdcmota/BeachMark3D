@@ -283,5 +283,22 @@ export function moveStrip(plot, values, t) {
   const text =
     v === null ? "no value" : `${v.toFixed(Number(plot.dataset.decimals))}${readout.dataset.unit === "°" ? "" : " "}${readout.dataset.unit}`;
   if (readout.textContent !== text) readout.textContent = text;
-  placeDot(plot, plot.querySelector(".tm-dot:not(.tm-there)"), t, v);
+  dot.hidden = v === null;
+  dot.style.left = `${t * 100}%`;
+  if (v !== null) dot.style.top = `${(100 * (hi - v)) / (hi - lo)}%`;
+  clearPeak(plot, t);
+}
+
+/** The words at the peak go to its other side while the playhead stands in them. */
+function clearPeak(plot, t) {
+  const peak = plot.querySelector(".tm-peak");
+  const area = peak?.offsetParent?.clientWidth;
+  if (!area) return;
+  const words = (peak.firstElementChild.offsetWidth + 10) / area; // as a share of the width
+  const at = parseFloat(peak.style.left) / 100;
+  const before = peak.dataset.before ?? (peak.dataset.before = String(peak.classList.contains("before")));
+  const left = before === "true";
+  const inside = left ? t > at - words && t < at : t > at && t < at + words;
+  const fits = left ? at + words < 1 : at - words > 0;
+  peak.classList.toggle("before", left !== (inside && fits));
 }
