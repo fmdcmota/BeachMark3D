@@ -6,6 +6,7 @@ import * as recent from "./recent.js";
 import { fieldName, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { cap, nice, percent, times } from "./text.js";
+import { alikeName } from "./tree.js";
 import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml|mesh)$/i;
@@ -73,6 +74,7 @@ export function createApp() {
       typed: new Set(), // the paths of the load case that were typed or applied
       refused: null, // {part, param, message} of a size that cannot be used
       hidden: new Set(), // names of the parts not shown
+      names: {}, // own names, as {"body rod": "Main rod"}: they change what is shown and nothing else
       // The tests of this design, oldest first, at most 10: {n, at, result, loadcase, params,
       // typed, samples, changed: [what differs from the test before]}
       tests: [],
@@ -123,6 +125,30 @@ export function createApp() {
         else hidden.add(name);
         app.emit("visibility", { body: name, visible });
       }
+    },
+
+    /** What a part, a joint or a gear pair is called on screen: the name given here, or else that
+     *  of its file. Copies that were named together keep their numbers. */
+    named({ kind, name }) {
+      const { names } = app.state;
+      const [use, number] = alikeName(kind, name);
+      const together = own(names, `${kind} ${use}`);
+      return own(names, `${kind} ${name}`) ?? (together && number ? `${together} ${number}` : null) ??
+        (name === "world" ? "Ground" : cap(nice(name)));
+    },
+    /** Give it a name of its own, as one step of undo. No name, or that of the file, takes it back.
+     *  `ref.name` may be what several copies share, and then names them all. */
+    rename(ref, text) {
+      const key = `${ref.kind} ${ref.name}`;
+      const words = text.replace(/\s+/g, " ").trim();
+      const names = { ...app.state.names };
+      if (words && words !== cap(nice(ref.name))) names[key] = words;
+      else delete names[key];
+      if (names[key] === app.state.names[key]) return;
+      remember(null, `${cap(nice(ref.name))} renamed`, false);
+      app.state.names = names;
+      app.emit("names");
+      keepNames();
     },
 
     // ------------------------------------------------------------ opening a design
@@ -367,7 +393,7 @@ export function createApp() {
       agreed = "";
       if (!keep) {
         handle = null;
-        Object.assign(app.state, { sample: null, kept: null, remark: "" });
+        Object.assign(app.state, { sample: null, kept: null, remark: "", names: {} });
       }
       storable = recent.fits(files);
       ran += 1; // a test still running belongs to the design before
@@ -942,12 +968,13 @@ export function createApp() {
 
   /** What can be set, and the test that belongs to it. The load case is replaced, never changed. */
   function moment() {
-    const { files, loadcase, params, typed, result, before, stale } = app.state;
-    return { files, loadcase, params, typed: new Set(typed), result, before, stale };
+    const { loadcase, params, typed, names, result, before } = app.state;
+    return { loadcase, params, typed: new Set(typed), names, result, before };
   }
 
-  /** Keep how things are before a change of `what`. Quick changes of one thing are one step. */
-  function remember(what, label) {
+  /** Keep how things are before a change of `what`. Quick changes of one thing are one step.
+   *  `setup` is false for what leaves the setup as it is. */
+  function remember(what, label, setup = true) {
     const now = Date.now();
     if (what === null || what !== history.last || now - history.at > 1200) {
       history.past.push({ ...moment(), label });
@@ -955,7 +982,7 @@ export function createApp() {
     }
     Object.assign(history, { last: what, at: now });
     history.future.length = 0;
-    touched();
+    if (setup) touched();
     app.emit("history");
   }
 
@@ -976,8 +1003,9 @@ export function createApp() {
       now = setup;
     }
     history.last = null;
+    const before = setupText();
     restore(now);
-    touched();
+    if (setupText() !== before) touched();
     app.say(`${from === history.past ? "Undone" : "Redone"}: ${name}`);
   }
 
@@ -1000,6 +1028,10 @@ export function createApp() {
     // The joints of an imported design are in its files.
     if (!same(now.params, then.params) || (then.files && then.files !== now.files)) changed = true;
     app.emit("loadcase");
+    if (now.names !== app.state.names) {
+      app.emit("names");
+      keepNames();
+    }
     if (now.result !== then.result || was !== app.state.stale) app.emit("result", { stale: app.state.stale });
     app.emit("history");
     if (changed) readSoon();
@@ -1209,6 +1241,13 @@ export function createApp() {
     return recent.remember(name, main, files, more);
   }
 
+  /** Own names are kept beside the design, and leave the files and the work that are kept as they are. */
+  async function keepNames() {
+    const { design: { name }, main, files, names, sample } = app.state;
+    const entry = await recent.find(name, main);
+    recent.remember(name, main, entry?.files ?? files, { names, sample });
+  }
+
   const keepSoon = later(() => app.keepWork(), 1000);
 
   /** A change was made: it is to be kept, and what was kept before is no longer offered. */
@@ -1225,9 +1264,10 @@ export function createApp() {
   async function comeBack(restored) {
     const of = shown;
     const { design: { name }, main } = app.state;
-    const { work, remark = "" } = (await recent.find(name, main)) ?? {};
+    const { work, remark = "", names = {} } = (await recent.find(name, main)) ?? {};
     if (of !== shown) return;
-    app.state.remark = remark;
+    Object.assign(app.state, { remark, names });
+    app.emit("names");
     if (!work) return;
     const setup = { loadcase: work.loadcase, params: work.params, typed: new Set(work.typed) };
     if (same(setup.loadcase, app.state.loadcase) && same(setup.params, app.state.params)) return;

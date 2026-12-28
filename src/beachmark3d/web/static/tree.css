@@ -1,109 +1,97 @@
-/* The model tree: 28 px rows in shared columns under two branches, on the grid of the setup:
-   branches stand 16 px in, rows 24 px further. Every number, field and column head ends on one
-   edge, --end from the right: what lies beyond is for marks and eyes. */
-.tree { --end: 50px; }
-.tree .scroll { padding-bottom: 8px; }
-.tree .pane-head { overflow: hidden; padding-right: 4px; gap: 6px; }
+/* The design tree: rows of 24 px, a step of 16 px to the right for each level. From the left: the
+   arrow, the icon with its mark, the name and a quiet word, what is known at the right, the eye. */
+.tree { --row: 24px; --under: var(--panel); }
+.tree .pane-head { gap: 0; padding-right: 4px; }
 .tree .pane-head .btn { width: 24px; height: 24px; color: var(--text-2); }
 .tree .pane-head .btn:hover { color: var(--text); }
-.tree-empty { padding: 8px 16px; }
+.tree-empty { padding: 10px 12px; }
 
-.tree-find { padding: 8px 8px 4px 16px; }
-.tree-find .field > svg { margin-left: 8px; color: var(--text-2); }
+.tree-find { flex: none; padding: 5px 6px 4px; }
+.tree-find .field { height: 24px; }
+.tree-find .field > svg { flex: none; margin-left: 7px; color: var(--text-2); }
+.tree-find .field > input { padding-left: 6px; font-size: 12px; }
+.tree-find kbd { padding: 0 9px 0 4px; font: inherit; font-size: 12px; color: var(--text-2); }
+.tree-find .field:focus-within kbd { visibility: hidden; }
+.tree-clear { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--text-2); }
+.tree-clear:hover { color: var(--text); }
 
-.tree-branch { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 var(--end) 0 16px; border: 0; background: none; font-weight: 500; text-align: left; }
-.tree-branch > svg { color: var(--text-2); transition: transform 0.15s; }
-.tree-branch[aria-expanded="false"] > svg { transform: rotate(-90deg); }
-.tree-col { font-weight: 400; }
+.tree-list { padding: 0 0 8px; user-select: none; }
+.tree-row { position: relative; display: flex; align-items: center; height: var(--row); padding: 0 3px 0 calc(4px + var(--level) * 16px); cursor: default; }
+.tree-row:is(:hover, .lit) { background: var(--under); --under: var(--hover); }
+.tree-row.selected { background: var(--under); --under: var(--selected); }
+/* The chosen line, and the line of the setup whose field is open. */
+.tree-row:is(.selected, .asked)::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+.tree-row:focus-visible { outline-offset: -2px; }
 
-.tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; padding-right: 4px; }
-.tree-row:hover, .tree-row.lit, .tree-branch:hover, .tree-notes summary:hover { background: var(--hover); }
-.tree-row.selected { background: var(--selected); }
-.tree-row.selected .tree-name { font-weight: 500; }
-.tree-main { display: grid; grid-template-columns: 16px minmax(0, min(calc(var(--name) * 0.9ch), 46%)) minmax(30px, 1fr) minmax(var(--res, 0px), auto) 16px; align-items: center; column-gap: 6px; min-width: 0; height: 28px; padding: 0 0 0 40px; border: 0; background: none; text-align: left; }
-/* Long names get most of the row; beside them a row that was not assessed gives up the second column. */
-.tree.long .tree-main { grid-template-columns: 16px minmax(0, 1fr) minmax(30px, 24%) minmax(var(--res, 0px), auto) 16px; }
-.tree.long .tree-main:has(.unknown) { grid-template-columns: 16px minmax(0, 1fr) 0 auto 16px; }
-.tree-main:focus-visible, .tree-branch:focus-visible, .tree-notes summary:focus-visible { outline-offset: -2px; }
+.tree-twist { flex: none; display: grid; place-items: center; width: 16px; height: 100%; color: var(--text-2); }
+.tree-twist .icon { transition: transform 0.12s; }
+.tree-twist:hover { color: var(--text); }
+.tree-row[aria-expanded="false"] .tree-twist .icon { transform: rotate(-90deg); }
+.tree-sign { flex: none; position: relative; width: 16px; height: 16px; margin-right: 7px; color: var(--text-2); }
+.tree-sign.lone { width: 9px; height: 9px; margin: 0 6px 0 1px; }
+.tree-block { display: block; width: 16px; height: 16px; }
+.tree-block .top { fill: color-mix(in srgb, var(--part) 76%, #fff); }
+.tree-block .side { fill: var(--part); }
+.tree-block .dark { fill: color-mix(in srgb, var(--part) 74%, #000); }
+.tree-block .line { fill: none; stroke: color-mix(in srgb, var(--part) 45%, #000); stroke-width: 0.9; stroke-linejoin: round; }
+.tree-block.hollow .line { stroke: var(--text-2); stroke-dasharray: 1.5 1.5; }
 
-.tree-mark { display: flex; color: var(--text-2); }
-.tree-mark.part { justify-content: center; }
-.tree-mark.part i { width: 10px; height: 10px; border-radius: 2px; background: var(--part); box-shadow: inset 0 0 0 1px var(--hair); }
+/* What is wrong there, at the corner of the icon, with a rim in the colour of its row. */
+.tree-mark { position: absolute; right: -4px; bottom: -2px; width: 9px; height: 9px; overflow: visible; }
+.tree-sign.lone .tree-mark { inset: 0; }
+.tree-mark .rim { fill: var(--under); stroke: var(--under); stroke-width: 2.6; stroke-linejoin: round; }
+.tree-mark .need { fill: var(--warn-fill); }
+.tree-mark .fail { fill: var(--fail); }
+.tree-mark .none { fill: var(--under); stroke: var(--text-2); stroke-width: 1.2; }
 
-.tree-res { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
-.tree-res .unknown { font-size: 11px; margin-right: 14px; } /* ends where the numbers end */
-.tree-dot { flex: none; width: 8px; height: 8px; border-radius: 4px; }
+/* The name takes what it needs. The quiet word goes where less than 44 px are left for it. */
+.tree-words { flex: 1; display: flex; flex-wrap: wrap; column-gap: 8px; min-width: 0; height: var(--row); line-height: var(--row); overflow: hidden; }
+.tree-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tree-row:is(.branch, .root, .selected) .tree-name { font-weight: 600; }
+.tree-row:is(.setup, .result) .tree-name { font-weight: 400; }
+.tree-times { color: var(--text-2); font-weight: 400; }
+.tree-count { color: var(--text-2); font-size: 12px; }
+.tree-note { flex: 1 1 44px; min-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.tree-note.near { color: var(--warn); font-weight: 500; }
+.tree-input { width: 100%; height: 20px; margin: 2px 0; padding: 0 4px; border: 0; border-radius: 2px; outline: 1.5px solid var(--ink); outline-offset: -1px; background: var(--field); font-weight: 500; line-height: 18px; }
+.tree-words:has(.tree-input) > :not(.tree-input) { display: none; }
+
+/* What is known: a reserve with its place on the scale, or the word that stands in for it. All of
+   them end on one edge, and the question mark of what is only partly assessed stands beyond it. */
+.tree-cell { flex: none; display: flex; align-items: center; justify-content: flex-end; padding-left: 8px; font-size: 12px; }
+.tree-res { display: flex; align-items: center; gap: 5px; font-weight: 500; }
+.tree-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .tree-dot.old { box-shadow: inset 0 0 0 1px var(--edge-2); }
-.tree-partly { justify-self: end; margin-left: -4px; color: var(--text-2); font-size: 11px; }
+.tree-partly, .tree-gap { width: 9px; text-align: right; color: var(--text-2); font-size: 11px; }
+.tree-cell > :not(.tree-res, .tree-partly, .tree-gap) { margin-right: 9px; }
+.tree-cell .unknown { font-size: 11px; }
+.tree-from { width: 9px; text-align: center; }
 
-/* The eye is faint until its row is pointed at or has the keyboard, and plain while hidden. */
-.tree-eye { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-2); opacity: 0.35; }
-.tree-row:hover .tree-eye, .tree-row:focus-within .tree-eye, .tree-row.off .tree-eye { opacity: 1; }
-.tree-eye:hover { color: var(--text); background: var(--selected); }
-.tree-row.off .tree-main { color: var(--text-2); }
-.tree-row.off .tree-mark { opacity: 0.45; }
+/* The eye shows on the row under the pointer, on the chosen one, and while the part is hidden. */
+.tree-eye { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 2px; background: none; color: var(--text-2); opacity: 0; }
+.tree-row:is(:hover, .selected, .off, .some, :focus-visible) .tree-eye { opacity: 1; }
+.tree-eye:hover { color: var(--text); }
+.tree-row.off :is(.tree-name, .tree-note) { color: var(--text-2); font-weight: 400; }
+.tree-row.off .tree-block { opacity: 0.4; }
 
-/* What belongs to the selected row, under its name. */
-.tree-detail { padding: 4px 4px 8px 40px; }
-.tree-detail > p, .tree-all { padding-right: calc(var(--end) - 4px); }
-.tree-detail dl { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 2px 8px; padding: 0 calc(var(--end) - 4px) 6px 0; overflow-wrap: anywhere; }
-.tree-detail dt { color: var(--text-2); }
-.tree-size { display: grid; grid-template-columns: var(--label) minmax(0, 1fr) 24px; align-items: center; column-gap: 8px; min-height: 28px; }
-.tree-size + :is(.tree-size, .tree-facts, .tree-all), .tree-facts + .tree-size { margin-top: 8px; }
-.tree-size :is(label, .tree-label) { color: var(--text-2); font-size: 12px; font-weight: 400; line-height: 16px; overflow-wrap: break-word; }
-.tree-size label[data-scrub] { touch-action: none; }
-.tree-size label[data-scrub]:hover { color: var(--text); }
-/* What the size was stands inside the field, so that the fields stay in one column. */
-.tree-was { flex: none; padding-left: 8px; }
-.tree-was:empty { display: none; }
-.tree-size .field input { text-align: right; }
-.tree-size .field input:last-child { padding-right: 8px; }
-.tree-size .unit { min-width: 44px; }
-/* A size that cannot be changed here: the number where a field has it, without the well. */
-.tree-fixed { display: flex; justify-content: flex-end; }
-.tree-fixed .unit { padding: 0 8px 0 4px; color: var(--text-2); font-size: 12px; }
-/* A thin slider under the field, for a size with a stated range. */
-.tree-size > .range { grid-column: 2; height: 14px; margin-bottom: 2px; }
-.tree-made > .select { grid-column: 2; min-width: 0; }
-/* What is said of the material stands under its field. */
-.tree-detail > .tree-made ~ .tree-note { padding: 4px 4px 0 calc(var(--label) + 8px); }
-.tree-size > .nf-said, .tree-size > .problem { grid-column: 1 / -1; }
-.tree-size > .range::-webkit-slider-runnable-track { height: 2px; }
-.tree-size > .range::-moz-range-track { height: 2px; }
-.tree-size > .range::-webkit-slider-thumb { width: 8px; height: 8px; margin-top: -3px; }
-.tree-size > .range::-moz-range-thumb { width: 8px; height: 8px; }
-.tree-after { display: flex; justify-content: flex-end; margin-left: -8px; }
-.tree-after .btn { width: 24px; height: 24px; }
-.tree-all { display: flex; justify-content: flex-end; padding-block: 2px; }
-.tree-facts { padding-top: 4px; }
+.tree-row.apart { margin-top: 3px; }
+.tree-row.apart::after { content: ""; position: absolute; left: 8px; right: 8px; top: -2px; height: 1px; background: var(--hair); pointer-events: none; }
+.tree-row.bare .tree-name { color: var(--text-2); }
 
-.tree-notes { margin-top: 8px; border-top: 1px solid var(--hair); }
-.tree-notes summary { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: 4px; padding: 0 16px; color: var(--text-2); }
-.tree-notes > div { padding: 2px 16px 4px 40px; overflow-wrap: anywhere; }
-.tree-notes p { margin-top: 4px; }
-.tree-notes ul { display: grid; gap: 4px; margin: 0; padding: 2px 0 0; list-style: none; }
-.tree-notes span { display: block; }
-
-/* What Apply or undo changed lights up once. */
-.tree-flash { animation: su-flash 1.5s ease-out; }
+/* What Apply, undo or another pane has changed lights up once. */
+.tree-flash { animation: tree-flash 1.5s ease-out; }
+@keyframes tree-flash { 0%, 30% { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
 
 @media (max-width: 860px) {
-  .tree { --end: 66px; }
-  .tree-row { grid-template-columns: minmax(0, 1fr) 40px; }
+  .tree { --row: 40px; }
   .tree .pane-head .btn { width: 40px; height: 40px; }
-  .tree-main, .tree-branch, .tree-notes summary { height: 40px; }
-  .tree-eye { width: 40px; height: 40px; opacity: 1; }
-  .tree-after .btn { width: 40px; height: 40px; }
-  .tree-size { grid-template-columns: var(--label) minmax(0, 1fr) 40px; min-height: 48px; }
-  .tree-size > .range { height: 40px; }
-  .tree-detail p .link { min-height: 40px; }
-  .tree-detail dl { row-gap: 8px; }
+  .tree-find .field { height: 40px; }
+  .tree-find .field > input { font-size: 16px; }
+  .tree-find kbd { display: none; }
+  .tree-clear, .tree-eye { width: 40px; height: 40px; }
+  .tree-twist { width: 28px; }
+  .tree-input { height: 32px; margin: 4px 0; font-size: 16px; }
 }
 @media (hover: none) {
-  .tree-eye { opacity: 1; }
-}
-.tree-detail > .tree-note { margin-top: 0; padding-top: 2px; }
-@media (max-width: 1040px) {
-  .tree-made:not(:has(.tree-undo)) > .select { grid-column: 2 / -1; }
-  .tree-main:has(.unknown) { grid-template-columns: 16px minmax(0, 1fr) 0 auto 16px; }
+  .tree-row .tree-eye { opacity: 1; }
 }
