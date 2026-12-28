@@ -117,3 +117,24 @@ def test_a_pins_head_resting_on_a_bar_is_the_face_that_takes_the_thrust(reader):
     # The head is 9 across, the holes 4 and 4.2, and the bars 12 wide.
     assert rings
     assert all(r[1] in (0.004, 0.0042) and r[2] == pytest.approx(0.009) for r in rings)
+
+
+def test_the_hole_and_not_the_pin_is_missing_from_an_eye():
+    from test_member import axial, exact
+
+    from beachmark3d.checks.member import link_eye
+    from beachmark3d.model import Interface
+    from beachmark3d.partdown.shape import Cylinder
+
+    ctx, member = axial(1000.0)
+    member.dims |= {"eye_width": exact(0.011, "mm"), "edge": exact(0.01, "mm")}
+    for joint in "ab":
+        ctx.mech.interfaces[joint] = Interface(joint, "plain_pin", {"d": exact(0.0061, "mm")})
+    ctx.mech.bodies["arm"].cylinders = [
+        Cylinder(np.array([x, 0.0, 0.0]), Z, 0.0035, -0.0025, 0.0025, True, "imported")
+        for x in (0.0, ctx.motion.joint_pos["b"][0][0])
+    ]
+    # 1000 N on (11 - 7) x 5 mm is 50 MPa; with the pin taken from it, it would read 40.8.
+    mode = link_eye(ctx, member)
+    assert mode.figures["net tension"][0] == pytest.approx(50e6)
+    assert mode.reserve[0] == pytest.approx(7.0)

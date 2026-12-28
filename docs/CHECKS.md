@@ -290,7 +290,7 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 
 ## Eyes and thrust faces of an imported part
 
-For a part that is checked from its shape, `eye_width`, `edge` and `thickness` are measured on its triangles and can be typed over. Rays run from the axis of the hole: across the line to the other joint and 30 degrees either way on both sides, and away from that joint and 30 degrees either way. Beside the hole and beyond it, the least material on any ray is taken, and the thickness is the least along the axis within both. `eye_width` is the hole and twice the lesser side. The eye checks then run as for a link (lug formulas: https://mechanicalc.com/reference/lug-analysis). An eye is not measured where there is no hole on the joint's axis, the hole is over 1 mm larger than the pin, a side of the hole is open, or the mesh is not closed. Slots and slit clamping eyes are not treated, and an eye that is thinner between two rays is not seen.
+For a part that is checked from its shape, `eye_width`, `edge` and `thickness` are measured on its triangles and can be typed over. Rays run from the axis of the hole: across the line to the other joint and 30 degrees either way on both sides, and away from that joint and 30 degrees either way. Beside the hole and beyond it, the least material on any ray is taken, and the thickness is the least along the axis within both. `eye_width` is the hole and twice the lesser side. In the eye checks d in (w - d) t is the diameter of the drawn hole, or the pin and its clearance where no hole is drawn; never the pin alone. The eye checks then run as for a link (lug formulas: https://mechanicalc.com/reference/lug-analysis). An eye is not measured where there is no hole on the joint's axis, the hole is over 1 mm larger than the pin, a side of the hole is open, or the mesh is not closed. Slots and slit clamping eyes are not treated, and an eye that is thinner between two rays is not seen.
 
 A thrust face is a ring where a pin's head or collar ends level with the face round the other part's hole. Its outside is the smaller of the head and the least reach of that face, looked at every 45 degrees.
 
@@ -1085,7 +1085,7 @@ Where it is measured from a drawing, `width` is that of the narrowest section be
 
 ### Eye tears
 
-Needs `eye_width` w, `edge` e, `thickness` t and the pin size d at each end joint that is not fixed. Each end is checked. Without `eye_width` and `edge` the eyes are reported as not assessed.
+Needs `eye_width` w, `edge` e, `thickness` t and the pin size d at each end joint that is not fixed. Each end is checked. Without `eye_width` and `edge` the eyes are reported as not assessed. In the formulas below d is the diameter of the hole, not of the pin: the drawn hole where there is one, and otherwise the pin and its clearance.
 
 ```
 F = sqrt( max(pull outwards, 0)^2 + sideways^2 )     largest over the cycle

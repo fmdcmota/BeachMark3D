@@ -6,6 +6,7 @@ Newest first. One line for each thing that a person using the program would noti
 - The exploded view comes apart one step after another, the last part assembled first, and can be saved as a film (Report, Coming apart).
 - Results has "Stress": the stresses of one part under the loads the mechanism puts on it, in colour on the part, with the worst place, the bent shape and a second, finer pass to show how sure the peak is.
 - Springs: a [spring.NAME] table adds a push, pull or twist spring. Its force is in every load, and the spring is checked for set, fatigue, closed coils and folding.
+- Fixed: the eyes of a link are now weakened by their hole, not by the pin in it. A clearance hole made them read stronger than they are.
 - Run-up and impact (Results): how fast it gets going, whether it stalls, and what a landing or an end stop does to each joint.
 - "Play at the output" says how loose the machine is, new and after so many hours of wear.
 - "It broke": say what broke and when, and see whether the test saw it coming and what each input would have to be.

@@ -545,14 +545,16 @@ def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> list[str]
 
 
 def _drawn_parts(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
-    """Give each part that is checked from its shape what it is drawn as."""
-    bare = [n for n, m in mech.members.items() if m.kind == "shape"]
+    """Give each part that is checked from its shape what it is drawn as, and each link
+    its drawn holes."""
+    bare = [n for n, m in mech.members.items() if m.kind in ("shape", "link")]
     bare = [n for n in bare if mech.bodies[n].mesh is None]
     if not bare:
         return
     drawn = shapes().bodies
     for name in bare:
-        for key in ("mesh", "cylinders", "shape_gaps"):
+        keys = ("mesh", "cylinders", "shape_gaps")
+        for key in keys if mech.members[name].kind == "shape" else ("cylinders",):
             setattr(mech.bodies[name], key, getattr(drawn[name], key))
 
 

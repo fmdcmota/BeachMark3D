@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .. import infill, names, starts
+from .. import eyes, infill, names, starts
 from ..cad.cuts import Section, Solid
 from ..model import Member
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
@@ -493,8 +493,22 @@ def _has_eyes(member: Member) -> bool:
     return "eye_width" in member.dims and "edge" in member.dims
 
 
+def _hole(ctx: Context, member: Member, joint: str, d: np.ndarray) -> np.ndarray:
+    """(n,) The diameter of the hole in the part that the pin of diameter `d` runs in: the
+    drawn one, or the pin and its clearance. The hole, not the pin, is missing material."""
+    iface = ctx.mech.interfaces[joint]
+    gap = iface.dims.get("clearance") or iface.drawn_clearance
+    hole = d + (max(gap.nominal, 0.0) if gap else 0.0)
+    body = ctx.mech.bodies[member.body]
+    try:
+        point, way = _joint_line(ctx, member.body, joint)
+        return np.maximum(hole, 2 * eyes.hole_radius(body, point, way))
+    except eyes.CannotSay:
+        return hole
+
+
 def _eye_loads(ctx: Context, member: Member, loads: Sections, keys: list[str]):
-    """Per pinned end: pin diameter (n,), load on the eye and its sideways part, (n, T)."""
+    """Per pinned end: hole diameter (n,), load on the eye and its sideways part, (n, T)."""
     motion = ctx.motion
     rot = motion.rot[member.body]
     span = motion.joint_pos[member.end][0] - motion.joint_pos[member.start][0]
@@ -512,7 +526,8 @@ def _eye_loads(ctx: Context, member: Member, loads: Sections, keys: list[str]):
         pull = outward * np.einsum("ntj,tj->nt", force, axis)
         side = np.linalg.norm(force - (outward * pull)[..., None] * axis, axis=-1)
         # A push into the body of the link does not load the eye's ligaments.
-        ends.append((d, np.hypot(np.maximum(pull, 0), side), side))
+        hole = _hole(ctx, member, joint, d)
+        ends.append((hole, np.hypot(np.maximum(pull, 0), side), side))
     if not ends:
         raise MissingInput(
             f"neither end of the {_word(member)} has a pin", [f"{member.body}.eye_width"]
@@ -520,7 +535,7 @@ def _eye_loads(ctx: Context, member: Member, loads: Sections, keys: list[str]):
     return ends
 
 
-NARROW = "The eye is no wider than its pin, so nothing beside the hole holds the pin."
+NARROW = "The eye is no wider than its hole, so nothing beside the hole holds the pin."
 
 
 def _wider_than_pin(need: float, d: float) -> float:
@@ -586,8 +601,8 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     }
     title, notes = f"an eye of {member.body} tears", []
     if narrow:
-        figures = {"eye width": (float(width[0]), "mm"), "pin diameter": (float(d[0]), "mm")}
-        title, notes = f"the eye of {member.body} is no wider than its pin", [NARROW]
+        figures = {"eye width": (float(width[0]), "mm"), "hole diameter": (float(d[0]), "mm")}
+        title, notes = f"the eye of {member.body} is no wider than its hole", [NARROW]
     return Mode(
         f"{member.body}.eye",
         member.body,
@@ -596,7 +611,8 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
         title,
         reserve,
         overload_cycles(reserve),
-        "net tension F/((w-d)t) against yield and tear-out F/(2et) against yield/sqrt(3) "
+        "net tension F/((w-d)t), d the hole, against yield and tear-out F/(2et) against "
+        "yield/sqrt(3) "
         "(lug analysis, mechanicalc)",
         figures=figures,
         limits=notes
@@ -661,7 +677,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         "mean stress": (float((high[0] + low[0]) / 2), "MPa"),
     }
     if narrow:
-        figures = {"eye width": (float(width[0]), "mm"), "pin diameter": (float(d[0]), "mm")}
+        figures = {"eye width": (float(width[0]), "mm"), "hole diameter": (float(d[0]), "mm")}
         notes = [NARROW] + notes
     fixes = []
     if reserve[0] < TARGET:
@@ -677,8 +693,8 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         f"an eye of {member.body} cracks from repeated load",
         reserve,
         life,
-        "net section stress F/((w-d)t) × stress concentration, Goodman on a Basquin line "
-        "through the strength at 1e6 cycles",
+        "net section stress F/((w-d)t), d the hole, × stress concentration, Goodman on "
+        "a Basquin line through the strength at 1e6 cycles",
         figures=figures,
         limits=notes,
         inputs=keys,

@@ -304,7 +304,7 @@ def test_an_eye_no_wider_than_its_pin_fails_at_once():
     narrow_eyes(ctx, member)
     mode = link_eye(ctx, member)
     assert (mode.reserve[0], mode.cycles[0]) == (0, 0)
-    assert mode.title == "the eye of arm is no wider than its pin"
+    assert mode.title == "the eye of arm is no wider than its hole"
     assert mode.limits[0].startswith("The eye is no wider than its pin")
     # Beside the hole 1.5 x 1000 N / (350 MPa x 5 mm) = 0.857 mm: 6.857, so 7 mm.
     assert mode.fixes[0].to == 7.0
