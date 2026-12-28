@@ -578,7 +578,7 @@ function rowHtml(app, report, row, diff, open) {
     `<span class="reserve num ${stateClass(reserve)}">${esc(reserveWord(reserve ?? Infinity))}</span>` +
     `<span class="shares quiet small num">${rowFacts(row)
       .map((f, i) => `<span><span class="sr">${i ? "fails in" : `${leads(report)} in`} </span>${esc(f)}</span>`)
-      .join("")}${other ? `<span>was ${percent(before)}</span>` : ""}</span>` +
+      .join("")}${other ? `<span class="was">was ${percent(before)}</span>` : ""}</span>` +
     reserveBar(row.reserve, riskLevel(reserve), was?.was) +
     `<span class="open">${icon("chevron", 12)}</span></button>` +
     (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was, open)}</div>` : "") +
