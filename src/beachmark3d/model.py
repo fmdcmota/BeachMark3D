@@ -156,6 +156,9 @@ class GearMesh:
     # As drawn, along the shafts: the length over which both gears have teeth, and the
     # distance between their teeth where there is none. None where it cannot be seen.
     drawn_overlap: tuple[float, float] | None = None
+    # The share of the face width given that is side by side as drawn, where that is less than
+    # all of it. A share, so that a trial with wider teeth widens what carries too.
+    covered: float = 1.0
 
 
 @dataclass

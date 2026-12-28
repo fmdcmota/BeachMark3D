@@ -64,10 +64,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     m = ctx.dim(mesh, "module", "the module")
     alpha = ctx.dim(mesh, "pressure_angle", "the pressure angle")
     width = ctx.dim(mesh, "face_width", "the face width")
-    covered = None
-    if mesh.drawn_overlap and 0 < mesh.drawn_overlap[0] < 0.99 * width[0]:
-        covered = mesh.drawn_overlap[0]
-        width = np.minimum(width, covered)
+    width = width * mesh.covered
     joint = {"a": mesh.joint_a, "b": mesh.joint_b}
     other = "b" if side == "a" else "a"
     ring = None  # the side of the ring gear, which has the more teeth
@@ -99,10 +96,10 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         driven = np.concatenate([driven, ends.mesh_force[mesh.name]], axis=1)
 
     limits = []
-    if covered:
+    if mesh.covered < 1:
         limits.append(
-            f"As drawn, only {covered * 1000:.3g} mm of the two sets of teeth are side by "
-            "side, so that is taken as the face width."
+            f"As drawn, only {mesh.drawn_overlap[0] * 1000:.3g} mm of the two sets of teeth are "
+            "side by side, so that is taken as the face width."
         )
     if ring == "a":
         ratios = _contact_ratios(zb, za, m, alpha, True)[::-1]
@@ -580,9 +577,7 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     )
 
 
-def tooth_friction(
-    ctx: Context, mesh: GearMesh, signed: bool = True
-) -> tuple[np.ndarray, str]:
+def tooth_friction(ctx: Context, mesh: GearMesh, signed: bool = True) -> tuple[np.ndarray, str]:
     """Power lost between the teeth at each step, (n, T) in W, and the key of the friction.
 
     `signed` gives what it adds to the drive's demand instead. Where the motor pushes, it has

@@ -425,7 +425,11 @@ def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> list[str]
     if mech.gears:
         # The shapes are of the design; the gears are from the load case.
         for name, found in measure.tooth_overlap(replace(drawn, gears=mech.gears)).items():
-            mech.gears[name].drawn_overlap = found
+            mesh = mech.gears[name]
+            mesh.drawn_overlap = found
+            width = mesh.dims.get("face_width")
+            if width and 0 < found[0] < 0.99 * width.nominal:
+                mesh.covered = found[0] / width.nominal
     for name, gap in measure.clearances(drawn, list(bare)).items():
         bare[name].drawn_clearance = Value(gap, "mm", Origin.DESIGN, "the drawing")
     for name, faces in measure.thrust_faces(drawn, faceless).items():
