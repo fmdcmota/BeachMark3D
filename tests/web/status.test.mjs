@@ -21,6 +21,6 @@ test("the next step follows the state of the design", () => {
 test("while something runs it says so, and offers nothing", () => {
   assert.equal(nextStep(app({ busy: "Drawing the parts" })).words, "Drawing the parts");
   const testing = nextStep(app({ busy: "Testing" }, [], { share: 0.4, left: 20 }));
-  assert.equal(testing.words, "Testing. About 20 s left");
+  assert.equal(testing.words, "Go on looking; changes wait for the next test");
   assert.equal(testing.id, undefined);
 });

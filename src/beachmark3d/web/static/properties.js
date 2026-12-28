@@ -235,9 +235,9 @@ export function mount(root, app) {
     const count = changedSizes(b).length + (materialOf(lc(), b) !== b.material);
     const back = count > 1 ? `<div class="pf-add" data-key="all"><button type="button" class="btn plain" data-act="as-designed" data-value="${esc(b.name)}">
       ${icon("undo")}Back to the design, ${count} changes</button></div>` : "";
-    const fixed = b.imported
-      ? small("The sizes of an imported part are changed in SolidWorks. Save the STEP file again and open it here.", "quiet pf-lone")
-      : b.editable === false && b.params?.length ? small(`Change these in the files of ${nice(b.name.slice(0, b.name.lastIndexOf(".")))}`, "quiet pf-lone") : "";
+    const fixed = b.editable === false && b.params?.length
+      ? small(`Change these in the files of ${nice(b.name.slice(0, b.name.lastIndexOf(".")))}`, "quiet pf-lone")
+      : design().imported ? small("Its sizes are changed in SolidWorks. Save the STEP file again and open it here.", "quiet pf-lone") : "";
     const volume = app.measure(b.name)?.volume_mm3;
     const at = design().joints.filter((j) => [j.parent, j.child].includes(b.name) && !(j.kind === "fixed" && j.parent === "world"));
     const joints = at.length ? group("body:joints", "Joints", at.map((j) => called({ kind: "joint", name: j.name })).join(", "),
@@ -320,7 +320,7 @@ export function mount(root, app) {
   // ---------------------------------------------------------------- the design
 
   function designPage() {
-    const { bodies, joints, main, name } = design();
+    const { bodies, joints, main, name, imported } = design();
     const files = new Set(bodies.map((b) => b.part)).size;
     const moving = joints.filter((j) => j.kind !== "fixed").length;
     const pairs = new Set([...(design().meshes ?? []).map((m) => m.name)]).size || Object.keys(lc().gear ?? {}).length;
@@ -331,8 +331,10 @@ export function mount(root, app) {
     const rests = filled(duty.runs_for) || filled(duty.rests_for);
     const pull = gravity === false ? "" : origin(state, "gravity.strength");
     return `${fact("File", esc(String(main ?? name).split(/[\\/]/).pop()))}
-      ${fact("Parts", `${bodies.length}${files < bodies.length ? `, of ${files} files` : ""}`)}
-      ${pairs || bodies.filter(isToothed).length > 1 ? go("gear", "Joints", `${moving}, and ${pairs || "no"} gear pair${pairs === 1 ? "" : "s"}`, near((p) => p.startsWith("gear"))) : fact("Joints", String(moving))}
+      ${fact("Parts", `${bodies.length}${files < bodies.length ? `, from ${files} file${files === 1 ? "" : "s"}` : ""}`)}
+      ${fact("Joints", joints.length ? `${joints.length}, ${moving || "none"} of them move${moving === 1 ? "s" : ""}` : "None yet")}
+      ${pairs || bodies.filter(isToothed).length > 1 ? go("gear", "Gear pairs", String(pairs || "None yet"), near((p) => p.startsWith("gear"))) : ""}
+      ${imported ? small("Sizes are changed in SolidWorks. Save the STEP file again and open it here: the joints and the setup are kept.", "quiet") : ""}
       <h3 class="pf-sec" data-key="test">Test</h3>
       ${go("drive.joint", "Driven", driven(), near((p) => p.startsWith("drive")))}
       ${go("output.joint", "Should move", target ? cap(target) : "Not said", target ? {} : { cls: "quiet" })}

@@ -8,14 +8,14 @@
 .bf-bar { grid-column: 1 / -1; height: 3px; margin-top: 9px; border-radius: 2px; background: var(--well); overflow: hidden; }
 .bf-bar > i { display: block; height: 100%; background: var(--ink); transition: width 0.3s; }
 
-.bf-tally { display: grid; grid-template-columns: repeat(4, 1fr); padding: 10px 8px 8px; }
+.bf-tally { display: grid; grid-template-columns: 0.9fr 1.1fr 1.25fr 1.1fr; padding: 10px 8px 8px; }
 .bf-tally > button { position: relative; padding: 2px 8px 3px; border: 0; border-radius: 3px; background: none; text-align: left; }
 .bf-tally > button + button::before { content: ""; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 1px; background: var(--hair-2); }
 .bf-tally > button:not(:disabled):hover { background: var(--hover); }
 .bf-tally > button[aria-pressed="true"] { background: var(--selected); }
 .bf-tally > button:disabled { cursor: default; }
 .bf-tally b { display: block; font-size: 20px; line-height: 24px; font-weight: 500; }
-.bf-tally span { color: var(--text-2); font-weight: 400; }
+.bf-tally span { color: var(--text-2); font-weight: 400; white-space: nowrap; }
 .bf-tally i { font-style: normal; font-weight: 600; }
 .bf-tally i:is(.of-assumed, .of-missing) { color: var(--warn); }
 

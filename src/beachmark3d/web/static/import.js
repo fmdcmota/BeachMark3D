@@ -517,12 +517,12 @@ export function createImport(app, root) {
         const on = p.id === now?.id;
         return `<li data-key="${esc(p.id)}" class="im-row${on ? " on" : ""} ${state(p)}">
           <button type="button" role="option" class="im-head" data-row="${esc(p.id)}" aria-selected="${on}" tabindex="${on ? 0 : -1}">
-            <span class="im-trust t-${esc(p.trust)}">${esc(p.trust)}</span>
+            <span class="im-trust t-${esc(p.trust)}">${esc(cap(p.trust))}</span>
             <span class="im-words"><span>${esc(sentence(p, design(), ground()))}</span>
-              <span class="small quiet">${esc(KINDS[p.kind] ?? "Kind not known")}${STATES[p.state] ? ` · <strong>${STATES[p.state]}</strong>` : ""}</span></span>
+              <span class="small quiet">${esc(KINDS[p.kind] ?? "Kind not known")}${STATES[p.state] ? `, <strong>${STATES[p.state].toLowerCase()}</strong>` : ""}</span></span>
           </button>${on ? detail(p) : ""}</li>`;
       }).join("")}</ul>
-      <div class="im-after">${add}<span class="quiet small">↑ ↓ step · Enter accept · C change · N not a joint</span></div>`;
+      <div class="im-after">${add}<span class="quiet small">↑ ↓ step, Enter accept, C change, N not a joint</span></div>`;
   };
 
   /** What a newer file of the assembly kept of the work done on the one before, and what no

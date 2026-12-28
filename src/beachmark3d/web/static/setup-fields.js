@@ -355,7 +355,7 @@ export function said(stored, unit = "", design = null) {
   const { rest, unit: suffix } = display(stored, unit, design);
   if (!rest) return "";
   const u = shownUnit(suffix);
-  return `${rest}${u && u !== "°" ? " " : ""}${u}`;
+  return `${rest}${u && u !== "°" ? " " : ""}${u}`.replace(/\b(N|kg|oz)\*(m|cm|in)\b/g, "$1·$2");
 }
 
 export function resolveRef(design, ref) {

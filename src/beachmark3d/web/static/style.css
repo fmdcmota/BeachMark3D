@@ -166,6 +166,7 @@ summary::-webkit-details-marker { display: none; }
 .status > .grow { flex: 1; margin: 0; }
 .status > :empty:not(.grow) { display: none; }
 .status > .st-picked { color: var(--text); }
+.status > .st-said:not(:first-child) { padding-left: 12px; border-left: 1px solid var(--hair-2); }
 .status > button { height: 20px; margin-right: 0; padding: 0 7px; border: 0; border-radius: 3px; background: none; }
 .status > .st-next { margin-left: -7px; color: var(--text-2); }
 .status > button:not(:disabled):hover { background: var(--hot); box-shadow: inset 0 0 0 1px var(--edge); }

@@ -6,6 +6,7 @@ import { BAR, command, keyOf, MENUS, WORKSPACES } from "./commands.js";
 import { icon, MARK } from "./icons.js";
 import { large } from "./icons-large.js";
 import { menuOf, openMenu } from "./menus.js";
+import { timeLeft } from "./notices.js";
 import { headline } from "./results.js";
 import { stateClass } from "./theme.js";
 import { cap, esc, nice, times } from "./text.js";
@@ -124,7 +125,7 @@ export function mountRibbon(app) {
 
     const ready = $(".ready", bar);
     const [mark, words, tip] = open.length ? ["warning", `${open.length} answer${open.length > 1 ? "s" : ""} needed`, "Go to the first"]
-      : testing ? ["clock", "Testing", ""]
+      : testing ? ["clock", timeLeft(app.progress ?? {}) || "Under way", "The test runs on while you look around"]
       : stale && result ? ["loop", "Changed since", `Something was changed since test ${told?.n}. Its answer is grey until the test is run again`]
       : result ? ["check", `Test ${told?.n}, up to date`, "Nothing was changed since this test"]
       : ["check", "Ready to test", "Every answer that is needed has been given. What nobody gave is assumed, and listed"];

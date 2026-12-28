@@ -54,10 +54,9 @@ const lower = (words) => words.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()
 /** What to do next, in words, and the command that does it. It suggests, and never says that all is well. */
 export function nextStep(app) {
   const { design, busy, result, stale } = app.state;
-  const { left } = app.progress ?? {};
   if (!design) return null;
   if (busy === "Testing") {
-    return { words: `Testing. ${left == null ? "Go on looking; changes wait for the next test" : `About ${left < 90 ? `${Math.max(1, Math.round(left))} s` : `${Math.round(left / 60)} min`} left`}` };
+    return { words: "Go on looking; changes wait for the next test" };
   }
   if (busy) return { words: busy };
   const open = app.open();

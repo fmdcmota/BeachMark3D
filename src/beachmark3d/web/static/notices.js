@@ -3,13 +3,19 @@
 import { splitPath } from "./setup.js";
 import { cap, esc, nice } from "./text.js";
 
+/** How long a test still takes, or nothing while that is not known. */
+export function timeLeft({ left } = {}) {
+  if (left == null) return "";
+  return `About ${left < 90 ? `${Math.max(1, Math.round(left))} s` : `${Math.round(left / 60)} min`} left`;
+}
+
 /** The line that stands for a test under way. */
 export function testWords(progress, samples) {
-  const { share, words, left } = progress ?? {};
+  const { share, words } = progress ?? {};
   if (!words || share === 0) return `Testing, ${samples} samples`;
   if (share == null) return words;
-  const time = left == null ? "" : left < 90 ? `, about ${Math.max(1, Math.round(left))} s left` : `, about ${Math.round(left / 60)} min left`;
-  return `${words}, ${Math.round(100 * share)}%${time}`;
+  const time = timeLeft(progress ?? {}).toLowerCase();
+  return `${words}, ${Math.round(100 * share)}%${time && `, ${time}`}`;
 }
 
 export function andList(names) {
