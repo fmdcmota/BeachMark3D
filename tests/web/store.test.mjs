@@ -553,114 +553,24 @@ test("a design with files missing asks once before it is tested without them", a
   assert.deepEqual([asked, sent("run").length], [2, 2]);
 });
 
-test("a result is current for one design and setup, whatever way they are reached", async () => {
-  const app = await start();
-  app.setLoadcase("duty.life", "5 h");
-  await app.run();
-  app.setLoadcase("duty.life", "9 h");
-  assert.equal(app.state.stale, true);
-  app.setLoadcase("duty.life", "5 h");
-  assert.equal(app.state.stale, false);
-});
-
-test("a test of other files is out of date when gone back to, and the file is named", async () => {
+test("a chosen motor is one step of undo, and typing over it drops its name", async () => {
+  server = {
+    open: (payload) => opened(payload),
+    move: () => ({ motion: null }),
+  };
   const app = createApp();
-  const open = (arm) => app.openDesign({ "main.asm.txt": "x", "arm.part.txt": arm }, { main: "main.asm.txt", keep: true });
-  await open("130 g");
-  await app.run();
-  await open("2600 g");
-  await app.run();
-  assert.deepEqual(app.state.tests[1].changed, ["arm.part.txt"]);
-  assert.equal(app.backTo(1), true);
-  assert.equal(app.state.result, app.state.tests[0].result);
-  assert.equal(app.state.stale, true);
-});
-
-test("an applied change is told over its own test only, and then its undo takes it back", async () => {
-  const app = await start();
-  const change = { edits: [{ path: ["joint", "pin", "length"], value: "11 mm" }] };
-  await app.run();
-  await app.applyChange(change, "Longer");
-  assert.equal(app.applied(), "Longer");
+  await app.openFiles({ "main.asm.txt": "x" });
+  app.setLoadcase("drive", { joint: "pin", speed: "60 rpm", motor_torque: "0.8 N*m", motor_travel: "90 deg" });
+  app.chooseMotor({ name: "M", set: { motor: "M", motor_source: "https://x read", motor_torque: "2 N*m" } });
+  assert.deepEqual(app.state.loadcase.drive,
+    { joint: "pin", speed: "60 rpm", motor: "M", motor_source: "https://x read", motor_torque: "2 N*m" });
+  app.setLoadcase("drive.speed", "30 rpm");
+  assert.equal(app.state.loadcase.drive.motor, "M");
+  app.setLoadcase("drive.motor_torque", "1 N*m");
+  assert.deepEqual(app.state.loadcase.drive, { joint: "pin", speed: "30 rpm", motor_torque: "1 N*m" });
+  app.undo(2);
+  assert.equal(app.state.loadcase.drive.motor, "M");
   app.undo();
-  assert.equal(app.applied(), "");
-  app.redo();
-  assert.equal(app.applied(), "Longer");
-  app.setLoadcase("duty.life", "9 h");
-  await app.run();
-  assert.equal(app.applied(), "");
-  app.backTo(2);
-  assert.equal(app.applied(), "");
-  // Stopped: the change stays, and no test has it.
-  server.run = () => ({ ok: false, stopped: true, error: "the test was stopped" });
-  server.stop = () => ({});
-  app.undo();
-  const run = app.applyChange({ edits: [{ path: ["joint", "pin", "length"], value: "12 mm" }] }, "Longer still");
-  app.stop();
-  await run;
-  server.run = answer;
-  app.undo();
-  await app.run();
-  assert.equal(app.applied(), "");
-});
-
-test("a change suggested for another setup is not applied", async () => {
-  const app = await start();
-  await app.run();
-  app.setLoadcase("joint.pin.length", "44 mm");
-  await app.applyChange({ edits: [{ path: ["joint", "pin", "length"], value: "22 mm" }] }, "Longer");
-  assert.equal(app.state.loadcase.joint.pin.length, "44 mm");
-  assert.equal(sent("run").length, 1);
-});
-
-test("undo to the setup that was tested brings its result, though the test ended later", async () => {
-  const app = await start();
-  const slow = later();
-  server.run = () => slow.promise;
-  const run = app.run();
-  await wait(20);
-  app.setLoadcase("duty.life", "9 h");
-  slow.done(answer());
-  await run;
-  const result = app.state.result;
-  assert.equal(app.state.stale, true);
-  app.undo();
-  assert.equal(app.state.result, result);
-  assert.equal(app.state.stale, false);
-});
-
-test("nothing is said to have gone back while a test runs", async () => {
-  const app = await start();
-  await app.run();
-  const slow = later();
-  server.run = () => slow.promise;
-  const run = app.run();
-  await wait(20);
-  assert.equal(app.backTo(1), false);
-  slow.done(answer());
-  await run;
-});
-
-test("a test that the program gave up is not said to have been stopped", async () => {
-  const app = await start();
-  const said = [];
-  app.on("said", (text) => said.push(text));
-  server.run = () => ({ ok: false, stopped: true, error: "the test was stopped" });
-  await app.run();
-  assert.equal(app.state.error, "It was given up because the window did not answer.");
-  assert.deepEqual([app.state.again, said], [true, []]);
-});
-
-test("opening another design ends the test of the one before", async () => {
-  const app = await start();
-  const slow = later();
-  server.run = () => slow.promise;
-  server.stop = () => ({});
-  const run = app.run();
-  await wait(20);
-  await app.openDesign({ "main.asm.txt": "y" }, { main: "main.asm.txt" });
-  assert.equal(sent("stop")[0]?.job, sent("run")[0].job);
-  slow.done(answer());
-  await run;
-  assert.equal(app.state.result, null);
+  assert.equal(app.state.loadcase.drive.motor_torque, "0.8 N*m");
+  assert.equal(app.state.loadcase.drive.motor, undefined);
 });

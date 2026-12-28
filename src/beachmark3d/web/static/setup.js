@@ -2,6 +2,7 @@
 
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
+import { open as chooseMotor } from "./motors.js";
 import { numberFields } from "./number-field.js";
 import {
   KINDS, display, driveSummary, dutySummary, runsSaid, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath,
@@ -299,7 +300,9 @@ export function mount(root, app) {
     const set = seldom.filter(([name]) => drive[name] !== undefined).length;
     const units = turns ? `<select class="select su-unit" id="su-torque-unit" data-act="torque-unit" aria-label="Unit of torque">${
       TORQUE_UNITS.map((u) => option(u, shownUnit(u), unit)).join("")}</select>` : "";
-    return `<div class="su-wide su-motor" data-key="motor">${seg("Motor or servo", "motor",
+    const picked = !turns ? "" : row("drive.motor", "Motor", `<span class="su-pick"><span class="grow">${
+      esc(drive.motor ?? "Typed in")}</span>${button("choose-motor", "", "Choose", 'class="btn"')}</span>`);
+    return `${picked}<div class="su-wide su-motor" data-key="motor">${seg("Motor or servo", "motor",
         [["motor", "Motor"], ["servo", "Servo"]], servo ? "servo" : "motor")}</div>
       ${quantity(path, slides ? "Stall force" : "Stall torque", unit, {
         fallback: "not given", range: true, units, ...list(slides ? "N" : "N*m"),
@@ -813,6 +816,7 @@ export function mount(root, app) {
 
   const clicks = {
     next,
+    "choose-motor": () => chooseMotor(app),
     motor: (el) => {
       const drive = lc().drive ?? {};
       const turns = joint(drive.joint)?.kind !== "prismatic";

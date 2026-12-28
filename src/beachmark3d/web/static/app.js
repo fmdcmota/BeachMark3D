@@ -13,6 +13,7 @@ import { mountMenus } from "./menus.js";
 import { mountRibbon } from "./ribbon.js";
 import { mountSearch } from "./search.js";
 import { mountStage } from "./stage.js";
+import { open as openMotors } from "./motors.js";
 import * as recent from "./recent.js";
 import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
@@ -33,6 +34,7 @@ const picker = $("#picker");
 let samples = [];
 let opened = [];
 const sampled = app.samples();
+app.provide?.("motors", () => openMotors(app));
 
 // ---------------------------------------------------------------- what can be opened again
 

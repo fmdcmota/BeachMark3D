@@ -420,6 +420,11 @@ export function createApp() {
       remember(path);
       const next = structuredClone(app.state.loadcase);
       put(next, splitPath(path), value);
+      // A value typed over what a chosen motor gave is no longer that motor.
+      if (FROM_MOTOR.includes(path) && next.drive?.motor) {
+        delete next.drive.motor;
+        delete next.drive.motor_source;
+      }
       markTyped(app.state.loadcase, next, splitPath(path));
       app.state.loadcase = next;
       app.state.error = null;
@@ -429,8 +434,30 @@ export function createApp() {
       if (path.startsWith("drive")) preview();
     },
 
-    /** Test what is on screen. `step` is the step of undo of the change that is being tried. */
-    async run(step) {
+    /** The table of motors, each judged on this design where the setup allows it. */
+    motors() {
+      const { design: drawn, loadcase } = app.state;
+      if (!drawn) return call("motors", {});
+      return call("motors", { ...design(), loadcase, masses: masses() });
+    },
+
+    /** Put a motor of the table into the setup, in place of the one there, in one step. */
+    chooseMotor(row) {
+      if (!app.state.design) return;
+      remember(null, `motor ${row.name}`);
+      const next = structuredClone(app.state.loadcase);
+      for (const key of MOTOR_KEYS) delete next.drive?.[key];
+      for (const [key, value] of Object.entries(row.set)) put(next, ["drive", key], value);
+      markTyped(app.state.loadcase, next, ["drive"]);
+      app.state.loadcase = next;
+      app.state.error = null;
+      app.state.problems = [];
+      stale();
+      app.emit("loadcase", { path: "drive" });
+      preview();
+    },
+
+    async run() {
       const { state } = app;
       if (testing || !state.design) return;
       const held = app.blocked?.(); // an imported design with parts that nothing holds
@@ -1298,6 +1325,11 @@ const own = (object, key) => (object != null && Object.hasOwn(object, key) ? obj
 const at = (object, keys) => keys.reduce(own, object);
 const give = (object, key, value) =>
   Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
+
+// The keys of [drive] that a chosen motor writes.
+const MOTOR_KEYS = ["motor", "motor_source", "motor_torque", "motor_speed", "motor_travel",
+  "continuous_share", "gearbox_steady", "gearbox_peak"];
+const FROM_MOTOR = MOTOR_KEYS.slice(2).map((key) => `drive.${key}`);
 
 function put(object, path, value) {
   const [key, ...rest] = path;

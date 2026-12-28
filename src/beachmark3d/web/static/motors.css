@@ -1,0 +1,35 @@
+/* The table of motors: a pane, or a dialog, 480 to 900 px wide */
+
+.motors-dialog { width: min(900px, calc(100vw - 24px)); height: min(640px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.motors-dialog[open] { display: flex; flex-direction: column; }
+.motors-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.motors-dialog > form { display: flex; justify-content: flex-end; padding: 8px 12px; background: var(--bar); box-shadow: inset 0 1px 0 var(--hair); }
+.motors-dialog > .mo-root { flex: 1; }
+
+.motors { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
+.motors .pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+.motors .pane-head h2 { flex: 1; font-size: 13px; line-height: 20px; }
+.motors .pane-head .select { width: auto; height: 24px; }
+.motors .scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px; }
+.motors .mo-said { margin: 0; padding: 6px 12px; font-size: 12px; line-height: 16px; }
+.motors .mo-note { margin: 0; padding: 6px 12px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+
+.mo-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.mo-table thead th { position: sticky; top: 0; z-index: 1; padding: 4px; background: var(--raised); color: var(--text-2); font-size: 11px; font-weight: 600; line-height: 14px; text-align: right; vertical-align: bottom; box-shadow: inset 0 -1px 0 var(--hair); }
+.mo-table thead th:first-child, .mo-table tbody th { text-align: left; }
+.mo-table tbody { border-bottom: 1px solid var(--hair); }
+.mo-table tbody th { padding: 4px 4px 0; font-weight: 600; }
+.mo-table tbody th span { display: block; color: var(--text-2); font-weight: 400; }
+.mo-table tbody td { padding: 4px 4px 0; text-align: right; white-space: nowrap; }
+.mo-table tbody .mo-why td { padding: 0 4px 4px; color: var(--text-2); font-size: 11px; line-height: 14px; text-align: left; white-space: normal; }
+.mo-table a { color: inherit; }
+.mo-table .mo-fail { color: var(--fail); font-weight: 600; }
+.mo-table .mo-unknown { color: var(--text-2); }
+.mo-table .btn { height: 24px; padding: 0 8px; }
+.mo-table .mo-here { background: var(--selected); }
+
+@container (max-width: 560px) {
+  .mo-table { font-size: 11px; }
+  .mo-table thead th { padding: 4px 2px; font-weight: 400; }
+  .mo-table tbody td { padding-inline: 2px; }
+}
