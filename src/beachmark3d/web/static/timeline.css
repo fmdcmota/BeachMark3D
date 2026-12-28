@@ -23,7 +23,7 @@
 .tm-cursor::before { content: ""; position: absolute; top: 0; left: -3.75px; width: 9px; height: 8px; background: var(--ink); clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); }
 
 /* One cycle */
-.tm-plot { display: grid; grid: "unit head head" 28px "y area side" minmax(0, 1fr) ". x ." 16px / 32px minmax(0, 1fr) 56px; column-gap: 8px; height: 100%; }
+.tm-plot { display: grid; grid: "unit head" 28px "y area" minmax(0, 1fr) ". x" 16px / 32px minmax(0, 1fr); column-gap: 8px; height: 100%; }
 .tm-unit { grid-area: unit; align-self: center; text-align: right; color: var(--text-2); }
 .tm-head { grid-area: head; display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .tm-what { font-weight: 500; }
@@ -32,11 +32,9 @@
 .tm-head .seg { min-width: 0; padding: 2px; }
 .tm-head .seg > * { flex: 0 1 auto; min-width: 0; }
 .tm-head .seg > button { width: auto; height: 20px; padding: 0 8px; }
-.tm-y, .tm-side, .tm-x { position: relative; color: var(--text-2); }
+.tm-y, .tm-x { position: relative; color: var(--text-2); }
 .tm-y { grid-area: y; }
 .tm-y span { position: absolute; right: 0; transform: translateY(-50%); }
-.tm-side { grid-area: side; }
-.tm-side span { position: absolute; left: 0; right: 0; transform: translateY(-50%); }
 .tm-x { grid-area: x; }
 .tm-x span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
 .tm-x .first, .tm-tick.first { transform: none; }
@@ -44,9 +42,11 @@
 .tm-area { grid-area: area; position: relative; min-height: 0; }
 .tm-area svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .tm-area line, .tm-line, .tm-over { fill: none; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tm-area .tm-grid { stroke: var(--hair); shape-rendering: crispEdges; }
 .tm-zero { stroke: var(--edge); shape-rendering: crispEdges; }
-.tm-limit { stroke: var(--text-2); shape-rendering: crispEdges; }
-.tm-fill { fill: color-mix(in srgb, var(--text) 9%, transparent); }
+.tm-area .tm-limit { stroke: var(--text); stroke-dasharray: 4 3; shape-rendering: crispEdges; }
+.tm-say { position: absolute; right: 0; z-index: 1; transform: translateY(calc(-100% - 3px)); padding-left: 6px; background: var(--panel); font-size: 11px; line-height: 14px; pointer-events: none; }
+.tm-fill { fill: color-mix(in srgb, var(--text) 5%, transparent); }
 .tm-area .tm-line { stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
 .tm-over-fill { fill: color-mix(in srgb, var(--fail) 28%, transparent); }
 .tm-area .tm-over { stroke: var(--fail); stroke-width: 2; stroke-linejoin: round; }
@@ -98,8 +98,8 @@
 
 /* Folded: the chart is a thin strip that is still the slider. */
 .folded .tm-body { height: 24px; padding-bottom: 0; }
-.folded .tm-plot { grid: "y area side" minmax(0, 1fr) / 32px minmax(0, 1fr) 56px; }
-.folded :is(.tm-unit, .tm-head, .tm-y span, .tm-side, .tm-x, .tm-peak, .tm-columns, .tm-notice, .tm-rows, .tm-wanted span) { display: none; }
+.folded .tm-plot { grid: "y area" minmax(0, 1fr) / 32px minmax(0, 1fr); }
+.folded :is(.tm-unit, .tm-head, .tm-y span, .tm-say, .tm-x, .tm-peak, .tm-columns, .tm-notice, .tm-rows, .tm-wanted span) { display: none; }
 .folded .tm-ticks { margin-top: auto; }
 .folded .tm-over-rows { bottom: 16px; }
 

@@ -174,14 +174,18 @@ function shapes(values, ramp, y) {
 export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak = true, head }) {
   const range = stripRange(values, limit);
   const { lo } = range;
-  // Room over the curve for the words at its peak.
-  const hi = peak ? range.hi + (range.hi - lo) * 0.12 : range.hi;
-  const y = (v) => (100 * (hi - v)) / (hi - lo);
   const finite = values.filter((v) => Number.isFinite(v));
   const top = finite.length ? Math.max(...finite.map(Math.abs)) : null;
   const limited = Number.isFinite(limit);
   const limits = limited ? (lo < 0 ? [limit, -limit] : [limit]) : [];
   const over = limited && top > limit;
+  // A curve that barely moves has no peak to point at: the value over the plot says it.
+  const moves = finite.length > 0 && Math.max(...finite) - Math.min(...finite) >= 0.05 * (range.hi - lo);
+  const marked = peak && top > 0 && (moves || over);
+  // Room over the curve for the words at its peak, and over the limit for its own.
+  let hi = marked ? range.hi + (range.hi - lo) * 0.12 : range.hi;
+  if (limited) hi = Math.max(hi, (limit - 0.18 * lo) / 0.82);
+  const y = (v) => (100 * (hi - v)) / (hi - lo);
   const u = printed(unit);
   const text =
     `${label} through one cycle` +
@@ -203,7 +207,7 @@ export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak =
       `<path class="tm-over" d="${line}"/></g>`
     : "";
   let mark = "";
-  if (peak && top > 0) {
+  if (marked) {
     const i = values.findIndex((v) => Math.abs(v) === top);
     const at = (i + 0.5) / values.length;
     const side = `${at > 0.7 ? " before" : ""}${values[i] < 0 ? " under" : ""}`;
@@ -223,15 +227,13 @@ export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak =
     `aria-label="${esc(`Position in the cycle. ${text}`)}">` +
     `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">` +
     `<path class="tm-fill" d="${area}"/>` +
+    up.ticks.map((v) => flat(v, "tm-grid")).join("") +
     flat(0, "tm-zero") +
     limits.map((v) => flat(v, "tm-limit")).join("") +
     `<path class="tm-line" d="${line}"/>${red}</svg>` +
     mark +
-    `<span class="tm-dot"></span><span class="tm-cursor"></span></div>` +
-    `<div class="tm-side tiny num">` +
-    (limited
-      ? `<span style="top:max(13px, ${y(limit).toFixed(2)}%)">${esc(`${fmt(limit)} ${u} available`)}</span>`
-      : "") +
+    `<span class="tm-dot"></span><span class="tm-cursor"></span>` +
+    (limited ? `<span class="tm-say num" style="top:${y(limit).toFixed(2)}%">${esc(`${fmt(limit)} ${u} available`)}</span>` : "") +
     `</div>` +
     `<div class="tm-x tiny num" aria-hidden="true">` +
     along
