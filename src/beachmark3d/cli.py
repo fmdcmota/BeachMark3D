@@ -333,10 +333,9 @@ def _sweep(args) -> int:
 
 
 def _ui(args) -> int:
-    if args.design and Path(args.design).suffix.lower() in (".step", ".stp", ".sldasm", ".sldprt"):
+    if args.design and Path(args.design).suffix.lower() in (".sldasm", ".sldprt"):
         raise InputError(
-            f"open {Path(args.design).name} from inside the app, or import it first: "
-            f"beachmark import {_quoted(args.design)} -o a-folder"
+            f"{Path(args.design).name} cannot be read: save it in your CAD program as STEP"
         )
     try:
         if args.browser or args.no_browser:
@@ -455,7 +454,7 @@ def _parser() -> argparse.ArgumentParser:
     sweeps.set_defaults(do=_sweep)
 
     ui = commands.add_parser("ui", aliases=["app"], help="open the app")
-    ui.add_argument("design", nargs="?", help="a .asm.txt file to open straight away")
+    ui.add_argument("design", nargs="?", help="an .asm.txt, .step, .stp or .beach file to open")
     ui.add_argument("--port", type=_at_least(0), default=0, help="default: any free port")
     where = ui.add_mutually_exclusive_group()
     where.add_argument("--browser", action="store_true", help="open it in a web browser tab")

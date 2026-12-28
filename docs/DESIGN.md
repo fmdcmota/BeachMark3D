@@ -289,6 +289,9 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 | Study | The curve in the lower pane | What to vary, limits and goal at the right; a point of the curve can be looked at and taken over |
 | Report | | The sheet as it will be printed, in the middle; its contents at the right |
 
+A `.step`, `.stp` or `.beach` file named at the start (a double click) reaches the page whole, in the
+answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`).
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

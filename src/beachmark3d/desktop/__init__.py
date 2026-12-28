@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is None:
         sys.stderr = said
     parser = argparse.ArgumentParser(prog="BeachMark3D")
-    parser.add_argument("design", nargs="?", help="a .asm.txt file to open straight away")
+    parser.add_argument("design", nargs="?", help="an .asm.txt, .step, .stp or .beach file to open")
     parser.add_argument("--port", type=int, default=0, help="default: any free port")
     try:
         args = parser.parse_args(argv)

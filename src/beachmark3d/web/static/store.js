@@ -340,7 +340,8 @@ export function createApp() {
     },
     /** The design named on the command line, if there is one. */
     async openGiven() {
-      const { files, main } = await call("start", {});
+      const { files, main, given } = await call("start", {});
+      if (given) return app.openFiles([fileOf(given)]);
       if (!main) return;
       const job = begin(`Opening ${main}`);
       try {
@@ -1579,6 +1580,11 @@ function entries(list) {
     return [...list].map((f) => [f.webkitRelativePath || f.name, f]);
   }
   return Object.entries(list);
+}
+
+/** A file that the program was started with, as if it had been dropped here. */
+function fileOf({ name, data }) {
+  return new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name);
 }
 
 async function base64(file) {

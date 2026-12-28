@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 from .. import crash
 from ..api import InputError
-from . import kept, service
+from . import kept, opening, service
 
 STATIC = Path(__file__).parent / "static"
 MOST_BODY = 64 * 1024 * 1024
@@ -113,11 +113,11 @@ class _Handler(BaseHTTPRequestHandler):
         design = payload.get("design") if isinstance(payload, dict) else None
         if design:
             try:
-                files, main = service.folder_files(Path(str(design)))
+                opened = opening.start(Path(str(design)))
             except (InputError, OSError) as error:
                 self._refuse(400, str(error))
                 return
-            self.server.start = {"files": files, "main": main}
+            self.server.start = opened
         forward(bool(design))
         self._answer(200, {"ok": True})
 
@@ -286,7 +286,7 @@ def make_server(
     crash.folder = settings
     start = {"files": {}, "main": None}
     if design is not None:
-        start["files"], start["main"] = service.folder_files(Path(design))
+        start = opening.start(Path(design))
     return _Server(port, start, settings)
 
 
