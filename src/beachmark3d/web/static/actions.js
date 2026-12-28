@@ -108,6 +108,7 @@ export function provideCommands(app, files) {
       { path: ["load"], value: [...loads, { name: `load ${n}`, ...(part ? { body: part } : {}) }] },
     ], "Load added");
     ask("load", loads.length);
+    app.emit("push", { index: loads.length }); // the place is clicked; Escape leaves it to be typed
   });
   provide("noload", { on: () => Boolean(lc().no_external_load), can: () => !lc().load?.length || "Take the loads out first",
     run: () => app.change([{ path: ["no_external_load"], value: lc().no_external_load ? undefined : true }], "Nothing pushes on it") });

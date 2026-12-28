@@ -12,6 +12,7 @@ import { PAINTED, legend } from "./legend.js";
 import { massOf, materialOf } from "./words.js";
 import { mountBeside } from "./beside.js";
 import { mountMeasure } from "./measure.js";
+import { mountPush } from "./push.js";
 import { viewHead } from "./view-head.js";
 import { NOT_DRAWN, Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
@@ -40,6 +41,7 @@ export function mountStage({ strip, view: root }, app, start) {
   const tools = viewHead(strip, root, app, viewer, placesOf);
   const beside = root.parentElement.querySelector(".beside");
   mountMeasure(app, viewer, beside);
+  mountPush(app, viewer, beside);
   const key = legend(root, () => app.do("first"));
   viewer.legend = key;
   const room = roomFor(viewer, root, strip);
@@ -202,16 +204,28 @@ export function mountStage({ strip, view: root }, app, start) {
     const ask = picking;
     picking = null;
     messages.pick(null);
+    if (ask?.tool && viewer.tool === ask.tool) {
+      viewer.tool = null;
+      canvas.style.cursor = "";
+      ask.tool.leave();
+    }
     ask?.done(ref);
   };
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && picking) picked(null);
   });
   app.on("pick", (ask) => {
-    if (picking) return picked(null); // asked again: the button was pressed to stop
+    if (picking) {
+      const again = picking.key === ask.key;
+      picked(null);
+      if (again) return; // asked again: the button was pressed to stop
+    }
     picking = ask;
-    tools.show({ joints: true });
-    messages.pick(ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
+    if (ask.tool) {
+      viewer.tool = ask.tool; // it takes the clicks itself, and says when it has what it wants
+      ask.end = picked;
+    } else tools.show({ joints: true });
+    messages.pick(ask.words ? ask.words : ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
       () => picked(null));
   });
   app.on("design", ({ fresh }) => fresh && picked(null));

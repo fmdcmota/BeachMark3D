@@ -4,6 +4,7 @@
 import { icon } from "./icons.js";
 import { HELD, alike, matched, origin, usual } from "./inputs.js";
 import { numberFields } from "./number-field.js";
+import { STILL_WORDS, standsStill } from "./planned.js";
 import {
   KINDS, display, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath, linkProblem, parseQuantity, problemText,
   progress, resolveRef, runsSaid, said, setPath, shownText, splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
@@ -473,6 +474,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const options = [["against_motion", "Against the motion"], ...DIRECTIONS.map((a) => [a, words(a)]), ["custom", "Own direction"]];
     const vector = load.direction?.part ?? (Array.isArray(load.direction) ? load.direction : []);
     return `${select(path, "Direction", options, { value: current, attrs: `data-act="direction" data-load="${i}"` })}
+      ${standsStill(design(), design()?.motion, load) ? small(STILL_WORDS, "near pf-lone") : ""}
       ${current === "custom" ? triple(onPart ? `${path}.part` : path, "Along", vector, "") : ""}
       ${current && current !== "against_motion" ? `<div class="pf" data-key="${path}-frame"><span></span><label class="check pf-val">
         <input type="checkbox" data-act="frame" data-load="${i}" ${onPart ? "checked" : ""}>Turns with the part</label></div>` : ""}`;
@@ -488,11 +490,18 @@ export function setupForm(root, app, { draw, size, grouped }) {
     return `${fault(p)}${row(`${p}.name`, "Name", `<input class="input" id="pf-${p}.name" data-path="${p}.name" data-text value="${esc(held.name && cap(nice(held.name)))}"
         placeholder="Load ${i + 1}" autocomplete="off" spellcheck="false">`)}
       ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, named(b.name)]), { blank: "Choose a part", attrs: 'data-act="load-body"' })}
-      ${kind === "moment" && !at ? "" : select(`${p}.at`, "Where", [...frames, ["point", "A point"]], { value: at, attrs: 'data-act="load-at"' })}
+      ${kind === "moment" && !at ? "" : whereRow(p, i, kind, [...frames, ["point", "A point"]], at)}
       ${at === "point" ? triple(`${p}.at`, "Point", held.at, "mm") : ""}
       ${segRow(`${p}.kind`, "Kind", seg("Force or moment", "load-kind", [["force", "Force"], ["moment", "Moment", "A twisting moment"]], kind, `data-load="${i}"`))}
       ${quantity(`${p}.${kind}`, cap(kind), kind === "force" ? "N" : "N*m", { range: true, either: "20%" })}
       ${directionRows(held, i)}${held.schedule ? courseRow(held, i) : ""}`;
+  }
+
+  // Where a force acts can also be clicked on the model.
+  function whereRow(p, i, kind, options, value) {
+    const path = `${p}.at`;
+    const pick = kind === "force" ? button("push", i, icon("target"), `class="btn square pf-pick" ${tip("Click the place in the model")}`) : "";
+    return row(path, "Where", `${choice(path, options, { value, attrs: 'data-act="load-at"' })}${pick}`, { hint: question(path) });
   }
 
   // A load that acts for part of the cycle only: the file says when, and here it can be seen.
@@ -772,6 +781,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
     },
     steady: (el) => editLoad(Number(el.dataset.value), ({ schedule, ...rest }) => rest),
     "add-load": () => app.do("load"),
+    push: (el) => app.emit("push", { index: Number(el.dataset.value) }),
   };
 
   const changes = {

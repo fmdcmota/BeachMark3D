@@ -459,3 +459,11 @@ def test_gravity_takes_a_strength_with_its_direction():
     assert mech.gravity.tolist() == [0, -1.62, 0] and mech.down_given
     with pytest.raises(loadcase.LoadCaseError, match="no direction"):
         loadcase.apply(slider_crank(), {**case, "gravity": {"strength": "1.62 m/s2"}})
+
+
+def test_a_load_that_was_clicked_on_the_model_reads_back_the_same():
+    clicked = dict(name="push", body="rocker", at=["46 mm", "0 mm", "2.5 mm"], force="10 N")
+    data = dict(load=[clicked | dict(direction=dict(part=[-1, 0, 0]))])
+    text = loadcase.to_toml(data)
+    assert tomllib.loads(text) == data
+    assert loadcase.to_toml(tomllib.loads(text)) == text

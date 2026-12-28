@@ -1,0 +1,6 @@
+/* By a load that was just clicked: which way it pushes. */
+
+.push-card { position: absolute; top: 0; left: 0; display: grid; gap: 4px; max-width: 340px; padding: 3px; border-radius: 4px; background: var(--raised); box-shadow: var(--float); pointer-events: auto; }
+.push-card[hidden] { display: none; }
+.push-card p { margin: 0; padding: 0 5px 3px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.push-card p.still { color: var(--text); font-size: 12px; line-height: 16px; }

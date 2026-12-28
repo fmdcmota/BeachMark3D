@@ -1,6 +1,6 @@
 // The loads in the setup as arrows on the model, before any test has worked them out.
 
-import { parseQuantity } from "./setup.js";
+import { parseQuantity } from "./setup-fields.js";
 
 const NEWTONS = { N: 1, mN: 1e-3, kN: 1e3, MN: 1e6, lbf: 4.4482216, kgf: 9.80665 };
 const MM = { mm: 1, cm: 10, m: 1000, um: 1e-3, in: 25.4, ft: 304.8 };
@@ -34,6 +34,30 @@ function share(schedule, time) {
   return a + ((b - a) * (time - t0)) / (t1 - t0 || 1);
 }
 
+/** The place where a load acts, in the axes of its part, or null when it cannot be read. */
+function pointOf(body, at) {
+  let point = [0, 0, 0];
+  if (Array.isArray(at)) point = at.map((x) => read(x, MM, "mm"));
+  else if (at) point = body.frames.find((f) => f.name === at)?.pos;
+  return point?.every(Number.isFinite) ? point : null;
+}
+
+export const STILL_WORDS = "This point stands still, so nothing can push against its motion. " +
+  "Choose a place further from the pivot, or a direction.";
+
+/** Whether a load against the motion acts at a place that never moves while the drive turns: every
+ *  two places of it in the cycle are within 0.01 mm. False as long as no drive moves anything. */
+export function standsStill(design, motion, load) {
+  if (load?.direction !== "against_motion" || "moment" in load || !motion?.drive) return false;
+  const body = design?.bodies.find((b) => b.name === load.body);
+  const point = body && pointOf(body, load.at);
+  if (!point) return false;
+  const track = motion.bodies[body.name];
+  if (!track) return true; // what has no motion stands still
+  const places = track.pos.map((p, i) => turned(track.quat[i], point).map((x, k) => x + p[k]));
+  return places.every((a, i) => places.every((b, j) => j <= i || length(minus(a, b)) < 0.01));
+}
+
 /** The forces of a load case, step by step: [{name, body, at, force}], in mm and N. */
 export function plannedLoads(design, loadcase, motion) {
   const out = [];
@@ -41,10 +65,8 @@ export function plannedLoads(design, loadcase, motion) {
     const body = design.bodies.find((b) => b.name === load.body);
     const full = read(load.force, NEWTONS, "N");
     if (!body || !(Math.abs(full) > 0)) continue;
-    let point = [0, 0, 0];
-    if (Array.isArray(load.at)) point = load.at.map((x) => read(x, MM, "mm"));
-    else if (load.at) point = body.frames.find((f) => f.name === load.at)?.pos;
-    if (!point?.every(Number.isFinite)) continue;
+    const point = pointOf(body, load.at);
+    if (!point) continue;
 
     const track = motion?.bodies[body.name] ?? { pos: [body.placement.pos], quat: [body.placement.quat] };
     const at = track.pos.map((p, i) => turned(track.quat[i], point).map((x, k) => x + p[k]));
