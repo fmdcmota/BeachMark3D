@@ -790,8 +790,10 @@ export function inWords(app, ref) {
     const mesh = design.meshes.find((m) => m.name === ref.name);
     return mesh ? `${cap(nice(mesh.name))}, gear pair of ${gearsOf(design, mesh).map(([, part]) => nice(part)).join(" and ")}` : "";
   }
-  const row = ref.kind === "mode" && result?.report.ranking.find((r) => r.mode === ref.name);
-  return row ? `${row.rank}. ${modeName(row)}` : "";
+  if (ref.kind !== "mode" || !result) return "";
+  const row = result.report.ranking.find((r) => r.mode === ref.name);
+  if (row) return `${row.rank}. ${modeName(row)}`;
+  return result.report.works.checks.find((c) => c.id === ref.name)?.title ?? "";
 }
 
 function statusBar(root, app, viewer) {

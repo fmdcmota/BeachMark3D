@@ -11,7 +11,8 @@ import {
 } from "../../src/beachmark3d/web/static/charts.js";
 import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
-  askPath, changedSince, deciding, editedSizes, fieldPath, firstTime, headline, inputName, modeName,
+  askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
+  modeName, moment,
   merged, newOverlaps, rowFacts, settle, testedBeyondSetup, timeText, collisionText, changeText,
 } from "../../src/beachmark3d/web/static/results.js";
 import {
@@ -43,7 +44,7 @@ before(() => {
 after(() => rmSync(folder, { recursive: true, force: true }));
 
 test("headline of a mechanism that is likely to fail", () => {
-  const h = headline(reports.slider_crank);
+  const h = foremost(reports.slider_crank);
   assert.equal(h.tone, "bad");
   assert.equal(h.hot, "Crank pin overheats");
   assert.match(h.title, /^Crank pin overheats first, typically after about [\d.]+ min$/);
@@ -59,10 +60,10 @@ test("headline of a mechanism that is likely to fail", () => {
 
 test("headline of mechanisms that are likely to last is never a plain pass", () => {
   for (const [name, life] of [["geared_winch", "50 h"], ["hinged_lid", "200 h"]]) {
-    const h = headline(reports[name]);
+    const h = foremost(reports[name]);
     assert.equal(h.title, `No failure likely within ${life}`);
     assert.match(h.then, /\d not assessed$/);
-    assert.match(h.detail, /^Nearest its limit: motor stalls, which could take about [\d.]+ times/);
+    assert.match(h.detail, /^Nearest its limit: .+, which /);
     // Things were left unchecked, so it must not read as all clear.
     assert.notEqual(h.tone, "ok");
     assert.match(h.missing, /could not be assessed/);
@@ -83,8 +84,8 @@ const made = (ranking, survive, confidence = "leaning") => ({
 
 test("a share that still fails is said on the second line", () => {
   const calm = { ...made([row("a.bush_wear")], 0.82), not_assessed: [{}, {}] };
-  assert.equal(headline(calm).then, "18% still fail, 2 not assessed");
-  assert.equal(headline({ ...calm, survive_share: 0.96 }).then, "2 not assessed");
+  assert.equal(foremost(calm).then, "18% still fail, 2 not assessed");
+  assert.equal(foremost({ ...calm, survive_share: 0.96 }).then, "2 not assessed");
 });
 
 test("the leading failure has one time, that of the samples where it comes first", () => {
@@ -97,7 +98,7 @@ test("the leading failure has one time, that of the samples where it comes first
   // The axis and the share of limit used agree with it.
   near(damageAt(top, first, 200), 1);
   near(lifeBar(top, 600).median, logPosition(first, 1 / 3600, 600));
-  assert.equal(duration(first), headline(report).then.replace(/^.*about /, ""));
+  assert.equal(duration(first), foremost(report).then.replace(/^.*about /, ""));
   // Where most samples hold, the typical one goes by its reserve, like the other rows.
   const rare = { ...top, fail_share: 0.26, reserve: { median: 1.5 } };
   near(damageAt(rare, 200, 200), 1 / 1.5);
@@ -111,31 +112,31 @@ test("headline says when it is open", () => {
     row("crank_pin.bush_wear", { name: "Crank pin bush wears past its limit" }),
   ];
   // The place that both share is said once.
-  assert.equal(headline(made(two, 0.1)).title, "Crank pin overheats or bush wears first");
+  assert.equal(foremost(made(two, 0.1)).title, "Crank pin overheats or bush wears first");
   // 50% survive: neither side reaches 65%.
-  assert.match(headline(made(two, 0.5)).title, /^No clear answer\. Most often first: crank pin overheats/);
-  assert.match(headline(made(two, 0.6)).title, /^No clear answer\. Nearest its limit: crank pin/);
-  const open = headline({ ...made(two, 0.5), first_after: { median: 0.05, never: {} } });
+  assert.match(foremost(made(two, 0.5)).title, /^No clear answer\. Most often first: crank pin overheats/);
+  assert.match(foremost(made(two, 0.6)).title, /^No clear answer\. Nearest its limit: crank pin/);
+  const open = foremost({ ...made(two, 0.5), first_after: { median: 0.05, never: {} } });
   assert.equal(open.lead, "No clear answer");
   assert.equal(open.then, "most often first: crank pin overheats or bush wears");
-  assert.equal(headline(made([], 0)).title, "Nothing could be assessed");
-  assert.equal(headline(made([two[0]], 1, "nominal values only")).share,
+  assert.equal(foremost(made([], 0)).title, "Nothing could be assessed");
+  assert.equal(foremost(made([two[0]], 1, "nominal values only")).share,
     "With typical values, nothing fails within 200 h.");
 });
 
 test("the time of the answer is that of the samples in which it comes first", () => {
   const top = row("a.bush_wear", { lead_share: 0.9 });
   const after = { low: 0.01, median: 0.057, high: 1, never: {} };
-  const h = headline({ ...made([top], 0.1), first_after: after });
+  const h = foremost({ ...made([top], 0.1), first_after: after });
   assert.equal(h.title, "A wears first, typically after about 3.4 min");
-  assert.equal(headline(made([top], 0.1)).title, "A wears first");
+  assert.equal(foremost(made([top], 0.1)).title, "A wears first");
   assert.equal(firstTime(after, true), "after about 3.4 min");
   assert.equal(firstTime({ ...after, median: 0 }, false), "on the first cycle");
   assert.equal(firstTime(null, false), "");
 });
 
 test("a reserve that is not a factor on the load is not called one", () => {
-  const says = (mode) => headline(made([row(mode, { reserve: { median: 1.6, unlimited: {} } })], 1)).detail;
+  const says = (mode) => foremost(made([row(mode, { reserve: { median: 1.6, unlimited: {} } })], 1)).detail;
   assert.match(says("a.bush_wear"), /could take about 1\.6 times the load\.$/);
   assert.match(says("a.drives_back"), /has about 1\.6 times the friction it needs to hold\.$/);
   assert.match(says("a.hub_split"), /has a strength about 1\.6 times the stress from pressing it on\.$/);
@@ -383,20 +384,70 @@ test("a row gives the time by which half the samples have failed, and only if ha
 
 test("the time of the first failure stands before the next one", () => {
   const two = [row("a.bush_wear", { name: "A wears" }), row("b.bush_wear", { name: "B wears", where: "b" })];
-  const h = headline({ ...made(two, 0.5), close: false, first_after: { median: 0.05, never: {} } });
+  const h = foremost({ ...made(two, 0.5), close: false, first_after: { median: 0.05, never: {} } });
   assert.deepEqual(h.facts.map((f) => f.text), ["Typically after about 3 min", "fail within 200 h", "B wears"]);
 });
 
-test("a clash leads the answer, and says what hits what and when", () => {
-  const said = "Rod hits frame at 72 deg, 20% into the cycle, 3.1 mm deep, near x 1, y 2, z 3 mm. Move one.";
-  const clash = { mode: "rod|frame.moving.clash", kind: "clash", name: "Rod hits frame", where: "rod" };
-  const h = headline({
-    ...reports.slider_crank,
-    ranking: [clash, ...reports.slider_crank.ranking],
-    modes: [{ mode: clash.mode, said }],
-  });
-  assert.equal(h.tone, "bad");
-  assert.equal(h.lead, "Rod hits frame");
-  assert.equal(h.then, "at 72 deg, 20% into the cycle, 3.1 mm deep");
-  assert.deepEqual(rowFacts({}, clash), ["the parts are in each other's way"]);
+test("the answer warns when another way down would change it", () => {
+  const report = reports.slider_crank;
+  const gravity = (changes_answer) => ({ ...report, gravity: { ...report.gravity, changes_answer } });
+  assert.match(foremost(gravity(true)).down, /way is down/);
+  assert.equal(foremost(gravity(false)).down, "");
+});
+
+test("what was tested adds only what the setup panel leaves out", () => {
+  const load = { name: "weight on_foot", schedule: [[0, 1], [0.26, 0]], pull_of: null };
+  const report = {
+    gravity: { note: "weight acts along -z of the design" },
+    test: { drive: { mode: "continuous" }, loads: [load, { name: "steady", schedule: null, pull_of: null }] },
+  };
+  assert.deepEqual(testedBeyondSetup(report), [
+    "Weight acts along -z of the design",
+    "Weight on foot: times 1 at 0%, 0 at 26% of the cycle",
+  ]);
+  report.test = { drive: { mode: "sweep" }, loads: [] };
+  assert.equal(testedBeyondSetup(report).length, 2);
+});
+
+const works = (state, over = {}) => ({
+  ...made([row("arm.wear")], 0.1),
+  ranking_note: "",
+  works: { state, verdict: "It won't move: a.", change: "Change first: b.", once: false, checks: [], not_assessed: [], ...over },
+});
+
+test("headline leads with whether it works, and what fails first comes second", () => {
+  const h = headline(works("no"));
+  assert.deepEqual([h.tone, h.lead, h.change], ["bad", "It won't move: a.", "Change first: b."]);
+  assert.equal(h.then, "A wears first");
+  assert.equal(headline(works("barely", { once: true })).then, "Once it moves: a wears first");
+  assert.equal(headline(works("barely")).tone, "warn");
+  // Nothing is ever green.
+  assert.equal(headline(works("yes")).tone, "neutral");
+});
+
+test("headline says why where nothing is ranked", () => {
+  const report = { ...works("no"), ranking: [], ranking_note: "Not ranked: it cannot move." };
+  assert.equal(headline(report).then, "Not ranked: it cannot move.");
+});
+
+test("each check is a line, and what was not checked follows", () => {
+  const check = {
+    id: "drive.jam", title: "Friction lock", state: "fails", say: "friction locks it at 72 deg",
+    reserve: { median: 0, unlimited: {} },
+  };
+  const gap = { title: "whether the pins turn freely", reason: "no clearance is given" };
+  const html = checksHtml(works("no", { checks: [check], not_assessed: [gap] }), { kind: "mode", name: "drive.jam" });
+  assert.match(html, /data-check="drive.jam"/);
+  assert.match(html, /aria-pressed="true"/);
+  assert.match(html, /aria-label="Fails"[^]*Friction lock[^]*0×[^]*Friction locks it at 72°/);
+  assert.match(html, /aria-label="Not checked"[^]*Whether the pins turn freely/);
+  assert.equal(checksHtml(works("yes"), null), "");
+});
+
+test("the moment of a check is where the drive is nearest to it", () => {
+  const motion = { period: 4, times: [0, 1, 2, 3], drive: { joint: "crank", value: [0, 90, 180, 270] } };
+  assert.equal(moment(motion, { value: 100, unit: "deg", joint: "crank" }), 0.25);
+  assert.equal(moment(motion, { value: 355, unit: "deg", joint: "crank" }), 0);
+  assert.equal(moment(motion, { value: 100, unit: "deg", joint: "other" }), null);
+  assert.equal(moment(motion, null), null);
 });

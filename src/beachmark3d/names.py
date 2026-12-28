@@ -90,3 +90,25 @@ def of_failure(where: str, title: str, mode: str = "") -> str:
     while same and [w.lower() for w in place[-same:]] != [w.lower() for w in what[:same]]:
         same -= 1
     return cap(" ".join(place + copy + what[same:]))
+
+
+_CHECK_NAMES = {
+    "drive.stall": "Motor strength",
+    "drive.start": "Starting",
+    "drive.speed": "Motor speed",
+    "drive.travel": "Motor travel",
+    "drive.jam": "Friction lock",
+    "motion.range": "Range of motion",
+    "motion.output": "Output",
+}
+_CHECK_KINDS = {"mesh": "{} teeth", "fit": "{} play", "drives_back": "{} holding"}
+
+
+def of_check(where: str, title: str, mode: str) -> str:
+    """What is looked at, for the list of whether it works, whichever way it came out."""
+    if mode in _CHECK_NAMES:
+        return _CHECK_NAMES[mode]
+    kind = mode.rsplit(".", 1)[-1]
+    if kind in _CHECK_KINDS:
+        return cap(_CHECK_KINDS[kind].format(plain(where)))
+    return of_failure(where, title, mode)

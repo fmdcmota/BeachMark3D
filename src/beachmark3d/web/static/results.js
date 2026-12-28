@@ -93,11 +93,11 @@ function either(a, b) {
 const DOWN = "Which way is down was not given, and it changes this answer.";
 
 /**
- * The answer in plain words. Follows the branches of the ranking, and claims no more.
+ * What fails first, in plain words. Follows the branches of the ranking, and claims no more.
  * `title` is the one sentence, and `hot` the part of it that names what fails. On screen it is
  * said in two lines, `lead` and `then`, over a few `facts`.
  */
-export function headline(report) {
+export function foremost(report) {
   const [top, second] = report.ranking;
   const unassessed = report.not_assessed.length;
   const out = {
@@ -179,6 +179,18 @@ export function headline(report) {
   }
   if (second && !close) out.facts.push({ strong: "Next", text: brief(second) });
   return { ...out, ...lines, tone: open ? "warn" : "bad", title, hot };
+}
+
+/** The whole answer: whether it works and what to change, then what fails first. */
+export function headline(report) {
+  const found = foremost(report);
+  const { works } = report;
+  const tone = { no: "bad", barely: "warn" }[works.state] ?? "neutral";
+  let then = report.ranking_note ?? "";
+  if (report.ranking.length) {
+    then = works.once ? `Once it moves: ${lower(found.title)}` : found.title;
+  }
+  return { ...found, tone, title: works.verdict, lead: works.verdict, change: works.change, then };
 }
 
 const median = (row) => (row.reserve.unlimited?.median ? Infinity : row.reserve.median);
@@ -279,9 +291,8 @@ function second(then, testing) {
 
 function answerHtml(report, testing) {
   const h = headline(report);
-  const [top] = report.ranking;
   const tone = { bad: "fails", warn: "near" }[h.tone];
-  const mark = tone ? failureIcon(top.mode) : top ? "" : "question";
+  const mark = tone ? failureIcon(report.works.lead) : report.works.state === "unknown" ? "question" : "";
   const words = (f) => (f.goto ? link("goto", f.goto, f.text) : tied(f.text));
   const fact = (f) =>
     f.strong ? `<li><strong>${esc(f.strong)}</strong><span>${words(f)}</span></li>` : `<li><span class="wide">${words(f)}</span></li>`;
@@ -289,8 +300,10 @@ function answerHtml(report, testing) {
   return (
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
     `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
-    `<div><h2>${tied(h.lead)}</h2>${second(then, testing)}</div></div>` +
-    (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)} ${link("ask", "gravity.direction", "Set which way is down")}</span></p>` : "") +
+    `<div><h2>${tied(h.lead)}</h2>` +
+    (h.change ? `<p class="change">${tied(h.change)}</p>` : "") +
+    `${second(then, testing)}</div></div>` +
+    (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)}</span></p>` : "") +
     (h.detail ? `<p>${esc(h.detail)}</p>` : "") +
     (h.facts.length ? `<ul class="facts num">${h.facts.map(fact).join("")}</ul>` : "") +
     `<p class="quiet small">${esc(h.disclaimer)}</p></section>`
@@ -474,14 +487,61 @@ function rowHtml(app, report, row, diff, open) {
   );
 }
 
+const MARKS = {
+  fails: ["close", "fails", "Fails"],
+  close: ["warning", "near", "Only just"],
+  passes: ["check", "quiet", "Passes"],
+};
+
+/** Whether it works, one line a check, and after them what nobody could check. */
+export function checksHtml(report, selected) {
+  const { checks, not_assessed: gaps } = report.works;
+  const line = (mark, tone, said, name, reserve, why) =>
+    `<span class="${tone}" role="img" aria-label="${said}" title="${said}">${icon(mark)}</span>` +
+    `<span class="name">${esc(name)}</span><span class="reserve num ${tone}">${reserve}</span>` +
+    `<span class="why quiet small">${tied(cap(plain(prose(why))))}</span>`;
+  const rows = checks.map((c) => {
+    const [mark, tone, said] = MARKS[c.state];
+    const shown = selected?.kind === "mode" && selected.name === c.id;
+    const reserve = esc(reserveWord(c.reserve.unlimited.median ? Infinity : c.reserve.median));
+    return (
+      `<li data-key="${esc(c.id)}"><button type="button" class="aspect${shown ? " selected" : ""}" ` +
+      `aria-pressed="${shown}" data-check="${esc(c.id)}" data-key="line">` +
+      `${line(mark, tone, said, c.title, reserve, c.say)}</button></li>`
+    );
+  });
+  for (const n of gaps) {
+    const name = cap(n.title);
+    rows.push(
+      `<li data-key="${esc(`gap ${n.title}`)}"><div class="aspect">` +
+      `${line("question", "quiet", "Not checked", name, "", n.reason)}</div></li>`,
+    );
+  }
+  return rows.length ? section("works", "Does it work?", `<ul class="aspects">${rows.join("")}</ul>`) : "";
+}
+
+/** How far into the cycle the drive is where a check says, 0 to 1. Null where it cannot tell. */
+export function moment(motion, at) {
+  if (!at || at.joint !== motion?.drive.joint) return null;
+  const off = (value) => {
+    const gap = Math.abs(value - at.value);
+    return at.unit === "deg" ? Math.min(gap % 360, 360 - (gap % 360)) : gap;
+  };
+  const gaps = motion.drive.value.map(off);
+  return motion.times[gaps.indexOf(Math.min(...gaps))] / motion.period;
+}
+
 function tableHtml(app, report, diff, showAll, open) {
-  if (!report.ranking.length) return "";
+  const title = report.works.once ? "Once it moves, what fails first" : "Failures";
+  if (!report.ranking.length) {
+    return section("table", "Failures", `<p>${esc(report.ranking_note || "Nothing could be ranked.")}</p>`);
+  }
   const mostly = report.survive_share <= 0.5 ? "fails first" : "is nearest to failing";
   const rows = showAll ? report.ranking : report.ranking.slice(0, SHOWN);
   const all = report.ranking.length;
   return section(
     "table",
-    "Failures",
+    title,
     `<div class="columns quiet tiny" data-key="columns" title="How many times larger the loads could be">` +
       `<span class="order">Failure</span>` +
       `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span></div>` +
@@ -681,7 +741,8 @@ function inputsHtml(app, report, open) {
   return section(
     "rests",
     "Inputs that matter most",
-    (shown.length ? entries(shown) : `<p>No single input moves the ranking measurably.</p>`) +
+    (shown.length ? entries(shown) : "") +
+      (!shown.length && report.ranking.length ? `<p>No single input moves the ranking measurably.</p>` : "") +
       (rest.length ? fold("rest", open, `${rest.length} other inputs`, entries(rest)) : "") +
       (tested.length ? fold("tested", open, "How it was tested", list(tested)) : ""),
   );
@@ -853,6 +914,7 @@ export function mount(root, app) {
       body,
       answerHtml(r, testingText(app.state)) +
         sinceHtml(diff, just) +
+        checksHtml(r, app.state.selected) +
         tableHtml(app, r, diff, showAll, open) +
         keyHtml(r, open) +
         missingHtml(app, r) +
@@ -884,6 +946,9 @@ export function mount(root, app) {
 
   function mark() {
     const { selected, hovered } = app.state;
+    for (const line of body.querySelectorAll("[data-check]")) {
+      line.classList.toggle("hovered", touches(hovered, line.dataset.check));
+    }
     for (const row of body.querySelectorAll(".mode")) {
       const id = row.dataset.mode;
       const chosen = selected?.kind === "mode" && selected.name === id;
@@ -923,6 +988,12 @@ export function mount(root, app) {
       const to = body.querySelector(`[data-key="${at("[data-goto]").dataset.goto}"] h3`);
       to.focus({ preventScroll: true });
       reveal(to.parentElement, true);
+    } else if (at("[data-check]")) {
+      const id = at("[data-check]").dataset.check;
+      const same = app.state.selected?.kind === "mode" && app.state.selected.name === id;
+      app.select(same ? null : { kind: "mode", name: id });
+      const t = same ? null : moment(app.state.result.motion, report().works.checks.find((c) => c.id === id).at);
+      if (t !== null) app.clock.set({ mode: "cycle", playing: false, t });
     } else if (at(".mode .line")) {
       const name = at(".mode").dataset.mode;
       const same = app.state.selected?.kind === "mode" && app.state.selected.name === name;
@@ -932,9 +1003,10 @@ export function mount(root, app) {
 
   for (const [event, on] of [["pointerover", true], ["focusin", true], ["pointerout", false], ["focusout", false]]) {
     root.addEventListener(event, (e) => {
-      const line = e.target.closest?.(".mode .line");
+      const line = e.target.closest?.(".mode .line, [data-check]");
       if (!line || line.contains(e.relatedTarget)) return;
-      app.hover(on ? { kind: "mode", name: line.parentElement.dataset.mode } : null);
+      const name = line.dataset.check ?? line.parentElement.dataset.mode;
+      app.hover(on ? { kind: "mode", name } : null);
     });
   }
   root.addEventListener(

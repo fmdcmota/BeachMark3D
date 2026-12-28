@@ -203,8 +203,8 @@ def analyse_mechanism(
     from . import partup
     from .checks.run import run_checks
     from .library import Library
-    from .ranking import rank
-    from .solver import SolveError, Stuck, Undriven, blocked, solve
+    from .ranking import answer
+    from .solver import SolveError, solve
     from .trial import try_changes
 
     try:
@@ -235,14 +235,13 @@ def analyse_mechanism(
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
-    ranking = rank(ctx, modes, missed)
-    ranking.down = "" if motion.blocked else _other_down(ctx, steps)
+    ranking = answer(ctx, modes, missed)
+    ranking.down = _other_down(ctx, steps)
     if ranking.down:
         ranking.verdict += f" {ranking.down}"
         if ranking.confidence == "clear":
             ranking.confidence = "leaning"
-    try_changes(ctx, ranking.standings, steps)
-    clashing.put_first(ranking, hits)
+    try_changes(ctx, ranking.standings, steps, [c.mode for c in ranking.works.checks])
     return ctx, ranking
 
 

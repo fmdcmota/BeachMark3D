@@ -295,11 +295,33 @@ class Influence:
     fails_if_high: float = 0.0
 
 
+@dataclass(frozen=True)
+class Check:
+    """One result about whether the machine works, as the verdict sees it."""
+
+    mode: Mode
+    state: str  # fails, close or passes
+    share: float  # samples in which it fails
+    reserve: Range
+    said: str  # why, as a clause of a sentence
+
+
+@dataclass(frozen=True)
+class Works:
+    state: str  # no, barely, unknown or yes
+    verdict: str
+    share: float  # samples in which something stops it, guessed results left out
+    checks: list[Check]  # the worst first
+    lead: Check | None  # the one the verdict names
+    gaps: list[NotAssessed]  # what was not checked and bears on whether it works
+    once: bool = False  # the ranking holds only once it has been made to move
+
+
 @dataclass
 class Ranking:
     verdict: str  # one or two plain sentences
     confidence: str  # clear, leaning, too close to call, or nominal values only
-    survive_share: float | None  # nothing assessed fails within the wanted life
+    survive_share: float | None  # nothing fails within the wanted life. None: not ranked
     standings: list[Standing]  # most likely first failure first
     influences: list[Influence]  # every input used, the most influential first
     not_assessed: list[NotAssessed]
@@ -308,3 +330,5 @@ class Ranking:
     first_after: Range | None = None
     close: bool = False  # no failure leads clearly, so the verdict names the first two
     down: str = ""  # how the answer changes if down is not where it was assumed to be
+    note: str = ""  # why nothing is ranked
+    works: Works | None = None

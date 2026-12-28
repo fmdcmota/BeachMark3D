@@ -17,7 +17,7 @@ import numpy as np
 from . import __version__, names
 from .checks.base import Context
 from .model import Origin, Value
-from .results import Influence, Mode, NotAssessed, Ranking, Standing
+from .results import Check, Influence, Mode, NotAssessed, Ranking, Standing, Works
 from .units import UnitError, parse_unit
 
 LEGEND = (
@@ -158,7 +158,7 @@ def _rows(ranking: Ranking, wanted: float) -> list[dict]:
     return rows
 
 
-def _changes(standings: list[Standing]) -> list[dict]:
+def _changes(modes: list[Mode]) -> list[dict]:
     return [
         {
             "parameter": f.parameter,
@@ -173,7 +173,7 @@ def _changes(standings: list[Standing]) -> list[dict]:
             and {"from": _num(f.tried[0]), "to": _num(f.tried[1]), "note": f.tried[2]},
             "mode": m.id,
         }
-        for m in [s.mode for s in standings]
+        for m in modes
         for f in m.fixes
     ]
 
@@ -418,9 +418,106 @@ def _names(inputs: list[dict], changes: list[dict], missing: list[NotAssessed]) 
     return {key: names.of_input(key) for key in keys}
 
 
+def _moment(at: tuple[float, str, str] | None) -> dict | None:
+    if at is None:
+        return None
+    value, unit, joint = at
+    return {"value": _display(value, unit)[0], "unit": unit, "joint": joint}
+
+
+def _check(c: Check) -> dict:
+    m = c.mode
+    return {
+        "id": m.id,
+        "title": names.of_check(m.where, m.title, m.id),
+        "state": c.state,
+        "reserve": _range(c.reserve, "", "unlimited"),
+        "share": _num(c.share),
+        "say": c.said,
+        "where": m.where,
+        "at": _moment(m.at),
+        "figures": _mode(m)["figures"],
+    }
+
+
+def _works(works: Works) -> dict:
+    return {
+        "state": works.state,
+        "verdict": works.verdict,
+        "change": _first_change(works),
+        "share": _num(works.share),
+        "once": works.once,
+        "lead": works.lead.mode.id if works.lead else None,
+        "at": _moment(works.lead.mode.at) if works.lead else None,
+        "checks": [_check(c) for c in works.checks],
+        "not_assessed": [_gap(n) | {"minor": n.minor} for n in works.gaps],
+    }
+
+
+# What to change first where no suggestion survived its trial.
+_FALLBACKS = {
+    "drive.stall": "a stronger motor, or less load or friction",
+    "drive.start": "less friction at rest, or a stronger motor",
+    "drive.jam": "less friction, or longer sliding guides",
+    "drives_back": "a finer lead, or a brake",
+}
+
+
+def _first_change(works: Works) -> str:
+    """One sentence on what to do about the verdict, empty where there is nothing to do."""
+    if works.state == "unknown":
+        need = next((g.needs[0] for g in works.gaps if not g.minor and g.needs), "")
+        if not need:
+            return ""
+        if re.fullmatch(r"[\w-]+(\.[\w-]+)+", need):
+            need = f"the {_input_words(need)}"
+        return f"To find out, give {need}."
+    if works.state == "yes":
+        return ""
+    mode = works.lead.mode
+    if not mode.fixes:
+        advice = _FALLBACKS.get(mode.id) or _FALLBACKS.get(mode.id.rsplit(".", 1)[-1])
+        return f"Change first: {advice}." if advice else ""
+    fix = mode.fixes[0]
+    if fix.to is not None:
+        said = f"{fix.change} the {_input_words(fix.parameter)}"
+        if fix.now is not None:
+            said += f" from {_fmt(fix.now)}"
+        said += f" to {_quantity(fix.to, fix.unit)}"
+    elif fix.parameter.endswith(".friction"):
+        where = names.plain(fix.parameter.removesuffix(".friction"))
+        said = f"cut the friction at {where}, with grease, another material or a bearing"
+    else:
+        said = fix.why.rstrip(".")
+    return f"Change first: {said[:1].lower()}{said[1:]}."
+
+
+def _input_words(key: str) -> str:
+    """An input within a sentence: "motor torque", "lead of turn"."""
+    name = names.of_input(key)
+    place, _, what = name.partition(", ")
+    name = f"{what} of {place[:1].lower()}{place[1:]}" if what else name
+    return name[:1].lower() + name[1:]
+
+
+def _gap(n: NotAssessed) -> dict:
+    return {
+        "where": n.where,
+        "title": _plain(n.title),
+        "reason": n.reason,
+        "needs": list(n.needs),
+        "names": list(n.names or (n.where,)),
+    }
+
+
 def to_dict(ctx: Context, ranking: Ranking) -> dict:
     wanted = ctx.mech.duty.life.nominal
-    inputs, changes = _inputs(ctx, ranking), _changes(ranking.standings)
+    works = ranking.works and _works(ranking.works)
+    modes = [c.mode for c in ranking.works.checks] if works else []
+    modes += [s.mode for s in ranking.standings]
+    inputs, changes = _inputs(ctx, ranking), _changes(modes)
+    said = [works["verdict"], works["change"]] if works else []
+    fails_mostly = ranking.survive_share is not None and ranking.survive_share <= 0.5
     return {
         "schema": 1,
         "tool": "beachmark3d",
@@ -428,14 +525,16 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "design": ctx.mech.name,
         "samples": ctx.sampler.n - 1,
         "seed": ctx.sampler.seed,
-        "verdict": ranking.verdict,
+        "verdict": " ".join(filter(None, [*said, ranking.verdict])),
+        "works": works,
+        "ranking_note": ranking.note,
         "first_after": ranking.first_after and _range(ranking.first_after, "h", "never"),
         "confidence": ranking.confidence,
         "close": ranking.close,
         "gravity": {"note": _down(ctx.mech), "changes_answer": bool(ranking.down)},
         "disclaimer": DISCLAIMER,
         "survive_share": _num(ranking.survive_share),
-        "legend": f"{LEGEND.format(leads=LEADS[(ranking.survive_share or 0) <= 0.5])} {TIMES}",
+        "legend": f"{LEGEND.format(leads=LEADS[fails_mostly])} {TIMES}",
         "test": {
             "drive": _tested_drive(ctx.mech),
             "loads": [_tested_load(load) for load in ctx.mech.loads],
@@ -446,16 +545,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
             "reserve": "times the load at which it fails within the wanted life",
         },
         "ranking": _rows(ranking, wanted),
-        "not_assessed": [
-            {
-                "where": n.where,
-                "title": _plain(n.title),
-                "reason": n.reason,
-                "needs": list(n.needs),
-                "names": list(n.names or (n.where,)),
-            }
-            for n in ranking.not_assessed
-        ],
+        "not_assessed": [_gap(n) for n in ranking.not_assessed],
         "changes": changes,
         "inputs": inputs,
         "names": _names(inputs, changes, ranking.not_assessed),
@@ -468,7 +558,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
                 {"where": g.where, "reason": g.reason, "effect": g.effect} for g in ctx.mech.gaps
             ],
         },
-        "modes": [_mode(s.mode) for s in ranking.standings],
+        "modes": [_mode(m) for m in modes],
     }
 
 
@@ -675,10 +765,51 @@ def _text_rows(rows: list[dict]) -> list[str]:
     return _table([head, *body])
 
 
+def _answer_parts(d: dict) -> list[str]:
+    """The verdict as it is set out: whether it works, what to change, then the ranking's."""
+    works = d.get("works")
+    if not works:
+        return [d["verdict"]]
+    said = " ".join(filter(None, [works["verdict"], works["change"]]))
+    parts = [works["verdict"], works["change"], d["verdict"].removeprefix(said).strip()]
+    return [p for p in parts if p]
+
+
+_STATES = {"fails": "fails", "close": "only just", "passes": "passes"}
+
+
+def _work_rows(works: dict) -> list[tuple[str, str, str, str]]:
+    """State, what was checked, reserve and reason: the checks, then what was not checked."""
+    rows = [
+        (_STATES[c["state"]], c["title"], _bound(c["reserve"], "median"), names.cap(c["say"]))
+        for c in works["checks"]
+    ]
+    for n in works["not_assessed"]:
+        rows.append(("not checked", names.cap(n["title"]), "-", names.cap(n["reason"])))
+    return rows
+
+
+def _heading(d: dict) -> str:
+    once = d.get("works") and d["works"]["once"]
+    return "Once it moves, what fails first" if once else "Ranking"
+
+
 def to_text(d: dict) -> str:
     life = f"{_fmt(d['life_wanted']['value'])} {d['life_wanted']['unit']}"
-    out = [*_wrap(f"{d['design']}: {d['verdict']}", "", "")]
-    out += [f"Confidence: {d['confidence']}", d["disclaimer"], ""]
+    first, *rest = _answer_parts(d)
+    out = _wrap(f"{d['design']}: {first}", "", "")
+    for part in rest:
+        out += _wrap(part, "", "")
+    if d["confidence"]:
+        out.append(f"Confidence in what fails first: {d['confidence']}")
+    out += [d["disclaimer"], ""]
+
+    if d.get("works"):
+        out.append("DOES IT WORK?")
+        for state, title, reserve, why in _work_rows(d["works"]):
+            has = "" if reserve == "-" else f", reserve {reserve}"
+            out += _wrap(f"{state.upper()}: {title}{has}. {why.rstrip('.')}.")
+        out.append("")
 
     out.append("WHAT WAS TESTED")
     drive, loads = d["test"]["drive"], d["test"]["loads"]
@@ -688,9 +819,11 @@ def to_text(d: dict) -> str:
         out.append("  No external load.")
     out.append("")
 
-    out += [f"RANKING (wanted life {life})"]
-    out += _wrap(d["legend"], "", "")
-    out += _text_rows(d["ranking"][:SHOWN]) if d["ranking"] else ["  Nothing could be ranked."]
+    out += [f"{_heading(d).upper()} (wanted life {life})"]
+    if d["ranking"]:
+        out += _wrap(d["legend"], "", "") + _text_rows(d["ranking"][:SHOWN])
+    else:
+        out += _wrap(d.get("ranking_note") or "Nothing could be ranked.")
     if len(d["ranking"]) > SHOWN:
         out += ["", "Everything else that was checked"]
         out += _text_rows(d["ranking"][SHOWN:])
@@ -758,6 +891,7 @@ h2{border-top:1px solid var(--line);padding-top:12px;margin:24px 0 8px}
 h3{font-size:13px;line-height:18px;margin:16px 0 4px}
 p{margin:0 0 8px;max-width:48rem}
 .quiet{color:var(--text-2)}.bad{color:var(--bad);font-weight:600}
+.warn{color:var(--warn);font-weight:600}
 .key{font-family:Consolas,ui-monospace,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
 table{border-collapse:separate;border-spacing:0;width:100%;margin:0 0 8px;
 font-size:13px;line-height:18px}
@@ -925,9 +1059,15 @@ def _sureness(d: dict) -> str:
 
 
 def _answer(d: dict) -> str:
-    first, *rest = re.split(r"(?<=\.)\s+(?=[A-Z0-9])", _words(d["verdict"]), maxsplit=1)
-    out = ['<div class="answer">', _p(first, "verdict")]
-    out += [_p(rest[0])] if rest else []
+    parts = [_words(p) for p in _answer_parts(d)]
+    if d.get("works"):
+        tone = {"no": " bad", "barely": " warn"}.get(d["works"]["state"], "")
+        first, rest = parts[0], parts[1:]
+    else:
+        tone = ""
+        first, *rest = re.split(r"(?<=\.)\s+(?=[A-Z0-9])", parts[0], maxsplit=1)
+    out = ['<div class="answer">', _p(first, f"verdict{tone}")]
+    out += [_p(p) for p in rest]
     sure = _sureness(d)
     out += [_p(sure)] if sure else []
     if d["not_assessed"]:
@@ -1044,11 +1184,27 @@ def _ranking_table(d: dict, rows: list[dict], decades: int) -> str:
     )
 
 
+def _works_section(d: dict) -> list[str]:
+    if not d.get("works"):
+        return []
+    colours = {"fails": "bad", "only just": "warn"}
+    rows = [
+        [
+            f'<span class="{colours.get(state, "")}">{_e(state)}</span>',
+            _e(_words(title)),
+            _e(reserve),
+            _e(_words(why)),
+        ]
+        for state, title, reserve, why in _work_rows(d["works"])
+    ]
+    return ["<h2>Does it work?</h2>", _html_table(["State", "Check", "Reserve", "Why"], rows)]
+
+
 def _ranking(d: dict) -> list[str]:
     rows = d["ranking"]
-    out = ["<h2>Ranking</h2>"]
+    out = [f"<h2>{_heading(d)}</h2>"]
     if not rows:
-        return [*out, "<p>Nothing could be ranked.</p>"]
+        return [*out, _p(d.get("ranking_note") or "Nothing could be ranked.")]
     wanted = _quantity(d["life_wanted"]["value"], d["life_wanted"]["unit"])
     if d["survive_share"] <= 0.5:
         order, first = (
@@ -1221,6 +1377,8 @@ def _limits_section(d: dict) -> list[str]:
         ]
     applies: dict[str, list[str]] = {}
     ranks = {r["mode"]: str(r["rank"]) for r in d["ranking"]}
+    if d.get("works"):  # these have no rank, so they go by their names
+        ranks |= {c["id"]: c["title"] for c in d["works"]["checks"]}
     for m in d["modes"]:
         for limit in m["limits"]:
             applies.setdefault(limit, []).append(ranks[m["mode"]])
@@ -1228,7 +1386,7 @@ def _limits_section(d: dict) -> list[str]:
         rows = [[_e(_words(limit)), _e(", ".join(at))] for limit, at in applies.items()]
         out += [
             "<h3>Where a formula may not hold</h3>",
-            _html_table(["Limit", "Ranking numbers"], rows),
+            _html_table(["Limit", "Applies to"], rows),
         ]
     return out if len(out) > 1 else []
 
@@ -1236,7 +1394,7 @@ def _limits_section(d: dict) -> list[str]:
 def _method_section(d: dict, failures: dict) -> list[str]:
     inputs = {i["key"]: i for i in d["inputs"]}
     ranks = {r["mode"]: r["rank"] for r in d["ranking"]}
-    out = ["<h2>Method, by failure</h2>"]
+    out = ["<h2>Method, by check</h2>"]
     for m in d["modes"]:
         figures = [
             [_e(names.cap(_words(name))), _e(_quantity(v["value"], v["unit"]))]
@@ -1250,8 +1408,9 @@ def _method_section(d: dict, failures: dict) -> list[str]:
             )
             for k in m["inputs"]
         ]
+        number = f"{ranks[m['mode']]}. " if m["mode"] in ranks else ""
         out.append(
-            f'<details class="failure"><summary>{ranks[m["mode"]]}. {_e(failures[m["mode"]])}'
+            f'<details class="failure"><summary>{number}{_e(failures[m["mode"]])}'
             f"</summary>{_p(names.cap(_words(m['method'])))}"
         )
         if figures:
@@ -1265,6 +1424,8 @@ def _method_section(d: dict, failures: dict) -> list[str]:
 
 def to_html(d: dict) -> str:
     failures = {r["mode"]: r["name"] for r in d["ranking"]}
+    if d.get("works"):
+        failures |= {c["id"]: c["title"] for c in d["works"]["checks"]}
     out = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -1273,6 +1434,7 @@ def to_html(d: dict) -> str:
         _title_block(d),
         "<!--picture--><!--notes-->",  # the app puts them here
         _answer(d),
+        *_works_section(d),
         *_ranking(d),
         *_missing_section(d),
         *_change_section(d, failures),

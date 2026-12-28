@@ -170,12 +170,9 @@ def _fmt(x: float) -> str:
 class _Trials:
     """Nominal reserves of the mechanism as it is, and with sizes changed."""
 
-    def __init__(self, ctx: Context, standings: list[Standing], steps: int):
+    def __init__(self, ctx: Context, modes: list[Mode], steps: int):
         self.ctx, self.steps = ctx, steps
-        self.before = {s.mode.id: float(s.mode.reserve[0]) for s in standings}
-        # Whether it works is not ranked, so what it was before has to be worked out.
-        now = self._checked(ctx.mech, ctx.motion, ctx.sampler)
-        self.worked = {m.id: float(m.reserve[0]) for m in now.values() if m.kind == "works"}
+        self.before = {m.id: float(m.reserve[0]) for m in modes}
         self.seen: dict[tuple[str, float], dict[str, Mode] | None] = {}
         self.also: dict[tuple[str, float], str] = {}  # what else the reader has to know
 
@@ -383,11 +380,16 @@ class _Trials:
         return f", but '{m.title}' ({m.where}) falls{was} to {_fmt(float(m.reserve[0]))}"
 
 
-def try_changes(ctx: Context, standings: list[Standing], steps: int) -> None:
-    """Keep the suggestions that work, for the first few failures that have any."""
-    trials, helped = _Trials(ctx, standings, steps), 0
-    for place, standing in enumerate(standings):
-        mode = standing.mode
+def try_changes(
+    ctx: Context, standings: list[Standing], steps: int, first: list[Mode] | None = None
+) -> None:
+    """Keep the suggestions that work, for the first few failures that have any.
+
+    `first` are those that stop the machine, which come before any in the ranking.
+    """
+    modes = [*(first or []), *(s.mode for s in standings)]
+    trials, helped = _Trials(ctx, modes, steps), 0
+    for place, mode in enumerate(modes):
         if place >= LOOKED_AT or helped == HELPED:
             mode.fixes = []
         tried = [trials.of(mode, fix) for fix in mode.fixes]

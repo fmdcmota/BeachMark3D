@@ -9,6 +9,7 @@ import numpy as np
 
 from ..kinematics import CORE_PITCHES, nut_lead, own_nuts, screw_nuts, thread_problem
 from ..model import Interface
+from ..names import plain
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from .base import Context, default, goodman, overload_cycles, stress_cycles
 
@@ -712,7 +713,7 @@ def screw_backdrive(ctx: Context, item: Interface):
             f"{j}.drives_back",
             j,
             "screw",
-            "function",
+            "works",
             "screw is driven back by the load",
             reserve,
             overload_cycles(reserve),
@@ -729,8 +730,15 @@ def screw_backdrive(ctx: Context, item: Interface):
             # One new lead in the load case cannot stand for two different threads.
             fix if one_lead else [],
         )
+        mode.say = _held(plain(j), reserve[0])
         found.append((t.nut, mode))
     return _worst(found)
+
+
+def _held(joint: str, reserve: float) -> str:
+    if reserve < 1:
+        return f"the load can drive {joint} backwards, as its thread does not hold it"
+    return f"friction in the thread holds {joint} against the load"
 
 
 def _press(ctx: Context, item: Interface):

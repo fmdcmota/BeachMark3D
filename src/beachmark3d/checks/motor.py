@@ -11,7 +11,9 @@ from dataclasses import replace
 import numpy as np
 
 from ..kinematics import nut_lead, screw_nuts, thread_problem
-from ..results import Lock, MissingInput, Mode, NotAssessed, Suggestion
+from ..model import Origin
+from ..names import plain
+from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from ..units import parse_unit
 from .base import Context, overload_cycles
 from .gear import tooth_friction
@@ -75,6 +77,23 @@ def _design_position(ctx: Context) -> float:
     return motion.drive[0] - drive.speed * motion.time[0]
 
 
+def _said(x: float, unit: str) -> str:
+    """An SI figure as the verdict says it."""
+    return f"{float(f'{x / parse_unit(unit)[0]:.3g}'):g} {unit.replace('*', '·')}"
+
+
+def _place(ctx: Context, position: float) -> tuple[tuple[float, str, str], str]:
+    """A place in the motion, as `Mode.at` and in words."""
+    drive, unit = ctx.mech.drive, _units(ctx)[0]
+    turned = drive.mode == "continuous" and unit == "deg"
+    shown = position % (2 * np.pi) if turned else position
+    return (float(position), unit, drive.joint), f"at {_said(shown, unit)}"
+
+
+def _times(x: float) -> str:
+    return "more than 10" if x > 10 else f"{x:.2g}"
+
+
 def _slower(drive, factor: float, linear: bool, why: str) -> Suggestion:
     """The motion `factor` times as slow."""
     if drive.mode == "continuous":
@@ -107,11 +126,19 @@ def _too_slow(ctx: Context) -> Mode:
             Suggestion("drive.motor_speed", "increase", now, to, unit, why),
             _slower(drive, WANTED / reserve[0], linear, "asks less speed of the same motor"),
         ]
+    at, there = _place(ctx, position)
+    if reserve[0] < 1:
+        say = (
+            f"the motor is too slow: the motion asks for {_said(asked, unit)} and it turns at "
+            f"{_said(top[0], unit)} at most"
+        )
+    else:
+        say = f"the motor is {_times(reserve[0])} times as fast as the motion asks"
     return Mode(
         "drive.speed",
         "drive",
         "motor",
-        "function",
+        "works",
         "motor too slow to follow",
         reserve,
         overload_cycles(reserve),
@@ -124,6 +151,8 @@ def _too_slow(ctx: Context) -> Mode:
         limits=["A motor has no torque left at its speed with no load, so it needs a margin."],
         inputs=["drive.motor_speed"],
         fixes=fixes,
+        say=say,
+        at=at,
     )
 
 
@@ -134,10 +163,11 @@ def _travel(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             missed.append(
                 NotAssessed(
                     "drive",
-                    "how far the servo can turn",
-                    "the drive is a servo and its travel is not given, so it is assumed to "
-                    "reach the whole motion",
+                    "whether the servo can turn far enough",
+                    "its travel is not given, so it is assumed to reach the whole motion",
                     ("drive.motor_travel",),
+                    works=True,
+                    minor=True,
                 )
             )
         return
@@ -148,19 +178,30 @@ def _travel(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     figures = {"travel of the motor": (drive.travel, unit)}
     if not forever:
         figures = {"travel asked": (float(asked), unit), **figures}
+    at, say = None, "the motor can go as far as the motion needs"
     if reserve[0] < 1:
         if forever:
             fraction = drive.travel / abs(drive.speed) / ctx.motion.period
         else:
             fraction = np.arccos(1 - 2 * drive.travel / asked) / (2 * np.pi)
         design = _design_position(ctx) if forever else 0.0
-        figures |= _where(ctx, _position(drive, fraction, design), fraction)
+        position = _position(drive, fraction, design)
+        figures |= _where(ctx, position, fraction)
+        at, there = _place(ctx, position)
+        has = _said(drive.travel, unit)
+        if forever:
+            say = f"a motor that goes only {has} cannot keep turning, and stops {there}"
+        else:
+            say = (
+                f"the motor goes only {has} of the {_said(asked, unit)} the motion needs, "
+                f"and stops {there}"
+            )
     modes.append(
         Mode(
             "drive.travel",
             "drive",
             "motor",
-            "function",
+            "works",
             "motor cannot turn that far",
             reserve,
             overload_cycles(reserve),
@@ -172,6 +213,8 @@ def _travel(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 else "Takes the motor to be fitted so that its travel begins at one end of "
                 "the sweep."
             ],
+            say=say,
+            at=at,
         )
     )
 
@@ -195,12 +238,13 @@ class _Torque:
                     f"the friction in the thread of {_names(loose)} is not known without the "
                     "pitch, so the motor needs more than was found",
                     tuple(f"{name}.pitch" for name in loose),
+                    works=True,
                 )
             )
             return
         if drive is None or drive.effort is None:
             why = "the torque or force the motor can give is not given"
-            missed.append(NotAssessed("drive", "motor stalls", why, (limit_name,)))
+            missed.append(NotAssessed("drive", "motor stalls", why, (limit_name,), works=True))
             return
         self.have = ctx.sampler.draw("drive.effort", drive.effort)
         self.unit = drive.effort.unit or ("N" if self.linear else "N*m")
@@ -245,31 +289,19 @@ class _Torque:
     def _demand(self, effort, jammed, lost):
         return np.where(jammed, 0.0, np.abs(np.where(jammed, 0.0, effort)) + lost)
 
-    def _parts(self, motion, t: int, teeth: dict) -> dict[str, float]:
-        """What makes up the effort at step `t` of `motion`, positive where the motor must work."""
-        if motion.jammed[0].any():  # a locked cycle has no peak to take apart
-            return {}
-        way = np.sign(motion.effort[0, t])
-        out = {name: float(way * v[t]) for name, v in motion.parts.items()}
-        out |= {f"friction between the teeth of {name}": float(v) for name, v in teeth.items()}
-        total = sum(map(abs, out.values()))
-        return {name: v for name, v in out.items() if abs(v) > 1e-3 * total}
-
-    def _part_figures(self, parts: dict) -> dict:
-        return {f"from {name}": (v, self.unit) for name, v in parts.items()}
-
-    def _mode(self, name, title, reserve, method, figures, limits, inputs, fixes, parts):
-        share, less = self._less_friction(reserve, parts)
-        # At a dead point less friction is no help, unless friction is what stops it.
-        if self._dead() and reserve[0] > 0:
-            less = []
-        # A motor is the dearer cure where friction is most of the trouble.
-        fixes = less + fixes if share >= 0.5 else fixes + less
+    def _mode(self, name, title, reserve, method, figures, limits, inputs, fixes, say="", at=None):
+        if self.drive.rated or self.drive.static.origin is Origin.USER:
+            less, share, where = self._less_friction(reserve)
+            if share >= 0.5:  # then it comes before a bigger motor, and the verdict says so
+                fixes = less + fixes
+                say += f", mostly because of friction at {plain(where)}"
+            else:
+                fixes = fixes + less
         return Mode(
             f"drive.{name}",
             "drive",
             "motor",
-            "function",
+            "works",
             title,
             reserve,
             overload_cycles(reserve),
@@ -278,10 +310,19 @@ class _Torque:
             limits=limits,
             inputs=["drive.effort", *dict.fromkeys(inputs + self.frictions + self.rubbed)],
             fixes=fixes,
+            say=say,
+            at=at,
         )
 
-    def _dead(self) -> bool:
-        return self.ctx.motion.unsure.get("drive", ("",))[0] == "the load at a dead point"
+    def _short(self, have: float, need: float, takes: str) -> str:
+        """What the motor has against what it takes, both nominal."""
+        reserve = have / need if need else np.inf
+        if reserve < 1:
+            has = _said(have, self.unit).split()[0]
+            return f"the motor has {has} of the {_said(need, self.unit)} it {takes}"
+        if not np.isfinite(reserve):
+            return "the motor has nothing to push against"
+        return f"the motor has {_times(reserve)} times what it {takes}"
 
     def _bigger(self, reserve, need, why) -> list[Suggestion]:
         """A motor with `WANTED` times `need`, the nominal effort that stops this one."""
@@ -292,25 +333,29 @@ class _Torque:
         now, to = float(self.have[0] / scale), _round_up(WANTED * need / scale)
         return [Suggestion(self.limit_name, "increase", now, to, self.unit, why)]
 
-    def _less_friction(self, reserve, parts: dict) -> tuple[float, list[Suggestion]]:
-        """Name the joint or mesh whose friction takes most of the effort at its peak."""
-        rubbed = {
-            name.removeprefix("friction at ").removeprefix("friction between the teeth of "): name
-            for name in parts
-            if name.startswith("friction ")
-        }
-        if not reserve[0] < WANTED or not rubbed:
-            return 0.0, []
-        where = max(rubbed, key=lambda w: parts[rubbed[w]])
-        share = min(parts[rubbed[where]] / sum(parts.values()), 1.0)
-        if not share >= WORTH_SAYING:
-            return 0.0, []
-        iface = self.ctx.mech.interfaces.get(where)
-        cure = "lubricate it, change the materials or fit a bearing"
-        if share >= 0.5 and iface and iface.kind == "plain_pin":
-            cure = "try a ball or thrust bearing, or grease, there"
-        why = f"{rubbed[where]} takes {share:.0%} of the {self.noun}: {cure}"
-        return share, [Suggestion(f"{where}.friction", "decrease", None, None, "", why)]
+    def _less_friction(self, reserve) -> tuple[list[Suggestion], float, str]:
+        """Name the joint or mesh where friction takes most of the drive's work."""
+        motion = self.ctx.motion
+        none = [], 0.0, ""
+        if not reserve[0] < WANTED or motion.jammed[0].any():
+            return none
+        speed = (motion.slip if self.linear else motion.spin)[self.drive.joint]
+        even = self.even if np.ndim(self.even) == 0 else self.even[0]
+        given = motion.effort[0] * speed
+        work = np.mean(np.maximum(given + even * np.abs(speed), 0.0))
+        lost = {k: float(np.mean(v)) for k, v in motion.friction_power.items()} | self.teeth
+        if not lost or work <= 0:
+            return none
+        where = max(lost, key=lost.get)
+        share = min(lost[where] / work, 1.0)
+        if share < WORTH_SAYING:
+            return none
+        why = (
+            f"friction at {where} takes {share:.0%} of the work the motor does: lubricate it, "
+            "change the materials or fit a bearing"
+        )
+        fix = Suggestion(f"{where}.friction", "decrease", None, None, "", why)
+        return [fix], share, where
 
     def _stall(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -334,6 +379,16 @@ class _Torque:
         with np.errstate(divide="ignore", invalid="ignore"):
             # A jam is its own failure, so it is not counted as a stall as well.
             reserve = np.where(jammed | (need == 0), np.inf, self.have / need)
+        t = int(np.argmax(effort[0] / derate[0]))
+        have, demand = self.have[0], effort[0].max()
+        if drive.no_load:  # what is left at the speed there, against the need there
+            have, demand = self.have[0] * derate[0, t], effort[0, t]
+        at, there = _place(self.ctx, peaks.drive[t])
+        say = self._short(have, demand, "needs")
+        if jammed[0]:
+            say = "friction locks it, so the motor was not judged"
+        elif reserve[0] < 1.3:
+            say += f" {there}"
         figures["peak demand"] = (float(effort[0].max()), self.unit)
         figures["available"] = (self.have[0], self.unit)
         t = int(np.argmax(effort[0]))
@@ -345,7 +400,6 @@ class _Torque:
         fixes = [] if jammed[0] else self._bigger(reserve, need[0], why)
         if drive.no_load:
             method = "motor torque left at each speed / torque needed there, the least of them"
-            t = int(np.argmax(effort[0] / derate[0]))
             figures |= {
                 "demand there": (float(effort[0, t]), self.unit),
                 "available there": (float(self.have[0] * derate[0, t]), self.unit),
@@ -358,9 +412,8 @@ class _Torque:
                 if slow > 1:
                     said = "leaves the motor more of its torque"
                     fixes.append(_slower(drive, slow, self.linear, said))
-        return self._mode(
-            "stall", "motor stalls", reserve, method, figures, limits, inputs, fixes, self.peak
-        )
+        title = "motor stalls"
+        return self._mode("stall", title, reserve, method, figures, limits, inputs, fixes, say, at)
 
     def _start(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -391,6 +444,14 @@ class _Torque:
             limits.append("Taken where the design stands. It could stop in a worse place.")
         why = f"gives the motor {WANTED} times the effort to start"
         fixes = [] if stuck[0] else self._bigger(reserve, need[0], why)
+        at, there = _place(self.ctx, start.drive[t])
+        say = self._short(self.have[0], need[0], "takes to start")
+        if stuck[0]:
+            say = f"friction at rest locks it {there}"
+        elif running[0]:
+            say = "friction locks it, so starting was not judged"
+        elif reserve[0] < 1.3:
+            say += f" {there}"
         mode = self._mode(
             "start",
             "friction at rest locks it" if stuck[0] else "motor cannot start it",
@@ -400,9 +461,11 @@ class _Torque:
             limits,
             ["drive.static_friction"],
             fixes,
-            parts,
+            say,
+            at,
         )
-        return replace(mode, guessed=drive.static.assumed)
+        mode.guessed = drive.static.origin is not Origin.USER
+        return mode
 
     def _heat(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -483,47 +546,12 @@ def _jam(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     motion, peaks, drive = ctx.motion, ctx.motion.peaks, ctx.mech.drive
     if drive is None:
         return
-    if motion.frictionless:
-        missed.append(
-            NotAssessed(
-                "drive",
-                "friction locks the mechanism",
-                f"no friction value at {_names(motion.frictionless)}, which moves under load",
-                tuple(f"[joint.{name}] with its type and sizes" for name in motion.frictionless),
-                works=True,
-            )
-        )
-    lock, jammed = motion.lock, peaks.jammed.any(axis=1)
-    if lock is None and not jammed.any():
-        return
-    if lock:
-        mu = motion.mu[lock.joint]
-        reserve = lock.factor * mu[0] / np.maximum(mu, 1e-12)
-        reserve = np.where(jammed, np.minimum(reserve, 0.99), np.maximum(reserve, 1.0))
-    else:
-        reserve = np.where(jammed, 0.0, np.inf)
-    # Where the nominal case locks, or the first sample that does.
-    first = None
-    if jammed.any():
-        sample = int(np.argmax(jammed))
-        first = float(peaks.drive[int(np.argmax(peaks.jammed[sample]))])
-    position = lock.drive if lock and not jammed[0] else first
-    unit = _units(ctx)[0]
-    shown = position / parse_unit(unit)[0]
-    if drive.mode == "continuous" and unit == "deg":
-        shown %= 360
-    where = f"at {shown:.3g} {unit}"
-    figures = {}
-    if first is not None:
-        figures["first jammed position"] = (first, unit)
-    if jammed[0]:
-        say = f"friction locks it {where}"
-    elif lock:
-        say = f"{max(lock.factor - 1, 0.01):.0%} more friction would lock it"
-    else:
-        say = f"friction may lock it {where}"
-    if lock:
-        figures["friction that locks it, times that taken"] = (lock.factor, "")
+    jammed = peaks.jammed.any(axis=1)
+    reserve = np.where(jammed, 0.0, np.inf)
+    # The nominal case if it jams, otherwise the first sample that does.
+    sample = int(np.argmax(jammed))
+    step = int(np.argmax(peaks.jammed[sample]))
+    at, there = _place(ctx, peaks.drive[step])
     modes.append(
         Mode(
             "drive.jam",
@@ -537,9 +565,18 @@ def _jam(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             "balances the friction forces",
             figures=figures | _offset(ctx),
             inputs=[k for k in ctx.sampler.records if k.endswith(".friction")],
-            fixes=_unlock(ctx, lock, jammed[0]),
-            say=say,
-            at=(position, unit, drive.joint),
+            fixes=[
+                Suggestion(
+                    "friction",
+                    "decrease",
+                    None,
+                    None,
+                    "",
+                    "lubricate or change materials, or lengthen the sliding guides",
+                )
+            ],
+            say=f"friction locks it {there}",
+            at=at,
         )
     )
 

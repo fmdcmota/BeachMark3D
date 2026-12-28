@@ -7,10 +7,13 @@ import numpy as np
 from . import names
 from .checks.base import Context
 from .results import Influence, Mode, NotAssessed, Ranking, Standing
+from .works import judge
 
 SHUFFLES = 200
 CLEAR, LEANING = 0.7, 0.45  # share of samples in which the first failure has to lead
 LEVELS = ("clear", "leaning", "too close to call")
+MOVING = 100  # samples in which it moves that are enough to rank
+NOT_RANKED = "Not ranked: the parts carry no known load until it moves."
 # For failures whose reserve is not a factor on the load, by the end of the mode's id.
 MARGINS = {
     "drives_back": "has {} times the friction it needs to hold",
@@ -19,19 +22,50 @@ MARGINS = {
 }
 
 
-def rank(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ranking:
-    if ctx.motion.blocked:
-        verdict = "Not ranked: the parts carry no known load until it moves."
-        return Ranking(verdict, "too close to call", None, [], [], list(not_assessed))
-    # Whether it works at all is judged apart from what gives way first.
-    modes = [m for m in modes if m.kind != "works"]
+def answer(ctx: Context, modes: list[Mode], not_assessed: list[NotAssessed]) -> Ranking:
+    """Whether it works, then what fails first in the samples in which it moves at all."""
+    works = judge(ctx, modes, not_assessed)
+    parts = [m for m in modes if m.kind != "works"]
+    jam = next((m.reserve < 1 for m in modes if m.id == "drive.jam"), None)
+    moving = None
+    if jam is not None and ctx.sampler.n > 1:
+        moving = np.flatnonzero(~jam[1:]) + 1
+    few = moving is not None and len(moving) < min(MOVING, ctx.sampler.n - 1)
+    if few or any(map(_no_loads, modes)):
+        influences = _influences(ctx, [], slice(None), None, None)
+        ranking = Ranking(NOT_RANKED, "", None, [], influences, list(not_assessed))
+        ranking.note = NOT_RANKED
+    else:
+        ranking = rank(ctx, parts, not_assessed, moving)
+        if works.once and ranking.standings:
+            ranking.verdict = f"Once it moves: {ranking.verdict[0].lower()}{ranking.verdict[1:]}"
+    ranking.works = works
+    return ranking
+
+
+def _no_loads(mode: Mode) -> bool:
+    """Whether this failure leaves the loads on the parts unknown."""
+    if mode.id == "motion.output":  # one that only travels short still moves
+        return mode.reserve[0] == 0
+    stops = mode.id in ("drive.jam", "motion.range") or mode.id.endswith(".mesh")
+    return stops and mode.reserve[0] < 1
+
+
+def rank(
+    ctx: Context,
+    modes: list[Mode],
+    not_assessed: list[NotAssessed],
+    use: np.ndarray | None = None,
+) -> Ranking:
+    """`use` picks the samples to count; all of them if it is None."""
     n = ctx.sampler.n
     # Sample 0 is the nominal case, so it is left out of the shares when there are others.
-    use = slice(1, None) if n > 1 else slice(None)
+    if use is None:
+        use = slice(1, None) if n > 1 else slice(None)
     if not modes:
-        verdict = "Nothing could be assessed."
+        verdict = "No part could be checked for strength or wear."
         if not_assessed:
-            verdict = f"Nothing could be assessed. {_missing(len(not_assessed))}"
+            verdict += f" {_missing(len(not_assessed))}"
         influences = _influences(ctx, modes, use, None, None)
         return Ranking(verdict, "too close to call", 0.0, [], influences, list(not_assessed))
 

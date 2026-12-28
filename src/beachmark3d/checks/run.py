@@ -79,7 +79,8 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
                 found = check(ctx, item)
             except MissingInput as e:
                 title = (check.__doc__ or check.__name__).strip().splitlines()[0].rstrip(".")
-                found = NotAssessed(where, title, e.reason, tuple(e.needs))
+                holds = check.__name__ == "screw_backdrive"
+                found = NotAssessed(where, title, e.reason, tuple(e.needs), works=holds)
             if isinstance(found, Mode):
                 modes.append(found)
             elif found is not None:
@@ -150,7 +151,7 @@ def _without_false_passes(modes: list[Mode], missed: list[NotAssessed]) -> list[
         if mode.partial is None:
             kept.append(mode)
         elif np.mean(mode.reserve < 1) <= FAILS_ANYWAY:
-            missed.append(mode.partial)
+            missed.append(replace(mode.partial, works=mode.kind == "works"))
         else:
             mode.limits.append(f"{mode.partial.reason}.")
             kept.append(mode)
@@ -204,7 +205,7 @@ def _unsure(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     for where, reason in ctx.motion.beyond.items():
         missed.append(NotAssessed(where, "the stop at its limit", reason, loads_missing=True))
     for where, (title, reason) in ctx.motion.unsure.items():
-        gap = NotAssessed(where, title, reason, loads_missing=True)
+        gap = NotAssessed(where, title, reason, loads_missing=True, works=where == "drive")
         # A joint with nothing to check at it is listed already, if a link ends there or not.
         if where in mech.interfaces or where in mech.gears or where == "drive":
             missed.append(gap)
@@ -225,10 +226,12 @@ def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
         old = out.get(key)
         if old is None:
             out[key] = e
-            continue
-        if e.title not in old.title.split("; "):
-            old = replace(old, title=f"{old.title}; {e.title}")
-        out[key] = replace(old, works=old.works or e.works)
+        else:
+            title = old.title
+            if e.title not in title.split("; "):
+                title = f"{title}; {e.title}"
+            works, minor = old.works or e.works, old.minor and e.minor
+            out[key] = replace(old, title=title, works=works, minor=minor)
     return list(out.values())
 
 

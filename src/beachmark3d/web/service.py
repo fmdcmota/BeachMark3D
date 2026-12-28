@@ -437,7 +437,7 @@ def _run(payload: dict) -> dict:
     ctx, ranking = _analysed(payload)
     mech, motion = ctx.mech, ctx.motion
     turns = max(1, round(motion.period / mech.drive.period))
-    modes = [s.mode for s in ranking.standings]
+    modes = [*(c.mode for c in ranking.works.checks), *(s.mode for s in ranking.standings)]
     found = report.to_dict(ctx, ranking)
     result = _strict(found)
     return {

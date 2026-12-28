@@ -1,0 +1,152 @@
+"""The verdict on whether it works, from made-up results."""
+
+import numpy as np
+from fakes import context, steady
+
+from beachmark3d import report
+from beachmark3d.ranking import answer
+from beachmark3d.results import Mode, NotAssessed, Suggestion
+
+N = 101  # the nominal case and 100 samples
+LOCKS = "friction locks it at 72 deg"
+
+
+def make(ident, nominal, failing=None, say="", kind="works", guessed=False, fixes=()):
+    """A result with this nominal reserve, that fails in `failing` of the 100 samples."""
+    where = ident.rsplit(".", 1)[0]
+    failing = (100 if nominal < 1 else 0) if failing is None else failing
+    reserve = np.r_[nominal, np.full(failing, 0.5), np.full(N - 1 - failing, max(nominal, 2.0))]
+    cycles = np.where(reserve < 1, 0.0, np.inf)
+    return Mode(
+        ident,
+        where,
+        "motor",
+        kind,
+        "motor stalls",
+        reserve,
+        cycles,
+        "made up",
+        say=say,
+        at=(1.2566, "deg", "crank"),
+        guessed=guessed,
+        fixes=list(fixes),
+    )
+
+
+def judged(modes, missed=()):
+    ctx = context(steady("elbow", [0] * 6), samples=N - 1)
+    return ctx, answer(ctx, list(modes), list(missed))
+
+
+def verdict(modes, missed=()):
+    works = judged(modes, missed)[1].works
+    return works.state, works.verdict
+
+
+def gap(reason="the motor's torque is not given", title="motor stalls", minor=False):
+    return NotAssessed("drive", title, reason, ("drive.motor_torque",), works=True, minor=minor)
+
+
+def test_a_jam_at_typical_values_will_not_move_and_is_not_ranked():
+    modes = [make("drive.jam", 0.0, say=LOCKS), make("arm.yield", 3.0, kind="overload")]
+    ctx, ranking = judged(modes)
+    assert ranking.works.verdict == f"It won't move: {LOCKS}."
+    assert not ranking.standings and ranking.survive_share is None
+    d = report.to_dict(ctx, ranking)
+    assert d["verdict"].startswith(f"It won't move: {LOCKS}. Change first:")
+    assert d["ranking_note"].startswith("Not ranked") and d["survive_share"] is None
+    assert d["works"]["at"]["value"] == 72 and d["works"]["checks"][0]["state"] == "fails"
+    for out in (report.to_text(d), report.to_html(d)):
+        assert "Not ranked" in out
+
+
+def test_below_nine_in_ten_it_probably_will_not():
+    assert verdict([make("drive.jam", 0.0, 70, LOCKS)])[1] == f"It probably won't move: {LOCKS}."
+
+
+def test_samples_that_jam_are_left_out_of_the_ranking_of_the_others():
+    ctx = context(steady("elbow", [0] * 6), samples=400)
+    jam = np.r_[2.0, np.zeros(40), np.full(360, np.inf)]
+    part = np.r_[2.0, np.full(40, 0.5), np.full(360, 2.0)]
+    modes = [
+        Mode("drive.jam", "drive", "mechanism", "works", "", jam, jam, "made up", say=LOCKS),
+        Mode("arm.yield", "arm", "arm", "overload", "arm yields", part, part * 0, "made up"),
+    ]
+    ranking = answer(ctx, modes, [])
+    assert ranking.standings[0].fail_share == 0 and ranking.survive_share == 1
+    assert ranking.works.state == "barely"
+    assert ranking.works.verdict.endswith(f"{LOCKS} in 10% of samples.")
+
+
+def test_only_just_names_the_reserve_or_how_often_it_fails():
+    state, said = verdict([make("drive.stall", 1.1, say="the motor has 1.1 times")])
+    assert (state, said) == (
+        "barely",
+        "It works, by this estimate, but only just: the motor has 1.1 times.",
+    )
+    said = verdict([make("drive.stall", 2.0, 12, "the motor has 2 times")])[1]
+    assert said.endswith("only just: the motor stalls in 12% of samples.")
+
+
+def test_it_works_names_what_has_least_to_spare():
+    modes = [make("drive.stall", 1.7, say="seven"), make("drive.speed", 4.0, say="four")]
+    assert verdict(modes) == ("yes", "It works, by this estimate: seven.")
+
+
+def test_a_gap_that_matters_leaves_the_answer_open_unless_something_fails():
+    stall = make("drive.speed", 1.1, say="slow")
+    state, said = verdict([stall], [gap()])
+    assert (state, said) == (
+        "unknown",
+        "Can't say whether it works: the motor's torque is not given.",
+    )
+    state, said = verdict([make("drive.speed", 0.5, say="too slow")], [gap()])
+    assert state == "no"
+    assert said == "It won't work: too slow. Not checked: the motor's torque is not given."
+
+
+def test_the_change_for_an_open_answer_is_to_give_what_is_missing():
+    ctx, ranking = judged([], [gap()])
+    assert report.to_dict(ctx, ranking)["works"]["change"] == "To find out, give the motor torque."
+
+
+def test_a_minor_gap_is_named_in_the_same_breath():
+    pins = gap("no clearance is given for 4 joints", "whether the pins turn freely", minor=True)
+    state, said = verdict([make("drive.stall", 1.7, say="enough")], [pins])
+    assert state == "yes"
+    assert said == (
+        "It works, by this estimate: enough, but whether the pins turn freely was not checked: "
+        "no clearance is given for 4 joints."
+    )
+
+
+def test_a_guess_alone_gives_at_most_only_just():
+    state, said = verdict([make("elbow.fit", 0.6, say="elbow may bind", guessed=True)])
+    assert state == "barely"
+    assert said.startswith("It may not move: elbow may bind")
+
+
+def test_the_largest_share_is_named_and_ties_go_by_the_order_of_checks():
+    modes = [make("drive.stall", 0.5, say="stalls"), make("elbow.mesh", 0.5, say="teeth apart")]
+    assert verdict(modes)[1] == "It won't move: teeth apart."
+    modes = [make("drive.stall", 0.5, say="stalls"), make("elbow.mesh", 0.5, 60, "teeth apart")]
+    assert verdict(modes)[1] == "It won't move: stalls."
+
+
+def test_a_stall_is_ranked_once_it_moves_and_changed_first():
+    fix = Suggestion("drive.motor_torque", "increase", 0.2, 0.6, "N*m", "a bigger motor")
+    modes = [
+        make("drive.stall", 0.4, say="stalls", fixes=[fix]),
+        make("arm.yield", 3.0, kind="overload"),
+    ]
+    ctx, ranking = judged(modes)
+    assert [s.mode.id for s in ranking.standings] == ["arm.yield"]
+    assert ranking.verdict.startswith("Once it moves: no failure")
+    d = report.to_dict(ctx, ranking)
+    assert d["works"]["change"] == "Change first: increase the motor torque from 0.2 to 0.6 N·m."
+    assert d["changes"][0]["mode"] == "drive.stall"
+    text = report.to_text(d)
+    assert text.index("DOES IT WORK?") < text.index("ONCE IT MOVES, WHAT FAILS FIRST")
+    page = report.to_html(d)
+    assert page.index("Does it work?") < page.index("Once it moves, what fails first")
+    assert 'class="verdict bad"' in page

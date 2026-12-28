@@ -1,0 +1,162 @@
+"""Whether the machine works at all, from the results of kind "works".
+
+It comes before what fails first: a machine that does not move has no use for a long life.
+"""
+
+from __future__ import annotations
+
+import re
+
+import numpy as np
+
+from . import names
+from .checks.base import Context
+from .results import Check, Mode, NotAssessed, Works
+
+CLOSE = 1.3  # a nominal reserve below this is "only just"
+SOME = 0.05  # share of samples in which a failure is more than bad luck
+MOST = 0.5  # from here on it does not work
+SURE = 0.9  # and from here on not even "probably"
+STATES = ("fails", "close", "passes")
+# The order in which checks are named where they fail equally often.
+ORDER = ("motion.range", "motion.output", "mesh", "drive.jam", "drive.stall", "drive.start", "fit")
+# Failures after which "it won't move" is the word, rather than "it won't work".
+STILL = ("drive.jam", "drive.stall", "drive.start", "mesh", "fit")
+# Failures that leave it moving, so that the ranking says what breaks once they are cured.
+CURABLE = ("drive.stall", "drive.start", "drive.speed", "drive.travel", "motion.output", "fit")
+# What happens in the samples where a check fails that passes at typical values.
+_HAPPENS = {
+    "drive.stall": "the motor stalls",
+    "drive.start": "the motor cannot start it",
+    "drive.speed": "the motor is too slow to follow",
+    "drive.travel": "the motor cannot go that far",
+    "motion.range": "it cannot make the whole motion",
+    "motion.output": "{} does not move far enough",
+    "mesh": "the teeth of {} do not mesh",
+    "fit": "{} binds",
+    "drives_back": "the load turns {} backwards",
+}
+
+
+def _kind(mode: Mode) -> str:
+    """The id of a drive or motion result, else what stands after the joint or mesh."""
+    return mode.id if mode.where in ("drive", "motion") else mode.id.rsplit(".", 1)[-1]
+
+
+def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
+    """The verdict on whether it works. The first state that fits: no, barely, unknown, yes."""
+    # Sample 0 is the nominal case, as in the ranking.
+    use = slice(1, None) if ctx.sampler.n > 1 else slice(None)
+    found = [m for m in modes if m.kind == "works"]
+    jammed = any(m.id == "drive.jam" and m.reserve[0] < 1 for m in found)
+    checks = [
+        _check(m, use)
+        for m in found
+        # Where friction locks it, a motor check that never fails was not one.
+        if not (jammed and m.id in ("drive.stall", "drive.start") and (m.reserve >= 1).all())
+    ]
+    checks.sort(key=_first)
+    gaps = sorted((g for g in missed if g.works), key=lambda g: g.minor)
+    share = _share([m for m in found if not m.guessed], use)
+    nominal = [c.mode.reserve[0] for c in checks]
+    if share >= MOST:
+        state = "no"
+    elif _share(found, use) >= SOME or any(r < 1 for r in nominal):
+        state = "barely"
+    elif any(not g.minor for g in gaps):
+        state = "unknown"
+    elif any(r < CLOSE for r in nominal):
+        state = "barely"
+    else:
+        state = "yes" if checks else "unknown"
+
+    lead = checks[0] if checks else None
+    if state == "no":
+        lead = max((c for c in checks if not c.mode.guessed), key=lambda c: c.share)
+    elif state == "yes":  # the one with the least to spare says the most
+        finite = [c for c in checks if np.isfinite(c.mode.reserve[0])]
+        lead = min(finite, key=lambda c: c.mode.reserve[0], default=None)
+    elif state == "unknown":
+        lead = None
+    once = state in ("no", "barely") and lead.state == "fails" and _kind(lead.mode) in CURABLE
+    return Works(state, _sentence(state, share, lead, gaps), share, checks, lead, gaps, once)
+
+
+def _share(modes: list[Mode], use: slice) -> float:
+    """Share of samples in which any of these fails."""
+    if not modes:
+        return 0.0
+    return float(np.mean(np.any([m.reserve[use] < 1 for m in modes], axis=0)))
+
+
+def _check(mode: Mode, use: slice) -> Check:
+    s = np.sort(mode.reserve[use])
+    reserve = tuple(float(s[int(round(q * (len(s) - 1)))]) for q in (0.05, 0.5, 0.95))
+    share = float(np.mean(mode.reserve[use] < 1))
+    nominal = mode.reserve[0]
+    fails = nominal < 1 or share >= MOST
+    if fails and not mode.guessed:
+        state = "fails"
+    elif fails or share >= SOME or nominal < CLOSE:
+        state = "close"
+    else:
+        state = "passes"
+    said = mode.say or mode.title
+    # A clause about the typical case would hide the samples that fail.
+    if nominal >= 1 and share >= SOME:
+        happens = _HAPPENS.get(_kind(mode))
+        if happens:
+            said = happens.format(names.plain(mode.where))
+        elif mode.id != "drive.jam":  # whose clause already says what happens
+            said = mode.title
+        said += f" in {names.percent(share)} of samples"
+    return Check(mode, state, share, reserve, said)
+
+
+def _first(check: Check) -> tuple:
+    mode, kind = check.mode, _kind(check.mode)
+    place = ORDER.index(kind) if kind in ORDER else len(ORDER)
+    return STATES.index(check.state), mode.guessed, -check.share, place, mode.reserve[0]
+
+
+def _sentence(state: str, share: float, lead: Check | None, gaps: list[NotAssessed]) -> str:
+    """One or two sentences: whether it works, why, and what was not looked at."""
+    minor = [g for g in gaps if g.minor]
+    major = [g for g in gaps if not g.minor]
+    if state == "unknown":
+        if not major:
+            return "Can't say whether it works: nothing that could stop it was checked."
+        text = f"Can't say whether it works: {_why(major[0])}."
+        more = len(major) - 1
+        if more == 1:
+            text += " 1 other thing was not checked either."
+        elif more:
+            text += f" {more} other things were not checked either."
+        return text
+    if state == "yes":
+        text = "It works, by this estimate" + (f": {lead.said}" if lead else "")
+    elif state == "barely" and lead.mode.reserve[0] >= 1:
+        text = f"It works, by this estimate, but only just: {lead.said}"
+    else:
+        verb = "move" if _kind(lead.mode) in STILL else "work"
+        sure = {"barely": "It may not"}.get(state) or (
+            "It won't" if share >= SURE else "It probably won't"
+        )
+        text = f"{sure} {verb}: {lead.said}"
+        if state == "barely" and lead.mode.guessed:
+            text += ", if friction at rest is as assumed"
+    if state != "no" and minor:
+        text += f", but {minor[0].title} was not checked: {_why(minor[0])}"
+    text += "."
+    unsaid = gaps if state == "no" else major
+    if state != "yes" and unsaid:
+        if len(unsaid) == 1:
+            text += f" Not checked: {_why(unsaid[0])}."
+        else:
+            text += f" {len(unsaid)} things about whether it works were not checked."
+    return text
+
+
+def _why(gap: NotAssessed) -> str:
+    """The reason of a gap, without the advice or the detail that may follow it."""
+    return re.split(r"; |(?<=[a-z0-9])\. ", gap.reason)[0]

@@ -145,7 +145,9 @@ function unassessed(report) {
 }
 
 function notice(report) {
-  if (!report.ranking.length) return `<strong>Nothing could be assessed</strong>${unassessed(report)}`;
+  if (!report.ranking.length) {
+    return `<strong>${esc(report.ranking_note || "Nothing could be ranked")}</strong>${unassessed(report)}`;
+  }
   if (lifeMarks(report).length) return "";
   return `<span>No failure likely before ${esc(duration(lifeEnd(report)))}</span>${unassessed(report)}`;
 }
