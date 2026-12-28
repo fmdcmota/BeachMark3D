@@ -114,26 +114,28 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     )  # fmt: skip
 
 
-def _contact_ratios(za, zb, m, alpha, internal):
-    """Addendum contact ratios of gear a and gear b, standard teeth of addendum m.
+def _contact_ratios(za, zb, m, alpha, internal, apart=None):
+    """How much of the contact ratio the tips of gear a and of gear b give.
 
-    With `internal`, gear b is the ring.
+    Standard teeth of addendum m, on shafts `apart`, or else as far apart as the teeth are made
+    for. With `internal`, gear b is the ring. Tips that reach past the other gear's base circle
+    touch nothing there, so that part does not count.
     """
-
-    def tip_tan(z, outward):
-        cos = z * np.cos(alpha) / (z + 2 * outward)
-        if np.any(cos > 1):
-            raise MissingInput(
-                "the ring gear tips reach inside its base circle", ["ring gear teeth"]
-            )
-        return np.tan(np.arccos(cos))
-
-    a = za * (tip_tan(za, 1) - np.tan(alpha)) / (2 * np.pi)
+    inward = -1 if internal else 1
+    ra1, ra2 = m * (za / 2 + 1), m * (zb / 2 + inward)
+    rb1, rb2 = m * za * np.cos(alpha) / 2, m * zb * np.cos(alpha) / 2
+    if internal and np.any(ra2 < rb2):
+        raise MissingInput("the ring gear tips reach inside its base circle", ["ring gear teeth"])
+    if apart is None:
+        apart = m * (zb + inward * za) / 2
+    working = np.arccos(np.minimum((rb2 + inward * rb1) / apart, 1))
+    s = apart * np.sin(working)  # between the points where the line of action leaves the circles
+    u1, u2 = np.sqrt(ra1**2 - rb1**2), np.sqrt(ra2**2 - rb2**2)
+    pb = np.pi * m * np.cos(alpha)
+    pitch1, pitch2 = rb1 * np.tan(working), rb2 * np.tan(working)
     if internal:
-        b = zb * (np.tan(alpha) - tip_tan(zb, -1)) / (2 * np.pi)
-    else:
-        b = zb * (tip_tan(zb, 1) - np.tan(alpha)) / (2 * np.pi)
-    return a, b
+        return (u1 - pitch1) / pb, (pitch2 - np.maximum(u2, s)) / pb
+    return (np.minimum(u1, s) - pitch1) / pb, (np.minimum(u2, s) - pitch2) / pb
 
 
 def _wheel(ctx: Context, mesh: GearMesh, side: str) -> tuple:
@@ -420,20 +422,12 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
             teeth,
         )
     ra1, ra2 = m * (z1 / 2 + 1), m * (z2 / 2 + inward)
-    rb1, rb2 = m * z1 * np.cos(alpha) / 2, m * z2 * np.cos(alpha) / 2
-    if np.any(ra2 < rb2):
+    if np.any(ra2 < m * z2 * np.cos(alpha) / 2):
         raise MissingInput("the ring gear tips reach inside its base circle", teeth)
     made_for = m * (z2 + inward * z1) / 2
-    working = np.arccos(np.minimum((rb2 + inward * rb1) / apart, 1))
-    s = apart * np.sin(working)
-    u1, u2 = np.sqrt(ra1**2 - rb1**2), np.sqrt(ra2**2 - rb2**2)
-    if mesh.internal:
-        path = u1 - np.maximum(u2 - s, 0)
-        clear = apart <= ra2 - ra1
-    else:
-        path = np.minimum(u1, s) + np.minimum(u2, s) - s
-        clear = apart >= ra1 + ra2
-    ratio = np.maximum(path / (np.pi * m * np.cos(alpha)), 0)
+    e1, e2 = _contact_ratios(z1, z2, m, alpha, mesh.internal, apart)
+    clear = apart <= ra2 - ra1 if mesh.internal else apart >= ra1 + ra2
+    ratio = np.maximum(e1 + e2, 0)
     # How far the shafts push the flanks into each other; 0.02 of a module is let pass.
     squeeze = inward * 2 * (made_for - apart) * np.tan(alpha)
     wedged = squeeze > backlash + 0.02 * m

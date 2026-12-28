@@ -638,7 +638,7 @@ A solid shaft is squeezed by p from all sides, so its von Mises stress is p. Not
 
 Spur gears, external or `internal = true`. With `internal`, either gear may be the ring: it is the one with more teeth. Both gears, a and b, are checked. Sizes: teeth_a, teeth_b, module m, pressure_angle α, face_width b. Roles `a`, `b` are the materials.
 
-W is the normal tooth force from the solver, Wt = W cos α with α the pressure angle you give, which is the tangential force at the standard pitch circle. The radii, contact ratios and speeds in these checks are the standard ones, not those at the real centre distance. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, or there are under 17 teeth.
+W is the normal tooth force from the solver, Wt = W cos α with α the pressure angle you give, which is the tangential force at the standard pitch circle. The radii, contact ratios and speeds in these checks are the standard ones, not those at the real centre distance. Friction, wear and the meshing check work the contact ratio out in one way: the tips of a gear that reach past the base circle of the other do not count. Warnings are added when the contact ratio is below 1.2, b/m is outside 3 to 16, or there are under 17 teeth.
 
 **A gear in several meshes.** A sun runs against every planet, a planet against the sun and the ring, an idler against two wheels. Meshes are of one gear if they name the same part with the same teeth and module. A flank is told by the sense of the torque that the tooth force puts on the gear. Each tooth is met once by every mesh, at the place round the gear where that mesh sits, and what meshes on the same flank do to it is added: wear depth (each mesh with its own load, sliding, wear rate and face width) and root stress cycles. The two flanks wear apart from each other. Root fatigue and tooth overheating are described below. Bending yield and face dents are peak loads, which do not add. If another mesh of the gear cannot be worked out, a wear, root fatigue or heat result that passes is left out as not assessed. Every mesh of the gear gives the same result for it.
 
@@ -701,7 +701,7 @@ Source: Hertz at the pitch point, Shigley ch. 14 (URL above), and https://higher
 Other metals are reported as not assessed. Bronze is recognised by the material name.
 
 ```
-e1, e2 = addendum contact ratios of gear a and gear b
+e1, e2 = addendum contact ratios of gear a and gear b, up to the other's base circle
 Hv = π (1/z1 + 1/z2) (1 - e1 - e2 + e1^2 + e2^2)     (1/z1 - 1/z2 for a ring)
 pb = π m cos α                                        base pitch
 l  = (rho_end^2 - rho_start^2) / (d cos α)            active involute length

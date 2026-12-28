@@ -408,6 +408,21 @@ def test_tips_past_the_base_circle_do_not_count():
     assert not meshing(24, backlash=0.1).limits
 
 
+def test_friction_and_wear_take_the_contact_ratio_that_the_mesh_check_takes():
+    """12 against 12: the tips of each reach past the base circle of the other."""
+    w = 2 * np.pi
+    ctx, mesh = mesh_of(12, 12, (w, -w), mat="plastic")
+    ctx.motion.joint_pos["jb"] = np.tile([0.048, 0.0, 0.0], (72, 1))
+    mesh.dims["friction"] = exact(0.1)
+    e = mesh_check(ctx, mesh).figures["contact ratio"][0] / 2
+    assert e == pytest.approx(1.390 / 2, abs=0.001)  # the tips alone would give 1.420
+    loss = np.pi * (2 / 12) * (1 - 2 * e + 2 * e**2)
+    power = tooth_friction(ctx, mesh)[0]
+    assert power.mean() == pytest.approx(0.1 * loss * 2660 * np.cos(A20) * w * 0.024, rel=1e-6)
+    used = CHECKS["tooth_wear_a"](ctx, mesh).figures
+    assert used["loss factor Hv"][0] == pytest.approx(loss, rel=1e-6)
+
+
 def test_shafts_too_close_wedge():
     # 2 (24 - 23.9) tan 20 = 0.073 mm, past 0.02 of the module
     assert meshing(23.9).reserve[0] == 0 and "wedge" in meshing(23.9).say
