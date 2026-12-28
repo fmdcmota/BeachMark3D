@@ -48,6 +48,7 @@ const best = (list, words, most, of = (item) => [item.name]) => list
 
 /** The parts, joints, gear pairs and failures of the design. */
 export function placesOf({ design, loadcase, result }) {
+  if (!design) return [];
   return [
     ...design.bodies.map((b) => ({ ref: { kind: "body", name: b.name }, name: cap(nice(b.name)), icon: "part" })),
     ...design.joints.map((j) => ({ ref: { kind: "joint", name: j.name }, name: cap(nice(j.name)), icon: JOINTS[j.kind] ?? "joint" })),
@@ -66,6 +67,7 @@ const LEAD = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([^+±(]*?)(\s*(?:\+\/
  *  settings. `edit(text)` gives the change that a new value makes, or {bad: why}. */
 export function valuesOf(app) {
   const { design, loadcase, schema, params } = app.state;
+  if (!design) return [];
   const seen = new Set();
   const sizes = design.bodies.flatMap((body) => (body.editable === false ? [] : body.params ?? []).flatMap((p) => {
     const use = useName(body.name);
@@ -167,7 +169,7 @@ export function mountSearch(app) {
     box.innerHTML = `<label class="search-field">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="search-list"
         aria-autocomplete="list" aria-label="Find a command, a part or a size" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></label>
       <div class="search-list" id="search-list" role="listbox" aria-label="Found"></div>
-      <div class="search-foot"><span>↑ ↓ choose</span><span>Enter use</span><span class="grow"></span><span>Set a size: <b>${esc(sample())}</b></span></div>`;
+      <div class="search-foot"><span>↑ ↓ choose</span><span>Enter use</span><span class="grow"></span>${app.state.design ? `<span>Set a size: <b>${esc(sample())}</b></span>` : ""}</div>`;
     document.body.append(box);
     const input = box.querySelector("input");
     const list = box.querySelector(".search-list");
@@ -261,7 +263,9 @@ export function mountSearch(app) {
     draw();
     box.showPopover();
     // It opens over its own field, so that the eye does not have to move.
-    const from = field.getBoundingClientRect();
+    const shown = field?.getBoundingClientRect();
+    // The start page has no such field.
+    const from = shown?.width ? shown : { width: 0, right: innerWidth / 2 + 220, top: 60 };
     const wide = Math.min(Math.max(440, from.width + 120), innerWidth - 16);
     box.style.width = `${wide}px`;
     box.style.left = `${Math.max(8, Math.min(from.right - wide + 3, innerWidth - wide - 8))}px`;

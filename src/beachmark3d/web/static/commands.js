@@ -25,7 +25,7 @@ export const COMMANDS = [
   ["run", "Run test", "Run the test", "run", { key: "Ctrl+Enter", needs: "quiet", tip: "Works out the motion and the forces, checks every joint and part, and says what fails first" }],
   ["stop", "Stop", "Stop the test", "stop", { key: "Ctrl+.", needs: "testing", tip: "Keeps the test before" }],
   ["samples", "Samples", "Samples: 200, 400 or 1,500", "settings", { tip: "How often the test is worked out, each time with other values for the uncertain inputs. More take longer and give steadier shares" }],
-  ["search", "Find a command", "Find a command, a part or a size", "search", { key: "Ctrl+K", tip: "Type what you want, or a size and its new value: face width 12" }],
+  ["search", "Find a command", "Find a command, a part or a size", "search", { key: "Ctrl+K", needs: "free", tip: "Type what you want, or a size and its new value: face width 12" }],
   ["wsnext", "Next tab", "Next tab of commands", "chevron", { key: "Ctrl+PageDown" }],
   ["wsback", "Tab before", "Tab before", "chevron", { key: "Ctrl+PageUp" }],
   ["left", "Design pane", "Design and properties", "sidebar", { key: "Ctrl+1", tip: "Shows or hides the pane at the left" }],

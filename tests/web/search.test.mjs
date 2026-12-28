@@ -102,3 +102,12 @@ test("the search says where a command is found", () => {
   assert.equal(WHERE.get("drive"), "Set up");
   assert.equal(WHERE.get("recent"), "File");
 });
+
+test("with no design open the search finds commands and nothing else", () => {
+  const app = { state: { design: null, workspace: "design" }, has: () => true, can: () => true };
+  assert.deepEqual(valuesOf(app), []);
+  const [, , commands] = found(app, "open").map(([, rows]) => rows).sort((a, b) => a.length - b.length);
+  assert.ok(commands.some(({ command }) => command.id === "open"));
+  assert.ok(found(app, "").length);
+  assert.deepEqual(COMMANDS.find((c) => c.id === "search").needs, ["free"]);
+});
