@@ -1,1 +1,1 @@
-"""Assemblies from a STEP file: the shapes, the joints they suggest, and the design they make."""
+"""Opening assemblies that another CAD program saved as STEP."""

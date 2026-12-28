@@ -1,0 +1,390 @@
+"""The parts of a STEP assembly and where they are, without making any shape."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..api import InputError
+from ..model import Frame
+from .text import File, Ref, damaged
+
+MOST_USES = 5000
+MOST_DEPTH = 60
+_PREFIX = {
+    None: 1000.0,
+    "MILLI": 1.0,
+    "CENTI": 10.0,
+    "DECI": 100.0,
+    "MICRO": 1e-3,
+    "NANO": 1e-6,
+    "KILO": 1e6,
+}
+SOLIDS = ("MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP")
+SURFACES = ("SHELL_BASED_SURFACE_MODEL", "FACE_BASED_SURFACE_MODEL", "GEOMETRIC_CURVE_SET",
+            "GEOMETRIC_SET")  # fmt: skip
+POINTS_ELSEWHERE = "This file points to other STEP files. Save it again as one file."
+
+
+@dataclass
+class Use:
+    name: str
+    part: str
+    frame: Frame  # in the assembly, SI
+
+
+@dataclass
+class Body:
+    """One solid as the file has it, before any shape is made of it."""
+
+    shells: list[tuple[int, bool]]  # shell, and whether it is the wall of a void
+    scale: float  # mm in the file's unit of length
+    angle: float  # rad in the file's unit of angle
+    rot: np.ndarray  # where it lies in its part
+    at: np.ndarray  # mm
+    item: int = 0
+
+
+@dataclass
+class Tree:
+    name: str
+    writer: str
+    uses: list[Use]
+    faces: dict[str, int]
+    notes: list[str]
+    file: File | None = field(default=None, repr=False)
+    bodies: dict[str, list[Body]] = field(default_factory=dict, repr=False)
+    colors: dict[str, str] = field(default_factory=dict, repr=False)
+
+
+def units(f: File, rep: int) -> tuple[float, float]:
+    """(mm, rad) in one unit of a representation's lengths and angles."""
+    given = None
+    context = f[f[rep][1][-1]][1]
+    if isinstance(context, dict):
+        given = context.get("GLOBAL_UNIT_ASSIGNED_CONTEXT")
+    length, angle = None, 1.0
+    for u in given[0] if given else []:
+        size, types = 1.0, f[u][1]
+        for _ in range(4):
+            if "CONVERSION_BASED_UNIT" not in types:
+                break
+            kind, args = f[types["CONVERSION_BASED_UNIT"][1]]
+            factor, base = (args if kind else args["MEASURE_WITH_UNIT"])[:2]
+            size, types = size * factor[1][0], f[base][1]
+        if "LENGTH_UNIT" in types:
+            length = size * _PREFIX[types["SI_UNIT"][0]]
+        elif "PLANE_ANGLE_UNIT" in types:
+            angle = size
+    if not length or not 1e-6 < length < 1e9:
+        raise InputError("The file does not say its unit of length. Save it again as STEP AP214.")
+    return length, angle
+
+
+def frame(f: File, key: int, scale: float) -> tuple[np.ndarray, np.ndarray]:
+    """(origin in mm, rotation) of an AXIS2_PLACEMENT_3D, or of an AXIS1_PLACEMENT."""
+    args = f[key][1]
+    at = np.array(f[args[1]][1][1], float) * scale
+    z = np.array(f[args[2]][1][1], float) if len(args) > 2 and args[2] else np.array([0, 0, 1.0])
+    size = np.linalg.norm(z)
+    if not size > 0:
+        raise damaged("a direction of no length")
+    z = z / size
+    x = np.array(f[args[3]][1][1], float) if len(args) > 3 and args[3] else None
+    if x is not None:
+        x = x - (x @ z) * z
+    if x is None or not np.linalg.norm(x) > 1e-9:
+        x = np.eye(3)[np.argmin(np.abs(z))]
+        x = x - (x @ z) * z
+    x = x / np.linalg.norm(x)
+    return at, np.column_stack([x, np.cross(z, x), z])
+
+
+class _Reader:
+    def __init__(self, f: File):
+        self.f = f
+        self.notes: list[str] = []
+        self.shape_of: dict[int, list[int]] = {}  # definition or use -> definition shapes
+        for k in f.all("PRODUCT_DEFINITION_SHAPE"):
+            self.shape_of.setdefault(f[k][1][2], []).append(k)
+        self.reps_of: dict[int, list[int]] = {}
+        for k in f.all("SHAPE_DEFINITION_REPRESENTATION"):
+            shape, rep = f[k][1]
+            self.reps_of.setdefault(shape, []).append(rep)
+        self.beside: dict[int, list[int]] = {}  # representations that are one thing twice
+        for k in f.all("SHAPE_REPRESENTATION_RELATIONSHIP"):
+            a, b = f[k][1][2:4]
+            self.beside.setdefault(a, []).append(b)
+            self.beside.setdefault(b, []).append(a)
+        self.uses: dict[int, list[int]] = {}
+        for k in f.all("NEXT_ASSEMBLY_USAGE_OCCURRENCE"):
+            self.uses.setdefault(f[k][1][3], []).append(k)
+        self.move_of: dict[int, dict] = {}
+        for k in f.all("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"):
+            tie, shape = f[k][1]
+            self.move_of[f[shape][1][2]] = f[tie][1]
+        self.tree = Tree("", f.writer, [], {}, self.notes, f)
+        self.part_of: dict[object, str] = {}
+        self.count = 0
+
+    def reps(self, definition: int) -> list[int]:
+        todo = [r for s in self.shape_of.get(definition, []) for r in self.reps_of.get(s, [])]
+        seen: list[int] = []
+        while todo:
+            r = todo.pop(0)
+            if r not in seen:
+                seen.append(r)
+                todo += self.beside.get(r, ())
+        return seen
+
+    def name(self, definition: int) -> str:
+        formation = self.f[self.f[definition][1][2]][1]
+        product = self.f[formation[2]][1]
+        return str(product[1] or product[0] or "part")[:120]
+
+    def bodies(self, reps: list[int]) -> tuple[list[Body], int]:
+        """The solids of some representations, and how many things of other kinds they hold."""
+        found: list[Body] = []
+        other = 0
+        for r in reps:
+            items = self.f[r][1]
+            items = items[1] if isinstance(items, list) else items.get("REPRESENTATION", [0, []])[1]
+            other += self._items(r, items, np.eye(3), np.zeros(3), found, 0)
+        return found, other
+
+    def _items(self, rep, items, rot, at, found, depth) -> int:
+        f, other, units_ = self.f, 0, None
+        for item in items:
+            kind = f.kind(item)
+            if kind in SOLIDS:
+                units_ = units_ or units(f, rep)
+                args = f[item][1]
+                shells = [(args[1], False)]
+                if kind == "BREP_WITH_VOIDS":
+                    shells += [(s, True) for s in args[2]]
+                found.append(Body(shells, *units_, rot, at, item))
+            elif kind in SURFACES:
+                other += 1
+            elif kind == "MAPPED_ITEM" and depth < 8:
+                source, target = f[item][1][1:3]
+                origin, inner = f[source][1]
+                if f.kind(target) != "AXIS2_PLACEMENT_3D" or f.kind(origin) != "AXIS2_PLACEMENT_3D":
+                    self.notes.append("a mirrored or scaled copy could not be placed: left out")
+                    other += 1
+                    continue
+                a = frame(f, origin, units(f, inner)[0])
+                b = frame(f, target, units(f, rep)[0])
+                r = b[1] @ a[1].T
+                other += self._items(
+                    inner, f[inner][1][1], rot @ r, rot @ (b[0] - r @ a[0]) + at, found, depth + 1
+                )
+        return other
+
+    def part(self, key, name: str, bodies: list[Body], other: int) -> str:
+        """The part's key: one for each distinct definition, however often it is used."""
+        if key in self.part_of:
+            return self.part_of[key]
+        shown, n = name, 1
+        while shown in self.tree.faces:
+            n += 1
+            shown = f"{name} ({n})"
+        self.part_of[key] = shown
+        faces = 0
+        for body in bodies:
+            for shell, _ in body.shells:
+                kind, args = self.f[shell]
+                if kind == "ORIENTED_CLOSED_SHELL":
+                    args = self.f[args[2]][1]
+                faces += len(args[1])
+        self.tree.faces[shown] = faces
+        self.tree.bodies[shown] = bodies
+        if not bodies:
+            why = "only surfaces" if other else "no solid"
+            self.notes.append(f"no solid was found for {shown}: it has {why} in the file")
+        elif other:
+            self.notes.append(f"{shown} also has surfaces that are part of no solid: left out")
+        return shown
+
+    def use(self, name: str, part: str, rot, at):
+        self.count += 1
+        if self.count > MOST_USES:
+            raise InputError(
+                f"The assembly has more than {MOST_USES} parts, too many to read here. "
+                "Save a smaller part of it."
+            )
+        if not (np.isfinite(rot).all() and np.isfinite(at).all()):
+            raise damaged("a place is not a number")
+        self.tree.uses.append(Use(name, part, Frame(at * 1e-3, rot)))
+
+    def placement(self, use: int) -> tuple[np.ndarray, np.ndarray]:
+        """Where a use puts its part, in the assembly it is used in, in mm. Which of the two
+        representations is the part's is read from the file and not from their order."""
+        f = self.f
+        parent, child = f[use][1][3:5]
+        tie = self.move_of.get(use)
+        if tie is None:
+            self.notes.append(f"no place is given for {self.name(child)}: left at the origin")
+            return np.eye(3), np.zeros(3)
+        r1, r2 = tie["REPRESENTATION_RELATIONSHIP"][2:4]
+        move = tie["REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION"][0]
+        if f.kind(move) != "ITEM_DEFINED_TRANSFORMATION":
+            raise InputError(
+                f"{self.name(child)} is placed by a mirrored or scaled copy, which cannot be "
+                "read. In the CAD program make it a part of its own, and save again."
+            )
+        i1, i2 = f[move][1][2:4]
+        reps = set(self.reps(child))
+        if r1 not in reps and r2 in reps:
+            r1, r2, i1, i2 = r2, r1, i2, i1
+        holds = lambda r, i: i in f[r][1][1]  # noqa: E731
+        if holds(r1, i2) and holds(r2, i1) and not (holds(r1, i1) and holds(r2, i2)):
+            i1, i2 = i2, i1
+        a, b = (frame(f, i, units(f, r)[0]) for i, r in ((i1, r1), (i2, r2)))
+        rot = b[1] @ a[1].T
+        return rot, b[0] - rot @ a[0]
+
+    def walk(self, definition, path: str, shown: str, rot, at, above: tuple):
+        if definition in above or len(above) > MOST_DEPTH:
+            raise damaged(f"{self.name(definition)} is used inside itself")
+        uses = self.uses.get(definition, [])
+        bodies, other = self.bodies(self.reps(definition))
+        if bodies or other or not uses:
+            part = self.part(definition, self.name(definition), bodies, other)
+            self.use(shown, part, rot, at)
+        names = [self.name(self.f[u][1][4]) for u in uses]
+        total: dict[str, int] = {}
+        for own in names:
+            total[own] = total.get(own, 0) + 1
+        seen: dict[str, int] = {}
+        for u, own in zip(uses, names, strict=True):
+            seen[own] = seen.get(own, 0) + 1
+            label = own if total[own] == 1 else f"{own}[{seen[own]}]"
+            label = f"{path}.{label}" if path else label
+            r, p = self.placement(u)
+            child = self.f[u][1][4]
+            self.walk(child, label, label, rot @ r, rot @ p + at, (*above, definition))
+
+    def read(self) -> Tree:
+        f, tree = self.f, self.tree
+        definitions = [
+            *f.all("PRODUCT_DEFINITION"),
+            *f.all("PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS"),
+        ]
+        used = {f[u][1][4] for uses in self.uses.values() for u in uses}
+        tops = [d for d in definitions if d not in used]
+        if definitions and not tops:
+            raise damaged("an assembly is used inside itself")
+        for top in tops:
+            tree.name = tree.name or self.name(top)
+            label = "" if self.uses.get(top) else self.name(top)
+            self.walk(top, "", label or self.name(top), np.eye(3), np.zeros(3), ())
+        if not any(tree.bodies.values()):
+            self._loose_solids()
+        if not any(tree.bodies.values()):
+            raise InputError(self._why_nothing())
+        self._outside()
+        self._unique()
+        self._colors()
+        return tree
+
+    def _loose_solids(self):
+        """A file with solids and no products: each representation is a part."""
+        if self.tree.uses:
+            return
+        reps = [
+            *self.f.all("ADVANCED_BREP_SHAPE_REPRESENTATION"),
+            *self.f.all("FACETED_BREP_SHAPE_REPRESENTATION"),
+        ]
+        for n, rep in enumerate(reps, 1):
+            bodies, other = self.bodies([rep])
+            if bodies:
+                name = str(self.f[rep][1][0] or f"part {n}")[:120]
+                self.use(name, self.part(rep, name, bodies, other), np.eye(3), np.zeros(3))
+                self.tree.name = self.tree.name or name
+
+    def _outside(self):
+        """Parts whose shape is in another file."""
+        f = self.f
+        external = f.all("APPLIED_EXTERNAL_IDENTIFICATION_ASSIGNMENT") or f.all("DOCUMENT_FILE")
+        if external and any(not b for b in self.tree.bodies.values()):
+            raise InputError(POINTS_ELSEWHERE)
+
+    def _why_nothing(self) -> str:
+        f = self.f
+        if f.all("APPLIED_EXTERNAL_IDENTIFICATION_ASSIGNMENT") or f.all("DOCUMENT_FILE"):
+            return POINTS_ELSEWHERE
+        if any(f.all(k) for k in SURFACES) or f.all("MANIFOLD_SURFACE_SHAPE_REPRESENTATION"):
+            return (
+                "The file holds only surfaces and no solid. In the CAD program knit them into "
+                "a solid, and save again."
+            )
+        if any(k.startswith("TESSELLATED") for k in f.kinds):
+            return (
+                "The file holds triangles only, not exact surfaces. Save it as STEP AP214 "
+                "instead."
+            )
+        return "No solid was found in the file. Save the parts or the assembly as STEP AP214."
+
+    def _unique(self):
+        seen: set[str] = set()
+        for use in self.tree.uses:
+            name, n = use.name, 1
+            while name in seen:
+                n += 1
+                name = f"{use.name}[{n}]"
+            use.name = name
+            seen.add(name)
+
+    def _colors(self):
+        f, styled = self.f, {}
+        for kind in ("STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"):
+            for k in f.all(kind):
+                styled[f[k][1][2]] = f[k][1][1]
+        if not styled:
+            return
+
+        def colour(refs, depth=0):
+            for r in refs:
+                if isinstance(r, Ref):
+                    kind, args = f[r]
+                    if kind == "COLOUR_RGB":
+                        return "#" + "".join(
+                            f"{round(255 * min(max(float(c), 0), 1)):02x}" for c in args[1:4]
+                        )
+                    if depth < 8 and kind not in ("CURVE_STYLE", ""):
+                        found = colour(args, depth + 1)
+                        if found:
+                            return found
+                elif isinstance(r, (list, tuple)) and depth < 8:
+                    found = colour(r[1] if isinstance(r, tuple) else r, depth + 1)
+                    if found:
+                        return found
+            return None
+
+        for name, bodies in self.tree.bodies.items():
+            found = next((c for b in bodies if b.item in styled and (c := colour(styled[b.item]))), None)
+            if not found:  # colours on faces: the one that most faces have
+                votes: dict[str, int] = {}
+                for body in bodies:
+                    for shell, _ in body.shells:
+                        args = f[shell][1]
+                        if isinstance(args[1], list):
+                            for face in args[1][:2000]:
+                                if face in styled and (c := colour(styled[face])):
+                                    votes[c] = votes.get(c, 0) + 1
+                found = max(votes, key=votes.get) if votes else None
+            if found:
+                self.tree.colors[name] = found
+
+
+def outline(text: str) -> Tree:
+    """The parts of a STEP file and their places. No shape is made yet."""
+    try:
+        return _Reader(File(text)).read()
+    except InputError:
+        raise
+    except MemoryError:
+        raise InputError("The file needs more memory than there is to read it.") from None
+    except Exception as error:  # a file can be wrong in more ways than can be named
+        raise damaged(type(error).__name__) from error
