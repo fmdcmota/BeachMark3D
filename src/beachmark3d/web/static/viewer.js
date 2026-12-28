@@ -29,6 +29,7 @@ const APART_MS = 520;
 const SPIN = 0.22; // rad/s of the turntable
 const PICTURE_PX = 2400; // width of a saved picture, at least
 const DRAWN_PX = 20e6; // most pixels drawn for a picture, before it is scaled down
+export const NOT_DRAWN = "The parts are not drawn yet";
 
 export class Viewer {
   constructor(root) {
@@ -98,6 +99,8 @@ export class Viewer {
     this.size = 100;
     this.centre = new T.Vector3();
     this.box = null;
+    this.points = []; // what a view of all of it must hold, and the same by part
+    this.spread = new Map();
     this.apart = 0; // how far the parts are pulled apart now, from 0 to 1
     this.layout = null; // where each part goes when they are, see explodeShifts
     this.phase = 0;
@@ -1730,6 +1733,7 @@ export class Viewer {
    *  `transparent` leaves out the backdrop and the floor and keeps the shadows, `labels` writes
    *  the callouts, the numbers and the key into the picture. */
   picture({ width, height, transparent = false, labels = false } = {}) {
+    if (!this.design) throw new Error(NOT_DRAWN);
     const shot = this.#studioFor({ width, height, transparent, labels });
     try {
       shot.draw();
@@ -1823,7 +1827,8 @@ export class Viewer {
    *  `progress` is told how far it has come, from 0 to 1. `signal` gives the film up. */
   async record({ seconds = 8, width = 1280, height = 720, fps = 30, speed = 1, labels = false,
     turn = this.spinning, progress, signal } = {}) {
-    if (this.filming || !this.design) throw new Error("A film is already being made");
+    if (!this.design) throw new Error(NOT_DRAWN);
+    if (this.filming) throw new Error("A film is already being made");
     [width, height] = [width, height].map((x) => 2 * Math.round(x / 2)); // video needs even sizes
     const count = Math.max(2, Math.round(seconds * fps));
     const period = this.motion?.period;

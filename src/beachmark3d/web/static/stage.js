@@ -10,7 +10,8 @@ import { damageAt, stateText } from "./timeline.js";
 import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, arrowKey, legend } from "./legend.js";
-import { Viewer } from "./viewer.js";
+import { massOf, materialOf } from "./words.js";
+import { NOT_DRAWN, Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
 
 const SHOWN_TAGS = 5;
@@ -168,7 +169,10 @@ export function mountStage({ strip, view: root }, app, start) {
     viewer.setOptions({ grid: app.state.view.grid !== false });
   });
   app.on("fit", () => viewer.fit());
-  app.on("picture", (options) => picture(viewer, app, options));
+  app.on("picture", (options) => {
+    if (canvas.hidden) app.say(NOT_DRAWN); // a dialog may have been open since before
+    else picture(viewer, app, options);
+  });
   app.canFilm = "MediaRecorder" in window && "captureStream" in viewer.canvas;
   app.on("film", (options) => app.exportFilm((progress, signal) => viewer.record({ ...options, progress, signal })));
   app.on("shown", paint);

@@ -103,3 +103,10 @@ test("the key runs as the reserve bars do: fails on the left, 1x in the middle",
   assert.equal(colour(1), rampCss(0));
   assert.equal(SCALES.life.colour(1), rampCss(1));
 });
+
+test("a picture or a film asked for before the parts are drawn says so", async () => {
+  const { NOT_DRAWN, Viewer } = await import("../../src/beachmark3d/web/static/viewer.js");
+  const early = Object.create(Viewer.prototype);
+  assert.throws(() => early.picture({ labels: true }), { message: NOT_DRAWN });
+  await assert.rejects(early.record(), { message: NOT_DRAWN });
+});
