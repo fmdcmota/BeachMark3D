@@ -3,7 +3,7 @@
 import { fileName, nameWithTest } from "./file-names.js";
 import { post } from "./api.js";
 import * as recent from "./recent.js";
-import { fieldName, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
+import { fieldName, getPath, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { cap, nice, percent, times } from "./text.js";
 import { alikeName } from "./tree.js";
@@ -594,15 +594,31 @@ export function createApp() {
     },
 
     /** Several changes as one step of undo, without a test. Each is {path: [...], value} or
-     *  {part, param, value}; a value of undefined takes it out. */
-    change(places, label) {
+     *  {part, param, value}; a value of undefined takes it out. `of` is the field they were all
+     *  changed from, if it was one: quick changes there are one step, as in setLoadcase. */
+    change(places, label, of = null) {
       if (!places?.length) return;
-      remember(null, label);
+      remember(of, label);
       putEdits(places);
       app.state.error = null;
       app.state.problems = [];
-      app.emit("loadcase");
+      app.emit("loadcase", of === null ? undefined : { path: of });
       if (changed) readSoon();
+      preview();
+    },
+
+    /** Take back what was typed at these paths, as one step of undo: they hold again what the
+     *  files or the parts say, and follow the parts. */
+    takeBack(paths, label) {
+      remember(null, label);
+      const next = structuredClone(app.state.loadcase);
+      for (const path of paths) put(next, splitPath(path), structuredClone(getPath(app.state.draft, path)));
+      app.state.loadcase = next;
+      app.state.typed = new Set([...app.state.typed].filter((t) => !paths.some((p) => `${t}.`.startsWith(`${p}.`))));
+      app.state.error = null;
+      app.state.problems = [];
+      judge();
+      app.emit("loadcase", { path: paths[0] });
       preview();
     },
 
