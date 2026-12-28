@@ -32,6 +32,7 @@ button.im-item { display: grid; gap: 1px; }
 .im-loose { cursor: default; }
 .im-notes { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
 
+.im-kept { padding-bottom: 8px; border-bottom: 1px solid var(--hair); }
 .im-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .im-rows { margin: 0 -16px; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
 .im-row { border-bottom: 1px solid var(--hair); }

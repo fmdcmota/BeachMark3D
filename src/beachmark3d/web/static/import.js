@@ -30,10 +30,12 @@ const TRUST = {
 
 // ---------------------------------------------------------------- what follows from the answers
 
-/** The proposals as listed: those that must be asked first, then those to check. */
+/** The proposals as listed: those that a newer file left in doubt (`look`), then those that must
+ *  be asked, then those to check. */
 export function orderRows(proposals) {
+  const rank = (p) => (p.look ? -1 : RANK[p.trust] ?? 0);
   return proposals.map((p, i) => [p, i])
-    .sort(([a, i], [b, j]) => (RANK[a.trust] ?? 0) - (RANK[b.trust] ?? 0) || i - j)
+    .sort(([a, i], [b, j]) => rank(a) - rank(b) || i - j)
     .map(([p]) => p);
 }
 
@@ -41,14 +43,9 @@ export function orderRows(proposals) {
 export const likelyOpen = (proposals) =>
   proposals.filter((p) => p.trust === "likely" && (p.state ?? "open") === "open").map((p) => p.id);
 
-/** A part's name without its place among copies: "side.arm[2]" is "arm". */
-export const stem = (name) => name.split(".").at(-1).replace(/\[\d+\]$/, "");
-
-/** The other open proposals between copies of the same two parts. */
-export function alike(proposals, p) {
-  const shape = (q) => `${q.trust} ${q.kind} ${q.parts.map(stem).sort().join("|")}`;
-  return proposals.filter((q) => q.id !== p.id && (q.state ?? "open") === "open" && shape(q) === shape(p));
-}
+/** The other open copies of a proposal, as the finder marked them with `like`. */
+export const alike = (proposals, p) =>
+  proposals.filter((q) => q.id !== p.id && p.like && q.like === p.like && (q.state ?? "open") === "open");
 
 /** The part that stands still, as the joints of the design say. */
 export const groundOf = (design) => design.joints.find((j) => j.parent === "world")?.child ?? null;
@@ -119,8 +116,10 @@ const turn = ([x, y, z, w], [a, b, c]) => {
 export function drawings(files, main) {
   const out = {};
   try {
+    const folder = main.replace(/[^/]*$/, ""); // the drawings are beside the design file
     for (const [name, body] of Object.entries(JSON.parse(files[main]).bodies)) {
-      if (body.drawing && files[body.drawing]) out[name] = JSON.parse(files[body.drawing]);
+      const text = body.drawing && files[folder + body.drawing];
+      if (text) out[name] = JSON.parse(text);
     }
   } catch {
     // Not a design with drawings: nothing is known about its shapes.
@@ -273,7 +272,6 @@ function readStep(app, name, text) {
     if (answer?.stopped) return list(true);
     if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
     dialog.close();
-    app.importNotes = answer.notes ?? [];
     await app.openImported(answer.files, answer.main);
   }
 
@@ -327,13 +325,13 @@ export function createImport(app, root) {
   function fresh() {
     return {
       step: null, open: null, row: null, hover: null, edit: null, gap: null, candidate: null,
-      part: null, said: null, again: null, ground: null, error: null, waiting: false, picking: false,
+      part: null, said: null, again: null, error: null, waiting: false, picking: false,
     };
   }
 
   const design = () => app.state.design;
   const proposals = () => design()?.proposals ?? [];
-  const ground = () => groundOf(design()) ?? ui.ground;
+  const ground = () => groundOf(design()) ?? (design().imported?.ground || null);
   const loose = () => looseParts(design(), ground());
   const bare = () => design().bodies.filter((b) => !materialOf(app.state.loadcase, b));
   const driven = () => app.state.loadcase?.drive?.joint;
@@ -357,7 +355,8 @@ export function createImport(app, root) {
 
   const partsStep = () => {
     const gaps = design().bodies.flatMap((b) => (meshes[b.name]?.gaps ?? []).map((g, i) => ({ part: b.name, i, ...g })));
-    const notes = [...(app.importNotes ?? []), ...(design().imported?.left_out ?? []).map((n) => `${n} was left out`)];
+    const { remarks = [], left_out: gone = [] } = design().imported ?? {};
+    const notes = [...remarks, ...gone.map((n) => `${nice(n)} was left out`)];
     return `
       <p class="im-lead">${esc(count(design().bodies.length, "part"))} read from
         <strong>${esc(design().imported?.file ?? design().name)}</strong>. Mates are not in a STEP file, so you decide what moves.</p>
@@ -375,13 +374,15 @@ export function createImport(app, root) {
   const candidates = () => {
     const touches = new Map(design().bodies.map((b) => [b.name, 0]));
     for (const p of proposals()) for (const name of p.parts) touches.set(name, (touches.get(name) ?? 0) + 1);
-    return [...touches].filter(([name]) => design().bodies.some((b) => b.name === name)).sort((a, b) => b[1] - a[1]);
+    const likely = design().imported?.likely_ground; // what the finder would hold still
+    return [...touches].filter(([name]) => design().bodies.some((b) => b.name === name))
+      .sort((a, b) => (b[0] === likely) - (a[0] === likely) || b[1] - a[1]);
   };
 
   const groundStep = () => {
     const now = ground();
     const list = candidates();
-    const chosen = ui.candidate ?? now ?? (list[0]?.[1] ? list[0][0] : null);
+    const chosen = ui.candidate ?? now ?? (list[0]?.[1] ? list[0][0] : null); // nothing where nothing is known
     return `
       <h3>What stands still?</h3>
       <p class="quiet">Click the part in the view, or pick it here. Everything else is measured from it.</p>
@@ -405,16 +406,20 @@ export function createImport(app, root) {
     const other = p.parts.find((q) => q !== moves);
     const is = state(p);
     const same = ui.again?.id === p.id ? alike(proposals(), ui.again.was) : [];
+    const holders = is === "open" && p.holders?.length > 1 ? p.holders : [];
+    const off = ground() ? "" : " disabled";
+    const accept = holders.length
+      ? holders.map((name) => `<button type="button" class="btn" data-do="hold" data-part="${esc(name)}"${off}>Held by ${esc(nice(name))}</button>`).join("")
+      : p.kind ? `<button type="button" class="btn" data-do="accept" data-tip="Accept" data-keys="Enter"${off}>Accept</button>` : "";
     return `<div class="im-detail">
       <p class="im-pair"><span>${swatch(1)}${esc(nice(moves))}</span><span>${swatch(0)}${esc(nice(other))}</span></p>
       <p class="small">${esc(cap(p.why ?? ""))}</p>
       <p class="small quiet">${esc(TRUST[p.trust] ?? "")}.</p>
       <div class="im-acts">
         ${is === "open"
-          ? `<button type="button" class="btn" data-do="accept" data-tip="Accept" data-keys="Enter"${
-              p.kind && ground() ? "" : " disabled"}>Accept</button>
-             <button type="button" class="btn" data-do="change" data-keys="C">Change</button>
-             <button type="button" class="btn plain" data-do="reject" data-keys="N"${ground() ? "" : " disabled"}>Not a joint</button>`
+          ? `${accept}
+             <button type="button" class="btn" data-do="change" data-keys="C">${p.kind ? "Change" : "Say what it is"}</button>
+             <button type="button" class="btn plain" data-do="reject" data-keys="N"${off}>Not a joint</button>`
           : `<button type="button" class="btn" data-do="change" data-keys="C">Change</button>
              <button type="button" class="btn plain" data-do="reopen">Ask again</button>`}
       </div>
@@ -469,7 +474,11 @@ export function createImport(app, root) {
     const summary = open.length
       ? ["ask", "check", "likely"].filter(n).map((t) => `${n(t)} ${t === "ask" ? "to ask" : t === "check" ? "to check" : "likely"}`).join(", ")
       : "All decided";
-    return `${first}
+    // What a newer file of the same assembly kept of the answers given before.
+    const again = design().imported?.reopened;
+    const kept = again ? `<p class="im-kept"><strong>${count(again.kept, "joint")} kept</strong>${
+      again.look ? `, ${again.look} need${again.look === 1 ? "s" : ""} a look` : ""}</p>` : "";
+    return `${first}${kept}
       <div class="im-sum"><p><strong>${esc(summary)}</strong><span class="quiet small">, ${list.length - open.length} of ${list.length} decided</span></p>
         ${sure.length ? `<button type="button" class="btn" data-do="likely"${ground() ? "" : " disabled"}>Accept the ${
           count(sure.length, "likely one")}</button>` : ""}</div>
@@ -603,11 +612,10 @@ export function createImport(app, root) {
     }
     if (ui.step === "parts" && ui.gap) {
       const [name, i] = ui.gap.split("|");
-      const body = design().bodies.find((b) => b.name === name);
       const gap = meshes[name]?.gaps[i];
       const found = one(name);
       // Where the file says which triangles stand in for the faces, they are hatched.
-      if (gap?.triangles && body?.shape?.v) found.faces = { name, ...unpack(body.shape), ranges: gap.triangles };
+      if (gap?.triangles) found.faces = { name, ...unpack(meshes[name]), ranges: gap.triangles };
       return found;
     }
     return null;
@@ -631,7 +639,7 @@ export function createImport(app, root) {
     render();
     const ok = await app.decide(answers, label, { ground: ground(), ...more });
     ui.waiting = false;
-    if (ok) [ui.said, ui.ground] = [label, more.ground ?? ui.ground];
+    if (ok) ui.said = label;
     render();
     return ok;
   }
@@ -639,16 +647,18 @@ export function createImport(app, root) {
   const byId = (id) => proposals().find((p) => p.id === id);
 
   /** Accept, reject or open again the row in hand, and go on to the next open one. */
-  async function answer(id, what) {
+  async function answer(id, what, holder = null) {
     const p = byId(id);
     if (!p || !ground() || (what === "accepted" && !p.kind)) return;
     const after = rows().filter((q) => q.id !== id && state(q) === "open");
     const at = rows().findIndex((q) => q.id === id);
     const then = after.find((q) => rows().indexOf(q) > at) ?? after[0];
     const words = { accepted: "Accepted", rejected: "Not a joint", open: "To be asked again" }[what];
-    if (!await decide({ [id]: { state: what } }, `${words}: ${sentence(p, design(), ground())}`)) return;
+    const given = { state: what, ...(holder ? { holder } : {}) };
+    const said = sentence(holder ? { ...p, parts: [holder, p.parts.find((n) => n !== p.holder)], holder } : p, design(), ground());
+    if (!await decide({ [id]: given }, `${words}: ${said}`)) return;
     const same = what === "open" ? [] : alike(proposals(), p);
-    ui.again = same.length ? { id, was: p, what: { state: what } } : null;
+    ui.again = same.length && !holder ? { id, was: p, what: { state: what } } : null;
     ui.row = same.length ? id : then?.id ?? id;
     render();
     focusRow();
@@ -685,8 +695,7 @@ export function createImport(app, root) {
     for (let i = 1; !id || (!e.id && byId(id)); i++) id = `u${i}`;
     const holder = e.kind === "fixed" ? e.a : e.holder;
     const answer = { state: "changed", kind: e.kind, parts: [e.a, e.b], ...(holder ? { holder } : {}) };
-    const used = e.axis ?? { at: design().bodies.find((b) => b.name === e.b).placement.pos, axis: [0, 0, 1] };
-    Object.assign(answer, { at: used.at.map((v) => v / 1000), axis: used.axis });
+    if (e.axis && e.kind !== "fixed") Object.assign(answer, { at: e.axis.at.map((v) => v / 1000), axis: e.axis.axis });
     const p = byId(id);
     ui.edit = null;
     if (await decide({ [id]: answer }, `${e.id ? "Changed" : "Added"}: ${sentence({ parts: [e.a, e.b], kind: e.kind }, design(), ground())}`)) {
@@ -764,6 +773,7 @@ export function createImport(app, root) {
       focusRow();
     },
     accept: () => answer(current().id, "accepted"),
+    hold: (button) => answer(current().id, "accepted", button.dataset.part),
     reject: () => answer(current().id, "rejected"),
     reopen: () => answer(current().id, "open"),
     change: () => edit(current()),
@@ -849,6 +859,8 @@ export function createImport(app, root) {
     if (by !== undefined) return step(by);
     ui.row = e.target.dataset.row;
     if (act === "change") return edit(current());
+    // Enter does not answer for the person who could hold a pin.
+    if (act === "accept" && current().holders?.length > 1) return el.querySelector("[data-do=hold]")?.focus();
     if (state(current()) === "open" && !e.repeat) ACTS[act]();
   });
 
@@ -870,7 +882,6 @@ export function createImport(app, root) {
       ui = fresh();
       [read, shown] = [null, ""];
       if (design()?.imported) doc.querySelector("#app")?.classList.remove("no-right");
-      else app.importNotes = [];
     }
     ui.edit = null;
     render();

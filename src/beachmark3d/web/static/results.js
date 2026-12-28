@@ -889,6 +889,7 @@ function changesHtml(app, report) {
       all.map(reason).join("") +
       (sizes ? `<p class="quiet small">${esc(sizes)}</p>` : "") +
       (!apply.edits && apply.manual ? `<p class="small">${esc(apply.manual)}</p>` : "") +
+      (apply.remark ? `<p class="near small">${esc(apply.remark)}</p>` : "") + // the calculation only
       `</li>`
     );
   });

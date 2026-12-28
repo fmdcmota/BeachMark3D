@@ -23,9 +23,9 @@ beforeEach(() => (calls = []));
 
 const proposal = (id, trust, parts, more = {}) => ({ id, trust, parts, kind: "revolute", state: "open", ...more });
 const list = [
-  proposal("p1", "likely", ["base", "arm[1]"]),
+  proposal("p1", "likely", ["base", "arm[1]"], { like: "p1" }),
   proposal("p2", "check", ["base", "rod"]),
-  proposal("p3", "likely", ["base", "arm[2]"]),
+  proposal("p3", "likely", ["base", "arm[2]"], { like: "p1" }),
   proposal("p4", "ask", ["arm[1]", "pin"], { kind: "fixed" }),
   proposal("p5", "likely", ["base", "lid"], { state: "rejected" }),
 ];
@@ -34,6 +34,10 @@ const design = (joints) => ({ joints, bodies: ["base", "arm[1]", "arm[2]", "pin"
 
 test("what must be asked is listed first, then what is to be checked", () => {
   assert.deepEqual(orderRows(list).map((p) => p.id), ["p4", "p2", "p1", "p3", "p5"]);
+});
+
+test("what a newer file left in doubt comes before all", () => {
+  assert.equal(orderRows([...list, proposal("p6", "likely", ["base", "pin"], { look: true })])[0].id, "p6");
 });
 
 test("accepting the likely ones leaves check and ask alone, and what was decided", () => {
