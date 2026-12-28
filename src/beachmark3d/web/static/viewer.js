@@ -81,7 +81,7 @@ export class Viewer {
     this.labels = new Labels(overlay);
     this.cube = new ViewCube(root, {
       lookFrom: (direction) => this.look(direction),
-      home: () => this.fit(),
+      home: () => this.home(),
       orbit: (dx, dy) => this.orbit(dx, dy),
     });
     new MutationObserver(() => (this.cube.root.hidden = this.canvas.hidden))
@@ -262,7 +262,7 @@ export class Viewer {
     }
     this.setMotion(design.motion ?? null);
     this.setOptions({});
-    if (!keepView) this.fit(false);
+    if (!keepView) this.home(false);
   }
 
   /** The surface inside a joint that carries the load. It shows through the parts. */
@@ -1074,6 +1074,10 @@ export class Viewer {
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute("aria-label", "The model. Arrow keys turn it, plus and minus zoom, F shows all of it.");
     this.canvas.addEventListener("keydown", (e) => {
+      if (e.key === "Home") {
+        e.preventDefault();
+        return this.home();
+      }
       const turn = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       const zoom = { "+": 0.85, "=": 0.85, "-": 1.18 }[e.key];
       if (!turn && !zoom) return;
@@ -1089,8 +1093,32 @@ export class Viewer {
 
   // ---------------------------------------------------------------- camera
 
+  /** All of the design in view, from the direction it is seen from now. */
   fit(ease = true) {
+    this.look(this.camera.position.clone().sub(this.controls.target).normalize().toArray(), ease);
+  }
+
+  /** All of the design in view, from where it was first seen. */
+  home(ease = true) {
     this.look("iso", ease);
+  }
+
+  /** Whether less than a tenth of what the design takes up on the screen is inside the view. */
+  lost() {
+    if (!this.design) return false;
+    this.camera.updateMatrixWorld();
+    const points = this.#framing(this.options.explode).map((p) => p.clone().applyMatrix4(this.camera.matrixWorldInverse));
+    const front = points.filter((p) => p.z < 0);
+    if (front.length < points.length) return !front.length; // from inside the design it is all round
+    const seen = front.map((p) => p.applyMatrix4(this.camera.projectionMatrix));
+    let [whole, inside] = [1, 1];
+    for (const axis of ["x", "y"]) {
+      const low = Math.min(...seen.map((p) => p[axis]));
+      const high = Math.max(...seen.map((p) => p[axis]));
+      whole *= high - low;
+      inside *= Math.max(0, Math.min(high, 1) - Math.max(low, -1));
+    }
+    return inside < whole / 10;
   }
 
   /** Look from a named side, or from any direction [x, y, z], with all of the design in view. */
@@ -1141,22 +1169,27 @@ export class Viewer {
     return found;
   }
 
-  /** Bring a part or joint into sight. A view that shows it already is left alone. */
+  /** Bring a part or joint into sight, without turning. A view that shows it large enough to
+   *  make out is left alone. */
   focus(ref) {
     // A part and a joint may have one name, and a part may have no shape to look at.
     const entry = ref.kind === "body" ? this.bodies.get(ref.name) : this.joints.get(ref.name);
     if (!entry || (ref.kind === "body" && !entry.mesh)) return;
     const centre = new T.Vector3();
     let radius = this.size * 0.26;
+    let own = this.size * 0.05; // of what is drawn for it
     if (entry.mesh) {
       const sphere = entry.mesh.geometry.boundingSphere;
       centre.copy(sphere.center).applyMatrix4(entry.group.matrixWorld);
       radius = Math.max(sphere.radius * 1.2, this.size * 0.2);
+      own = sphere.radius;
     } else {
       entry.mark.getWorldPosition(centre);
     }
     const seen = centre.clone().project(this.camera);
-    if (Math.max(Math.abs(seen.x), Math.abs(seen.y)) < 0.85) return;
+    const half = Math.tan(T.MathUtils.degToRad(this.camera.fov / 2));
+    const across = (own * this.view.height) / (this.camera.position.distanceTo(centre) * half); // px
+    if (Math.max(Math.abs(seen.x), Math.abs(seen.y)) < 1 && seen.z < 1 && across >= 24) return;
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
     this.framed = null;
     // Near enough to see it, but no nearer than it needs, so that its place stays clear.

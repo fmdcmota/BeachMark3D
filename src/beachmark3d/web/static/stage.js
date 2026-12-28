@@ -125,23 +125,25 @@ export function mountStage({ strip, view: root, status }, app, start) {
     viewer.setTags(tags(app));
     markTags(root, viewer, app.state.selected, "selected");
   };
-  let faded = false; // the colours went with the result, and come back with it
+  let tested = false; // only the first test of a design chooses how it is drawn
+  let faded = null; // what was on when the colours went with the result, to come back with it
+  app.on("design", ({ fresh }) => fresh && ([tested, faded] = [false, null]));
   app.on("result", (what) => {
     const { result, stale } = app.state;
     if (result && !stale) {
       showResult();
-      if (what?.ran || (faded && viewer.options.mode === "solid")) {
-        viewer.setOptions({ mode: "risk", joints: false });
-      }
-      if (what?.ran) viewer.fit();
-      faded = false;
+      if (what?.ran && !tested) viewer.setOptions({ mode: "risk", joints: false });
+      else if (faded && viewer.options.mode === "solid") viewer.setOptions(faded);
+      tested ||= Boolean(what?.ran);
+      faded = null;
+      if (what?.ran && viewer.lost()) viewer.fit();
     } else {
       // The parts may have been read again since the test, so they move as they are now.
       if (stale && app.state.design?.motion) viewer.setMotion(app.state.design.motion);
       plan();
       if (viewer.options.mode === "risk") {
+        faded = { mode: "risk", joints: viewer.options.joints };
         viewer.setOptions({ mode: "solid", joints: true });
-        faded = true;
       }
       viewer.setTags([]);
     }
