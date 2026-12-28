@@ -117,3 +117,62 @@ def test_the_same_misfit_with_no_play_locks(tmp_path):
     tight = CRANKS_CASE.replace('clearance = "0.2 mm"', 'clearance = "0 mm"')
     works = verdict(tmp_path, CRANKS, tight)
     assert works.verdict.startswith("It won't work: the parts lock at 100 deg.")
+
+
+CAM = {
+    "base.part.txt": """partdown 3
+part "Base" {
+  sketch s on xy(-30 mm) { outline = rect(20 mm, 20 mm) }
+  body = extrude(s, 5 mm)
+  frame axle = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame rail = place(origin: [0, 0, 0], z: [0, 1, 0], x: [0, 0, 1])
+}
+""",
+    "cam.part.txt": """partdown 3
+part "Cam" {
+  material "PLA"
+  sketch s on xy(-5 mm) { outline = circle(d: 40 mm, center: [10 mm, 0]) }
+  body = extrude(s, 10 mm)
+  frame bore = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame face = place(origin: [10 mm, 20 mm, 0], z: [0, 1, 0], x: [0, 0, 1])
+}
+""",
+    "follower.part.txt": """partdown 3
+part "Follower" {
+  material "PLA"
+  sketch s on xy(-5 mm) { outline = rect(20 mm, 10 mm, center: [0, 5 mm]) }
+  body = extrude(s, 10 mm)
+  frame guide = place(origin: [0, 0, 0], z: [0, 1, 0], x: [0, 0, 1])
+  frame pad = place(origin: [0, 0, 0], z: [0, 1, 0], x: [0, 0, 1])
+}
+""",
+    "main.asm.txt": """partdown 3
+assembly "cam" {
+  use base = part("base.part")
+  use cam = part("cam.part")
+  use follower = part("follower.part")
+  joint motor = revolute(base.axle, cam.bore, same_way: true, at: 90 deg, free: true)
+  joint slide = prismatic(base.rail, follower.guide, same_way: true, at: 30 mm)
+  close contact = rides(cam.face, follower.pad)
+}
+""",
+}
+CAM_CASE = """
+[drive]
+joint = "motor"
+speed = "30 rpm"
+motor_torque = "0.5 N*m"
+[duty]
+life = "10 h"
+[[load]]
+name = "valve"
+body = "follower"
+at = "pad"
+force = "20 N"
+direction = [0, -1, 0]
+"""
+
+
+def test_a_cam_is_not_called_broken(tmp_path):
+    works = verdict(tmp_path, CAM, CAM_CASE)
+    assert works.verdict.startswith("Can't say whether it works: cam contact is not worked out")

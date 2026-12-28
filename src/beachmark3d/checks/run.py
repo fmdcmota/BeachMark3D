@@ -342,9 +342,8 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
     fixed = []
     for name, joint in mech.joints.items():
         if joint.kind == "rides":
-            missed.append(
-                NotAssessed(name, "cam contact", "the load on a cam contact cannot be worked out")
-            )
+            why = "cam contact is not worked out, so neither is any load it puts on the parts"
+            missed.append(NotAssessed(name, "cam contact", why, works=True))
         elif name in mech.interfaces:
             continue
         elif joint.kind == "fixed":
