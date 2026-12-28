@@ -911,7 +911,7 @@ export function createApp() {
         // The program wrote these files from the STEP file, and nobody knows them by name.
         const written = (all) => Object.fromEntries(Object.entries(all).filter(([name]) => !/\.(json|mesh)$/i.test(name)));
         if (!same(...files.map((all) => ordered(Object.entries(all).filter(([name]) => /\.(json|mesh)$/i.test(name)))))) {
-          out.push(before.sha1 === after.sha1 ? `Parts or joints from ${after.file} changed` : `Updated from ${after.file}`);
+          out.push(before.sha1 === after.sha1 && before.file === after.file ? `Parts or joints from ${after.file} changed` : `Updated from ${after.file}`);
         }
         files.forEach((all, i) => (files[i] = written(all)));
       }
