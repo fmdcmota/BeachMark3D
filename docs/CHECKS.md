@@ -1208,7 +1208,7 @@ A new size does not change a part's mass or inertia.
 
 ## Sweeps, the best value and the map
 
-`sweep.py` changes one value, a size of a part or a figure of the setup, and runs every check again at each. All of it is at **typical values**: no spread is drawn, so a curve looks surer than the results are. Nothing here says that nothing fails, only that what was checked stays above 1×, and what was not assessed is said with the answer. Nobody looks whether parts run into each other at the other values. A test at the chosen value answers both.
+`sweep.py` changes one value, a size of a part or a figure of the setup, and runs every check again at each. All of it is at **typical values**: no spread is drawn, so a curve looks surer than the results are. Nothing here says that nothing fails, only that what was checked stays above 1×, and what was not assessed is said with the answer. The app then looks whether parts run into each other: first at the value it recommends, then at the ends of the range, then at the rest while you wait, and it says which values it looked at. The command line has no shapes of the parts and does not look. A test at the chosen value answers both.
 
 - Each value is read, solved and checked as a test does it for its nominal case, so the present value gives the same numbers. In the app the parts are weighed again at each size; `beachmark sweep` keeps the weights that the setup file holds, and says so.
 - A value that cannot be made or solved is a gap in every line, with the reason. A result that is not assessed at a value has no point there, and is never drawn as holding.
