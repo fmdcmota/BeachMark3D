@@ -95,10 +95,12 @@ def read_step(
     leave_out=(),
     tell: Callable[[float, str], None] | None = None,
     keep: dict | None = None,
+    rename: Callable[[list, dict], None] | None = None,
 ) -> tuple[Mechanism, dict[str, str], list[dict]]:
     """(the design with every joint still open, its files, its parts) from a STEP file.
 
-    `keep` is filled with the uses of the parts and the shapes that were read, by name."""
+    `keep` is filled with the uses of the parts and the shapes that were read, by name.
+    `rename` may give the uses other names before anything is made of them."""
     tell = tell or (lambda share, words: None)
     tell(0.0, "Reading the file")
     tree = _outline(name, text, tell)
@@ -124,6 +126,8 @@ def read_step(
         if use.name == GROUND:  # the name of what nothing moves
             use.name = f"{GROUND} part"
     uses = [u for u in uses if u.name not in leave_out]
+    if rename:
+        rename(uses, parts)
     if keep is not None:
         keep["uses"] = uses
     for use in uses:

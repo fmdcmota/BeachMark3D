@@ -265,3 +265,16 @@ def test_the_command_line_updates_a_folder(done, tmp_path, capsys):
         == 0
     )
     assert cli.main(["import", str(first), "-o", str(tmp_path / "none"), "--update"]) == 2
+
+
+def test_copies_keep_their_numbers_and_reasons_are_read_again(done):
+    before = design(done)
+    text = step(order=(1, 0), hole=4.3)
+    found = again(done, text)
+    after = design(found)
+    for what in ("lever", "shaft"):
+        for x in (0.02, 0.09):
+            assert named(found, what, x) == named(done, what, x)
+    assert set(after["bodies"]) == set(before["bodies"])
+    reasons = [p["why"] for p in after["proposals"] if p["kind"] == "revolute"]
+    assert reasons and all("0.60 mm" in why and "0.20 mm" not in why for why in reasons)

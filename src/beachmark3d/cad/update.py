@@ -25,6 +25,7 @@ from ..api import InputError
 from ..model import Mechanism, Proposal
 from . import design, find, meshfile
 
+_ADDED = "You added this joint"
 SAME_PLACE = 0.1  # mm
 SAME_AXIS = math.cos(math.radians(0.5))
 SAME_SHAPE = 0.005  # of the volume; cylinders must agree within 0.05 mm too
@@ -70,6 +71,44 @@ def _shapes(mech: Mechanism, folder: Path) -> dict[str, _Shape]:
 def family(name: str) -> str:
     """A name without the numbers of copies, which follow the order of the file."""
     return re.sub(r"\[\d+\]", "", name)
+
+
+def _read_shapes(uses, parts: dict) -> dict[str, _Shape]:
+    out = {}
+    for use in uses:
+        part = parts[use.part]
+        volume, com, _ = meshfile.mass_properties(part.points, part.triangles)
+        cylinders = sorted((c.radius, c.end - c.start, bool(c.hole)) for c in part.cylinders)
+        rot = np.asarray(use.frame.rot, float)
+        centre = np.asarray(use.frame.origin, float) * 1000 + rot @ com
+        out[use.name] = _Shape(volume, cylinders, centre, rot)
+    return out
+
+
+def _keep_names(old: Mechanism, shapes_old: dict, uses: list, parts: dict, said: dict) -> None:
+    """Give each part of the newer file the name it had before. A file numbers copies in the
+    order it lists them, which says nothing about which copy is which; where they are does."""
+    shapes = _read_shapes([u for u in uses if u.part in parts and len(parts[u.part].triangles)],
+                          parts)  # fmt: skip
+    # A match that a person made across names is left as they made it.
+    across = {a: b for a, b in said.items() if family(a) != family(b)}
+    to, _ = match(shapes_old, shapes, across)
+    names = {b: a for a, b in to.items() if family(a) == family(b)}
+    taken = set(names.values()) | set(old.bodies) | set(old.imported.get("left_at", {}))
+    final = {}
+    for use in uses:
+        now = names.get(use.name)
+        if now is None:
+            now = use.name
+            # A part that was left out before goes by its old name again.
+            if now in taken and now not in old.imported.get("left_at", {}):
+                stem, n = re.sub(r"\[\d+\]$", "", now), 0
+                while (now := f"{stem}[{n}]") in taken or (n == 0 and stem in taken):
+                    n += 1
+        taken.add(now)
+        final[use.name] = now
+    for use in uses:
+        use.name = final[use.name]
 
 
 def match(old: dict, new: dict, said: dict) -> tuple[dict, list]:
@@ -223,6 +262,11 @@ def _carry_joints(old, new, shapes_old, shapes_new, placed, to, offered, changes
             expected = (was.at * 1000, was.axis)
         found = fresh[same[0]] if same else None
         moved = False
+        # Why it is a joint is read from the shapes as they are now.
+        if not was.why.startswith(_ADDED):
+            kept.why = found.why if found else "Kept from the file before, where the shapes gave it."
+            if found:
+                kept.trust, kept.holders = found.trust, list(found.holders)
         if fits:
             if at is not None:
                 kept.at, kept.axis = at, axis
@@ -476,7 +520,12 @@ def update(
         raise InputError(f"{', '.join(old.missing)} of the old design was not given")
     given = old.imported.get("left_out", []) if leave_out is None else leave_out
     keep: dict = {}
-    new, files, listed = design.read_step(name, text, [], tell, keep)
+    shapes_old = _shapes(old, main.parent)
+
+    def numbered(uses, parts):
+        _keep_names(old, shapes_old, uses, parts, matches or {})
+
+    new, files, listed = design.read_step(name, text, [], tell, keep, numbered)
     # Parts that were left out before: by the reader's name, or by name and place.
     left = old.imported.get("left_at", {})
     gone = {n for n in given if n not in left and n in {u.part for u in keep["uses"]}}
@@ -494,22 +543,12 @@ def update(
     if gone:
         design.leave_out(new, sorted(gone))
     new.name = old.name
-    shapes_old = _shapes(old, main.parent)
     placed = {
         u.name: find._placed(u, keep["parts"][u.part])
         for u in keep["uses"]
         if u.name in new.bodies and len(keep["parts"][u.part].triangles)
     }
-    shapes_new = {}
-    for use in keep["uses"]:
-        if use.name not in new.bodies:
-            continue
-        part = keep["parts"][use.part]
-        volume, com, _ = meshfile.mass_properties(part.points, part.triangles)
-        cylinders = sorted((c.radius, c.end - c.start, bool(c.hole)) for c in part.cylinders)
-        rot = new.bodies[use.name].placement.rot
-        centre = new.bodies[use.name].placement.origin * 1000 + rot @ com
-        shapes_new[use.name] = _Shape(volume, cylinders, centre, rot)
+    shapes_new = _read_shapes([u for u in keep["uses"] if u.name in new.bodies], keep["parts"])
     to, offered = match(shapes_old, shapes_new, matches or {})
 
     changes: list[dict] = []
