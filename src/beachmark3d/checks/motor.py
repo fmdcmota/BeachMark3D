@@ -307,7 +307,7 @@ class _Torque:
             overload_cycles(reserve),
             method,
             figures=figures,
-            limits=limits,
+            limits=limits + _own_bearing(self.ctx),
             inputs=["drive.effort", *dict.fromkeys(inputs + self.frictions + self.rubbed)],
             fixes=fixes,
             say=say,
@@ -438,10 +438,14 @@ class _Torque:
             figures["demand to start"] = (float(effort[0, t]), self.unit)
         parts = self._parts(start, t, {name: v[t] for name, v in teeth.items()})
         figures |= self._part_figures(parts)
-        figures |= _where(self.ctx, start.drive[t], start.time[t] / start.period)
+        anywhere = drive.mode == "continuous"
+        position = start.drive[t]
+        if anywhere and not self.linear:
+            position %= 2 * np.pi
+        figures |= _where(self.ctx, position, start.time[t] / start.period)
         limits = ["Friction at rest is taken as static_friction times the friction in motion."]
-        if drive.mode == "continuous":
-            limits.append("Taken where the design stands. It could stop in a worse place.")
+        if anywhere:
+            limits.append("It may stop anywhere, so this is the worst step to start from.")
         why = f"gives the motor {WANTED} times the effort to start"
         fixes = [] if stuck[0] else self._bigger(reserve, need[0], why)
         at, there = _place(self.ctx, start.drive[t])
@@ -464,8 +468,9 @@ class _Torque:
             say,
             at,
         )
-        mode.guessed = drive.static.origin is not Origin.USER
-        return mode
+        at = (float(position), _units(self.ctx)[0], drive.joint)
+        # Where it will have stopped is not known either.
+        return replace(mode, at=at, guessed=anywhere or drive.static.assumed)
 
     def _heat(self) -> Mode:
         motion, drive = self.ctx.motion, self.drive
@@ -541,17 +546,65 @@ def _threads_left_out(ctx: Context) -> list[str]:
     return out
 
 
+def _own_bearing(ctx: Context) -> list[str]:
+    """What to say where the motor's own shaft is the driven joint and nothing describes it."""
+    name = ctx.mech.drive.joint
+    if _linear(ctx) or name in ctx.mech.interfaces or name not in ctx.motion.frictionless:
+        return []
+    return [
+        f"Friction at {name} is left out: it is taken to be the motor's own bearing, which its "
+        "rated torque allows for already."
+    ]
+
+
 def _jam(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     """How near friction is to locking the mechanism, at any force."""
     motion, peaks, drive = ctx.motion, ctx.motion.peaks, ctx.mech.drive
     if drive is None:
         return
-    jammed = peaks.jammed.any(axis=1)
-    reserve = np.where(jammed, 0.0, np.inf)
-    # The nominal case if it jams, otherwise the first sample that does.
-    sample = int(np.argmax(jammed))
-    step = int(np.argmax(peaks.jammed[sample]))
-    at, there = _place(ctx, peaks.drive[step])
+    own = [drive.joint] if _own_bearing(ctx) else []
+    loose = [name for name in motion.frictionless if name not in own]
+    if loose:
+        missed.append(
+            NotAssessed(
+                "drive",
+                "friction locks the mechanism",
+                f"no friction value at {_names(loose)}, which moves under load",
+                tuple(f"[joint.{name}] with its type and sizes" for name in loose),
+                works=True,
+            )
+        )
+    lock, jammed = motion.lock, peaks.jammed.any(axis=1)
+    if lock is None and not jammed.any():
+        return
+    if lock:
+        mu = motion.mu[lock.joint]
+        reserve = lock.factor * mu[0] / np.maximum(mu, 1e-12)
+        reserve = np.where(jammed, np.minimum(reserve, 0.99), np.maximum(reserve, 1.0))
+    else:
+        reserve = np.where(jammed, 0.0, np.inf)
+    # Where the nominal case locks, or the first sample that does.
+    first = None
+    if jammed.any():
+        sample = int(np.argmax(jammed))
+        first = float(peaks.drive[int(np.argmax(peaks.jammed[sample]))])
+    position = lock.drive if lock and not jammed[0] else first
+    unit = _units(ctx)[0]
+    shown = position / parse_unit(unit)[0]
+    if drive.mode == "continuous" and unit == "deg":
+        shown %= 360
+    where = f"at {shown:.3g} {unit}"
+    figures = {}
+    if first is not None:
+        figures["first jammed position"] = (first, unit)
+    if jammed[0]:
+        say = f"friction locks it {where}"
+    elif lock:
+        say = f"{max(lock.factor - 1, 0.01):.0%} more friction would lock it"
+    else:
+        say = f"friction may lock it {where}"
+    if lock:
+        figures["friction that locks it, times that taken"] = (lock.factor, "")
     modes.append(
         Mode(
             "drive.jam",
@@ -564,6 +617,7 @@ def _jam(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             "solver: the factor on every friction coefficient at which no finite drive effort "
             "balances the friction forces",
             figures=figures | _offset(ctx),
+            limits=_own_bearing(ctx),
             inputs=[k for k in ctx.sampler.records if k.endswith(".friction")],
             fixes=[
                 Suggestion(

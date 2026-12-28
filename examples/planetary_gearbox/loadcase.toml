@@ -107,6 +107,16 @@ pin = "mild steel"
 bush = "PLA"
 wear_limit = "0.3 mm"
 
+# The carrier turns on the pilot at the front of the sun, which it overlaps by 6.8 mm.
+[joint.carrier_hub]
+type = "plain_pin"
+d = "=sun.pilot_d"
+length = "6.8 mm"
+pin_fixed_to = "parent"
+pin = "mild steel"
+bush = "PLA"
+wear_limit = "0.3 mm"
+
 # Three M3 screws through the ears hold the ring on the base posts.
 [joint.ring_mount]
 type = "screw"

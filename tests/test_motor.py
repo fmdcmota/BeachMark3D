@@ -339,10 +339,31 @@ def test_the_parts_of_the_effort_add_up_to_it():
 
 
 def test_a_loaded_joint_without_friction_cannot_be_judged():
-    _, missed = checked(rig(swing(90, 1.0, **motor(2.0)), mass=1.0, out=0.1))
+    mech = carriage(0.048)
+    mech.interfaces = {}
+    _, missed = checked(mech)
     gap = next(m for m in missed if m.title == "friction locks the mechanism")
     assert gap.works
-    assert gap.needs == ("[joint.A] with its type and sizes",)
+    assert gap.needs == ("[joint.rail] with its type and sizes",)
+
+
+def test_the_shaft_of_the_motor_needs_no_entry():
+    modes, missed = checked(rig(swing(90, 1.0, **motor(2.0)), mass=1.0, out=0.1))
+    assert not [m for m in missed if m.title == "friction locks the mechanism"]
+    assert "motor's own bearing" in modes["drive.stall"].limits[-1]
+
+
+def test_a_drive_that_turns_on_and_on_may_have_stopped_anywhere():
+    # 1 kg at 0.1 m takes cos(angle) N m: nothing straight up, 1 N m level. The design stands
+    # straight up here, and the steps are 5 deg apart.
+    mech = rig(Drive("A", speed=1.0, static=exact(1.3), **motor(2.0)), mass=1.0, out=0.1)
+    mech.gravity = np.array([-10.0, 0.0, 0.0])
+    start = checked(mech)[0]["drive.start"]
+    assert start.reserve[0] == pytest.approx(2.0, rel=2e-3)
+    assert start.guessed
+    position, unit, joint = start.at
+    assert (unit, joint) == ("deg", "A")
+    assert abs(math.sin(position)) == pytest.approx(1.0, abs=2e-3)
 
 
 def test_only_a_sliding_drive_pushes_somewhere():

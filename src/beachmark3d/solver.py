@@ -46,6 +46,7 @@ PLAIN = 30  # plain steps tried on the friction before following it up from zero
 STILL = 1e-9  # m/s or rad/s: slower than this is rounding, not motion
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
 DEAD = 1e-3  # a balance this near to singular, against its usual, is a dead point
+SCREEN = 64  # samples that pick the worst places to start from, for all the others
 ROUGHER = 1.5  # times the friction: how far above it a lock is looked for
 HANGS = 0.2  # a peak that changes by this share with the steps half a step on depends on them
 SHIFT = 0.49  # of a step: half, but not so as to land right on a round angle
@@ -123,15 +124,9 @@ def solve(
     `compare` also solves half a step on, at nominal values, and says which peaks moved.
     """
     path = path or trace(mech, steps)
-    try:
-        if mech.output and mech.output.joint in loose_joints(path):
-            raise Undriven(f"nothing drives {mech.output.joint}")
-        motion = _solve(mech, sampler, library, path)
-        if path.ends:
-            motion.ends = _solve(mech, sampler, library, path.ends)
-    except Undriven as error:
-        error.path = path
-        raise
+    motion = _solve(mech, sampler, library, path, whole=True)
+    if path.ends:
+        motion.ends = _solve(mech, sampler, library, path.ends)
     _at_rest(motion, path, mech, sampler, library)
     motion.lock = _lock(mech, library, path) if motion.mu else None
     _past_limits(motion, path, mech)
@@ -153,12 +148,38 @@ def _at_rest(motion: Motion, path: Path, mech: Mechanism, sampler: Sampler, libr
         return
     path.starts = path.starts or _starts(path)
     if path.starts:
+        starts = path.starts
+        if drive.mode == "continuous" and sampler.n > SCREEN + 1:
+            starts = _worst_places(mech, sampler.seed, library, starts)
         factor = sampler.draw("drive.static_friction", drive.static)
-        motion.start = _solve(mech, sampler, library, path.starts, factor)
+        motion.start = _solve(mech, sampler, library, starts, factor)
     if drive.rated and drive.mode != "continuous":
         path.holds = path.holds or _holds(path)
         if path.holds:
             motion.holds = _solve(mech, sampler, library, path.holds)
+
+
+def _worst_places(mech: Mechanism, seed: int, library, path: Path) -> Path:
+    """The steps of `path` at which starting takes most, or friction locks, in a few samples.
+
+    Solving every sample at every step would take as long again as the whole motion, and the
+    samples agree on where the worst places are.
+    """
+    few = Sampler(SCREEN, seed)
+    factor = few.draw("drive.static_friction", mech.drive.static)
+    run = _solve(mech, few, library, path, factor)
+    demand = np.where(run.jammed, np.inf, np.abs(run.effort))
+    return _only(path, np.unique(np.argmax(demand, axis=1)))
+
+
+def _only(path: Path, steps: np.ndarray) -> Path:
+    """`path` at those steps alone."""
+    cycle = path.cycle
+    part = {k: v[steps] if isinstance(v, np.ndarray) else v for k, v in cycle.items()}
+    part["refs"] = [cycle["refs"][t] for t in steps]
+    part["screw_at"] = {i: at[steps] for i, at in cycle["screw_at"].items()}
+    svd = tuple(x[steps] for x in path.svd)
+    return Path(path.link, part, svd, path.rank[steps], path.dead)
 
 
 def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
@@ -204,9 +225,17 @@ def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
 
 
 def _solve(
-    mech: Mechanism, sampler: Sampler, library, path: Path, rougher: np.ndarray | float = 1.0
+    mech: Mechanism,
+    sampler: Sampler,
+    library,
+    path: Path,
+    rougher: np.ndarray | float = 1.0,
+    whole: bool = False,
 ) -> Motion:
-    """The loads along `path`, with every friction coefficient `rougher` times as large."""
+    """The loads along `path`, with every friction coefficient `rougher` times as large.
+
+    `whole` also says which loads statics fixes, which is only asked of the motion itself.
+    """
     here = path.of(mech)
     link, cycle, svd, rank = here.link, here.cycle, here.svd, here.rank
     steps, notes = len(cycle["time"]), link.notes
@@ -220,7 +249,7 @@ def _solve(
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
     friction = [entry | {"mu": entry["mu"] * rougher} for entry in friction]
-    motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes)
+    motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes, whole)
     motion.frictionless = _frictionless(link, motion, friction)
     motion.path, motion.load = path, b[0]
     return motion
@@ -751,11 +780,17 @@ def _ends(path: Path) -> Path | None:
 
 
 def _starts(path: Path) -> Path | None:
-    """Where the motion sets off: its start, and for a sweep the far end as well."""
+    """Where the motion sets off: both ends of a sweep, and for a drive that turns on and on
+    every step, as it may have stopped at any of them."""
     drive = path.link.mech.drive
     if drive.mode == "continuous":
-        designed = path.link.ref[path.link.driven]
-        return _creeping(path, [(0.0, designed, np.sign(drive.speed), 0, 1e-9)])
+        cycle = path.cycle
+        dead = [q for _, q, _, _ in path.dead]
+        clear = [t for t, q in enumerate(cycle["q"]) if all(abs(q - d) >= 1e-6 for d in dead)]
+        # The same places, barely moving: only which way friction acts is left of the speed.
+        still = dict(cycle, v=CREEP * cycle["v"], a=np.zeros_like(cycle["a"]))
+        everywhere = Path(path.link, still, path.svd, path.rank, path.dead)
+        return _only(everywhere, np.array(clear)) if clear else None
     far = (drive.period / 2, drive.stop, -1, -1, 0.5 + 1e-9)
     return _creeping(path, [(0.0, drive.start, 1, 1, 1e-9), far])
 
@@ -1306,9 +1341,8 @@ def _magnitude(f, wrench, sample, step):
     mu = f["mu"][sample]
     if f.get("slot"):  # friction along the slot is no force on its walls
         wrench = wrench * [0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
-    radial = np.hypot(wrench[:, 0], wrench[:, 1])
     if f["kind"] == "rolling_bearing":
-        return mu * radial * f["d"][sample] / 2
+        return mu * np.hypot(wrench[:, 0], wrench[:, 1]) * f["d"][sample] / 2
     if f["kind"] == "power_screw":
         dm = f["mean"][sample]
         lead_angle = np.arctan(f["lead"][sample] / (np.pi * dm))
@@ -1323,9 +1357,13 @@ def _magnitude(f, wrench, sample, step):
             ),
         )
         return np.abs(wrench[:, 2]) * dm / 2 * extra
-    if f["length"] is not None:
-        top, low = end_forces(wrench[:, None], f["length"][sample])
-        radial = (np.linalg.norm(top, axis=-1) + np.linalg.norm(low, axis=-1))[:, 0]
+    if f["length"] is None:
+        radial = np.hypot(wrench[:, 0], wrench[:, 1])
+    else:  # the sizes of the two `end_forces`, written out as this is where the time goes
+        length = f["length"][sample]
+        x, y = wrench[:, 0] / 2, wrench[:, 1] / 2
+        u, v = wrench[:, 4] / length, wrench[:, 3] / length
+        radial = np.sqrt((x + u) ** 2 + (y - v) ** 2) + np.sqrt((x - u) ** 2 + (y + v) ** 2)
     if f["kind"] == "slider":
         return mu * radial
     if "part" in f:
@@ -1543,13 +1581,13 @@ def _determinacy(link, s_map, u, rank, p, b):
     }
 
 
-def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes) -> Motion:
+def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes, whole) -> Motion:
     n, steps = sampler.n, len(cycle["time"])
     nj, nr, ng, nf = len(link.joints), len(link.rows), len(link.gears), len(friction)
-    draws = DRAWS + 1
+    draws = DRAWS + 1 if whole else min(DRAWS + 1, n)  # else only those that samples have
     draw = np.zeros(n, int)
     draw[1:] = 1 + np.arange(n - 1) % DRAWS
-    weights = _weights(link, sampler)
+    weights = _weights(link, sampler)[:draws]
     s_map = _wrench_map(link)
     # Friction magnitude m puts -sign * m on the child about or along z.
     onto = np.zeros((steps, 6 * link.n, nf))  # its share of b, per unit magnitude
@@ -1668,7 +1706,11 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, note
         mesh_force={g["name"]: lam[:, :, gear_rows[i]] for i, g in enumerate(link.gears)},
         effort=effort,
         jammed=jammed,
-        determinate=_determinacy(link, s_map, svd[0], rank, inverse(tuple(sigma[0, 0]))[0], b[0]),
+        determinate=(
+            _determinacy(link, s_map, svd[0], rank, inverse(tuple(sigma[0, 0]))[0], b[0])
+            if whole
+            else {}
+        ),
         applied=applied,
         notes=notes,
         thread_force=_thread_forces(link, s_map, lam),
