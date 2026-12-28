@@ -722,7 +722,19 @@ def _decide(payload: dict) -> dict:
         mech = read_design(folder / main)
     if not mech.imported:
         raise InputError(f"{main} was not imported from a STEP file")
+    gone = payload.get("leave_out") or []
+    if not isinstance(gone, list) or not all(isinstance(n, str) for n in gone):
+        raise InputError("leave_out must be a list of the names of parts")
+    drawn = {b.drawing for b in mech.bodies.values()}
+    if gone:
+        cad.leave_out(mech, gone)
+        ground = "" if ground in gone else ground
     cad.settle(mech, ground, payload.get("answers") or {})
+    # The mesh files that only the left-out parts used go with them.
+    unused = drawn - {b.drawing for b in mech.bodies.values()}
+    folder = main.rpartition("/")[0]
+    unused = {f"{folder}/{n}" if folder else n for n in unused if n}
+    files = {n: t for n, t in files.items() if n not in unused}
     return {"files": {**files, main: cad.to_text(mech)}, "loose": cad.loose(mech)}
 
 

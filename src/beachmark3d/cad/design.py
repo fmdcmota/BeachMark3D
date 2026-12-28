@@ -219,24 +219,61 @@ def said(found: Proposal) -> str:
     return f"{b} on {a}" + (f" ({_WORDS.get(found.kind, found.kind)})" if found.kind else "")
 
 
+def _point(key: str, given) -> np.ndarray:
+    try:
+        out = np.array(given, float).reshape(3)
+    except (TypeError, ValueError):
+        raise InputError(f"{key}: at and axis must be three numbers each") from None
+    if not np.isfinite(out).all():
+        raise InputError(f"{key}: at and axis must be three numbers each")
+    return out
+
+
 def _answer(mech: Mechanism, key: str, answer: dict) -> None:
     by_id = {p.id: p for p in mech.proposals}
     found = by_id.get(key)
-    if found is None:
-        raise InputError(f"there is no proposed joint {key!r}")
     if not isinstance(answer, dict) or answer.get("state") not in _STATES:
         raise InputError(f"{key}: the answer must give a state: {', '.join(_STATES)}")
+    parts = answer.get("parts")
+    if parts is not None:
+        known = isinstance(parts, list) and len(parts) == 2
+        if not known or not all(isinstance(n, str) and n in mech.bodies for n in parts):
+            raise InputError(f"{key}: a joint is between two parts of the design")
+        if parts[0] == parts[1]:
+            raise InputError(f"{key}: a joint is between two different parts")
+    added = found is None
+    if added:
+        if parts is None:
+            raise InputError(f"there is no proposed joint {key!r}")
+        found = Proposal(key, list(parts), "", "ask", "You added this joint.", like=key)
+        mech.proposals.append(found)
     state, kind, holder = answer["state"], answer.get("kind"), answer.get("holder")
-    changed = False
+    changed = added
     if kind and kind != found.kind:
         if kind not in KINDS:
             raise InputError(f"{key}: the kind must be one of {', '.join(KINDS)}")
         found.kind, changed = kind, True
-    if holder and holder != found.holder:
+    if parts is not None:
+        changed |= set(parts) != set(found.parts)
+        found.parts = list(parts)
+        if holder:
+            if holder not in parts:
+                raise InputError(f"{key}: {holder} is not one of the two parts")
+            changed |= bool(found.holder) and holder != found.holder
+            found.holder = holder
+    elif holder and holder != found.holder:
         if holder not in found.holders:
             raise InputError(f"{key}: {holder} cannot hold that part")
         _rehold(mech, found, holder)
         changed = True
+    for name in ("at", "axis"):
+        if answer.get(name) is None:
+            continue
+        given, was = _point(key, answer[name]), getattr(found, name)
+        if name == "axis" and np.linalg.norm(given) < 1e-6:
+            raise InputError(f"{key}: the axis has no direction")
+        changed |= was is None or not np.allclose(given, was, atol=1e-5)
+        setattr(found, name, given)
     if state in ("accepted", "changed") and not found.kind:
         raise InputError(f"choose what kind of joint {said(found)} is before accepting it")
     if state == "accepted" and (changed or found.state == "changed"):
@@ -274,6 +311,25 @@ def _names(mech: Mechanism) -> dict[str, str]:
         taken.add(name)
         out[found.id] = name
     return out
+
+
+def leave_out(mech: Mechanism, names: list[str]) -> None:
+    """Take parts out of an imported design, with what was proposed about them."""
+    for name in names:
+        if name not in mech.bodies:
+            raise InputError(f"there is no part called {name!r}")
+    gone = set(names)
+    mech.bodies = {n: b for n, b in mech.bodies.items() if n not in gone}
+    if not mech.bodies:
+        raise InputError("there would be no part left")
+    mech.proposals = [p for p in mech.proposals if not gone.intersection(p.parts)]
+    for found in mech.proposals:
+        found.holders = [n for n in found.holders if n not in gone]
+    mech.joints = {n: j for n, j in mech.joints.items() if not gone & {j.parent, j.child}}
+    mech.gaps = [g for g in mech.gaps if g.where not in gone]
+    mech.imported["left_out"] = sorted(set(mech.imported.get("left_out", [])) | gone)
+    if mech.imported.get("ground") in gone:
+        mech.imported["ground"] = ""
 
 
 def settle(mech: Mechanism, ground: str, answers: dict) -> Mechanism:

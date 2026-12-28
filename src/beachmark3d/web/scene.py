@@ -91,7 +91,8 @@ def design(mech: Mechanism, main: str, mains: list[str], library) -> dict:
 
 
 def imported(mech: Mechanism) -> dict:
-    """What the page needs of an imported design besides its parts: lengths in mm."""
+    """What the page needs of an imported design besides its parts. A proposal's point stays
+    in m, as in the file, and goes back that way in an answer."""
     proposals = [
         {
             "id": p.id,
@@ -100,7 +101,7 @@ def imported(mech: Mechanism) -> dict:
             "trust": p.trust,
             "why": p.why,
             "state": p.state,
-            "at": None if p.at is None else p.at * MM,
+            "at": p.at,
             "axis": p.axis,
             "holder": p.holder,
             "holders": p.holders,

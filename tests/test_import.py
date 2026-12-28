@@ -87,7 +87,7 @@ def test_an_import_has_no_joints_until_they_are_accepted(reader):
     part = opened["design"]["bodies"][0]
     assert part["imported"] and part["shape"]["op"] == "mesh" and part["shape_complete"]
     assert not part["editable"]
-    assert opened["design"]["proposals"][0]["at"][:2] == [20, 20]  # mm, as the model is
+    assert opened["design"]["proposals"][0]["at"][:2] == [0.02, 0.02]  # m, as in the file
     assert opened["design"]["imported"]["likely_ground"] in ("base", "pin", "lever")
     assert opened["design"]["joints"] == []
 
@@ -261,3 +261,21 @@ def test_the_command_line_imports_lists_and_refuses_to_run(reader, tmp_path, cap
     assert cli.main(["run", str(tmp_path / "out" / "bars.json"), str(case)]) == 2
     assert cli.main(["import", str(tmp_path / "bars.sldasm")]) == 2
     assert "STEP AP214" in capsys.readouterr().err
+
+
+def test_a_joint_drawn_by_hand_and_a_part_left_out(reader):
+    reader(gripper())
+    found = imported()
+    payload = {"files": found["files"], "main": "gripper.json", "ground": "base"}
+    # As the page's "Use this joint" sends it.
+    mine = {"state": "changed", "kind": "revolute", "holder": "base", "parts": ["base", "lever"],
+            "at": [0.02, 0.02, 0.01], "axis": [0, 0, 1]}  # fmt: skip
+    done = ask("decide", {**payload, "answers": {"u1": mine}, "leave_out": ["pin"]})
+    mech = json.loads(done["files"]["gripper.json"])
+    assert done["loose"] == [] and "parts/pin.mesh" not in done["files"]
+    assert mech["imported"]["left_out"] == ["pin"]
+    assert [p["id"] for p in mech["proposals"]] == ["u1"]
+    assert mech["joints"]["lever on base"]["kind"] == "revolute"
+    ask("open", {"files": done["files"], "main": "gripper.json"})
+    bad = {**mine, "parts": ["base", "base"]}
+    assert "two different" in refused("decide", {**payload, "answers": {"u1": bad}})
