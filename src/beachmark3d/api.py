@@ -238,9 +238,20 @@ def analyse_mechanism(
     tell = tell or (lambda share, words: None)
     given = {"folder": folder, "masses": masses, "notes": notes, "shapes": shapes}
     try:
-        ctx, modes, missed = assess(
-            mech, loadcase, Sampler(samples, seed), steps, tell=tell, **given
-        )
+        try:
+            loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
+            motion = _within_play(solve, mech, sampler, library, steps, loads)
+        except (Stuck, Undriven) as error:
+            motion = blocked(mech, sampler, steps, error)
+        kept = _kept_masses(mech, designed)
+        said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
+        motion.notes.extend([*said, *_runs(mech)])
+        ctx = Context(mech, motion, sampler, library)
+        checks = _stage(tell, "Checking each joint", 0.48, 0.57)
+        modes, missed = run_checks(ctx, tell=checks)
+        _say_open(mech, missed)
+        _say_unconfirmed(mech, motion.notes, missed)
+        unweighed(ctx, modes, missed, shapes)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
