@@ -8,6 +8,7 @@ test("a number field takes sums and any unit that fits", () => {
     ["5+3", "mm", 8], ["2*12.5", "mm", 25], ["1 in + 5", "mm", 30.4], ["(2 + 3) * 4 mm", "mm", 20],
     ["10 mm / 4", "mm", 2.5], ["10 mm / 2 mm", "", 5], ["-2 - 3", "N", -5], ["1 kN + 5", "N", 1005],
     ["2*3 N*m", "N*m", 6], ["0.5 in", "mm", 12.7], ["1 h - 30 min", "h", 0.5], ["35%", "", 0.35],
+    ["3/8 in", "mm", 9.525], ["1 in + 3/8 in", "mm", 34.925],
     ["77 degF", "degC", 25], ["20+5", "degC", 25], ["2 rev/s", "rpm", 120],
   ];
   for (const [text, unit, number] of cases) {

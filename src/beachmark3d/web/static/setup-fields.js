@@ -136,8 +136,12 @@ function evaluate(text, unit) {
     let out = atom();
     while (parts[at] === "*" || parts[at] === "/") {
       const times = parts[at++] === "*";
+      const below = parts[at];
       const b = atom();
-      if (times) {
+      if (!times && !out.dims && below.unit && b.dims) {
+        // A fraction with its unit behind it, as in "3/8 in".
+        out = { x: (out.x / below.x) * (b.x / below.x), dims: b.dims };
+      } else if (times) {
         if (out.dims && b.dims) fail("Two values with units cannot be multiplied");
         out = { x: out.x * b.x, dims: out.dims ?? b.dims };
       } else {
