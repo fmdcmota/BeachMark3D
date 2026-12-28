@@ -13,10 +13,11 @@ Lengths are SI inside this module. Shape trees are in mm.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from . import eyes
 from .library import Library
 from .model import GROUND, Body, Frame, Joint, Mechanism
 from .partdown.inside import (
@@ -139,6 +140,12 @@ def _placement(mech: Mechanism, body: str) -> Frame:
 def _axis(mech: Mechanism, joint: Joint) -> Frame:
     """The joint in world axes as designed; z is its axis."""
     return _placement(mech, joint.parent) @ joint.frame_parent
+
+
+def _in_body(body: Body, axis: Frame) -> tuple[np.ndarray, np.ndarray]:
+    """A point of a joint's axis and its direction, in the part's own axes."""
+    back = body.placement.rot.T
+    return back @ (axis.origin - body.placement.origin), back @ axis.rot[:, 2]
 
 
 def _group(mech: Mechanism, body: str) -> list[str]:
@@ -952,6 +959,10 @@ class _Builder:
             self.draft.put((*where, "from"), ends[0], "design", f"a joint of {body.name}")
             self.draft.put((*where, "to"), ends[1], "design", f"the other joint of {body.name}")
             table[body.name] |= {k: v for k, v in old.items() if k in _EYE_SIZES}
+            if all(j.kind in _TURNS for j in joints):
+                eyes.put(
+                    self.draft, body, [(j.name, *_in_body(body, _axis(mech, j))) for j in joints]
+                )
 
     def _spanning(self, group: set[str], start: np.ndarray, along: np.ndarray) -> Body | None:
         """The part of the group that reaches furthest from one joint to the other."""
@@ -1558,6 +1569,25 @@ def clearances(mech: Mechanism, joints: list[str]) -> dict[str, float]:
     return out
 
 
+def _resting(mech: Mechanism, joint: Joint, walls: dict, holes: list) -> list[tuple]:
+    """(parent surface, child surface) that could rest on each other: two round walls, or a
+    wall and, where the other side of an imported assembly has none, the face round its hole."""
+    out = [(p, c) for p in walls["parent"] for c in walls["child"]]
+    axis = _axis(mech, joint)
+    for side, other in (("parent", "child"), ("child", "parent")):
+        if walls[side]:
+            continue
+        for hole in (h for h in holes if h.side == side):
+            body = mech.bodies[hole.body]
+            if body.mesh is None:
+                continue
+            reach = eyes.reach_round(body, *_in_body(body, axis))
+            if reach:
+                face = replace(hole, radius=reach)
+                out += [(face, w) if side == "parent" else (w, face) for w in walls[other]]
+    return out
+
+
 def thrust_faces(mech: Mechanism, joints: list[str]) -> dict[str, list]:
     """The flat rings by which a part of one side of a joint rests on the other, round
     its axis: {joint: [(way, inside diameter, outside diameter)]}, in m.
@@ -1574,25 +1604,24 @@ def thrust_faces(mech: Mechanism, joints: list[str]) -> dict[str, list]:
         }
         holes = [s for s in surfaces if s.hole]
         faces = []
-        for p in walls["parent"]:
-            for c in walls["child"]:
-                for way, low, high in (
-                    *((1, b, a) for _, b in p.spans for a, _ in c.spans),
-                    *((-1, b, a) for a, _ in p.spans for _, b in c.spans),
-                ):
-                    # low and high are the two faces, in the order they have where way is 1
-                    gap = way * (high - low)
-                    if not -0.05 * _MM <= gap <= _FACE_GAP:
-                        continue
-                    inner = [
-                        h.radius
-                        for h in holes
-                        if any(min(abs(low - x), abs(high - x)) <= _FACE_GAP
-                               for span in h.spans for x in span)
-                    ]  # fmt: skip
-                    r, big = max(inner, default=0.0), min(p.radius, c.radius)
-                    if big > r:
-                        faces.append((way, round(2 * r, 6), round(2 * big, 6)))
+        for p, c in _resting(mech, mech.joints[name], walls, holes):
+            for way, low, high in (
+                *((1, b, a) for _, b in p.spans for a, _ in c.spans),
+                *((-1, b, a) for a, _ in p.spans for _, b in c.spans),
+            ):
+                # low and high are the two faces, in the order they have where way is 1
+                gap = way * (high - low)
+                if not -0.05 * _MM <= gap <= _FACE_GAP:
+                    continue
+                inner = [
+                    h.radius
+                    for h in holes
+                    if any(min(abs(low - x), abs(high - x)) <= _FACE_GAP
+                           for span in h.spans for x in span)
+                ]  # fmt: skip
+                r, big = max(inner, default=0.0), min(p.radius, c.radius)
+                if big > r:
+                    faces.append((way, round(2 * r, 6), round(2 * big, 6)))
         if faces:
             out[name] = sorted(set(faces))
     return out

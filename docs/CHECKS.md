@@ -237,6 +237,12 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 
 **What takes the effort.** The stall and start results split the effort at its peak into weight, inertia, each load, the friction at each joint and between each pair of teeth. The parts add up to it; a negative one helps the motor. When a motor is short of torque (reserve below 1.5), the joint or mesh whose friction takes most of it is named, with its share, if that is a tenth or more. From half upwards that fix comes before a bigger motor (both shares are judgement).
 
+## Eyes and thrust faces of an imported part
+
+For a part that is checked from its shape, `eye_width`, `edge` and `thickness` are measured on its triangles and can be typed over. Rays run from the axis of the hole: across the line to the other joint and 30 degrees either way on both sides, and away from that joint and 30 degrees either way. Beside the hole and beyond it, the least material on any ray is taken, and the thickness is the least along the axis within both. `eye_width` is the hole and twice the lesser side. The eye checks then run as for a link (lug formulas: https://mechanicalc.com/reference/lug-analysis). An eye is not measured where there is no hole on the joint's axis, the hole is over 1 mm larger than the pin, a side of the hole is open, or the mesh is not closed. Slots and slit clamping eyes are not treated, and an eye that is thinner between two rays is not seen.
+
+A thrust face is a ring where a pin's head or collar ends level with the face round the other part's hole. Its outside is the smaller of the head and the least reach of that face, looked at every 45 degrees.
+
 ## Plain pin (`type = "plain_pin"`)
 
 Sizes: d pin diameter, L `length` of bush bearing on the pin. Roles: `pin`, `bush`. Options: `support` = `single` or `double`, `pin_fixed_to` = `parent` or `child`, `lubrication`.

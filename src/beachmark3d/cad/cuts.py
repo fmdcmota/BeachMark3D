@@ -188,3 +188,16 @@ def _hull(points: np.ndarray) -> np.ndarray:
         return out[:-1]
 
     return np.array(half(pts) + half(pts[::-1]) or pts)
+
+
+def chords(loops: list, at: np.ndarray) -> np.ndarray:
+    """For each y in `at`, the length of the line of that y which lies inside the outlines."""
+    p = np.concatenate(loops)
+    q = np.concatenate([np.roll(loop, -1, axis=0) for loop in loops])
+    out = np.zeros(len(at))
+    for i, y in enumerate(at):
+        cross = (p[:, 0] > y) != (q[:, 0] > y)
+        a, b = p[cross], q[cross]
+        z = np.sort(a[:, 1] + (y - a[:, 0]) / (b[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1]))
+        out[i] = np.sum(z[1::2] - z[: len(z) // 2 * 2 : 2])
+    return out
