@@ -14,9 +14,12 @@ import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
   merged, isAbout, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
-  alikeGroups, appliedHtml, detailHtml, holds, offers, onRow,
+  alikeGroups, appliedHtml, changesHtml, detailHtml, holds, offers, onRow, unlooked,
 } from "../../src/beachmark3d/web/static/results.js";
-import { compare } from "../../src/beachmark3d/web/static/compare.js";
+import { gaugeHtml } from "../../src/beachmark3d/web/static/gauge.js";
+import { messagesOf } from "../../src/beachmark3d/web/static/messages.js";
+import { treeLines } from "../../src/beachmark3d/web/static/tree.js";
+import { compare, readings, sameChecks } from "../../src/beachmark3d/web/static/compare.js";
 import {
   damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
 } from "../../src/beachmark3d/web/static/timeline.js";
@@ -381,12 +384,12 @@ test("a row gives how often it leads and how often it fails", () => {
   assert.deepEqual(rowFacts({ lead_share: 0.6, fail_share: 0.58 }), ["60%", "58%"]);
 });
 
-test("what was not assessed names each place once, and leaves out what is told as not checked", () => {
+test("what was not assessed names each place once, and is counted in full", () => {
   assert.equal(places(["Sun 1", "Sun 2", "Ring 1", "Sun 2", "Carrier hub"]), "Sun 1, 2; ring 1; carrier hub");
   assert.equal(places(["Planet 1 teeth", "Planet 2 teeth"]), "Planet 1, 2 teeth");
   const gap = { where: "bodies", title: "whether parts hit" };
   const other = { where: "pin", title: "wear" };
-  assert.deepEqual(unassessed({ not_assessed: [gap, other], works: { not_assessed: [gap] } }), [other]);
+  assert.deepEqual(unassessed({ not_assessed: [gap, other], works: { not_assessed: [gap] } }), [gap, other]);
 });
 
 test("the time of the first failure stands before the next one", () => {
@@ -573,4 +576,49 @@ test("a machine that fails too soon is not said to work, and a long name is cut 
   assert.ok(holds({ ranking: [row(1.2), row(0, true)] }));
   assert.ok(!holds({ ranking: [row(1.2), row(0.85)] }));
   assert.equal(onRow(row(1)), "crank pin bush over its rating");
+});
+
+test("every place counts the same as not assessed, and the same suggested changes", () => {
+  for (const [name, raw] of Object.entries(reports)) {
+    const report = settle(raw);
+    const count = raw.not_assessed.length; // what the written report lists
+    assert.ok(count, name);
+    const result = { report, places: {} };
+    const design = { name, main: "main.asm.txt", bodies: [], joints: [], meshes: [], missing: [], gaps: [] };
+    const state = { design, loadcase: {}, schema: { interfaces: {} }, asks: [], notes: [], problems: [], params: {}, hidden: new Set(),
+      names: {}, typed: new Set(), tests: [{ n: 1, result }], result, stale: false };
+    const told = foremost(report);
+    assert.match([told.then, ...told.facts.map((f) => `${f.strong} ${f.text}`)].join(), new RegExp(`\\b${count} not assessed`), name);
+    assert.match(gaugeHtml({ report }, 360), new RegExp(`<strong[^>]*>${count}</strong>[^/]*not assessed`), name);
+    const said = messagesOf({ state }).filter((m) => m.kind === "unassessed").reduce((n, m) => n + m.many, 0);
+    assert.equal(said, count, name);
+    const lines = treeLines({ state });
+    const line = (id) => lines.find((l) => l.id === `result ${id}`).cell ?? "";
+    assert.match(line("unassessed"), new RegExp(`>${count}<`), name);
+    const changes = offers(report).length;
+    assert.match(line("changes"), changes ? new RegExp(`>${changes}<`) : /^/, name);
+  }
+});
+
+test("a change that nobody has looked at for collisions is not offered like one that is clear", () => {
+  const app = { state: { design: { bodies: [] }, busy: null, stale: false } };
+  const of = (collides) => {
+    const report = structuredClone(settle(reports.slider_crank));
+    const change = { mode: report.ranking[0].mode, parameter: "crank_pin.length", change: "increase", from: 8, to: 19, unit: "mm", why: "spreads it", result: "",
+      edits: [{ part: "crank", param: "pin_length", value: "19 mm" }], ...(collides && { collides }) };
+    report.changes = [change];
+    return [unlooked(change), changesHtml(app, report)];
+  };
+  const [waiting, before] = of(null);
+  assert.equal(waiting, true);
+  assert.match(before, />Apply unchecked</);
+  assert.match(before, /Nobody has looked yet whether parts would run into each other/);
+  const [, clear] = of([]);
+  assert.match(clear, />Apply</);
+  assert.doesNotMatch(clear, /Nobody has looked/);
+  const [, hits] = of([["base", "rod"]]);
+  assert.match(hits, />Apply anyway</);
+  assert.match(hits, /Base and rod would run into each other/);
+  assert.equal(unlooked({ edits: [{ path: ["drive", "speed"] }] }), false); // moves no part
+  assert.equal(unlooked({ edits: null }), false);
 });

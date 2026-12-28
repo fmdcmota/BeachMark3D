@@ -79,7 +79,8 @@ test("a load that several joints share is said once, and what was not tested is 
   assert.match(found[0].text, /^The loads at main pin and wrist pin are not unique/);
   assert.equal(found[0].place.words, "Main pin and 1 more"); // a click goes to the first
   assert.equal(found[0].more, "Main pin by up to 5%. Wrist pin by up to 22%");
-  assert.deepEqual(texts(found, "unassessed"), ["Parts were tested over one cycle. Not tested: bending"]);
+  assert.deepEqual(texts(found, "assumed"), ["Parts were tested over one cycle. Not tested: bending"]);
+  assert.deepEqual(texts(found, "unassessed"), []); // the results do not count it, so neither does this
   const five = ["a_pin", "b_pin", "c_pin", "d_pin", "e_pin"];
   const many = list({ design: design({ joints: five.map((name) => ({ name, kind: "revolute", parent: "base", child: "rod" })) }),
     result: { report: { ...report, loads: { joints: five.map((joint) => ({ joint, note: note(5) })) }, not_assessed: [], inputs: [] } } });
@@ -92,4 +93,13 @@ test("a sentence leads to the first thing it names, also at its start", () => {
   const loads = { joints: [], notes: ["Main bearing, crank pin: held in more ways than needed"] };
   const found = list({ design: design({ joints }), result: { report: { ...report, loads, not_assessed: [], inputs: [] } } });
   assert.deepEqual(found[0].place.ref, { kind: "joint", name: "main_bearing" });
+});
+
+test("what lacks the same is one line that says how many it stands for", () => {
+  const lacks = (title) => ({ where: "wrist_pin", title, reason: "no bush length is given. Give it to have this looked at", needs: [], names: ["wrist_pin"] });
+  const found = list({ design: design(), result: { report: { ...report, loads: {}, inputs: [], not_assessed: [...report.not_assessed, lacks("wear"), lacks("heat")] } } })
+    .filter((m) => m.kind === "unassessed");
+  assert.equal(found.length, 2);
+  assert.equal(found.reduce((n, m) => n + m.many, 0), 3);
+  assert.match(found[1].text, /\(2 checks\)$/);
 });

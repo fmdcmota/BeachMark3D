@@ -5,7 +5,7 @@
 .results-pane > .right-in { position: relative; }
 .results-pane .which { max-width: 60%; }
 .results {
-  --rows: 16px minmax(0, 1fr) 28px 72px 40px; /* rank, name, how often first, scale, reserve */
+  --rows: 16px minmax(0, 1fr) var(--lead, 28px) 72px 40px; /* rank, name, how often first, scale, reserve */
   container: results / size;
   position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
@@ -80,6 +80,7 @@
 
 /* The failures: rows from edge to edge, one scale for all of them */
 .results .table-page { gap: 0; padding: 0 0 8px; }
+.table-page.nearest { --lead: 42px; } /* its heading is the longer word */
 .over { position: sticky; top: 0; z-index: 2; background: var(--panel); box-shadow: inset 0 -1px 0 var(--hair-2); }
 .filters { display: flex; align-items: center; gap: 8px; height: 29px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--hair); }
 .filters .seg { flex: 0 1 auto; min-width: 0; padding: 1px; }
@@ -138,12 +139,12 @@
 /* Room for more in the row: the sign of the failure, and how often it happens at all */
 @container results (min-width: 440px) {
   .filters:not(.placed) .chip .word { display: inline; }
-  .columns, .table .line { grid-template-columns: 18px 16px minmax(0, 1fr) 30px 46px 84px 40px; column-gap: 7px; }
+  .columns, .table .line { grid-template-columns: 18px 16px minmax(0, 1fr) var(--lead, 30px) 46px 84px 40px; column-gap: 7px; }
   .columns .name { grid-column: 3; }
   .columns .often, .often, .table .sign { display: block; }
 }
 @container results (max-width: 339px) {
-  .columns, .table .line { grid-template-columns: 16px minmax(0, 1fr) 28px 48px 40px; column-gap: 6px; }
+  .columns, .table .line { grid-template-columns: 16px minmax(0, 1fr) var(--lead, 28px) 48px 40px; column-gap: 6px; }
 }
 
 /* An opened failure */

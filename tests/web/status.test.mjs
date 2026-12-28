@@ -7,7 +7,10 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 const { nextStep } = await import("../../src/beachmark3d/web/static/status.js");
 
 const app = (state, open = [], progress = null) => ({ state: { design: { bodies: [], joints: [] }, loadcase: {}, schema: {}, ...state }, open: () => open, progress });
-const report = { changes: [{}] };
+const report = {
+  changes: [{ mode: "a.wear", parameter: "a.length", change: "increase", from: 8, to: 9, unit: "mm", edits: [{ part: "a", param: "length" }] }],
+  ranking: [], not_assessed: [], works: { state: "yes", checks: [] },
+};
 
 test("the next step follows the state of the design", () => {
   assert.equal(nextStep(app({ design: null })), null);

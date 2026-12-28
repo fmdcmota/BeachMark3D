@@ -1,10 +1,12 @@
 // The messages: what the program assumed, could not read, or found on the way, in one list. It
 // gathers what the design, the setup and the newest test already say, and adds nothing to it.
 
+import { copyText } from "./clipboard.js";
 import { andList } from "./notices.js";
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { openMenu } from "./menus.js";
+import { unassessed } from "./compare.js";
 import { askPath, fieldPath, inputName } from "./results.js";
 import { getPath, gravitySummary, joinPath, KINDS as FITS, said } from "./setup-fields.js";
 import { cap, esc, nice, percent, prose, quantity } from "./text.js";
@@ -48,7 +50,8 @@ function together(items, keyOf) {
 /**
  * Every message: {kind, text, more, place, test}. `text` is one sentence, `more` the source behind it,
  * `place` is {words, ref | path | run}: a part, joint or gear pair, a field of the setup, or a command,
- * and null where there is no place. `test` is true for what the newest test says.
+ * and null where there is no place. `test` is true for what the newest test says,
+ * and `many` is how many it stands for.
  */
 export function messagesOf(app) {
   const { state } = app;
@@ -59,8 +62,8 @@ export function messagesOf(app) {
   const things = [...bodies.map((b) => ["body", b.name]), ...joints.map((j) => ["joint", j.name]), ...meshes.map((m) => ["mesh", m.name])];
   const out = [];
   /** `exact`: the text holds a file name or the like, which is not to be written in another way. */
-  const say = (kind, text, place = null, { more = "", test = false, minor = false, exact = false } = {}) =>
-    out.push({ kind, text: cap(exact ? text.replace(/\.$/, "") : plain(text)), place, more: more && cap(plain(more)), test, minor });
+  const say = (kind, text, place = null, { more = "", test = false, minor = false, exact = false, many = 1 } = {}) =>
+    out.push({ kind, text: cap(exact ? text.replace(/\.$/, "") : plain(text)), place, more: more && cap(plain(more)), test, minor, many });
 
   // ---- Where something is ----
 
@@ -121,7 +124,8 @@ export function messagesOf(app) {
   for (const note of told) {
     if (note.startsWith("weight acts along")) continue; // said below, with what is assumed
     if (/\bassumed\b/.test(note)) say("assumed", note.replace(": assumed: ", ": "), spokenOf(note), test);
-    else say(/\bnot tested\b/i.test(note) ? "unassessed" : "found", note, spokenOf(note), test);
+    // A limit of the method, which the count of what was not assessed leaves out everywhere.
+    else say(/\bnot tested\b/i.test(note) ? "assumed" : "found", note, spokenOf(note), test);
   }
   // A load that several joints share is said once, with how far it moves at each behind it.
   const by = (note) => /How stiff each joint is moves it by (.*?)\.?$/.exec(note)?.[1];
@@ -150,19 +154,18 @@ export function messagesOf(app) {
 
   // ---- What was not assessed ----
 
-  const works = report?.works?.not_assessed ?? [];
-  const unseen = report ? [...report.not_assessed, ...works.filter((w) => !report.not_assessed.some((n) => n.where === w.where && n.title === w.title))] : [];
   // What to give is where the click leads, so it is not said again.
   const why = (n) => (n.needs?.length ? n.reason.replace(/(\. |; )[Gg]ive .*$/s, "") : n.reason);
   const general = (n) => !at(n.where) && n.where !== "drive";
-  for (const same of together(unseen, (n) => (general(n) ? `${n.where}\n${n.title}` : why(n)))) {
+  for (const same of together(unassessed(report), (n) => (general(n) ? `${n.where}\n${n.title}` : why(n)))) {
     const [first] = same;
     const needs = same.flatMap((n) => n.needs ?? []).map((need) => askPath(need)).find(Boolean);
     const path = needs && fieldPath(needs, loadcase, design);
     const names = [...new Set(same.flatMap((n) => (n.names?.length ? n.names : [n.where])))];
     const place = several(names) ?? (names.includes("drive") ? DRIVE : null);
-    say("unassessed", general(first) ? `${first.title}: ${why(first)}` : why(first),
-      path ? { path, words: place?.words ?? field(path).words } : place, { ...test, more: general(first) ? "" : [...new Set(same.map((n) => n.title))].join("; ") });
+    // One line for what lacks the same, which says how many it stands for, so that the count is the one of the results.
+    say("unassessed", `${general(first) ? `${first.title}: ` : ""}${why(first).replace(/\.$/, "")}${same.length > 1 ? ` (${same.length} checks)` : ""}`,
+      path ? { path, words: place?.words ?? field(path).words } : place, { ...test, many: same.length, more: general(first) ? "" : [...new Set(same.map((n) => n.title))].join("; ") });
   }
 
   // ---- What was assumed ----
@@ -228,11 +231,12 @@ export function mount(root, app) {
       return;
     }
     list = messagesOf(app);
-    const count = (kind) => list.filter((m) => m.kind === kind).length;
+    const count = (kind) => list.reduce((n, m) => n + (m.kind === kind ? m.many : 0), 0);
+    const total = list.reduce((n, m) => n + m.many, 0);
     if (only && !count(only)) only = null;
     const rows = seen();
     at = Math.min(at, Math.max(0, rows.length - 1));
-    for (const [key, value] of [["count", `${list.length || ""}`], ["mark", count("problem") ? "near" : ""]]) {
+    for (const [key, value] of [["count", `${total || ""}`], ["mark", count("problem") ? "near" : ""]]) {
       if (root.dataset[key] !== value) root.dataset[key] = value; // the frame draws the tabs again
     }
     const n = state.tests?.find((t) => t.result === state.result)?.n;
@@ -246,7 +250,7 @@ export function mount(root, app) {
         <span class="mg-sign" data-key="sign ${m.kind}">${sign(m.kind)}</span><span class="mg-kind">${KINDS[m.kind][0]}</span>
         <span class="mg-text">${esc(m.text)}</span><span class="mg-place">${esc(m.place?.words ?? "")}</span></button></li>`;
     morph(root, `<div class="pane-head" data-key="head"><h2>Messages</h2>${list.length ? `<div class="seg mg-kinds" data-key="kinds" role="group" aria-label="Which messages">${
-      pick("all", "All", list.length, "Every message")}${Object.entries(KINDS).filter(([kind]) => count(kind)).map(([kind, [words, , tip]]) => pick(kind, words, count(kind), tip)).join("")}</div>` : ""}
+      pick("all", "All", total, "Every message")}${Object.entries(KINDS).filter(([kind]) => count(kind)).map(([kind, [words, , tip]]) => pick(kind, words, count(kind), tip)).join("")}</div>` : ""}
       <span class="grow"></span><span class="mg-from quiet small" data-key="from">${from}</span>
       <button type="button" class="btn square tm-fold" data-key="fold" aria-expanded="${shown}" aria-label="${fold}" data-tip="${fold}">${icon("chevron")}</button></div>
       <div class="scroll" data-key="scroll">${rows.length ? `<ul class="mg-list" data-key="list" aria-label="Messages">${rows.map(row).join("")}</ul>`
@@ -280,7 +284,7 @@ export function mount(root, app) {
     const m = messageOf(e.target);
     if (!m) return;
     e.preventDefault();
-    const copy = (messages) => navigator.clipboard.writeText(messages.map((x) => `${KINDS[x.kind][0]}: ${x.text}`).join("\n")).then(() => app.say("Copied"));
+    const copy = (messages) => copyText(app, messages.map((x) => `${KINDS[x.kind][0]}: ${x.text}`).join("\n"));
     openMenu({ x: e.clientX, y: e.clientY }, [
       { text: m.place ? `Go to ${m.place.words}` : "It has no place of its own", icon: "target", disabled: !m.place, run: () => follow(m) },
       ...(m.kind === "problem" && state.design.missing?.length ? [{ text: "Add the missing file", icon: "plus", run: () => app.do("addfile") }] : []),

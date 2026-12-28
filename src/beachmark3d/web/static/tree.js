@@ -9,6 +9,7 @@ import { finishOf } from "./material.js";
 import { menuOf, openMenu } from "./menus.js";
 import { MENUS } from "./commands.js";
 import { driveSummary, gravitySummary, joinPath, KINDS as FITS, progress, said, splitPath } from "./setup-fields.js";
+import { offers } from "./results.js";
 import { cap, esc, nice, times } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 import { fieldName, materialOf, problemList } from "./words.js";
@@ -248,8 +249,9 @@ function resultLines({ report }) {
   const about = [bad && `${bad} fail${bad === 1 ? "s" : ""}`, close && `${close} close`,
     open.length && `${open.length} not checked`].filter(Boolean);
   const r = (row) => (row.reserve?.unlimited?.median ? Infinity : row.reserve?.median ?? undefined);
-  const { ranking = [], changes = [] } = report;
-  const unseen = unassessed(report); // as its page lists it: what "Does it work?" counts is not in it
+  const { ranking = [] } = report;
+  const unseen = unassessed(report);
+  const changes = report.changes?.length ? offers(report) : []; // as their page lists them, alike ones together
   const under = ranking.filter((row) => r(row) < 1).length;
   // One that starts as it should and then fails too soon is not said to work.
   const [say, tone = "", works, why] = (state === "yes" && under ? WORKS.first : WORKS[state]) ?? [];

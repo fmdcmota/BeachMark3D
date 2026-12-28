@@ -12,11 +12,12 @@ const reserveOf = (row) => (row.reserve.unlimited?.median ? Infinity : row.reser
 const reserve = (row) => (Number.isFinite(reserveOf(row)) ? times(reserveOf(row)) : "no limit");
 const key = (n) => `${n.where}\n${n.title}`;
 
-/** What was not assessed, without what "Does it work?" already lists as not checked. */
-export function unassessed(report) {
-  const told = new Set(report.works?.not_assessed.map(key));
-  return report.not_assessed.filter((n) => !told.has(key(n)));
-}
+/**
+ * What was not assessed, and the only place that says how much that is: the answer, the tabs, the
+ * tree, the messages and the list of tests all count this, and the written report lists the same.
+ * What "Does it work?" shows as not checked is part of it.
+ */
+export const unassessed = (report) => report?.not_assessed ?? [];
 
 /** Whether two tests looked at the same things: nothing was not assessed in only one of them, and
  *  every failure that happened in the first is listed in the second. */

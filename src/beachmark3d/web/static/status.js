@@ -3,7 +3,7 @@
 
 import { button } from "./buttons.js";
 import { keyOf } from "./commands.js";
-import { modeName } from "./results.js";
+import { modeName, offers } from "./results.js";
 import { reading } from "./ribbon.js";
 import { gearsOf } from "./stage.js";
 import { cap, fmt, nice, quantity } from "./text.js";
@@ -63,7 +63,7 @@ export function nextStep(app) {
   if (open.length) return { words: `Next: ${lower(fieldName(open[0], design, app.state.schema, app.state.loadcase))} (${keyOf("nextopen")})`, id: "nextopen" };
   if (!result) return { words: `Next: run the test (${keyOf("run")})`, id: "run" };
   if (stale) return { words: `Next: test the change (${keyOf("run")})`, id: "run" };
-  if (result.report.changes?.length) return { words: "Next: see what would help most", id: "changes" };
+  if (result.report.changes?.length && offers(result.report).length) return { words: "Next: see what would help most", id: "changes" };
   return { words: "Point at a part or a joint to read what it is. A click chooses it" };
 }
 

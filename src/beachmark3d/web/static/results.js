@@ -111,9 +111,9 @@ const DOWN = "Which way is down was not given, and it changes this answer.";
  */
 export function foremost(report) {
   const [top, second] = report.ranking;
-  const unassessed = report.not_assessed.length;
+  const left = unassessed(report).length;
   const out = {
-    missing: missingLine(unassessed),
+    missing: missingLine(left),
     disclaimer: report.disclaimer,
     hot: "",
     detail: "",
@@ -122,11 +122,11 @@ export function foremost(report) {
     facts: [],
     down: report.gravity?.changes_answer ? DOWN : "",
   };
-  const open_ = unassessed ? { strong: String(unassessed), text: "not assessed", goto: "unassessed" } : null;
+  const open_ = left ? { strong: String(left), text: "not assessed", goto: "unassessed" } : null;
   if (open_) out.facts.push(open_);
   if (!top) {
     const title = "Nothing could be assessed";
-    const then = unassessed ? `${unassessed} not assessed` : "";
+    const then = left ? `${left} not assessed` : "";
     return { ...out, tone: "unknown", title, lead: title, then, facts: [] };
   }
   const wanted = report.life_wanted.value;
@@ -144,10 +144,10 @@ export function foremost(report) {
   const failing = survive <= 0.5;
   const open = !nominal && Math.max(survive, 1 - survive) < 0.65;
   if (!failing && !open) {
-    const calm = unassessed ? "neutral" : "ok";
+    const calm = left ? "neutral" : "ok";
     // The second line says what the first leaves out: who still fails, and what was not looked at.
     const still = !nominal && 1 - survive >= 0.1 ? `${percent(1 - survive)} still fail` : "";
-    const not = unassessed ? `${unassessed} not assessed` : "";
+    const not = left ? `${left} not assessed` : "";
     const then = [still, not].filter(Boolean).join(", ") || (nominal ? "typical values only" : "");
     const title = `No failure likely within ${life}`;
     return {
@@ -360,12 +360,12 @@ function answerHtml(app, report, testing, gauge) {
     ? `${holds(report) ? "Works" : "It runs at first"}, by this estimate${close ? `, ${link("goto", "works", `${close} check${close > 1 ? "s" : ""} close`)}` : ""}` +
       `${gaps.length ? `, <span class="nowrap">${link("goto", "unchecked", `${gaps.length} not checked`)}.</span>` : "."} `
     : "";
-  const busy = app.state.busy || app.state.stale ? ' aria-disabled="true"' : "";
+  const fix = h.fix === null ? null : report.changes[h.fix];
   const change = h.change
     ? (h.or ? `<p class="advice">${tied(h.change)}</p>` : "") +
       `<div class="change" data-key="change"><p>${tied(h.or || h.change)}</p>` +
-      (h.fix === null ? "" : `<button type="button" class="btn" data-fix="${h.fix}" data-key="apply" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"${busy}>Apply</button>`) +
-      `</div>`
+      (fix ? applyHtml(app, fix, h.fix, changeText(report, fix), "apply") : "") +
+      `</div>${fix ? against(fix) : ""}`
     : "";
   const reason = h.ask ? `${tied(h.reason)}. ${link("ask", h.ask, "Give it")}` : tied(h.reason);
   const later = h.state === "no" && report.works.once;
@@ -827,7 +827,7 @@ function failuresHtml(app, report, diff, view) {
     `aria-pressed="${view.sort === value}" data-tip="${tip}">${words}</button>`;
   const life = tied(duration(report.life_wanted.value));
   return (
-    `<section class="part table-page" data-key="table">` +
+    `<section class="part table-page ${leads(report)}" data-key="table">` +
     `<div class="over" data-key="over">` +
     (all.length > MANY || view.about ? filtersHtml(report, view, found) : "") +
     (rows.length
@@ -882,12 +882,7 @@ export function places(names) {
 
 function missingHtml(app, report) {
   const missing = unassessed(report);
-  if (!missing.length) {
-    const gaps = report.works.not_assessed.length;
-    return page("unassessed", `<p class="none">${gaps
-      ? `Nothing here. ${link("goto", "unchecked", `${gaps} not checked`)} about whether it works.`
-      : "Every joint, part and gear pair had what its checks need."}</p>`);
-  }
+  if (!missing.length) return page("unassessed", `<p class="none">Every joint, part and gear pair had what its checks need.</p>`);
   const reasons = new Map();
   for (const n of missing) {
     // What to fill in is named by the links.
@@ -959,6 +954,25 @@ export function collisionText(pairs) {
   return `${cap(plain(a))} and ${plain(b)}${more} would run into each other`;
 }
 
+/** Does it change a part, and has nobody looked yet whether parts would then run into each other? */
+export const unlooked = (c) => !c.collides && !!c.edits?.some((e) => e.part);
+
+/** The button that applies change `i`, and the line that says what is known against it. */
+function applyHtml(app, c, i, text, key = `fix${i}`) {
+  const hits = c.collides?.length;
+  const words = hits ? "Apply anyway" : unlooked(c) ? "Apply unchecked" : "Apply";
+  const off = app.state.busy || app.state.stale ? ' aria-disabled="true"' : "";
+  return (
+    `<button type="button" class="btn${hits ? " plain anyway" : ""}" data-fix="${i}" data-key="${key}" ` +
+    `aria-label="${esc(`${words}: ${text}, and test again`)}" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"${off}>${words}</button>`
+  );
+}
+
+const against = (c) =>
+  c.collides?.length
+    ? `<p class="fails small">${esc(collisionText(c.collides))}</p>`
+    : unlooked(c) ? `<p class="quiet small" data-key="unlooked">Nobody has looked yet whether parts would run into each other</p>` : "";
+
 export function changeText(report, c) {
   const more = c.also?.length ? ` and ${c.also.length} more like it` : "";
   const what = inputName(report, c.parameter).replace(",", "") + more;
@@ -980,7 +994,6 @@ function offerHtml(app, report, { apply, all }, only = null) {
   const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
   const i = report.changes.indexOf(apply);
   const text = changeText(report, apply);
-  const hits = apply.collides?.length;
   const reason = (c) => {
     const effect = c.reserve; // {from, to, note} of the trial, or null
     const why = prose(c.why).replace(/\.$/, "");
@@ -998,13 +1011,9 @@ function offerHtml(app, report, { apply, all }, only = null) {
   const sizes = editedSizes(app, apply.edits);
   return (
     `<li data-key="change${i}"><div class="offer"><p class="name">${esc(text)}</p>` +
-    (apply.edits
-      ? `<button type="button" class="btn${hits ? " plain anyway" : ""}" data-fix="${i}" data-key="fix${i}" ` +
-        `aria-label="${esc(`Apply${hits ? " anyway" : ""}: ${text}, and test again`)}" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"` +
-        `${app.state.busy || app.state.stale ? ' aria-disabled="true"' : ""}>${hits ? "Apply anyway" : "Apply"}</button>`
-      : "") +
+    (apply.edits ? applyHtml(app, apply, i, text) : "") +
     `</div>` +
-    (hits ? `<p class="fails small">${esc(collisionText(apply.collides))}</p>` : "") +
+    against(apply) +
     all.map(reason).join("") +
     (sizes ? `<p class="quiet small">${esc(sizes)}</p>` : "") +
     (!apply.edits && apply.manual ? `<p class="small">${esc(apply.manual)}</p>` : "") +
@@ -1012,7 +1021,7 @@ function offerHtml(app, report, { apply, all }, only = null) {
   );
 }
 
-function changesHtml(app, report) {
+export function changesHtml(app, report) {
   const all = offers(report);
   if (!all.length) return page("changes", `<p class="none">The test has no change to suggest.</p>`);
   return page("changes", `<ul class="entries">${all.map((g) => offerHtml(app, report, g)).join("")}</ul>`);
@@ -1289,7 +1298,7 @@ export function mount(root, app) {
     return {
       width: width > 32 ? width - 32 : 360,
       input: {
-        report: { ...report, not_assessed: unassessed(report) },
+        report,
         key: drawn.get(report),
         stale: !!(stale || busy),
         testing: busy === "Testing" ? { share: app.progress?.share } : null,

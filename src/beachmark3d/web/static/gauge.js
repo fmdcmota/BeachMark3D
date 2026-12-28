@@ -2,6 +2,7 @@
 // rows. Both `place` and `gaugeHtml` are pure; the results draw it as part of themselves.
 
 import { logPosition, RESERVE_MAX, RESERVE_MIN } from "./charts.js";
+import { unassessed } from "./compare.js";
 import { duration, esc, nice, percent, times } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 
@@ -109,7 +110,7 @@ export const HOLLOW = '<svg class="g-key" viewBox="0 0 9 7" aria-hidden="true"><
 
 /** The figure and its facts. `bare` leaves both out, but never what was not assessed. */
 function readingHtml({ report, before, stale, bare }, row) {
-  const missing = report.not_assessed.length;
+  const missing = unassessed(report).length;
   const unseen = [String(missing), '<button type="button" class="link" data-goto="unassessed" data-key="goto">not assessed</button>'];
   if (bare) {
     return missing

@@ -2,6 +2,7 @@
 // time axis. The chart is the slider.
 
 import { crossStrip, lineStrip, logPosition, logValue, moveStrip, placeCross, timeTicks } from "./charts.js";
+import { unassessed } from "./compare.js";
 import { morph } from "./dom.js";
 import { alikeGroups, deciding, modeName, onRow, settle } from "./results.js";
 import { failureIcon, icon } from "./icons.js";
@@ -137,19 +138,19 @@ const FRAME = () => `
 const percentAt = (u) => `${(u * 100).toFixed(2)}%`;
 
 /** How much could not be assessed, with its names on hovering; the results list them. */
-function unassessed(report) {
-  const count = report.not_assessed.length;
+function left(report) {
+  const count = unassessed(report).length;
   if (!count) return "";
-  const names = report.not_assessed.map((n) => cap(n.title)).join("\n");
+  const names = unassessed(report).map((n) => cap(n.title)).join("\n");
   return `<span class="unknown" title="${esc(names)}">${count} not assessed</span>`;
 }
 
 function notice(report) {
   if (!report.ranking.length) {
-    return `<strong>${esc(report.ranking_note || "Nothing could be ranked")}</strong>${unassessed(report)}`;
+    return `<strong>${esc(report.ranking_note || "Nothing could be ranked")}</strong>${left(report)}`;
   }
   if (lifeMarks(report).length) return "";
-  return `<span>No failure likely before ${esc(duration(lifeEnd(report)))}</span>${unassessed(report)}`;
+  return `<span>No failure likely before ${esc(duration(lifeEnd(report)))}</span>${left(report)}`;
 }
 
 function laneHtml(row, report) {

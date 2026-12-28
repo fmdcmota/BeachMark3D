@@ -71,7 +71,7 @@ test("a folded line speaks for the worst in it, and one without a reserve still 
   assert.equal(find(open, "results").note, "test 4");
   assert.equal(find(open, "result failures").note, "1 of 2 under 1×");
   assert.equal(find(open, "result works").note, "1 close, 1 not checked");
-  assert.match(find(open, "result unassessed").cell, />1</); // not again what is counted a line above
+  assert.match(find(open, "result unassessed").cell, />2</); // all of them, as everywhere
 });
 
 test("results that are out of date lose their marks and colours, and say so", () => {
