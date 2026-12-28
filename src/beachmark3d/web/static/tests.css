@@ -1,0 +1,76 @@
+/* The tests of this sitting: a list in the lower pane, or a strip along the foot of a tall window. */
+.tests-pane { font-variant-numeric: tabular-nums; }
+.tests-pane > .none { padding: 12px 14px; }
+.tests-pane .pick { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.tests-pane .btn.square { width: 22px; height: 22px; color: var(--text-2); }
+.tests-pane .btn.square:hover { color: var(--text); }
+.tests-pane .btn[aria-disabled="true"] { opacity: 0.45; }
+.tests-pane .pane-head .btn { height: 22px; font-size: 12px; }
+.tests-pane .pane-head .btn.square { width: 26px; }
+.tests-pane .naming { width: 100%; height: 20px; padding: 0 6px; font-size: 12px; }
+.tests-pane .was-mark { display: flex; flex: none; }
+.tests-pane .g-key { width: 9px; height: 7px; margin: 0; fill: none; stroke: var(--text-2); }
+.tests-pane .tm-fold[aria-expanded="true"]:not(:hover) { background: none; }
+.tests-pane .other { color: var(--text-2); font-weight: 400; white-space: nowrap; }
+
+/* The list */
+.tests-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 16px; }
+.tests-table :is(th, td) { height: 24px; padding: 0 8px; font-weight: 400; text-align: left; white-space: nowrap; }
+.tests-table :is(th, td):first-child { padding-left: 14px; }
+.tests-table thead th { position: sticky; top: 0; z-index: 1; height: 23px; background: var(--panel); box-shadow: inset 0 -1px 0 var(--hair-2); color: var(--text-2); font-size: 11px; line-height: 14px; }
+.tests-table thead th:nth-child(1) { width: clamp(88px, 14%, 200px); }
+.tests-table thead th:nth-child(3) { width: 27%; }
+.tests-table thead th:nth-child(4) { width: 62px; }
+.tests-table thead th:nth-child(5) { width: 84px; }
+.tests-table thead th:nth-child(6) { width: 88px; }
+.tests-table thead th:nth-child(7) { width: 60px; }
+.tests-table .figure { text-align: right; }
+.tests-table td.fails, .tests-table td.near { font-weight: 600; }
+.tests-table .other { margin-left: 8px; font-size: 11px; }
+.tests-table .pick { width: 100%; height: 24px; }
+.tests-table .pick b { flex: none; min-width: 1ch; font-weight: 600; }
+.tests-table .pick:focus-visible { outline-offset: -2px; }
+.tests-table tr.tried:hover { background: var(--hover); }
+.tests-table tr.on { background: color-mix(in srgb, var(--selected) 55%, transparent); box-shadow: inset 2px 0 0 var(--ink); }
+.tests-table tr.picked { background: var(--selected); }
+/* What can be done with a test stands over its time, on the right. */
+.tests-table .act { position: relative; padding-right: 14px; }
+.tests-table .act .on-row { position: absolute; top: 1px; right: 8px; padding-left: 12px; background: linear-gradient(to right, transparent, var(--hover) 12px); }
+.tests-table .picked .act .on-row { background: linear-gradient(to right, transparent, var(--selected) 12px); }
+.tests-table .now :is(th, td) { color: var(--text); }
+.tests-table .now th { font-weight: 600; }
+.on-row { display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; }
+.tried:is(:hover, .picked, :focus-within) .on-row { opacity: 1; pointer-events: auto; }
+
+/* The strip */
+.tests-pane.along { flex-direction: row; background: var(--panel); }
+.along .label { flex: none; display: flex; align-items: center; gap: 2px; width: calc(var(--left) + 1px); padding: 0 6px 0 12px; background: var(--bar); border-right: 1px solid var(--line); }
+.along .label .num { font-weight: 400; }
+.along .label .btn.square { width: 26px; height: 26px; }
+.along .cells { display: flex; flex: 1; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+.along .cells > .none { align-self: center; padding: 0 14px; }
+.along .cell { position: relative; flex: 0 0 232px; min-width: 0; border-right: 1px solid var(--hair-2); font-size: 12px; line-height: 16px; }
+.along .cell > .pick, .along .now { display: flex; flex-direction: column; align-items: stretch; gap: 0; width: 100%; height: 100%; padding: 7px 12px 0; }
+.along .now { flex: 1 0 232px; padding-left: 13px; border-right: 0; color: var(--text-2); }
+.along .now.changed { color: var(--text); }
+.along .now .l1 { font-weight: 500; }
+.along .l1 { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.along .l1 .reserve { justify-self: auto; }
+.along .l2 { color: var(--text-2); }
+.along .l2.named { color: var(--text); font-weight: 500; }
+.along .when { font-size: 11px; }
+.along .scale { position: relative; height: 5px; margin-top: 5px; border-bottom: 1px solid var(--hair-2); }
+.along .scale::before { content: ""; position: absolute; left: 50%; bottom: 0; width: 1px; height: 5px; background: var(--edge-2); }
+.along .scale i { position: absolute; bottom: 0; width: 5px; height: 5px; margin-left: -2.5px; }
+.along .cell.tried:hover { background: var(--hover); }
+.along .cell.on { background: var(--selected); box-shadow: inset 0 2px 0 var(--ink); }
+.along .cell.on .l2 { color: var(--text); }
+.along .cell.picked:not(.on) { background: var(--selected); }
+.along .on-row { position: absolute; top: 3px; right: 6px; padding-left: 8px; background: inherit; }
+.along .tried:is(:hover, .picked, :focus-within) .when { visibility: hidden; }
+.along .naming { height: 20px; margin-top: 2px; }
+
+@media (max-width: 860px) {
+  .tests-table :is(th, td) { height: 40px; }
+  .tests-table :is(th, td):is(:nth-child(6), :nth-child(7)) { display: none; }
+}

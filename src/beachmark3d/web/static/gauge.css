@@ -1,22 +1,21 @@
 /* The reserve gauge at the head of the results. */
 
-.gauge { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; font-variant-numeric: tabular-nums; }
+.gauge { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; font-variant-numeric: tabular-nums; }
 .gauge p, .gauge ul { margin: 0; padding: 0; list-style: none; }
 
-.g-reading { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: 8px 12px; align-items: end; }
+.g-reading { display: flex; justify-content: space-between; align-items: end; gap: 4px 12px; }
 /* In a narrow panel the facts go under the figure and are not broken into scraps. */
 @container (max-width: 289px) {
-  .g-reading { grid-template-columns: minmax(0, 1fr); }
+  .g-reading { flex-wrap: wrap; }
 }
 .g-value { white-space: nowrap; }
-.g-figure { font-size: 40px; line-height: 40px; font-weight: 500; letter-spacing: -0.02em; }
+.g-figure { font-size: 38px; line-height: 38px; font-weight: 500; letter-spacing: -0.02em; }
 .g-value small { margin-left: 6px; color: var(--text-2); font-size: 12px; }
-.g-reading ul { display: grid; grid-template-columns: minmax(34px, max-content) minmax(0, 1fr); gap: 2px 8px; padding-bottom: 3px; }
+.g-reading ul { display: grid; grid-template-columns: max-content max-content; gap: 0 6px; padding-bottom: 2px; font-size: 12px; line-height: 17px; }
 .g-reading li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 .g-reading strong { justify-self: end; }
 .g-reading .g-wide { grid-column: 1 / -1; }
 .g-reading .link { display: inline; }
-.g-note { margin-top: 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 .g-key { width: 9px; height: 7px; margin-right: 4px; fill: none; stroke: var(--text-2); }
 
 /* The pointers may stand above the drawing when a stack is full. */
@@ -55,4 +54,5 @@
   .g-scale text, .g-scale .g-brick, .g-first, .g-mark, .g-share { fill: CanvasText; }
   .g-was { fill: Canvas; stroke: CanvasText; }
 }
-.g-facts li { display: flex; gap: 6px; }
+/* Without the figure the facts stand at the right, over the scale. */
+.g-facts li { display: flex; justify-content: end; gap: 6px; font-size: 12px; line-height: 16px; }

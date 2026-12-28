@@ -2,6 +2,12 @@
 
 import { cap, duration, nice, percent, times } from "./text.js";
 
+/** What a test is called: the name it was given, else its number. */
+export const testName = (test) => test.name || `Test ${test.n}`;
+
+/** The time of day of a test, "21:04". */
+export const clock = (at) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 const reserveOf = (row) => (row.reserve.unlimited?.median ? Infinity : row.reserve.median);
 const reserve = (row) => (Number.isFinite(reserveOf(row)) ? times(reserveOf(row)) : "no limit");
 const key = (n) => `${n.where}\n${n.title}`;
@@ -12,15 +18,15 @@ export function unassessed(report) {
   return report.not_assessed.filter((n) => !told.has(key(n)));
 }
 
-/** Whether the two tests looked at different things: something was not assessed in only one of
- *  them, or a failure that happened in one is not listed in the other. */
-function otherChecks(was, now) {
+/** Whether two tests looked at the same things: nothing was not assessed in only one of them, and
+ *  every failure that happened in the first is listed in the second. */
+export function sameChecks(was, now) {
   const only = (a, b) => {
     const also = new Set(b.not_assessed.map(key));
     return a.not_assessed.some((n) => !also.has(key(n)));
   };
   const listed = new Set(now.ranking.map((r) => r.mode));
-  return only(was, now) || only(now, was) || was.ranking.some((r) => r.fail_share >= 0.05 && !listed.has(r.mode));
+  return !only(was, now) && !only(now, was) && !was.ranking.some((r) => r.fail_share >= 0.05 && !listed.has(r.mode));
 }
 
 const WORKS = { yes: "yes", barely: "only just", no: "no", unknown: "can't say" };
@@ -63,7 +69,7 @@ function rows(was, now) {
   const [m, n] = [was, now].map((r) => unassessed(r).length);
   if (m !== n) add("Not assessed", String(m), String(n));
   // A check that dropped out is not an improvement.
-  if (otherChecks(was, now)) {
+  if (!sameChecks(was, now)) {
     for (const row of out) if (row.word && row.word !== "worse") Object.assign(row, { word: "not the same checks", tone: "quiet" });
   }
   return out;

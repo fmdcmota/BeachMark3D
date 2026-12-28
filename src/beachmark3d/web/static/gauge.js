@@ -104,7 +104,8 @@ export function sentence({ report, before, testing, stale }) {
   );
 }
 
-const hollow = '<svg class="g-key" viewBox="0 0 9 7" aria-hidden="true"><path d="M1 .5h7L4.5 5.5z"/></svg>';
+/** The mark of the test compared with. */
+export const HOLLOW = '<svg class="g-key" viewBox="0 0 9 7" aria-hidden="true"><path d="M1 .5h7L4.5 5.5z"/></svg>';
 
 /** The figure and its facts. `bare` leaves both out, but never what was not assessed. */
 function readingHtml({ report, before, stale, note, bare }, row) {
@@ -124,7 +125,7 @@ function readingHtml({ report, before, stale, note, bare }, row) {
   } else facts.push([percent(1 - report.survive_share), `fail within ${life}`]);
   if (missing) facts.push(unseen);
   const [was] = failures(before?.report);
-  if (was) facts.push([reserveText(reserveOf(was)), `${hollow}in ${esc(before.label)}`]);
+  if (was) facts.push([reserveText(reserveOf(was)), `${HOLLOW}in ${esc(before.label)}`]);
   const items = facts.map(([figure, words]) =>
     figure ? `<li><strong>${esc(figure)}</strong><span>${words}</span></li>` : `<li><span class="g-wide">${words}</span></li>`);
   const state = stale ? "" : stateClass(Number.isFinite(r) ? r : null);

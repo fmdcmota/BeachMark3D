@@ -15,6 +15,8 @@ const NATIVE = /\.(sldasm|sldprt)$/i;
 export const NATIVE_WORDS = "SolidWorks files cannot be read here. In SolidWorks: File, Save As, STEP AP214. Then open that file.";
 // What a .toml file holds when it is meant as a setup.
 const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size)\b|no_external_load\b)/m;
+// A test of a large design holds a few megabytes, so not every one can be kept for ever.
+const MOST_TESTS = 40;
 
 async function call(action, payload) {
   let answer;
@@ -74,9 +76,8 @@ export function createApp() {
       typed: new Set(), // the paths of the load case that were typed or applied
       refused: null, // {part, param, message} of a size that cannot be used
       hidden: new Set(), // names of the parts not shown
-      names: {}, // own names, as {"body rod": "Main rod"}: they change what is shown and nothing else
-      // The tests of this design, oldest first, at most 10: {n, at, result, loadcase, params,
-      // typed, samples, changed: [what differs from the test before]}
+      // The tests of this design, oldest first, at most MOST_TESTS: {n, at, name, result, loadcase,
+      // params, typed, samples, changed: [what differs from the test before]}
       tests: [],
       against: null, // n of the test compared with
       sample: null, // the id of the example that is open
@@ -639,6 +640,14 @@ export function createApp() {
       return true;
     },
 
+    /** Give test `n` a name of its own. An empty one takes it away. */
+    nameTest(n, name) {
+      const test = app.state.tests.find((t) => t.n === n);
+      if (!test) return;
+      test.name = String(name).trim();
+      app.emit("changes");
+    },
+
     /** What differs from one setup to another, each as a few words. */
     changesBetween,
 
@@ -873,7 +882,7 @@ export function createApp() {
     const n = (last?.n ?? 0) + 1;
     const changed = last ? changesBetween(last, tested) : [];
     tests.push({ n, at: Date.now(), result, ...tested, changed });
-    if (tests.length > 10) tests.shift();
+    if (tests.length > MOST_TESTS) tests.shift();
     app.state.against = last?.n ?? null;
   }
 

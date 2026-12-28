@@ -1,14 +1,15 @@
-// The right side after a test: the answer, the table of failures, what could not be assessed,
-// what to change and what it all rests on.
+// The right side after a test. The answer, its reserve and the scale stay on top; below them, one
+// page at a time: the failures, whether it works, what was not assessed, what to change, two tests
+// side by side, and what it all rests on.
 
 import { reserveBar, RESERVE_MAX } from "./charts.js";
-import { compare } from "./compare.js";
-import { beforeAfter, beforeAfterHtml, isMeasured, offerButton, openExperiment } from "./experiment.js";
+import { clock, compare, testName, unassessed } from "./compare.js";
 import { morph, reveal } from "./dom.js";
 import { gaugeHtml } from "./gauge.js";
 import { failureIcon, icon } from "./icons.js";
 import { missingAlert, testWords, withoutMissing } from "./notices.js";
 import * as setup from "./setup.js";
+import * as tests from "./tests.js";
 import * as tree from "./tree.js";
 import { cap, duration, esc, fmt, nice, percent, prose, quantity, times } from "./text.js";
 import { fieldName } from "./words.js";
@@ -16,11 +17,14 @@ import { riskLevel, stateClass } from "./theme.js";
 
 const { joinPath, quotePath } = setup;
 
-const SHOWN = 8;
+/** The pages: [name, words on the tab, shorter words for a narrow pane]. */
+const PAGES = [
+  ["failures", "Failures"], ["works", "Does it work?", "Works?"], ["unassessed", "Not assessed"],
+  ["changes", "Changes"], ["compare", "Compare"], ["rests", "Inputs"],
+];
 
 /** A failure as it is called everywhere: "Crank pin overheats", "Rod cracks from fatigue". */
 export const modeName = (row) => row.name;
-
 
 /** Names as a person says them: the joint that holds a part to the ground is just "ground". */
 const plain = (text) => nice(String(text).replace(/[\w-]+\.ground\b/g, "ground"));
@@ -322,6 +326,10 @@ const group = (key, open, mark, title, body) =>
   `<details class="group" data-key="${key}" data-details="${key}"${open.has(key) ? " open" : ""}>` +
   `<summary data-key="sum">${icon(mark)}${esc(title)}</summary><div class="inner">${body}</div></details>`;
 
+/** What a tab shows. The tab is its name, so it carries no heading of its own. */
+const page = (key, body, note = "") =>
+  `<section class="part ${key}" data-key="${key}">${note ? `<p class="quiet small note">${esc(note)}</p>` : ""}${body}</section>`;
+
 const section = (key, title, body, note = "") =>
   `<section class="part" data-key="${key}" aria-label="${esc(title)}">` +
   `<h3 tabindex="-1">${esc(title)}</h3>${note ? `<p class="quiet small note">${esc(note)}</p>` : ""}` +
@@ -345,9 +353,11 @@ function answerHtml(app, report, testing, gauge) {
   const mark = h.state === "yes"
     ? (tone && top ? failureIcon(top.mode) : "")
     : h.state === "unknown" ? "question" : failureIcon(report.works.lead);
-  const gaps = report.works.not_assessed.length;
-  const note = h.state === "yes" && top
-    ? `Works, by this estimate.${gaps ? ` ${link("goto", "unchecked", `${gaps} not checked`)}` : ""}`
+  const { checks, not_assessed: gaps } = report.works;
+  const close = checks.filter((c) => c.state === "close").length;
+  const said = h.state === "yes" && top
+    ? `Works, by this estimate${close ? `, ${link("goto", "works", `${close} check${close > 1 ? "s" : ""} close`)}` : ""}` +
+      `${gaps.length ? `, ${link("goto", "unchecked", `${gaps.length} not checked`)}` : ""}. `
     : "";
   const busy = app.state.busy || app.state.stale ? ' aria-disabled="true"' : "";
   const change = h.change
@@ -364,14 +374,15 @@ function answerHtml(app, report, testing, gauge) {
     : "";
   return (
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
-    `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
+    `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 22)}</span>` : ""}` +
     `<div><h2>${tied(h.title)}</h2>${second(reason, testing, "reason")}${change}</div></div>` +
     (h.unseen ? `<p class="down" data-key="unseen">${icon("warning")}<span>${esc(h.unseen)}</span></p>` : "") +
     (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)} ${link("ask", "gravity.direction", "Set which way is down")}</span></p>` : "") +
     under +
     `<div class="gauge${app.state.stale || app.state.busy ? " stale" : ""}" data-key="gauge">` +
-    `${gaugeHtml({ ...gauge.input, note, bare: h.state === "no" }, gauge.width)}</div>` +
-    `<p class="quiet small" data-key="disclaimer">${esc(h.disclaimer)}</p></section>`
+    `${gaugeHtml({ ...gauge.input, bare: h.state === "no" }, gauge.width)}</div>` +
+    `<p class="fine quiet small" data-key="disclaimer">${said}` +
+    `${esc(said ? h.disclaimer.replace(/^Estimate for/, "For") : h.disclaimer)}</p></section>`
   );
 }
 
@@ -385,31 +396,39 @@ export const appliedHtml = (applied, busy) =>
     ? `<div class="since${busy ? " hidden" : ""}" data-key="since"><p>${esc(applied)}. <button type="button" class="link" data-undo data-key="undo">Undo</button></p></div>`
     : "";
 
-const clock = (at) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-
-/** The test shown, and the one it is compared with: the one chosen, else the last other one. */
-function paired({ tests, against, result }) {
-  const now = tests.find((t) => t.result === result);
+/** The two tests side by side. The later one is the one shown, or `chosen`; the other is the one
+ *  asked for, else the last of the rest. Null where there is only one. */
+function paired({ tests, against, result }, chosen) {
+  const shown = tests.find((t) => t.result === result);
+  const now = tests.find((t) => t.n === chosen) ?? shown;
   if (!now) return null;
   const others = tests.filter((t) => t !== now);
   const was = others.find((t) => t.n === against) ?? others.at(-1);
-  return was ? { was, now, latest: now === tests.at(-1) } : null;
+  return was ? { was, now, shown } : null;
 }
 
-function compareHtml(app, report, pair, open) {
-  if (!pair) return "";
-  const { was, now, latest } = pair;
-  const label = `Test ${was.n}`;
+function compareHtml(app, pair, open) {
+  if (!pair) {
+    return page("compare", `<p class="none">There is one test so far. Change something and test again, and the two stand here side by side.</p>`);
+  }
+  const { was, now, shown } = pair;
+  const label = testName(was);
+  const report = reportOf(now.result);
   const found = compare(reportOf(was.result), report, label);
-  const option = (t) =>
-    `<option value="${t.n}"${t === was ? " selected" : ""}>` +
-    `${esc(`Test ${t.n}, ${clock(t.at)}, ${t.changed?.[0] ?? "as opened"}`)}</option>`;
+  const option = (t, picked) =>
+    `<option value="${t.n}"${t === picked ? " selected" : ""}>` +
+    `${esc(`${testName(t)}${t === shown ? ", shown" : ""}, ${clock(t.at)}, ${t.changed?.[0] ?? "as opened"}`)}</option>`;
+  const pick = (id, words, picked, other) =>
+    `<div><label for="${id}">${words}</label><select class="select" id="${id}" data-key="${id}">` +
+    `${app.state.tests.filter((t) => t !== other).map((t) => option(t, picked)).join("")}</select>` +
+    (picked === shown ? `<span class="quiet small">Shown now</span>`
+      : `<button type="button" class="link small" data-back="${picked.n}" data-key="back${id}"${app.state.busy ? ' aria-disabled="true"' : ""}>Go back to it</button>`) +
+    `</div>`;
   const changed = app.changesBetween?.(was, now) ?? now.changed ?? [];
-  const lines = (items) => `<ul class="bare">${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
   const what = !changed.length
     ? `<p class="quiet">Nothing was changed.</p>`
-    : `<p><span class="quiet">Changed:</span> ${esc(changed.slice(0, 3).join(", "))}</p>` +
-      (changed.length > 3 ? fold("changed", open, `and ${changed.length - 3} more`, lines(changed.slice(3))) : "");
+    : `<h4>What was changed</h4><ul class="bare changed">${changed.slice(0, 4).map((t) => `<li>${tied(t)}</li>`).join("")}</ul>` +
+      (changed.length > 4 ? fold("changed", open, `and ${changed.length - 4} more`, list(changed.slice(4))) : "");
   const cell = (text, cls = "") => `<td class="${cls}">${tied(text)}</td>`;
   const row = (r) =>
     `<tr data-key="${esc(r.label)}"${r.names ? ' class="names"' : ""}><th scope="row">${tied(r.label)}</th>` +
@@ -417,22 +436,18 @@ function compareHtml(app, report, pair, open) {
       ? `<td colspan="2">${esc(r.was)}<span class="quiet">, the same</span></td>`
       : cell(r.was) + cell(r.now)) +
     `${cell(r.word, r.word.startsWith("not ") ? "other" : r.tone)}</tr>`;
+  const known = new Set(shown ? reportOf(shown.result).ranking.map((r) => r.mode) : []);
   const moved = found.moved.map((m) =>
-    `<li data-key="${esc(m.name)}">${m.mode ? link("mode", m.mode, m.name) : esc(m.name)}` +
+    `<li data-key="${esc(m.name)}">${known.has(m.mode) ? link("mode", m.mode, m.name) : esc(m.name)}` +
     `<span class="quiet small num">${tied(m.text)}</span></li>`);
-  return (
-    `<section class="part compare" data-key="compare" aria-label="Compared with an earlier test">` +
-    `<div class="against-pick"><label for="against">Compared with</label>` +
-    `<button type="button" class="link" data-back="${was.n}" data-key="back"${app.state.busy ? ' aria-disabled="true"' : ""}>Go back to it</button>` +
-    `<select class="select" id="against" data-key="against">${app.state.tests.filter((t) => t !== now).map(option).join("")}</select></div>` +
+  return page("compare",
+    `<div class="pair">${pick("against", "Compare", was, now)}${pick("against-now", "with", now, was)}</div>` +
     what +
-    `<table class="num"><thead><tr><td></td><th scope="col">${label}</th>` +
-    `<th scope="col">${latest ? "Now" : `Test ${now.n}`}</th><td></td></tr></thead>` +
+    `<table class="num"><thead><tr><td></td><th scope="col">${esc(label)}</th>` +
+    `<th scope="col">${esc(testName(now))}</th><td></td></tr></thead>` +
     `<tbody>${found.rows.map(row).join("")}</tbody></table>` +
     (found.note ? `<p class="quiet small">${esc(found.note)}.</p>` : "") +
-    (moved.length ? `<h4>Moved most</h4><ul class="moved">${moved.join("")}</ul>` : "") +
-    `</section>`
-  );
+    (moved.length ? `<h4>Moved most</h4><ul class="moved">${moved.join("")}</ul>` : ""));
 }
 
 /** An input's value with its unit, its spread, and whether it was assumed. */
@@ -540,6 +555,7 @@ function inputRows(app, report, used) {
   );
 }
 
+/** `was` is the reserve in the test compared with, {was, label}, or nothing. */
 export function detailHtml(app, report, row, was, open) {
   const mode = report.modes.find((m) => m.mode === row.mode);
   const inputs = new Map(report.inputs.map((i) => [i.key, i]));
@@ -553,25 +569,24 @@ export function detailHtml(app, report, row, was, open) {
   const figures = mode?.figures ?? {};
   const pair = deciding(figures, row, wanted);
   const rows = [
-    ["5 to 95% range", `${esc(bound("low"))} to ${esc(bound("high"))}`],
-    [`Fails within ${tied(duration(wanted))}`, `${percent(row.fail_share)} of samples`],
     ...timeRows(row, wanted),
+    [`Fails within ${tied(duration(wanted))}`, `${percent(row.fail_share)} of samples`],
+    ["Reserve, 5 to 95% range", `${esc(bound("low"))} to ${esc(bound("high"))}`],
     ...(was ? [[`Reserve in ${esc(was.label)}`, esc(reserveWord(was.was))]] : []),
     ...(adds ? [["Gives way", esc(`${cap(nice(row.part))} at ${nice(row.where)}`)]] : []),
     ...Object.entries(figures)
       .filter(([name]) => !pair?.used.includes(name))
       .map(([name, v]) => [esc(cap(name)), esc(quantity(v.value, v.unit))]),
   ];
+  const changes = offers(report).filter((g) => g.all.some((c) => c.mode === row.mode));
   return (
-    `<p class="big num ${stateClass(median(row))}">${esc(reserveWord(median(row)))}` +
-    `<span class="quiet small"> reserve</span></p>` +
-    `<p>${tied(sentence(row, wanted))}</p>` +
+    `<p class="how">${tied(sentence(row, wanted))}</p>` +
     (pair ? barHtml(pair, row) : "") +
     pairs(rows) +
-    (report.changes.some((c) => c.mode === row.mode)
-      ? `<p data-key="see">${link("goto", "changes", "See what to change")}</p>`
+    (changes.length
+      ? `<h4>What to change</h4><ul class="entries">${changes.map((g) => offerHtml(app, report, g, row.mode)).join("")}</ul>`
       : "") +
-    (used.length ? `<h4>Inputs, the most telling first</h4>${inputRows(app, report, used)}` : "") +
+    (used.length ? `<h4>What it rests on</h4>${inputRows(app, report, used)}` : "") +
     (mode ? fold("method", open, "How it is calculated", `<p>${esc(cap(prose(mode.method)))}</p>`) : "") +
     (mode?.limits.length
       ? fold("mode-limits", open, "Limits of this check", list(mode.limits.map(prose)))
@@ -579,31 +594,67 @@ export function detailHtml(app, report, row, was, open) {
   );
 }
 
-/** Under a failure's name, in two columns: how often it leads and how often it fails, of all samples. */
+/** How often it comes first and how often it fails, of all samples. */
 export const rowFacts = (row) => [percent(row.lead_share), percent(row.fail_share)];
 
 const leads = (report) => (report.survive_share <= 0.5 ? "first" : "nearest");
 
-function rowHtml(app, report, row, diff, open) {
+/** The kinds of failure, in the order they are offered: [kind, icon, word]. */
+const KINDS = [
+  ["function", "stall", "Motion"], ["clash", "crush", "Clashes"], ["heat", "overheat", "Heat"],
+  ["wear", "wear", "Wear"], ["fatigue", "crack", "Cracks"], ["overload", "bend", "Overload"],
+];
+
+/**
+ * The rows with those alike put together, each group led by its first: the same failure at numbered
+ * copies of one thing, such as three planet pins, with reserves within half as much again.
+ */
+export function alikeGroups(rows) {
+  const groups = [];
+  const unnumbered = (name) => String(name).replace(/\d+/g, "#");
+  for (const row of rows) {
+    const key = [row.mode.split(".").pop(), unnumbered(row.where), unnumbered(row.part)].join("\n");
+    const r = median(row);
+    const group = groups.find((g) => {
+      const first = median(g.rows[0]);
+      return g.key === key && (first === r || Math.max(first, r) <= 1.5 * Math.min(first, r));
+    });
+    if (group) group.rows.push(row);
+    else groups.push({ key, rows: [row] });
+  }
+  return groups.map((g) => g.rows);
+}
+
+/** `alike` are the other rows of its group, and `within` says that it is one of them. */
+function rowHtml(app, report, row, diff, view, { alike = [], unfolded = false, within = false } = {}) {
   const before = diff?.shares.get(row.mode);
   const other = before !== undefined && Math.abs(before - row.fail_share) >= 0.02;
   const reserve = row.reserve.unlimited.median ? null : row.reserve.median;
   const was = diff?.moved.get(row.mode);
   const chosen = app.state.selected;
   const shown = chosen?.kind === "mode" && chosen.name === row.mode;
+  const name = brief(row);
+  const [first, fails] = rowFacts(row);
+  const life = duration(report.life_wanted.value);
+  const tip = `${leads(report) === "first" ? "Fails first" : "Nearest its limit"} in ${first} of samples, fails within ${life} in ${fails}` +
+    `${other ? `, ${percent(before)} in ${diff.label}` : ""}`;
   return (
-    `<li class="mode" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}">` +
+    `<li class="mode${within ? " within" : ""}${alike.length ? " leads" : ""}" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}"` +
+    `${alike.length && !unfolded ? ` data-alike="${esc(alike.map((r) => r.mode).join(" "))}"` : ""}>` +
     `<button type="button" class="line" aria-expanded="${shown}" data-key="line">` +
     `<span class="rank num">${row.rank}</span>` +
     `<span class="sign">${icon(failureIcon(row.mode))}</span>` +
-    `<span class="name">${esc(brief(row))}</span>` +
-    `<span class="reserve num ${stateClass(reserve)}">${esc(reserveWord(reserve ?? Infinity))}</span>` +
-    `<span class="shares quiet small num">${rowFacts(row)
-      .map((f, i) => `<span><span class="sr">${i ? "fails in" : `${leads(report)} in`} </span>${esc(f)}</span>`)
-      .join("")}${other ? `<span class="was">was ${percent(before)}</span>` : ""}</span>` +
+    `<span class="name"><span class="clip" title="${esc(name)}">${esc(name)}</span>${
+      alike.length ? `<span class="more-of num"><span class="sr">and </span>+${alike.length}<span class="sr"> alike</span></span>` : ""}</span>` +
+    `<span class="lead num" title="${esc(tip)}"><span class="sr">${leads(report)} in </span>${esc(first)}</span>` +
+    `<span class="often num${other ? " shifted" : ""}" title="${esc(tip)}"><span class="sr">fails in </span>${esc(fails)}</span>` +
     reserveBar(row.reserve, riskLevel(reserve), was?.was) +
-    `<span class="open">${icon("chevron", 12)}</span></button>` +
-    (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was && { ...was, label: diff.label }, open)}</div>` : "") +
+    `<span class="reserve num ${stateClass(reserve)}">${esc(reserveWord(reserve ?? Infinity))}</span></button>` +
+    (alike.length
+      ? `<button type="button" class="twist" tabindex="-1" data-twist="${esc(row.mode)}" data-key="twist" aria-expanded="${unfolded}" ` +
+        `aria-label="${esc(`${alike.length} more alike`)}" data-tip="${esc(`${unfolded ? "Fold" : "Show"} the ${alike.length} alike`)}">${icon("chevron", 12)}</button>`
+      : "") +
+    (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was && { ...was, label: diff.label }, view.open)}</div>` : "") +
     `</li>`
   );
 }
@@ -667,7 +718,7 @@ export function checksHtml(report, selected, open = new Set(), app = null, said 
     (poor.length ? rows(poor.map(row)) : "") +
     folded("passed", good.map(row), `${good.length} check${good.length > 1 ? "s" : ""} passed`) +
     folded("unchecked", gaps.map(gap), `${gaps.length} not checked`);
-  return body ? section("works", "Does it work?", `<div>${body}</div>`) : "";
+  return body ? page("works", `<div>${body}</div>`) : "";
 }
 
 /** How far into the cycle the drive is where a check says, 0 to 1. Null where it cannot tell. */
@@ -700,37 +751,95 @@ function nothingAt(app, report, ref) {
   );
 }
 
-/** `about` is the chosen part's {ref, all}, or null: all failures, or those at it. */
-function tableHtml(app, report, diff, showAll, open, about) {
-  if (!report.ranking.length) {
-    return section("table", "Failures", `<p>${esc(report.ranking_note || "Nothing could be ranked.")}</p>`);
-  }
+const MANY = 16; // lines; a longer list gets its filters, and folds away what no sample fails by
+
+/** Which of all failures are to be shown: at what is chosen, and of the kind picked. */
+function listed(app, report, { about, kind }) {
   const there = about
     ? report.ranking.filter((r) => isAbout(r, about.ref, app.state.design, app.state.result.places))
     : [];
-  const listed = about && !about.all ? there : report.ranking;
-  const rows = showAll ? listed : listed.slice(0, SHOWN);
-  const all = listed.length;
+  const scope = about && !about.all ? there : report.ranking;
+  return { there, scope, rows: kind ? scope.filter((r) => r.kind === kind) : scope };
+}
+
+/** The bar over the list: where, what kind, and whether those alike stand together. */
+function filtersHtml(report, view, { there, scope }) {
+  const { about, kind, alike } = view;
   const which = (value, words) =>
-    `<button type="button" data-which="${value}" data-key="which-${value}" aria-pressed="${(value === "all") === about.all}">${esc(words)}</button>`;
-  const filter = about
-    ? `<div class="seg" data-key="filter" role="group" aria-label="Which failures">` +
-      `${which("all", `All ${report.ranking.length}`)}${which("part", `${cap(plain(about.ref.name))} ${there.length}`)}</div>`
-    : "";
-  return section(
-    "table",
-    "Failures",
-    filter +
-    (!all ? nothingAt(app, report, about.ref) : `<div class="columns quiet tiny" data-key="columns" title="How many times larger the loads could be">` +
-      `<span class="order"><span>${leads(report)}</span><span>${tied(`in ${duration(report.life_wanted.value)}`)}</span></span>` +
-      `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span></div>` +
-      `<ol class="table" aria-label="Failures">` +
-      rows.map((row) => rowHtml(app, report, row, diff, open)).join("") +
-      `</ol>` +
-      (all > SHOWN
-        ? `<p data-key="more">${link("more", "", showAll ? `Show the first ${SHOWN}` : `Show all ${all}`)}</p>`
-        : "")),
-    "Share of samples in which it fails, and its reserve",
+    `<button type="button" data-which="${value}" data-key="which-${value}" aria-pressed="${(value === "all") === about.all}">` +
+    `<span class="clip">${esc(words)}</span></button>`;
+  const kinds = KINDS.map(([id, mark, word]) => [id, mark, word, scope.filter((r) => r.kind === id).length])
+    .filter(([id, , , n]) => n || id === kind);
+  const chip = ([id, mark, word, n]) =>
+    `<button type="button" class="chip" data-kind="${id}" data-key="kind-${id}" aria-pressed="${id === kind}" ` +
+    `aria-label="${esc(`${word}, ${n}`)}" data-tip="${esc(id === kind ? "Show every kind" : `Only ${word.toLowerCase()}, ${n} of ${scope.length}`)}">` +
+    `${icon(mark, 14)}<span class="word">${word}</span><span class="num">${n}</span></button>`;
+  return (
+    `<div class="filters${about ? " placed" : ""}" data-key="filters">` +
+    (about
+      ? `<div class="seg" data-key="filter" role="group" aria-label="Where">${which("all", `All ${report.ranking.length}`)}` +
+        `${which("part", `${cap(plain(about.ref.name))} ${there.length}`)}</div>`
+      : "") +
+    (kinds.length > 1 || kind ? `<div class="chips" role="group" aria-label="Kind of failure">${kinds.map(chip).join("")}</div>` : "") +
+    `<button type="button" class="chip alike" data-alike-switch data-key="alike" aria-pressed="${alike}" ` +
+    `aria-label="Alike ones together" data-tip="${alike ? "Give each failure its own line" : "Put alike ones together"}">` +
+    `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 3.5h11M5.5 8h8M5.5 12.5h8M2.5 6v6.5" ` +
+    `fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button></div>`
+  );
+}
+
+/**
+ * The list. `view` is how it is looked at: {open, about, kind, alike, sort, unfolded, rest}, where
+ * `about` is the chosen part or joint as {ref, all}, or null.
+ */
+function failuresHtml(app, report, diff, view) {
+  const all = report.ranking;
+  if (!all.length) return page("table", `<p class="none">${esc(report.ranking_note || "Nothing could be ranked.")}</p>`);
+  const found = listed(app, report, view);
+  const { rows } = found;
+  const sorted = view.sort === "reserve" ? [...rows].sort((a, b) => median(a) - median(b) || a.rank - b.rank) : rows;
+  const groups = view.alike ? alikeGroups(sorted) : sorted.map((r) => [r]);
+  const chosen = app.state.selected?.kind === "mode" ? app.state.selected.name : null;
+  const has = (group, id) => group.some((r) => r.mode === id);
+  const group = ([first, ...alike]) => {
+    const unfolded = view.unfolded.has(first.mode) || has(alike, chosen);
+    return rowHtml(app, report, first, diff, view, { alike, unfolded }) +
+      (unfolded ? alike.map((r) => rowHtml(app, report, r, diff, view, { within: true })).join("") : "");
+  };
+  // What no sample fails by comes last in the ranking. In a long list it waits behind one line.
+  const never = report.samples > 1 && view.sort !== "reserve" && groups.length > MANY
+    ? groups.filter(([r]) => !r.fail_share && !r.lead_share) : [];
+  const ever = groups.filter((g) => !never.includes(g));
+  const rest = view.rest || never.some((g) => has(g, chosen));
+  const count = never.reduce((n, g) => n + g.length, 0);
+  const body = ever.map(group).join("") +
+    (never.length
+      ? `<li class="rest" data-key="rest"><button type="button" class="line" aria-expanded="${rest}" data-rest data-key="line">${icon("chevron", 12)}` +
+        `<span>${count}${ever.length ? " more" : ""} ${count > 1 ? "fail" : "fails"} in no sample</span></button></li>` +
+        (rest ? never.map(group).join("") : "")
+      : "");
+  const sort = (value, words, tip) =>
+    `<button type="button" class="${value === "rank" ? "lead" : "reserve"}" data-sort="${value}" data-key="sort-${value}" ` +
+    `aria-pressed="${view.sort === value}" data-tip="${tip}">${words}</button>`;
+  const life = tied(duration(report.life_wanted.value));
+  return (
+    `<section class="part table-page" data-key="table">` +
+    `<div class="over" data-key="over">` +
+    (all.length > MANY || view.about ? filtersHtml(report, view, found) : "") +
+    (rows.length
+      ? `<div class="columns" data-key="columns"><span class="name">Failure</span>` +
+        sort("rank", cap(leads(report)), leads(report) === "first" ? "Share of samples in which it fails first. Sorts by it" : "Share of samples in which nothing fails and it is nearest to failing. Sorts by it") +
+        `<span class="often" data-tip="Share of samples in which it fails within ${life}">Fails</span>` +
+        `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span>` +
+        sort("reserve", "Reserve", "How many times larger the loads could be. Sorts by it") + `</div>`
+      : "") +
+    `</div>` +
+    (rows.length
+      ? `<ol class="table" data-key="rows" aria-label="Failures">${body}</ol>`
+      : `<div class="none" data-key="none">${found.scope.length
+        ? `<p>None of this kind here. ${`<button type="button" class="link" data-kind="${view.kind}">Show every kind</button>`}</p>`
+        : nothingAt(app, report, view.about.ref)}</div>`) +
+    `</section>`
   );
 }
 
@@ -769,7 +878,12 @@ export function places(names) {
 
 function missingHtml(app, report) {
   const missing = unassessed(report);
-  if (!missing.length) return "";
+  if (!missing.length) {
+    const gaps = report.works.not_assessed.length;
+    return page("unassessed", `<p class="none">${gaps
+      ? `Nothing here. ${link("goto", "unchecked", `${gaps} not checked`)} about whether it works.`
+      : "Every joint, part and gear pair had what its checks need."}</p>`);
+  }
   const reasons = new Map();
   for (const n of missing) {
     // What to fill in is named by the links.
@@ -786,9 +900,8 @@ function missingHtml(app, report) {
       `</li>`
     );
   });
-  return section(
+  return page(
     "unassessed",
-    "Not assessed",
     `<ul class="entries">${items.join("")}</ul>`,
     missing.length === 1 ? "It could fail first" : "Any of these could fail first",
   );
@@ -851,55 +964,54 @@ export function changeText(report, c) {
   return `${what} ${quantity(c.from)} → ${to}`;
 }
 
-function changesHtml(app, report) {
-  if (!report.changes.length) return "";
-  const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
-  // A change that only words what stands at the top is not said a second time.
+/** The suggestions to list: those alike together, without one that only words what stands on top. */
+export function offers(report) {
   const top = headline(report);
   const told = (c) => !c.edits && top.change && (top.fix === null || top.or) && c.mode === report.works.lead;
-  const offered = merged(report.changes).filter((g) => !g.all.every(told));
-  if (!offered.length) return "";
-  const items = offered.map(({ apply, all }) => {
-    const i = report.changes.indexOf(apply);
-    const text = changeText(report, apply);
-    const hits = apply.collides?.length;
-    const reason = (c) => {
-      const effect = c.reserve; // {from, to, note} of the trial, or null
-      const why = prose(c.why).replace(/\.$/, "");
-      const head = names.has(c.mode) ? `${names.get(c.mode)}: ${lower(why)}` : cap(why);
-      const rest = prose(effect ? effect.note : c.result).replace(/\.$/, "");
-      const at = c.to !== apply.to ? ` at ${quantity(c.to, c.unit)}` : "";
-      return (
-        `<div class="reason"><p class="small">${esc(head)}</p>` +
-        (effect ? `<p class="num">${esc(`${reserveWord(effect.from ?? Infinity)} → ${reserveWord(effect.to ?? Infinity)}${at}`)}</p>` : "") +
-        (rest ? `<p class="quiet small">${esc(cap(rest))}</p>` : "") +
-        `</div>`
-      );
-    };
-    const sizes = editedSizes(app, apply.edits);
+  return merged(report.changes).filter((g) => !g.all.every(told));
+}
+
+/** One suggestion with its Apply. `only` is the failure that it is shown under, which needs no name. */
+function offerHtml(app, report, { apply, all }, only = null) {
+  const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
+  const i = report.changes.indexOf(apply);
+  const text = changeText(report, apply);
+  const hits = apply.collides?.length;
+  const reason = (c) => {
+    const effect = c.reserve; // {from, to, note} of the trial, or null
+    const why = prose(c.why).replace(/\.$/, "");
+    const head = names.has(c.mode) && c.mode !== only ? `${names.get(c.mode)}: ${lower(why)}` : cap(why);
+    const rest = prose(effect ? effect.note : c.result).replace(/\.$/, "");
+    const at = c.to !== apply.to ? ` at ${quantity(c.to, c.unit)}` : "";
     return (
-      `<li data-key="change${i}"><div class="top"><p class="name">${esc(text)}</p>` +
-      (apply.edits
-        ? `<button type="button" class="btn${hits ? " plain anyway" : ""}" data-fix="${i}" data-key="fix${i}" ` +
-          `aria-label="${esc(`Apply${hits ? " anyway" : ""}: ${text}, and test again`)}" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"` +
-          `${app.state.busy || app.state.stale ? ' aria-disabled="true"' : ""}>${hits ? "Apply anyway" : "Apply"}</button>`
-        : "") +
-      `</div>` +
-      (hits ? `<p class="fails small">${esc(collisionText(apply.collides))}</p>` : "") +
-      all.map(reason).join("") +
-      (sizes ? `<p class="quiet small">${esc(sizes)}</p>` : "") +
-      (!apply.edits && apply.manual ? `<p class="small">${esc(apply.manual)}</p>` : "") +
-      (apply.remark ? `<p class="near small">${esc(apply.remark)}</p>` : "") + // the calculation only
-      `</li>`
+      `<div class="reason"><p class="small">${esc(head)}</p>` +
+      (effect ? `<p class="num">${esc(`${reserveWord(effect.from ?? Infinity)} → ${reserveWord(effect.to ?? Infinity)}${at}`)}` +
+        `<span class="quiet small"> reserve, with typical values</span></p>` : "") +
+      (rest ? `<p class="quiet small">${esc(cap(rest))}</p>` : "") +
+      `</div>`
     );
-  });
-  const triedAny = report.changes.some((c) => c.reserve);
-  return section(
-    "changes",
-    "Suggested changes",
-    `<ul class="entries">${items.join("")}</ul>`,
-    triedAny ? "Reserves tried with typical values" : "",
+  };
+  const sizes = editedSizes(app, apply.edits);
+  return (
+    `<li data-key="change${i}"><div class="offer"><p class="name">${esc(text)}</p>` +
+    (apply.edits
+      ? `<button type="button" class="btn${hits ? " plain anyway" : ""}" data-fix="${i}" data-key="fix${i}" ` +
+        `aria-label="${esc(`Apply${hits ? " anyway" : ""}: ${text}, and test again`)}" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"` +
+        `${app.state.busy || app.state.stale ? ' aria-disabled="true"' : ""}>${hits ? "Apply anyway" : "Apply"}</button>`
+      : "") +
+    `</div>` +
+    (hits ? `<p class="fails small">${esc(collisionText(apply.collides))}</p>` : "") +
+    all.map(reason).join("") +
+    (sizes ? `<p class="quiet small">${esc(sizes)}</p>` : "") +
+    (!apply.edits && apply.manual ? `<p class="small">${esc(apply.manual)}</p>` : "") +
+    `</li>`
   );
+}
+
+function changesHtml(app, report) {
+  const all = offers(report);
+  if (!all.length) return page("changes", `<p class="none">The test has no change to suggest.</p>`);
+  return page("changes", `<ul class="entries">${all.map((g) => offerHtml(app, report, g)).join("")}</ul>`);
 }
 
 /** What the test took that the setup panel does not show. */
@@ -937,14 +1049,16 @@ function inputsHtml(app, report, open) {
   const matters = report.inputs.filter((i) => i.has_effect);
   const shown = matters.slice(0, 3);
   const rest = [...matters.slice(3), ...report.inputs.filter((i) => !i.has_effect)];
-  const tested = testedBeyondSetup(report);
-  return section(
-    "rests",
-    "Inputs that matter most",
-    (shown.length ? entries(shown) : "") +
-      (!shown.length && report.ranking.length ? `<p>No single input moves the ranking measurably.</p>` : "") +
-      (rest.length ? fold("rest", open, `${rest.length} other inputs`, entries(rest)) : "") +
-      (tested.length ? fold("tested", open, "How it was tested", list(tested)) : ""),
+  const samples = report.samples > 1
+    ? `${report.samples} samples, each one calculation of the whole mechanism with every uncertain input picked from its range`
+    : "One calculation with typical values";
+  const tested = [samples, `Asked to last ${duration(report.life_wanted.value)}`, ...testedBeyondSetup(report)];
+  return (
+    section("rests", "Inputs that matter most",
+      (shown.length ? entries(shown) : "") +
+        (!shown.length && report.ranking.length ? `<p>No single input moves the ranking measurably.</p>` : "") +
+        (rest.length ? fold("rest", open, `${rest.length} other inputs`, entries(rest)) : "")) +
+    section("tested", "How it was tested", list(tested))
   );
 }
 
@@ -992,24 +1106,29 @@ function idleHtml(app, width) {
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const joints = design.joints.filter((j) => j.kind !== "fixed");
   const open = withoutMissing(setup.progress(asks, loadcase, schema, undefined, design).open, design);
-  const checks = [
-    ["stall", "A motor too weak, too slow or short of travel"],
-    ["crush", "Parts that jam or run into each other"],
-    ["wear", "Wear of bushes, slides and teeth"],
-    ["overheat", "Heating from friction"],
-    ["crack", "Cracking from repeated load"],
-    ["bend", "Bending, breaking and buckling"],
-  ];
   return (
     `<section class="answer" data-key="idle" aria-label="Before the test">` +
     `<div class="verdict"><div><h2>${count(design.bodies.length, "part")}, ${count(joints.length, "joint")}</h2>` +
     second(open.length ? "not tested yet" : testing ? "" : "ready to be tested", testing) +
     `</div></div><div class="gauge" data-key="gauge">` +
-    `${gaugeHtml({ testing: testing ? { share: app.progress?.share } : null }, width)}</div></section>` +
-    wantedHtml(state) +
-    section("looks", "The test looks for",
-      `<ul class="checks">${checks.map(([mark, text]) => `<li>${icon(mark)}${text}</li>`).join("")}</ul>`)
+    `${gaugeHtml({ testing: testing ? { share: app.progress?.share } : null }, width)}</div></section>`
   );
+}
+
+const LOOKS = [
+  ["stall", "A motor too weak, too slow or short of travel"],
+  ["crush", "Parts that jam or run into each other"],
+  ["wear", "Wear of bushes, slides and teeth"],
+  ["overheat", "Heating from friction"],
+  ["crack", "Cracking from repeated load"],
+  ["bend", "Bending, breaking and buckling"],
+];
+
+/** Below it: what is needed, what is worth giving, and what a test looks for. */
+function waitingHtml(app) {
+  if (!app.state.design || !app.state.schema) return "";
+  return wantedHtml(app.state) + section("looks", "The test looks for",
+    `<ul class="checks">${LOOKS.map(([mark, text]) => `<li>${icon(mark)}${text}</li>`).join("")}</ul>`);
 }
 
 /** What is wrong with the setup, as fields to go to. */
@@ -1093,54 +1212,76 @@ const reportOf = (result) => settle(result?.report ?? (result?.ranking ? result 
 
 export function mount(root, app) {
   root.innerHTML =
-    `<div class="scroll results" tabindex="-1"><div class="banners" aria-live="polite"></div>` +
-    `<div class="report"></div><p class="said" role="status"></p></div>`;
-  const banners = root.querySelector(".banners");
-  const body = root.querySelector(".report");
-  const said = root.querySelector(".said");
-  const open = new Set();
-  let showAll = false;
+    `<div class="results" tabindex="-1"><div class="banners" aria-live="polite"></div><div class="res-top"></div>` +
+    `<div class="res-tabs" role="tablist" aria-label="Results"></div>` +
+    `<div class="scroll res-page" id="res-page" role="tabpanel" tabindex="-1"></div>` +
+    `<p class="said" role="status"></p></div>`;
+  const panel = root.firstElementChild;
+  const [banners, top, tabs, sheet, said] = panel.children;
+  const head = root.closest(".results-pane")?.querySelector(".pane-head");
+  const which = Object.assign(document.createElement("span"), { className: "which quiet small num clip" });
+  head?.append(which);
+
+  let at = "failures"; // the page that is open
+  const scrolls = {}; // how far each page was scrolled
+  // How the failures are looked at. `about` is {ref, all}: the chosen part, joint or gear pair.
+  const view = { open: new Set(["passed", "unchecked"]), about: null, kind: null, alike: true, sort: "rank", unfolded: new Set(), rest: false };
+  let later = null; // n of the later of two tests side by side, where it is not the one shown
   let before = null; // the parts that ran into each other when a change was last applied
   let refocus = false;
   let applying = false;
-  let about = null; // {ref, all}: the part, joint or gear pair the list is about
+  let last = null; // the failure the keyboard was last on
 
   const report = () => reportOf(app.state.result);
+  const { open } = view;
+
+  function drawTabs(r) {
+    tabs.hidden = !r;
+    if (!r) return;
+    const counts = { failures: r.ranking.length, unassessed: unassessed(r).length, changes: offers(r).length };
+    morph(tabs, PAGES.map(([name, words, short]) =>
+      `<button type="button" role="tab" data-page="${name}" data-key="${name}" aria-selected="${name === at}" ` +
+      `aria-controls="res-page" tabindex="${name === at ? 0 : -1}">` +
+      (short ? `<span class="full">${words}</span><span class="short" aria-hidden="true">${short}</span>` : `<span>${words}</span>`) +
+      `${counts[name] ? `<span class="num">${counts[name]}</span>` : ""}</button>`).join(""));
+    sheet.setAttribute("aria-label", PAGES.find(([name]) => name === at)[1]);
+  }
+
+  function pageHtml(r, pair, diff) {
+    if (at === "works") return checksHtml(r, app.state.selected, open, app, tied(headline(r).reason)) || page("works", `<p class="none">There was nothing to check.</p>`);
+    if (at === "unassessed") return missingHtml(app, r);
+    if (at === "changes") return changesHtml(app, r);
+    if (at === "compare") return compareHtml(app, paired(app.state, later), open);
+    if (at === "rests") return inputsHtml(app, r, open) + limitsHtml(r, open) + notesHtml(r, open) + keyHtml(r, open, !!pair);
+    return failuresHtml(app, r, diff, view);
+  }
 
   function drawReport() {
     const r = report();
+    drawTabs(r);
+    const shown = app.state.tests.find((t) => t.result === app.state.result);
+    which.textContent = r && shown ? `${testName(shown)}, ${r.samples > 1 ? `${r.samples} samples` : "typical values"}` : "";
     if (!r) {
-      morph(body, idleHtml(app, Math.max(208, (body.clientWidth || 392) - 32)));
+      morph(top, idleHtml(app, Math.max(208, (top.clientWidth || 392) - 32)));
+      morph(sheet, waitingHtml(app));
       return;
     }
     const pair = paired(app.state);
-    const diff = pair ? { ...changedSince(reportOf(pair.was.result), r), label: `Test ${pair.was.n}` } : null;
-    morph(
-      body,
-      answerHtml(app, r, testingText(app.state), gaugeOf(r, pair)) +
-        appliedHtml(just) +
-        (stale || busy ? "" : beforeAfterHtml(beforeAfter(app.state.tests, result))) +
-        compareHtml(app, r, pair, open) +
-        checksHtml(r, app.state.selected, open, app, tied(headline(r).reason)) +
-        tableHtml(app, r, diff, showAll, open, about) +
-        keyHtml(r, open, !!pair) +
-        missingHtml(app, r) +
-        changesHtml(app, r) +
-        inputsHtml(app, r, open) +
-        limitsHtml(r, open) +
-        notesHtml(r, open),
-    );
+    const diff = pair ? { ...changedSince(reportOf(pair.was.result), r), label: testName(pair.was) } : null;
+    morph(top, answerHtml(app, r, testingText(app.state), gaugeOf(r, pair)) + appliedHtml(app.applied?.(), app.state.busy));
+    morph(sheet, pageHtml(r, pair, diff));
     mark();
+    rove();
   }
 
   const drawn = new WeakMap(); // each report's number, so that its bricks come in once
-  let tests = 0;
+  let reports = 0;
   let width = 0;
 
   function gaugeOf(report, pair) {
-    if (!drawn.has(report)) drawn.set(report, ++tests);
+    if (!drawn.has(report)) drawn.set(report, ++reports);
     const { busy, stale } = app.state;
-    width = body.clientWidth;
+    width = top.clientWidth;
     return {
       width: width > 32 ? width - 32 : 360,
       input: {
@@ -1148,7 +1289,7 @@ export function mount(root, app) {
         key: drawn.get(report),
         stale: !!(stale || busy),
         testing: busy === "Testing" ? { share: app.progress?.share } : null,
-        before: pair ? { report: reportOf(pair.was.result), label: `Test ${pair.was.n}` } : null,
+        before: pair ? { report: reportOf(pair.was.result), label: testName(pair.was) } : null,
       },
     };
   }
@@ -1156,8 +1297,46 @@ export function mount(root, app) {
   function draw() {
     const { result, busy, stale } = app.state;
     morph(banners, bannerHtml(app, newOverlaps(app.state.overlaps, before), applying));
-    body.classList.toggle("old", !!(busy || stale) && !!result);
+    panel.classList.toggle("old", !!(busy || stale) && !!result);
     drawReport();
+  }
+
+  /** Open a page where it was left, or at its place `key` with the keyboard there. */
+  function show(name, key) {
+    if (name !== at) {
+      scrolls[at] = sheet.scrollTop;
+      at = name;
+      drawReport();
+      sheet.scrollTop = scrolls[name] ?? 0;
+    }
+    if (!key) return;
+    const place = sheet.querySelector(`[data-key="${key}"]`) ?? sheet;
+    if (place.matches("details")) place.open = true;
+    (place.querySelector("h3, summary") ?? sheet).focus({ preventScroll: true });
+    if (place !== sheet) sheet.scrollTop += place.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
+  }
+
+  const lines = () => [...sheet.querySelectorAll(".table .line")];
+  const idOf = (line) => line?.parentElement.dataset.mode ?? "";
+
+  /** One stop for Tab in the list; the arrow keys move inside it. */
+  function rove() {
+    const all = lines();
+    const { selected } = app.state;
+    const stop = all.find((l) => l === document.activeElement) ?? all.find((l) => idOf(l) === last)
+      ?? all.find((l) => idOf(l) === selected?.name) ?? all[0];
+    for (const line of all) line.tabIndex = line === stop ? 0 : -1;
+  }
+
+  /** Bring a failure into sight, with as much of what is opened under it as there is room for. */
+  function sight(line) {
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    if (sheet.scrollHeight <= sheet.clientHeight) return line.scrollIntoView({ block: "nearest", behavior });
+    const row = line.parentElement.getBoundingClientRect();
+    const frame = sheet.getBoundingClientRect();
+    const from = frame.top + (sheet.querySelector(".over")?.offsetHeight ?? 0);
+    const by = row.top < from ? row.top - from : Math.max(0, Math.min(row.bottom - frame.bottom, row.top - from));
+    if (by) sheet.scrollBy({ top: by, behavior });
   }
 
   /** Does a ref name this failure, its joint or the part that gives way? */
@@ -1172,19 +1351,21 @@ export function mount(root, app) {
 
   function mark() {
     const { selected, hovered } = app.state;
-    for (const brick of body.querySelectorAll(".g-brick")) {
+    for (const brick of top.querySelectorAll(".g-brick")) {
       brick.classList.toggle("lit", touches(hovered, brick.dataset.mode));
     }
-    for (const line of body.querySelectorAll("[data-check]")) {
+    for (const line of sheet.querySelectorAll("[data-check]")) {
       line.classList.toggle("hovered", touches(hovered, line.dataset.check));
     }
-    for (const row of body.querySelectorAll(".mode")) {
+    for (const row of sheet.querySelectorAll(".mode")) {
       const id = row.dataset.mode;
+      // A folded group answers for all its failures.
+      const any = (ref) => [id, ...(row.dataset.alike?.split(" ") ?? [])].some((one) => touches(ref, one));
       const chosen = selected?.kind === "mode" && selected.name === id;
       row.classList.toggle("selected", chosen);
       // In a part's own list every row is related, so none is marked.
-      row.classList.toggle("related", !chosen && !(about && !about.all) && touches(selected, id));
-      row.classList.toggle("hovered", touches(hovered, id));
+      row.classList.toggle("related", !chosen && !(view.about && !view.about.all) && any(selected));
+      row.classList.toggle("hovered", any(hovered));
     }
   }
 
@@ -1195,80 +1376,144 @@ export function mount(root, app) {
   }
 
   root.addEventListener("change", (e) => {
-    if (e.target.id !== "against") return;
-    app.state.against = Number(e.target.value);
-    drawReport();
+    if (e.target.id === "against") app.state.against = Number(e.target.value);
+    else if (e.target.id === "against-now") {
+      later = Number(e.target.value);
+      app.state.against = Number(sheet.querySelector("#against").value);
+    } else return;
+    app.emit("changes");
   });
 
+  const flip = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
+
   root.addEventListener("click", (e) => {
-    if (e.target.closest(".experiment")) return; // the page of an experiment has its own
-    const at = (selector) => e.target.closest(selector);
-    if (at("[data-fix]")) {
-      if (app.state.busy) return;
+    const on = (selector) => e.target.closest(selector);
+    if (on("[data-fix]")) {
+      if (app.state.busy || app.state.stale) return;
       before = app.state.overlaps;
-      const change = report().changes[Number(at("[data-fix]").dataset.fix)];
-      if (app.state.stale) return;
+      const change = report().changes[Number(on("[data-fix]").dataset.fix)];
       applying = true;
-      runFrom(() => app.applyChange(change));
-    } else if (at("[data-experiment]")) {
-      openExperiment(app, root, report(), at("[data-experiment]").dataset.experiment);
-    } else if (at("[data-undo]")) {
-      root.firstElementChild.focus({ preventScroll: true });
+      runFrom(() => app.applyChange(change, changeText(report(), change)));
+    } else if (on("[data-undo]")) {
+      panel.focus({ preventScroll: true });
       app.undo();
-    } else if (at("[data-back]")) {
+    } else if (on("[data-back]")) {
       if (app.state.busy) return;
-      const n = Number(at("[data-back]").dataset.back);
-      root.firstElementChild.focus({ preventScroll: true });
-      if (app.backTo(n)) {
-        app.say(app.state.stale ? `Back to test ${n}. The files have changed since, so run it again` : `Back to test ${n}`);
-      }
-    } else if (at("button[data-mode]")) {
-      app.select({ kind: "mode", name: at("button[data-mode]").dataset.mode });
-    } else if (at("[data-ask]")) {
-      app.emit("ask", { path: at("[data-ask]").dataset.ask });
-    } else if (at("[data-add]")) {
+      panel.focus({ preventScroll: true });
+      tests.goBack(app, Number(on("[data-back]").dataset.back));
+    } else if (on("button[data-mode]")) {
+      app.select({ kind: "mode", name: on("button[data-mode]").dataset.mode });
+    } else if (on("[data-ask]")) {
+      app.emit("ask", { path: on("[data-ask]").dataset.ask });
+    } else if (on("[data-add]")) {
       app.emit("add");
-    } else if (at("[data-run]")) {
-      root.firstElementChild.focus({ preventScroll: true });
+    } else if (on("[data-run]")) {
+      panel.focus({ preventScroll: true });
       runFrom(() => app.run());
-    } else if (at("[data-which]")) {
-      about.all = at("[data-which]").dataset.which === "all";
-      showAll = false;
+    } else if (on("[data-page]")) {
+      show(on("[data-page]").dataset.page);
+    } else if (on("[data-goto]")) {
+      const goto = on("[data-goto]").dataset.goto;
+      if (goto === "unchecked") open.add(goto);
+      show(goto === "unchecked" ? "works" : goto, goto);
+    } else if (on("[data-which]")) {
+      view.about.all = on("[data-which]").dataset.which === "all";
       drawReport();
-    } else if (at("[data-more]")) {
-      showAll = !showAll;
+    } else if (on("[data-kind]")) {
+      const { kind } = on("[data-kind]").dataset;
+      view.kind = view.kind === kind ? null : kind;
       drawReport();
-    } else if (at("[data-goto]")) {
-      const goto = at("[data-goto]").dataset.goto;
-      if (goto === "unchecked") {
-        open.add(goto);
-        drawReport();
-      }
-      const to = body.querySelector(`[data-key="${goto}"]`);
-      (to.querySelector("h3, summary") ?? to).focus({ preventScroll: true });
-      reveal(to, true);
-    } else if (at("[data-check]")) {
-      const id = at("[data-check]").dataset.check;
+    } else if (on("[data-alike-switch]")) {
+      view.alike = !view.alike;
+      drawReport();
+    } else if (on("[data-sort]")) {
+      view.sort = on("[data-sort]").dataset.sort;
+      drawReport();
+    } else if (on("[data-twist]")) {
+      twist(on("[data-twist]").dataset.twist);
+    } else if (on("[data-rest]")) {
+      view.rest = !view.rest;
+      drawReport();
+    } else if (on("[data-check]")) {
+      const id = on("[data-check]").dataset.check;
       const same = app.state.selected?.kind === "mode" && app.state.selected.name === id;
       app.select(same ? null : { kind: "mode", name: id });
       const t = same ? null : moment(app.state.result.motion, report().works.checks.find((c) => c.id === id).at);
       if (t !== null) app.clock.set({ mode: "cycle", playing: false, t });
-    } else if (at(".mode .line")) {
-      const name = at(".mode").dataset.mode;
+    } else if (on(".mode .line")) {
+      const name = on(".mode").dataset.mode;
       const same = app.state.selected?.kind === "mode" && app.state.selected.name === name;
-      // Closing a failure in a part's own list goes back to the part.
-      app.select(same ? about?.ref ?? null : { kind: "mode", name });
+      if (same) close();
+      else app.select({ kind: "mode", name });
     }
   });
 
-  for (const [event, on] of [["pointerover", true], ["focusin", true], ["pointerout", false], ["focusout", false]]) {
+  /** Closing a failure in a part's own list goes back to the part. */
+  const close = () => app.select(view.about?.ref ?? null);
+
+  /** Fold or unfold the failures alike to the one that leads them. */
+  function twist(id) {
+    const chosen = app.state.selected;
+    const group = sheet.querySelector(`[data-mode="${CSS.escape(id)}"]`);
+    // One that is open under it would hold the group open.
+    if (group.querySelector(".twist").ariaExpanded === "true" && chosen?.kind === "mode" && chosen.name !== id
+      && alikeGroups(listed(app, report(), view).rows).some(([first, ...rest]) => first.mode === id && rest.some((r) => r.mode === chosen.name))) {
+      view.unfolded.delete(id);
+      return close();
+    }
+    flip(view.unfolded, id);
+    drawReport();
+  }
+
+  tabs.addEventListener("keydown", (e) => {
+    const all = [...tabs.children];
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    const here = all.indexOf(e.target.closest("[role=tab]"));
+    const to = e.key === "Home" ? all[0] : e.key === "End" ? all.at(-1) : by && all[(here + by + all.length) % all.length];
+    if (!to) return;
+    e.preventDefault();
+    show(to.dataset.page);
+    to.focus();
+  });
+
+  sheet.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const row = e.target.closest(".mode, .rest");
+    if (!row || e.target.closest("select, input")) return;
+    if (e.key === "Escape" && row.classList.contains("selected")) {
+      e.stopPropagation();
+      row.querySelector(".line").focus();
+      return close();
+    }
+    if (!e.target.matches(".line")) return;
+    const all = lines();
+    const here = all.indexOf(e.target);
+    const twisted = row.querySelector(".twist")?.getAttribute("aria-expanded");
+    let to = { ArrowDown: all[here + 1], ArrowUp: all[here - 1], Home: all[0], End: all.at(-1) }[e.key];
+    if ((e.key === "ArrowRight" && twisted === "false") || (e.key === "ArrowLeft" && twisted === "true")) twist(row.dataset.mode);
+    else if (e.key === "ArrowLeft" && row.classList.contains("within")) {
+      to = all.slice(0, here).reverse().find((l) => l.parentElement.classList.contains("leads"));
+    } else if (!to) return;
+    e.preventDefault();
+    if (!to) return;
+    to.focus({ preventScroll: true });
+    sight(to);
+  });
+
+  sheet.addEventListener("focusin", (e) => {
+    if (!e.target.matches(".table .line")) return;
+    last = idOf(e.target);
+    rove();
+  });
+
+  for (const [event, over] of [["pointerover", true], ["focusin", true], ["pointerout", false], ["focusout", false]]) {
     root.addEventListener(event, (e) => {
       const brick = e.target.closest?.(".g-brick");
-      if (brick) return app.hover(on ? { kind: "mode", name: brick.dataset.mode } : null);
+      if (brick) return app.hover(over ? { kind: "mode", name: brick.dataset.mode } : null);
       const line = e.target.closest?.(".mode .line, [data-check]");
       if (!line || line.contains(e.relatedTarget)) return;
-      const name = line.dataset.check ?? line.parentElement.dataset.mode;
-      app.hover(on ? { kind: "mode", name } : null);
+      const name = line.dataset.check ?? idOf(line);
+      app.hover(over ? { kind: "mode", name } : null);
     });
   }
   root.addEventListener(
@@ -1282,12 +1527,14 @@ export function mount(root, app) {
 
   app.on("result", (what) => {
     if (what?.ran) applying = false;
+    later = null;
     draw();
     if (!what?.ran) return;
-    root.firstElementChild.scrollTop = 0;
+    for (const name of Object.keys(scrolls)) delete scrolls[name];
+    sheet.scrollTop = 0;
     said.textContent = report() ? `Test finished. ${headline(report()).title}` : "";
     const lost = document.activeElement === document.body || root.contains(document.activeElement);
-    if (refocus && lost) body.querySelector(".answer")?.focus({ preventScroll: true });
+    if (refocus && lost) top.querySelector(".answer")?.focus({ preventScroll: true });
     refocus = false;
   });
   app.on("overlaps", draw);
@@ -1298,12 +1545,25 @@ export function mount(root, app) {
     draw();
   });
   app.on("changes", drawReport);
-  app.on("progress", drawReport);
-  new ResizeObserver(() => body.clientWidth !== width && drawReport()).observe(body);
+  // Two tests to look at side by side: {was, now}, each the number of one.
+  app.on("compare", ({ was, now }) => {
+    const shown = app.state.tests.find((t) => t.result === app.state.result);
+    app.state.against = was;
+    later = now === shown?.n ? null : now;
+    app.layout?.open("results");
+    show("compare");
+    app.emit("changes");
+  });
+  new ResizeObserver(() => top.clientWidth !== width && drawReport()).observe(top);
   app.on("view", draw);
   app.on("loadcase", draw);
   app.on("design", (what) => {
-    if (what?.fresh) before = about = null;
+    if (what?.fresh) {
+      before = null;
+      at = "failures";
+      Object.assign(view, { about: null, kind: null, rest: false });
+      view.unfolded.clear();
+    }
     draw();
   });
   app.on("error", draw);
@@ -1311,18 +1571,48 @@ export function mount(root, app) {
   app.on("select", () => {
     const chosen = app.state.selected;
     const r = report();
+    const { about } = view;
     const there = (ref) => r?.ranking.filter((x) => isAbout(x, ref, app.state.design, app.state.result.places)) ?? [];
-    if (chosen && ["body", "joint", "gear"].includes(chosen.kind)) {
-      if (about?.ref.name !== chosen.name) showAll = false;
-      about = { ref: chosen, all: about?.ref.name === chosen.name && about.all };
+    if (chosen && ["body", "joint", "gear", "mesh"].includes(chosen.kind)) {
+      view.about = { ref: chosen, all: about?.ref.name === chosen.name && about.all };
     } else if (chosen?.kind !== "mode" || (about && !there(about.ref).some((x) => x.mode === chosen.name))) {
-      about = null;
+      view.about = null;
     }
-    const listed = about && !about.all ? there(about.ref) : r?.ranking ?? [];
-    if (chosen?.kind === "mode" && listed.findIndex((x) => x.mode === chosen.name) >= SHOWN) showAll = true;
+    const inDetail = document.activeElement?.closest?.(".mode")?.dataset.mode;
+    if (chosen?.kind === "mode" && r) {
+      const checked = r.works.checks.some((c) => c.id === chosen.name);
+      const ranked = r.ranking.some((x) => x.mode === chosen.name);
+      if (ranked && !listed(app, r, view).rows.some((x) => x.mode === chosen.name)) view.kind = null;
+      if (!(at === "works" && checked) && (ranked || checked)) show(ranked ? "failures" : "works");
+    }
     drawReport();
-    const line = body.querySelector(".mode.selected .line");
-    if (line) reveal(line);
+    // The button that closed a failure may be gone with it.
+    if (inDetail && document.activeElement === document.body) {
+      sheet.querySelector(`[data-mode="${CSS.escape(inDetail)}"] .line`)?.focus({ preventScroll: true });
+    }
+    const line = sheet.querySelector(".mode.selected .line, .aspect.selected");
+    if (line) sight(line);
   });
+
+  /** The commands that open a page, wherever they are given. */
+  const read = (name, key) => () => {
+    app.layout.open("results");
+    setTimeout(() => report() && show(name, key));
+  };
+  app.provide("works", read("works", "works"));
+  app.provide("failures", () => {
+    read("failures")();
+    setTimeout(() => (lines().find((l) => l.tabIndex === 0) ?? sheet).focus());
+  });
+  app.provide("itsfail", () => {
+    read("failures")();
+    setTimeout(() => sheet.querySelector(".mode:is(.selected, .related) .line, .mode .line")?.focus());
+  });
+  app.provide("unassessed", read("unassessed", "unassessed"));
+  app.provide("inputs", read("rests", "rests"));
+  app.provide("changes", read("changes", "changes"));
+  app.provide("how", read("rests", "tested"));
+  const history = document.querySelector(".tests-pane");
+  if (history) tests.mount(history, app);
   draw();
 }
