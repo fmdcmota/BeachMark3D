@@ -153,6 +153,10 @@ A design that does not fit together even as drawn is still an error.
 
 **No loads.** If the parts do not fit together all the way, the output is not driven, or a loaded part is held by nothing, no load can be worked out. Nothing is ranked and no other check is run. The report and the app still get the motion as far as it goes.
 
+## A weight that was not given
+
+A part that moves and has no mass, or a mass and no centre, is weighed from its drawn shape and material, on a grid of 40 cells each way, and the loads are found once more with it. If what the motor must give, holding, running or starting, then differs by more than a tenth and by more than 5% of the motor's torque or force, or the parts lock where they did not (all judgement), the verdict is that it can't say, and says what to give. So it is where the design gives no size or material to weigh the part by. The weight worked out is never used in the results.
+
 ## Motors and servos (`[drive]`)
 
 All of these are optional. A drive is taken to be a **servo** if it has `motor_travel`, a speed written as a time for 60 degrees, or "servo" in the name of its joint or part.

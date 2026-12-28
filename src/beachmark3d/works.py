@@ -90,9 +90,12 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
         state = "no"
     # A default nobody confirmed can only speak where it fails at its typical value. Short of
     # that it is one thing to try, not the answer.
-    elif any(m.reserve[0] < 1 for m in found) or (share >= SOME and not blind):
-        state = "barely"
-    elif blind:
+    elif share >= SOME or any(m.reserve[0] < 1 for m in found):
+        # With something that matters not given, only a failure at typical values is worth
+        # saying ahead of it.
+        short = any(m.reserve[0] < 1 for m in found) or all(g.minor for g in gaps)
+        state = "barely" if short else "unknown"
+    elif any(not g.minor for g in gaps):
         state = "unknown"
     elif any(m.reserve[0] < CLOSE for m in known):
         state = "barely"

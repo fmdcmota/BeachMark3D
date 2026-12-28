@@ -226,6 +226,7 @@ def analyse_mechanism(
     from .ranking import answer
     from .solver import SolveError, Stuck, Undriven, blocked, solve
     from .trial import try_changes
+    from .weight import unweighed
 
     _refuse_loose(mech)
     designed = {name: body.material for name, body in mech.bodies.items()}
@@ -255,7 +256,7 @@ def analyse_mechanism(
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)
         _say_open(mech, missed)
-        _say_unconfirmed(mech, motion.notes, missed)
+        unweighed(ctx, modes, missed, shapes)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
