@@ -1592,3 +1592,7 @@ Nothing below appears as a failure. Most of it is not listed as "not assessed" e
 - Many table values are judgement. They are tagged so in `materials.toml`.
 
 These are listed in the results as not assessed: moving joints with no interface, cam joints, fixed joints with no screw or press fit, fits with no sizes, parts not checked for strength, toothed parts that no gear mesh uses, and features of the design that could not be used.
+
+## Sizes on the drawing sheet
+
+Overall sizes are the extents of the drawn triangles along the view's axes, and a diameter is that of a circle of sharp edges on a joint's axis. Both are checked against boxes and rings of known size (`tests/web/sheet.test.mjs`, `drawing.test.mjs`). They say what was drawn, not what a print will measure, and carry no tolerance.

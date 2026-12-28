@@ -124,11 +124,10 @@ export function compose({ parts, lines, joints = [], missing = [], name = "" },
 
   // Lying down, the column over the parts list is mostly free: the fourth view may use it.
   if (!upright) {
-    // In first angle the side view is up there, so it stands to the right of that.
-    const under = MARGIN + 5 + noted.length * 3.2;
-    const high = under;
-    const low = Math.min(H - MARGIN - TITLE - listHeight, first ? H - MARGIN : top + topRow);
-    const from = first ? centres.side[0] + (boxes.side.width * fit.s) / 2 + 8 : left + c0;
+    // Right of the side view and its labels, from under the notes to the list.
+    const high = MARGIN + 5 + noted.length * 3.2;
+    const low = H - MARGIN - TITLE - listHeight;
+    const from = centres.side[0] + (boxes.side.width * fit.s) / 2 + ROOM + 4;
     const to = W - MARGIN;
     const larger = SCALES.find((x) => x <= fit.s && x > fit.iso &&
       boxes.iso.width * x + 2 * ISO_ROOM <= to - from && boxes.iso.height * x + 2 * ISO_ROOM <= low - high);
@@ -212,7 +211,7 @@ export function compose({ parts, lines, joints = [], missing = [], name = "" },
   const hidden = lines.map((l, i) => (points[i] ? null : i + 1)).filter(Boolean);
   const under = [exploded ? "Exploded" : "Isometric", fit.iso === fit.s ? "" : `scale ${scaleName(fit.iso)}`,
     hidden.length ? `not seen here: ${hidden.join(", ")}` : ""].filter(Boolean).join(", ");
-  out.push(text(centres.iso[0], p.y + p.h + ISO_ROOM - 2.5, under, MIDDLE));
+  out.push(text(centres.iso[0], p.y + p.h + ISO_ROOM - 0.8, under, MIDDLE));
 
   // The parts list, on the title block.
   const x0 = W - MARGIN - COLUMN;
