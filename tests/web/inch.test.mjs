@@ -17,6 +17,8 @@ test("what is shown is turned into inches and pounds", () => {
   setInch(true);
   for (const [metric, inch] of [
     ["30 N", "6.74 lbf"],
+    ["1.2e+04 N", "2,700 lbf"],
+    ["2.52 N m", "22.3 lbf·in"],
     ["0.3 N·m", "2.66 lbf·in"],
     ["40 MPa", "5,800 psi"],
     ["500 g", "17.6 oz"],

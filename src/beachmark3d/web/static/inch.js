@@ -42,7 +42,7 @@ const SHOWN = {
   "mm³/(N·m)": [(1 / IN ** 3) / (1 / LBFIN), "in³/(lbf·in)"],
 };
 // Other ways the same units are written.
-const AS = { "N*m": "N·m", "N*mm": "N·mm", um: "µm", mm2: "mm²", mm3: "mm³", cm3: "cm³", "m/s2": "m/s²",
+const AS = { "N m": "N·m", "N*m": "N·m", "N*mm": "N·mm", um: "µm", mm2: "mm²", mm3: "mm³", cm3: "cm³", "m/s2": "m/s²",
   "kg/m3": "kg/m³", "g/cm3": "g/cm³", "mm3/N/m": "mm³/(N·m)", "MPa m/s": "MPa·m/s" };
 
 const RAISED = "⁻⁰¹²³⁴⁵⁶⁷⁸⁹";
@@ -60,7 +60,7 @@ function read(text) {
   return Number(digits) * 10 ** up;
 }
 
-const NUM = String.raw`[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:×10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)?`;
+const NUM = String.raw`[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+|×10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)?`;
 const BETWEEN = String.raw`(?:\s+(?:to|and|or|×|x|→|±|\+/-)\s+|\s*–\s*)`;
 // Three or more with commas, as in a point: "1, 2, 3 mm" and "1, 2 and 3 mm".
 const LIST = String.raw`${NUM}(?:, ${NUM})+(?:, | and )${NUM}|${NUM}, ${NUM} and ${NUM}`;

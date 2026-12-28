@@ -195,12 +195,23 @@ function firstChange(report) {
   const none = { change: "", or: "", fix: null };
   if (works.state === "unknown") return none;
   const mine = (report.changes ?? []).filter((c) => c.mode === works.lead);
-  const apply = mine.find((c) => c.edits && !c.collides?.length);
+  const apply = mine.find((c) => c.edits && !(c.collides ?? c.earlier)?.length);
   if (!apply) return { ...none, change: prose(works.change) };
   const text = lower(changeText(report, apply));
   const fix = report.changes.indexOf(apply);
   if (apply === mine[0]) return { ...none, change: `Change first: ${text}.`, fix };
   return { change: prose(works.change), or: `Or ${text}.`, fix };
+}
+
+/** Why the lowest reserve of the list may not be the one beside the answer. */
+export function otherReserve({ ranking }) {
+  const [top] = ranking;
+  if (!top || !(median(top) < 1)) return "";
+  const low = ranking.reduce((a, b) => (median(b) < median(a) ? b : a));
+  const [shown, least] = [median(top), median(low)].map((r) => r.toFixed(2));
+  if (shown === least) return "";
+  return `${shown}× is the middle reserve of what fails first in most samples; ` +
+    `${lower(nice(low.name))} has a lower one, ${least}×, but mostly comes later.`;
 }
 
 /**
@@ -215,7 +226,7 @@ export function headline(report) {
   const lead = works.checks.find((c) => c.id === works.lead);
   const out = {
     state: works.state, tone: found.tone, title: found.lead, reason: "", change: "", or: "", fix: null, ask: null,
-    then: ranked ? found.title : "", disclaimer: found.disclaimer, down: found.down,
+    then: ranked ? found.title : "", disclaimer: [otherReserve(report), found.disclaimer].filter(Boolean).join(" "), down: found.down,
     unseen: [
       works.takes?.length ? `Only if the motor ${works.takes.join(" and ")}, which was not checked.` : "",
       works.unseen ? `Only if no parts run into each other, which ${works.unseen}.` : "",
@@ -968,7 +979,7 @@ export const unlooked = (c) => !c.collides && !!c.edits?.some((e) => e.part);
 
 /** The button that applies change `i`, and the line that says what is known against it. */
 function applyHtml(app, c, i, text, key = `fix${i}`) {
-  const hits = c.collides?.length;
+  const hits = (c.collides ?? c.earlier)?.length;
   const words = hits ? "Apply anyway" : unlooked(c) ? "Apply unchecked" : "Apply";
   const off = app.state.busy || app.state.stale ? ' aria-disabled="true"' : "";
   return (
@@ -978,8 +989,8 @@ function applyHtml(app, c, i, text, key = `fix${i}`) {
 }
 
 const against = (c) =>
-  c.collides?.length
-    ? `<p class="fails small">${esc(collisionText(c.collides))}</p>`
+  (c.collides ?? c.earlier)?.length
+    ? `<p class="fails small">${esc(c.collides ? collisionText(c.collides) : `In an earlier test: ${collisionText(c.earlier)}. Not looked at again yet`)}</p>`
     : unlooked(c) ? `<p class="quiet small" data-key="unlooked">Nobody has looked yet whether parts would run into each other</p>` : "";
 
 export function changeText(report, c) {

@@ -14,7 +14,7 @@ import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
   merged, isAbout, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
-  alikeGroups, appliedHtml, changesHtml, detailHtml, holds, offers, onRow, plain, unlooked,
+  alikeGroups, otherReserve, appliedHtml, changesHtml, detailHtml, holds, offers, onRow, plain, unlooked,
 } from "../../src/beachmark3d/web/static/results.js";
 import { gaugeHtml } from "../../src/beachmark3d/web/static/gauge.js";
 import { messagesOf } from "../../src/beachmark3d/web/static/messages.js";
@@ -752,4 +752,20 @@ test("a change that nobody has looked at for collisions is not offered like one 
 test("a note names a setup table as the app does, not as the file writes it", () => {
   assert.equal(plain("which was assumed: give [gravity] if that is not down"), "which was assumed: set Gravity if that is not down");
   assert.equal(plain("Give [gravity] if -z is not down. Needs a [[load]]"), "Set Gravity if -z is not down. Needs a load");
+});
+
+test("a clash found in an earlier test stands until the change is looked at again", () => {
+  const app = { state: { design: { bodies: [] }, busy: null, stale: false } };
+  const report = structuredClone(settle(reports.slider_crank));
+  report.changes = [{ mode: report.ranking[0].mode, parameter: "crank_pin.length", change: "increase", from: 8, to: 19, unit: "mm", why: "spreads it", result: "",
+    edits: [{ part: "crank", param: "pin_length", value: "19 mm" }], earlier: [["base", "rod"]] }];
+  const html = changesHtml(app, report);
+  assert.match(html, /In an earlier test: Base and rod would run into each other/);
+  assert.match(html, />Apply anyway</);
+});
+
+test("a lower reserve further down the list is explained beside the answer", () => {
+  const row = (name, median) => ({ name, reserve: { median } });
+  assert.match(otherReserve({ ranking: [row("Pin overheats", 0.85), row("Bush wears", 0.78)] }), /0\.85× .*0\.78×/);
+  assert.equal(otherReserve({ ranking: [row("Pin overheats", 0.78), row("Bush wears", 0.85)] }), "");
 });

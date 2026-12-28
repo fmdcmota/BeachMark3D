@@ -57,6 +57,7 @@ export function createApp() {
   const solids = new Map(); // body name -> solid
   const drawn = new Map(); // body name -> the shape it was made from, as text
   let opened = 0; // so that an answer to an old question is dropped
+  const clashed = new Map(); // a change, by what it sets -> the pairs it was found to push together
   let shown = 0; // the designs opened so far
   let ran = 0;
   const sitting = new Map(); // the tests of the designs that were open before, by name and main file
@@ -1358,6 +1359,10 @@ export function createApp() {
   async function collisions(result) {
     const changes = result.report.changes.filter((change) => change.edits?.some((e) => e.part));
     if (!changes.length) return;
+    // What was found for the same change before is said until it has been looked at again.
+    const keyOf = (change) => JSON.stringify([app.state.design?.name, change.edits]);
+    for (const change of changes) change.earlier = clashed.get(keyOf(change));
+    if (changes.some((change) => change.earlier)) app.emit("changes");
     const asked = `${opened} ${ran} ${edits}`;
     const rest = async (answer) => {
       const value = await answer;
@@ -1403,6 +1408,8 @@ export function createApp() {
           }
         }
         change.collides = found;
+        if (found.length) clashed.set(keyOf(change), found);
+        else clashed.delete(keyOf(change));
         app.emit("changes");
       }
     } catch {
@@ -1558,8 +1565,9 @@ export function clashOf(change) {
   const drawn = change?.edits?.some((e) => e.part);
   // A length that the app cannot put into a part was not looked at either.
   if (!drawn && change?.unit !== "mm") return "";
-  if (!change.collides) return "Nobody looked whether parts would run into each other.";
-  const pairs = change.collides.map(([a, b]) => `${nice(a)} and ${nice(b)}`);
+  const found = change.collides ?? change.earlier;
+  if (!found) return "Nobody looked whether parts would run into each other.";
+  const pairs = found.map(([a, b]) => `${nice(a)} and ${nice(b)}`);
   return pairs.length ? `${cap(listed(pairs))} would run into each other.` : "";
 }
 
