@@ -342,7 +342,7 @@ export function createImport(app, root) {
   const done = () => ({
     parts: true,
     ground: Boolean(ground()),
-    joints: Boolean(ground()) && proposals().every((p) => state(p) !== "open"),
+    joints: Boolean(ground()) && proposals().length > 0 && proposals().every((p) => state(p) !== "open"),
     loose: Boolean(ground()) && !loose().length,
     materials: !bare().length,
     drive: Boolean(driven()),
