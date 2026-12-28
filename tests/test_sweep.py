@@ -53,7 +53,7 @@ def test_the_worked_table_of_the_rod(thick):
 def test_the_sentence_of_the_rod(press, thick):
     rod = sweep.find(press[1], "rod.thick")
     assert sweep.sentence(thick, rod) == (
-        "From 11.5 mm nothing fails. From 13 mm the crank pin is no longer the weakest and "
+        "From 11.5 mm every failure that was checked stays above 1×. From 13 mm the crank pin is no longer the weakest and "
         "more gains nothing: the main bearing overheats at 1.1×."
     )
 
@@ -108,7 +108,7 @@ SIZE = {"key": "size", "unit": "mm", "group": "Sizes of the parts", "label": "Si
     [
         (
             {"pin": [0.5, 0.8, 1.25]},
-            "From 4 mm nothing fails. The pin wears first at every value.",
+            "From 4 mm every failure that was checked stays above 1×. The pin wears first at every value.",
         ),
         (
             {"pin": [0.2, 0.3, 0.4]},
@@ -116,7 +116,7 @@ SIZE = {"key": "size", "unit": "mm", "group": "Sizes of the parts", "label": "Si
         ),
         (
             {"pin": [2, 3, 4]},
-            "Nothing fails anywhere in this range. The pin wears first at every value.",
+            "Every failure that was checked stays above 1× over the whole range. The pin wears first at every value.",
         ),
     ],
 )
@@ -131,7 +131,7 @@ def test_it_passes_one_where_the_last_line_below_does():
     """The lowest line passes 1 where the pin does, not on the straight from 0.9 to the
     teeth's 1.01."""
     points = made([11, 13], pin=[0.9, 1.1], teeth=[1.01, 1.01])
-    assert sweep.sentence(points, SIZE).startswith("From 12 mm nothing fails.")
+    assert sweep.sentence(points, SIZE).startswith("From 12 mm every failure that was checked stays above 1×.")
 
 
 def test_copies_are_one_line_and_six_at_most_are_drawn():

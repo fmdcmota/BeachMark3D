@@ -1208,12 +1208,12 @@ A new size does not change a part's mass or inertia.
 
 ## Sweeps, the best value and the map
 
-`sweep.py` changes one value, a size of a part or a figure of the setup, and runs every check again at each. All of it is at **typical values**: no spread is drawn, so a curve looks surer than the results are. Nobody looks whether parts run into each other at the other values. A test at the chosen value answers both.
+`sweep.py` changes one value, a size of a part or a figure of the setup, and runs every check again at each. All of it is at **typical values**: no spread is drawn, so a curve looks surer than the results are. Nothing here says that nothing fails, only that what was checked stays above 1×, and what was not assessed is said with the answer. Nobody looks whether parts run into each other at the other values. A test at the chosen value answers both.
 
 - Each value is read, solved and checked as a test does it for its nominal case, so the present value gives the same numbers. In the app the parts are weighed again at each size; `beachmark sweep` keeps the weights that the setup file holds, and says so.
 - A value that cannot be made or solved is a gap in every line, with the reason. A result that is not assessed at a value has no point there, and is never drawn as holding.
 - The lines drawn are those among the two lowest at any value, six at most. Copies that come out the same everywhere are one line.
-- "From 11.5 mm nothing fails": between two values each reserve is taken as straight on log scales of both, and the figure is where the last line below 1 passes it. The change of the weakest is found the same way, where two lines meet. "More gains nothing" means the lowest reserve rises by less than 5% from there to the end of the range.
+- "From 11.5 mm every failure that was checked stays above 1×": between two values each reserve is taken as straight on log scales of both, and the figure is where the last line below 1 passes it. The change of the weakest is found the same way, where two lines meet. "More gains nothing" means the lowest reserve rises by less than 5% from there to the end of the range.
 - **Best value.** Seven values over the range, then halving between the last that falls short and the first that reaches the reserve asked for, down to about a hundredth of the range. It reports only values it has tested. A window narrower than a sixth of the range between two of the first seven can be missed.
 - **Map.** Seven values each way. Between them the reserves are taken as straight, so a boundary is drawn to within a part of one step.
 

@@ -43,6 +43,7 @@ from .sampling import NameClash, Sampler
 from .solver import SolveError
 
 GOAL = 1.5  # the reserve that a search aims for unless told otherwise
+HOLDS = "every failure that was checked stays above 1×"
 POINTS = 9
 MOST_POINTS = 25
 SIDE = 7  # values along each side of a map
@@ -424,23 +425,25 @@ def crossings(xs: list[float], all_lines: list[dict], level: float = 1.0) -> lis
 
 
 def _holding(xs, low, all_lines, unit, what: str) -> str:
-    """The first half of the sentence: where nothing fails."""
+    """The first half of the sentence: where every failure that was checked stays above 1×.
+
+    Never "nothing fails": the values are typical ones, and some things are not assessed."""
     known = [v for v in low if v is not None]
     if not known:
         return "No value in this range could be tested."
     if max(known) < 1:
         return f"No {what} in this range is enough."
     if min(known) >= 1:
-        return "Nothing fails anywhere in this range."
+        return f"{names.cap(HOLDS)} over the whole range."
     found = crossings(xs, all_lines)
     if not found:  # the change is across a gap
-        return "Something fails at some of these values and nothing at others."
+        return f"Something fails at some of these values, and at others {HOLDS}."
     if len(found) == 1:
         side = "From" if found[0]["up"] else "Up to"
-        return f"{side} {amount(found[0]['x'], unit)} nothing fails."
+        return f"{side} {amount(found[0]['x'], unit)} {HOLDS}."
     if len(found) == 2 and found[0]["up"]:
         ends = f"{amount(found[0]['x'], unit)} to {amount(found[1]['x'], unit)}"
-        return f"Nothing fails from {ends}."
+        return f"From {ends} {HOLDS}."
     where = ", ".join(amount(c["x"], unit) for c in found)
     return f"It passes 1× more than once, at {where}."
 
@@ -626,7 +629,7 @@ def map_sentence(points: list[dict], across: dict, up: dict) -> str:
         known = [v for v in low if v is not None]
         span = f"{amount(xs[0], moving['unit'])} to {amount(xs[-1], moving['unit'])}"
         if known and min(known) >= 1:
-            out.append(f"{at} nothing fails from {span}.")
+            out.append(f"{at} {HOLDS} from {span}.")
         elif known and max(known) < 1:
             out.append(f"{at} something fails everywhere from {span}.")
         elif found:
@@ -637,7 +640,7 @@ def map_sentence(points: list[dict], across: dict, up: dict) -> str:
             if rising:
                 out.append(f"{at} it takes {amount(x, moving['unit'])}, then {first}.")
             else:
-                out.append(f"{at} nothing fails from {amount(x, moving['unit'])}; below, {first}.")
+                out.append(f"{at}, from {amount(x, moving['unit'])} {HOLDS}; below, {first}.")
     return " ".join(out)
 
 

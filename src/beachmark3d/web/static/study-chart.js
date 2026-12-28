@@ -466,7 +466,7 @@ function regionAt(triangles, x, y) {
       const value = u * a.v[k] + v * b.v[k] + w * c.v[k];
       if (low === null || value < low) [low, by] = [value, k];
     }
-    return low < 0 ? by : "nothing fails";
+    return low < 0 ? by : "all that was checked holds";
   }
   return null;
 }
