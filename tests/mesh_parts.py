@@ -79,7 +79,10 @@ def turned(name, profile, steps=48) -> Part:
     """A solid of revolution about z from a closed outline [(r, z)] that runs anticlockwise."""
     mesh = _Mesh()
     angles = np.arange(steps + 1) * 2 * math.pi / steps
-    ring = lambda r, z, i: (r * math.cos(angles[i % steps]), r * math.sin(angles[i % steps]), z)
+
+    def ring(r, z, i):
+        return (r * math.cos(angles[i % steps]), r * math.sin(angles[i % steps]), z)
+
     cylinders = []
     for (r0, z0), (r1, z1) in zip(profile, profile[1:] + profile[:1], strict=True):
         for i in range(steps):
@@ -116,6 +119,12 @@ def screw(name, d, length, head=None, thick=None) -> Part:
     return turned(name, [(0, 0), (r, 0), (r, length), (big, length), (big, top), (0, top)])
 
 
+def _inward(mesh, to_middle) -> bool:
+    """Whether the last triangle faces away from the hole's axis, and so out of the hole."""
+    a, b, c = (mesh.points[i] for i in mesh.triangles[-1])
+    return np.cross(b - a, c - a)[:2] @ to_middle < 0
+
+
 def plate(name, width, deep, thick, holes) -> Part:
     """Cells side by side along x from 0, each `width` by `deep` with a hole of diameter
     holes[i] at its middle (0: none). y from 0 to `deep`, z from 0 to `thick`."""
@@ -146,7 +155,7 @@ def plate(name, width, deep, thick, holes) -> Part:
             if d:
                 mesh.add([(*a, 0), (*e, 0), (*e, thick)])
                 mesh.add([(*a, 0), (*e, thick), (*a, thick)])
-                if np.cross(np.subtract(mesh.points[mesh.triangles[-1][1]], mesh.points[mesh.triangles[-1][0]]), np.subtract(mesh.points[mesh.triangles[-1][2]], mesh.points[mesh.triangles[-1][0]]))[:2] @ (middle - a) < 0:  # fmt: skip
+                if _inward(mesh, middle - a):
                     for k in (-1, -2):
                         mesh.triangles[k] = mesh.triangles[k][::-1]
             x = (b[0], c[0])

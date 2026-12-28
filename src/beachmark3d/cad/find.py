@@ -453,7 +453,8 @@ class _Finder:
                     )
             seat = min(seats, key=lambda c: abs(c["play"]), default=None)
             if seat:
-                why = f"{is_one}, seated in the {outside + seat['play']:.2f} mm hole of {seat['hole']}."
+                hole = outside + seat["play"]
+                why = f"{is_one}, seated in the {hole:.2f} mm hole of {seat['hole']}."
                 self.fix(seat["hole"], outer, why, "likely", seat)
             shaft = min(shafts, key=lambda c: abs(c["play"]), default=None)
             if shaft:
@@ -652,14 +653,17 @@ class _Finder:
                        "held there.")  # fmt: skip
             else:
                 name = loose[0]
-                p = self.placed[name]
-                gap = lambda o: np.linalg.norm(np.maximum(  # noqa: E731
-                    0, np.maximum(p.low - self.placed[o].high, self.placed[o].low - p.high)))  # fmt: skip
-                other = min(sorted(reached, key=self.order.get), key=gap)
+                near = sorted(reached, key=self.order.get)
+                other = min(near, key=lambda o, name=name: self.gap(name, o))
                 why = (f"Nothing in the file holds {name}; the nearest part that is held is "
-                       f"{other}, {gap(other):.1f} mm from its box.")  # fmt: skip
+                       f"{other}, {self.gap(name, other):.1f} mm from its box.")  # fmt: skip
             at, axis = self.middle(other, name)
             self.propose(name, other, "", why, "ask", at, axis)
+
+    def gap(self, a: str, b: str) -> float:
+        """How far apart the boxes of two parts are."""
+        p, q = self.placed[a], self.placed[b]
+        return float(np.linalg.norm(np.maximum(0, np.maximum(p.low - q.high, q.low - p.high))))
 
     def only_touching(self) -> None:
         linked = {frozenset(self.group[n] for n in found.parts) for found in self.out}

@@ -21,7 +21,6 @@ from pathlib import Path
 
 from .. import loadcase as loadcases
 from .. import measure, partdown, report
-from ..cad import design as cad
 from ..api import (
     InputError,
     SizeError,
@@ -32,6 +31,7 @@ from ..api import (
     size_params,
     sized,
 )
+from ..cad import design as cad
 from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism

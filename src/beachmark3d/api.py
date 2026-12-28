@@ -42,7 +42,6 @@ def read_design(path: str | Path, shapes: bool = False, params: dict | None = No
     of the parts that an assembly uses, as for `partdown.read`.
     """
     from . import jsonio, partdown
-
     from .cad import design
 
     path = Path(path)

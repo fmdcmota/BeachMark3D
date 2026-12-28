@@ -181,6 +181,11 @@ def _run(args) -> int:
 
 
 def _ui(args) -> int:
+    if args.design and Path(args.design).suffix.lower() in (".step", ".stp", ".sldasm", ".sldprt"):
+        raise InputError(
+            f"open {Path(args.design).name} from inside the app, or import it first: "
+            f"beachmark import {_quoted(args.design)} -o a-folder"
+        )
     try:
         if args.browser or args.no_browser:
             from .desktop import state

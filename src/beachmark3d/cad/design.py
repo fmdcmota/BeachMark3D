@@ -332,6 +332,11 @@ def leave_out(mech: Mechanism, names: list[str]) -> None:
         mech.imported["ground"] = ""
 
 
+def _rank(found: Proposal, reached: list[str]) -> tuple:
+    """Rigid joints first, so that a loop is closed by a joint that moves."""
+    return found.kind != "fixed", min(reached.index(n) for n in found.parts if n in reached)
+
+
 def settle(mech: Mechanism, ground: str, answers: dict) -> Mechanism:
     """Take a person's answers, and make the joints from the part that stands still outwards.
 
@@ -381,8 +386,7 @@ def settle(mech: Mechanism, ground: str, answers: dict) -> Mechanism:
         if not edge:
             break
         # Rigid joints first, so that a loop is closed by a joint that moves.
-        rank = lambda p: (p.kind != "fixed", min(reached.index(n) for n in p.parts if n in reached))  # noqa: E731
-        found = min(edge, key=rank)
+        found = min(edge, key=lambda p: _rank(p, reached))
         add(found, False)
         reached += [n for n in found.parts if n not in reached]
         left.remove(found)
