@@ -33,9 +33,22 @@ async function send(action, payload, headers = {}) {
 let crashed = null; // told of every answer that says the program itself went wrong
 export const onCrash = (fn) => (crashed = fn);
 
+// What server.py answers to a page that does not hold the key of this start.
+const NO_KEY = "open the app from the address that 'beachmark ui' prints";
+
+/** An address without its key is a mistake to put right, not a fault: one line, and no more. */
+function askForAddress() {
+  const line = document.createElement("p");
+  line.style.padding = "24px";
+  line.textContent = "To use BeachMark3D, open the whole address that 'beachmark ui' prints, with the part after #.";
+  document.body.replaceChildren(line);
+  return new Promise(() => {}); // nothing that waits for an answer goes on
+}
+
 export async function post(action, payload) {
   key ??= find();
   const reply = await send(action, payload, { "X-BeachMark-Key": (await key) ?? "" });
+  if (reply?.error === NO_KEY && globalThis.document?.body) return askForAddress();
   if (reply?.crash) crashed?.(reply.crash);
   return reply;
 }
