@@ -308,6 +308,9 @@ export function outcomeHtml(kind, answer) {
   );
 }
 
+/** Whether "The results are out of date" no longer holds: a test runs, or they are of this setup again. */
+export const overtaken = ({ busy, stale }) => busy === "Testing" || !stale;
+
 /** Open the page of the experiment for the input `key` over `root`. */
 export function openExperiment(app, root, report, key) {
   const input = report.inputs.find((i) => i.key === key);
@@ -330,15 +333,22 @@ export function openExperiment(app, root, report, key) {
   let answer = null;
   let asked = 0;
   let timer = 0;
+  let given = false; // the value is in the setup, and only a test is left to do
 
   const close = () => {
+    const here = sheet.contains(document.activeElement);
     clearTimeout(timer);
-    off();
+    for (const off of heard) off();
     sheet.remove();
     for (const el of beneath) el.inert = false;
-    (came?.isConnected ? came : root.querySelector(`[data-experiment="${CSS.escape(key)}"]`))?.focus?.();
+    if (here) (came?.isConnected ? came : root.querySelector(`[data-experiment="${CSS.escape(key)}"]`))?.focus?.();
   };
-  const off = app.on("design", (what) => what?.fresh && close());
+  // Once a test runs, or the results are up to date again, what the page says is no longer so and
+  // the results under it are what is wanted.
+  const settled = () => given && overtaken(app.state) && close();
+  const heard = [
+    app.on("design", (what) => what?.fresh && close()), app.on("busy", settled), app.on("result", settled),
+  ];
 
   async function evaluate() {
     const turn = ++asked;
@@ -374,11 +384,13 @@ export function openExperiment(app, root, report, key) {
   function put(values, label, said) {
     if (app.state.busy) return;
     app.change([{ path: ["pair"], value: withValues(app.state.loadcase.pair, offer, values) }], label);
+    given = true;
     sheet.querySelector(".actions").innerHTML =
       `<p>${said} The results are out of date.</p>` +
       `<button type="button" class="btn primary" data-run>Run the test</button>` +
       `<button type="button" class="btn plain" data-close>Close</button>`;
     sheet.querySelector("[data-run]").focus();
+    settled(); // the same value again changes nothing
   }
 
   form.addEventListener("input", () => {

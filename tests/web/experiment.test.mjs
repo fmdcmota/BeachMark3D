@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  overtaken,
   beforeAfter, beforeAfterHtml, entryOf, offerButton, outcomeHtml, rangeBars, readingsOf, sheetHtml, withValues,
 } from "../../src/beachmark3d/web/static/experiment.js";
 
@@ -79,4 +80,11 @@ test("before and after", () => {
   assert.deepEqual(change.fails.map((f) => f.toFixed(2)), ["0.81", "1.00"]);
   assert.match(beforeAfterHtml(change), /0\.040 to 6\.6.*0\.12 to 0\.27/s);
   assert.equal(beforeAfter(tests, was), null);
+});
+
+test("the page of an experiment leaves once its results are out of date no more", () => {
+  assert.equal(overtaken({ busy: null, stale: true }), false); // the value is given and nothing was tested
+  assert.equal(overtaken({ busy: "Drawing the parts", stale: true }), false);
+  assert.equal(overtaken({ busy: "Testing", stale: true }), true);
+  assert.equal(overtaken({ busy: null, stale: false }), true);
 });
