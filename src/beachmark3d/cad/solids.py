@@ -238,6 +238,16 @@ class _Mesher:
                         face.why = self.bad_edges[edge]
             face.loops.append(ids if forward else ids[::-1])
 
+    def _straight(self, corner_at, index_of, between) -> bool:
+        """Whether a curve between two corners is the straight line between them."""
+        a, b = corner_at[list(index_of)]
+        way = b - a
+        length = np.linalg.norm(way)
+        if length < 1e-9:
+            return False
+        off = np.cross(np.asarray(between).reshape(-1, 3) - a, way / length)
+        return not len(off) or bool(np.linalg.norm(off, axis=1).max() < 1e-4)
+
     def _along(self, corner_at, a: int, b: int) -> list[int]:
         """Points on the straight way between two corners, ends left out."""
         way = corner_at[b] - corner_at[a]
@@ -316,6 +326,8 @@ class _Mesher:
                 continue
             between = found.between(t0, t1, self.chord)
             ids = self.add(between if same else between[::-1]) if len(between) else []
+            if edge in beside and self._straight(corner_at, index_of=(a, b), between=between):
+                ids = self._along(corner_at, *((a, b) if same else (b, a)))
             self.edges[edge] = [i, *ids, j]
 
     # surfaces
@@ -382,7 +394,7 @@ class _Mesher:
             start = 0
             for n, face in enumerate(members):
                 if worst[n] > OFF_SURFACE + 2 * self.chord:
-                    face.why = "edges that do not lie on their surface"
+                    face.why = "edges that could not be placed on their surface"
                 face.uv = []
                 for loop in face.loops:
                     face.uv.append(listed[start : start + len(loop)])
@@ -395,7 +407,7 @@ class _Mesher:
             ids = [i for loop in face.loops for i in loop]
             uv = s.flat(p[ids])
             if np.linalg.norm(s.point(uv) - p[ids], axis=1).max() > OFF_SURFACE + 2 * self.chord:
-                face.why = "edges that do not lie on their surface"
+                face.why = "edges that could not be placed on their surface"
                 continue
             listed, start = uv.tolist(), 0
             face.uv = []

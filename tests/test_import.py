@@ -27,7 +27,7 @@ def reader(monkeypatch):
             name="machine", writer="SolidWorks 2025", uses=uses, faces={n: 6 for n in parts},
             notes=[],
         )  # fmt: skip
-        outline = lambda text: tree  # noqa: E731
+        outline = lambda text, tell=None: tree  # noqa: E731
         solids = lambda tree, leave_out=(), tell=None: {  # noqa: E731
             n: p for n, p in parts.items() if n not in leave_out
         }
