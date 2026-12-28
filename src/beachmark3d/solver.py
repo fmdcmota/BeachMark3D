@@ -219,10 +219,16 @@ def _only(path: Path, steps: np.ndarray) -> Path:
 def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
     """How much rougher every joint could be before friction locks the mechanism."""
 
-    def at(factor):
-        run = _solve(mech, Sampler(0), library, path, factor)
+    def at(factor, smooth=None):
+        held = mech
+        if smooth in mech.interfaces:
+            item = mech.interfaces[smooth]
+            none = Value(0.0, "", Origin.DEFAULT, "made smooth to see what locks")
+            item = replace(item, dims={**item.dims, "friction": none})
+            held = replace(mech, interfaces={**mech.interfaces, smooth: item})
+        run = _solve(held, Sampler(0), library, path, factor)
         if path.ends:
-            run.ends = _solve(mech, Sampler(0), library, path.ends, factor)
+            run.ends = _solve(held, Sampler(0), library, path.ends, factor)
         return run.peaks
 
     locked = at(ROUGHER)
@@ -246,7 +252,10 @@ def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
     }
     if not rubbed:
         return None
-    joint = max(rubbed, key=rubbed.get)
+    # Just short of it, friction is large wherever the load has grown. The joint to blame is the
+    # one that lets it go when it alone is made smooth.
+    most = sorted(rubbed, key=rubbed.get, reverse=True)
+    joint = next((n for n in most[:4] if not at(high, n).jammed.any()), most[0])
     tilting = False
     iface = mech.interfaces.get(joint)  # none where it is the nut of a screw elsewhere
     if iface and iface.kind == "slider" and "length" in iface.dims:

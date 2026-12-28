@@ -79,8 +79,11 @@ def unweighed(
             f". The design gives no size or material to work it out from for {', '.join(unknown)}"
         )
     needs = tuple(f"part.{n}.{'com' if n in off else 'mass'}" for n in names)
+    # Ahead of the others, but for a guide of unknown size: that one says where it locks.
+    guides = {(u.joint, (f"{u.joint}.{u.key}",)) for u in motion.unsized}
+    first = next((i for i, m in enumerate(missed) if (m.where, m.needs) not in guides), len(missed))
     missed.insert(
-        0,
+        first,
         NotAssessed(
             "weight", "the weight of the moving parts", reason, needs, tuple(names), works=True
         ),

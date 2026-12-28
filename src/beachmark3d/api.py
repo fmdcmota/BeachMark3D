@@ -230,8 +230,6 @@ def analyse_mechanism(
         ctx, modes, missed = assess(
             mech, loadcase, Sampler(samples, seed), steps, tell=tell, **given
         )
-    except InputError:
-        raise
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
