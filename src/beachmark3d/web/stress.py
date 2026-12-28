@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import fe_part, partup
+from .. import fe_part, infill, partup
 from .. import loadcase as loadcases
 from ..api import InputError, _fill_measured
 from ..library import Library
@@ -73,6 +73,11 @@ def stresses(
     motion, mech = _motion(mech, loadcase, folder, payload.get("masses") or {}, library)
     motion = motion.peaks
     body = mech.bodies[part]
+    if any(m.body == part and infill.hollow(m) for m in mech.members.values()):
+        raise InputError(
+            f"the stresses of {part} are not worked out, because it has an infill below 100% and "
+            "only a solid part can be done here"
+        )
     material = library.get(body.material) if body.material else None
     if material is None or "E" not in material.props or "nu" not in material.props:
         raise InputError(f"give {part} a material first: the stresses are judged against it")

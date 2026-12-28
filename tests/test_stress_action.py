@@ -70,3 +70,10 @@ def test_teeth_are_loaded_where_they_are(monkeypatch):
         else:  # the same force, come in through the key with the arm it had
             assert seen["reduction"].kind == "joint"
             assert abs(seen["reduction"].moment[2]) == pytest.approx(450, rel=0.1)
+
+
+def test_stress_refuses_a_part_that_is_not_solid():
+    asked = request("rod", *shapes.box(0, 40, 0, 10, 0, 10))
+    asked["loadcase"]["part"]["rod"]["infill"] = "15%"
+    answer = service.handle("stress", asked)
+    assert not answer["ok"] and "infill" in answer["error"]
