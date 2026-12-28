@@ -60,6 +60,12 @@ function header() {
     if (button?.dataset.do === "redo") app.redo();
     if (button?.dataset.menu) menu(button, MENUS[button.dataset.menu]());
   });
+  // A right click on the arrow lists the steps; one of them goes back that far.
+  $("[data-do=undo]", head).addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (app.state.busy === "Testing" || !app.canUndo()) return;
+    menu(e.currentTarget, app.undoNames().map((text, i) => ({ text, run: () => app.undo(i + 1) })));
+  });
   const update = () => {
     const { design, main, busy } = app.state;
     const name = $(".name", head);
@@ -82,10 +88,11 @@ function header() {
       else run.dataset.keys = "Ctrl+Enter";
     }
     // The store takes no step back while a test runs.
-    for (const [name, able] of [["undo", app.canUndo()], ["redo", app.canRedo()]]) {
+    for (const [name, what] of [["undo", app.undoName()], ["redo", app.redoName()]]) {
       const step = $(`[data-do=${name}]`, head);
-      step.setAttribute("aria-disabled", String(testing || !able));
-      step.dataset.tip = `${name === "undo" ? "Undo" : "Redo"}${testing ? ": not while a test runs" : ""}`;
+      step.setAttribute("aria-disabled", String(testing || !what));
+      const word = name === "undo" ? "Undo" : "Redo";
+      step.dataset.tip = testing ? `${word}: not while a test runs` : what ? `${word}: ${what}` : word;
     }
     head.classList.toggle("working", Boolean(busy));
     const share = app.progress?.share;

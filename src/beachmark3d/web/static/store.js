@@ -412,6 +412,7 @@ export function createApp() {
     async applyChange({ edits: places }) {
       if (!places?.length) return;
       remember(null);
+      history.past.at(-1).prefix = "Applied: ";
       putEdits(places);
       app.emit("loadcase");
       await app.run();
@@ -476,8 +477,13 @@ export function createApp() {
     },
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
-    undo: () => travel(history.past, history.future),
+    undo: (count) => travel(history.past, history.future, count),
     redo: () => travel(history.future, history.past),
+    undoName: () => (app.canUndo() ? stepName(history.past, history.past.length - 1) : null),
+    redoName: () => (app.canRedo() ? stepName(history.future, history.future.length - 1) : null),
+    /** The last ten steps that can be taken back, the newest first. */
+    undoNames: () =>
+      history.past.map((_, i) => i).slice(-10).reverse().map((i) => stepName(history.past, i)),
 
     /** The setup with the changed sizes, and what the drawn parts weigh at those sizes, so
      *  that 'beachmark run' gives the result that the app shows. */
@@ -727,14 +733,31 @@ export function createApp() {
     app.emit("history");
   }
 
-  function travel(from, to) {
+  /** Go `count` steps back or forward. */
+  function travel(from, to, count = 1) {
     if (!from.length || testing) return;
-    const then = from.pop();
-    const { label, ...setup } = then;
-    to.push({ ...moment(), label });
+    const name = stepName(from, from.length - Math.min(count, from.length));
+    let now = moment();
+    for (let i = 0; i < count && from.length; i++) {
+      const { label, prefix, ...setup } = from.pop();
+      to.push({ ...now, label, prefix });
+      now = setup;
+    }
     history.last = null;
-    restore(setup);
+    restore(now);
     touched();
+    app.say(`${from === history.past ? "Undone" : "Redone"}: ${name}`);
+  }
+
+  /** What the step at `index` of the undo or redo steps does, in words. */
+  function stepName(steps, index) {
+    const step = steps[index];
+    if (step.label) return step.label;
+    const other = steps[index + 1] ?? moment();
+    // A step back holds what was before it, a step forward what comes after.
+    const [first, ...more] = steps === history.past ? changesBetween(step, other) : changesBetween(other, step);
+    if (!first) return "the last change";
+    return `${step.prefix ?? ""}${first}${more.length ? `, and ${more.length} more` : ""}`;
   }
 
   function restore(then) {
@@ -1027,6 +1050,9 @@ const listed = (names) =>
 const worded = (value) => (Array.isArray(value) ? value.join(" to ") : String(value));
 function change(path, a, b) {
   if (b === undefined) return `${path} removed`;
+  // One unit is written once: "60 → 90 rpm".
+  const [was, is] = [a, b].map((v) => /^(-?[\d.]+) (\D+)$/.exec(v));
+  if (was && is && was[2] === is[2]) return `${path} ${was[1]} → ${is[1]} ${is[2]}`;
   return a === undefined ? `${path} set to ${worded(b)}` : `${path} ${worded(a)} → ${worded(b)}`;
 }
 

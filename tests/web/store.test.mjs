@@ -299,7 +299,7 @@ test("the tests are kept with what each was of, and one can be gone back to", as
   await wait(200);
   await app.run();
   const [first, second] = app.state.tests;
-  assert.deepEqual(second.changed, ["arm.width 5 mm → 8 mm", "drive.speed 60 rpm → 90 rpm"]);
+  assert.deepEqual(second.changed, ["arm.width 5 → 8 mm", "drive.speed 60 → 90 rpm"]);
   assert.equal(app.state.against, 1);
   app.backTo(1);
   assert.equal(app.state.result, first.result);
@@ -329,6 +329,23 @@ test("loads that come and go are named, and several edits are one step", async (
   app.undo();
   assert.equal(app.state.loadcase.duty, undefined);
   assert.equal(app.state.loadcase.load, undefined);
+});
+
+test("each step of undo says what it does, and several go at once", async () => {
+  const app = await start();
+  const said = [];
+  app.on("said", (text) => said.push(text));
+  app.setLoadcase("duty.life", "5 h");
+  app.setLoadcase("duty.life", "9 h");
+  app.change([{ path: ["load"], value: [{ name: "Drag" }] }], "Load added by hand");
+  app.setLoadcase("load.0", undefined);
+  assert.deepEqual(app.undoNames(), ["Load 'Drag' removed", "Load added by hand", "duty.life set to 9 h"]);
+  app.undo(2);
+  assert.equal(app.state.loadcase.duty.life, "9 h");
+  assert.equal(app.redoName(), "Load added by hand");
+  app.redo();
+  assert.equal(app.redoName(), "Load 'Drag' removed");
+  assert.deepEqual(said, ["Undone: Load added by hand", "Redone: Load added by hand"]);
 });
 
 test("parts are hidden and shown once each, whoever asks", async () => {
