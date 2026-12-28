@@ -221,7 +221,8 @@ def _no_output(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> No
     elif still:
         why = f"{', '.join(still)} never moves"
     else:
-        modes.append(_output_mode(ctx, np.inf))
+        # Which of them matters nobody said, so it is not called the output.
+        modes.append(_output_mode(ctx, np.inf, "every joint moves; no output is named"))
         return
     missed.append(
         NotAssessed(
