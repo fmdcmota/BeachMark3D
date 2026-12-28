@@ -6,6 +6,7 @@ import * as recent from "./recent.js";
 import { fieldName, getPath, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { cap, nice, percent, times } from "./text.js";
+import { doubts } from "./swap.js";
 import { alikeName } from "./tree.js";
 import * as T from "./vendor/three.js";
 
@@ -185,12 +186,12 @@ export function createApp() {
         // Meshes dropped on an open design are drawn in place of its parts.
         if (!Object.keys(files).length && Object.keys(meshes).length && app.state.design) {
           const lost = strangers(meshes);
-          const known = Object.entries(meshes).filter(([name]) => !lost.includes(name));
+          const known = await toDraw(Object.entries(meshes).filter(([name]) => !lost.includes(name)), job);
           if (known.length) {
             // A step of its own: the shapes and the results of before can be had back.
             const replaced = app.state.design.bodies.filter((body) => meshOf(body, Object.fromEntries(known)))
               .map((body) => cap(nice(body.name)));
-            const words = `${replaced.join(", ")} now drawn from the STL file`;
+            const words = `${replaced.join(", ")} now drawn from the STL file${known.length > 1 ? "s" : ""}`;
             remember(null, words);
             app.state.meshes = { ...app.state.meshes, ...Object.fromEntries(known) };
             judge(); // a new shape has a new weight
@@ -1199,6 +1200,23 @@ export function createApp() {
   const meshOf = (body, meshes = app.state.meshes) =>
     own(meshes, stem(body.part ?? "")) ?? own(meshes, body.name.toLowerCase());
 
+  /** The STL files to draw from. One that does not look like the part it is named after is asked
+   *  about first. */
+  async function toDraw(list, job) {
+    await ready();
+    const asked = [];
+    for (const [name, mesh] of list) {
+      const body = app.state.design.bodies.find((b) => meshOf(b, { [name]: true }));
+      const why = doubts(solids.get(body.name), fromMesh(mesh.positions, mesh.index));
+      if (why.length) asked.push({ file: name, name: body.name, why });
+    }
+    if (!asked.length || !app.askSwap) return list;
+    job.end(); // nothing is under way while the question stands
+    if (await app.askSwap(asked)) return list;
+    app.say(`${asked.map((a) => cap(nice(a.name))).join(", ")} ${asked.length > 1 ? "stay" : "stays"} as drawn`);
+    return list.filter(([name]) => !asked.some((a) => a.file === name));
+  }
+
   /** Names of STL files that show no part of this design. */
   function strangers(meshes) {
     const { bodies } = app.state.design;
@@ -1572,7 +1590,13 @@ async function base64(file) {
 
 async function readStl(file) {
   const bytes = await file.arrayBuffer();
-  const positions = new T.STLLoader().parse(bytes).getAttribute("position").array;
+  let positions;
+  try {
+    positions = new T.STLLoader().parse(bytes).getAttribute("position").array;
+    if (!positions.length || !positions.every(Number.isFinite)) throw new Error("empty");
+  } catch {
+    throw new Error(`${file.name} holds no shape that can be read. Nothing was changed.`);
+  }
   return {
     positions,
     index: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i),

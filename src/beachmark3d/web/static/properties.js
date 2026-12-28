@@ -334,7 +334,7 @@ export function mount(root, app) {
       ${fact("Parts", `${bodies.length}${files < bodies.length ? `, from ${files} file${files === 1 ? "" : "s"}` : ""}`)}
       ${fact("Joints", joints.length ? `${joints.length}, ${moving || "none"} of them move${moving === 1 ? "s" : ""}` : "None yet")}
       ${pairs || bodies.filter(isToothed).length > 1 ? go("gear", "Gear pairs", String(pairs || "None yet"), near((p) => p.startsWith("gear"))) : ""}
-      ${imported ? small("Sizes are changed in SolidWorks. Save the STEP file again and open it here: the joints and the setup are kept.", "quiet") : ""}
+      ${imported ? small("Sizes are changed in SolidWorks. Save the STEP file again and open it here: the joints and the setup are kept.", "quiet pf-lone") : ""}
       <h3 class="pf-sec" data-key="test">Test</h3>
       ${go("drive.joint", "Driven", driven(), near((p) => p.startsWith("drive")))}
       ${go("output.joint", "Should move", target ? cap(target) : "Not said", target ? {} : { cls: "quiet" })}

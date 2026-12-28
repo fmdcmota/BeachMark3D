@@ -237,6 +237,30 @@ test("an STL over a part can be taken back, and the steps before it stay", async
   assert.equal(d(app), "5 mm");
 });
 
+test("an STL that does not look like its part is asked about first", async () => {
+  const app = await start();
+  const asked = [];
+  let said;
+  app.on("said", (words) => (said = words));
+  app.askSwap = async (list) => (asked.push(list), asked.length > 1);
+  await app.openFiles({ "arm.stl": new File([stl], "arm.stl") });
+  assert.equal(asked[0][0].name, "arm");
+  assert.equal(asked[0][0].why.length, 2); // not closed, and far smaller
+  assert.equal(said, "Arm stays as drawn");
+  assert.deepEqual(Object.keys(app.state.meshes), []);
+  assert.equal(app.undoName(), null); // nothing was done
+  await app.openFiles({ "arm.stl": new File([stl], "arm.stl") });
+  assert.deepEqual(Object.keys(app.state.meshes), ["arm"]);
+});
+
+test("an STL with no shape in it does not take the part away", async () => {
+  const app = await start();
+  await app.openFiles({ "arm.stl": new File(["solid a\nendsolid a\n"], "arm.stl") });
+  assert.match(app.state.error, /holds no shape/);
+  assert.deepEqual(Object.keys(app.state.meshes), []);
+  assert.equal(Math.round(app.solids.get("arm").volume), 500);
+});
+
 test("a part that a new size leaves undrawn is named, and not tested", async () => {
   const app = await start();
   app.setParam("arm", "width", "0 mm");

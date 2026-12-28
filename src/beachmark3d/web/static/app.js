@@ -26,6 +26,7 @@ import * as study from "./study.js";
 import * as before from "./before.js";
 import * as properties from "./properties.js";
 import { mountStatus } from "./status.js";
+import { askSwap } from "./swap.js";
 import { mountThumbs } from "./thumbs.js";
 import { mountPartsList } from "./parts-list.js";
 import * as timeline from "./timeline.js";
@@ -79,6 +80,8 @@ app.askMissing = (missing) => new Promise((done) => {
   document.body.append(box);
   box.showModal();
 });
+
+app.askSwap = askSwap;
 
 app.askUnsaved = () => new Promise((done) => {
   const box = document.createElement("dialog");
