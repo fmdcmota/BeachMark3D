@@ -18,6 +18,11 @@ def edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
     An edit is {"path": [table, name, key], "value"} in the load case, or
     {"part", "param", "value"} in the design.
     """
+    if change.get("also"):  # one change for several inputs: all of them or none
+        keys = [change["parameter"], *change["also"]]
+        found = [edits({**change, "parameter": k, "also": []}, loadcase, mech) for k in keys]
+        manual = next((one for one in found if "edits" not in one), None)
+        return manual or {"edits": [edit for one in found for edit in one["edits"]]}
     if change["to"] is None:
         return {"manual": ""}
     where, _, key = change["parameter"].rpartition(".")

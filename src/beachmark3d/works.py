@@ -6,6 +6,7 @@ It comes before what fails first: a machine that does not move has no use for a 
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import numpy as np
 
@@ -56,6 +57,7 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
         if not (jammed and m.id in ("drive.stall", "drive.start") and (m.reserve >= 1).all())
     ]
     checks.sort(key=_first)
+    checks = _together(checks)
     gaps = sorted((g for g in missed if g.works), key=lambda g: g.minor)
     share = _share([m for m in found if not m.guessed], use)
     nominal = [c.mode.reserve[0] for c in checks]
@@ -101,9 +103,11 @@ def _check(mode: Mode, use: slice) -> Check:
         state = "close"
     else:
         state = "passes"
-    said = mode.say or mode.title
+    said = names.plain(mode.say or mode.title)
+    if _kind(mode) == "fit" and mode.figures["lost in printing"][0] > 0:
+        said = _play(mode, 1)
     # A clause about the typical case would hide the samples that fail.
-    if nominal >= 1 and share >= SOME:
+    elif nominal >= 1 and share >= SOME:
         happens = _HAPPENS.get(_kind(mode))
         if happens:
             said = happens.format(names.plain(mode.where))
@@ -111,6 +115,44 @@ def _check(mode: Mode, use: slice) -> Check:
             said = mode.title
         said += f" in {names.percent(share)} of samples"
     return Check(mode, state, share, reserve, said)
+
+
+def _play(mode: Mode, joints: int) -> str:
+    """The play of a printed joint against what printing takes off, for one or many alike."""
+    drawn = f"{mode.figures['clearance'][0] * 1000:.3g} mm"
+    lost = f"{mode.figures['lost in printing'][0] * 1000:.3g} mm"
+    where = names.plain(mode.where) if joints == 1 else f"{joints} joints"
+    near = "less than" if mode.reserve[0] < 1 else "close to"
+    return f"the {drawn} of play at {where} is {near} the {lost} that printing usually takes off"
+
+
+def _together(checks: list[Check]) -> list[Check]:
+    """Joints that may be tight, and gears that mesh, each as one line, so that a
+    machine full of them does not hide the rest."""
+    out: list[Check] = []
+    groups: dict[tuple, int] = {}
+    for check in checks:
+        kind = _kind(check.mode)
+        if kind not in ("fit", "mesh") or check.state == "fails":
+            out.append(check)
+            continue
+        key = (kind, check.state)
+        if key not in groups:
+            groups[key] = len(out)
+            out.append(check)
+            continue
+        first = out[groups[key]]
+        also = (*first.also, check.mode)
+        count = len(also) + 1
+        if kind == "mesh":
+            said = f"the teeth of all {count} pairs mesh"
+            said = said if check.state == "passes" else first.said
+        elif first.mode.figures["lost in printing"][0] > 0:
+            said = _play(first.mode, count)
+        else:
+            said = first.said
+        out[groups[key]] = replace(first, also=also, said=said)
+    return out
 
 
 def _first(check: Check) -> tuple:
@@ -143,7 +185,7 @@ def _sentence(state: str, share: float, lead: Check | None, gaps: list[NotAssess
             "It won't" if share >= SURE else "It probably won't"
         )
         text = f"{sure} {verb}: {lead.said}"
-        if state == "barely" and lead.mode.guessed:
+        if state == "barely" and _kind(lead.mode) == "drive.start" and lead.mode.guessed:
             text += ", if friction at rest is as assumed"
     if state != "no" and minor:
         text += f", but {minor[0].title} was not checked: {_why(minor[0])}"
@@ -159,4 +201,4 @@ def _sentence(state: str, share: float, lead: Check | None, gaps: list[NotAssess
 
 def _why(gap: NotAssessed) -> str:
     """The reason of a gap, without the advice or the detail that may follow it."""
-    return re.split(r"; |(?<=[a-z0-9])\. ", gap.reason)[0]
+    return names.plain(re.split(r"; |(?<=[a-z0-9])\. ", gap.reason)[0])

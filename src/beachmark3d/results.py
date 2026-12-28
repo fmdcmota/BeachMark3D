@@ -304,6 +304,7 @@ class Check:
     share: float  # samples in which it fails
     reserve: Range
     said: str  # why, as a clause of a sentence
+    also: tuple[Mode, ...] = ()  # alike results at other places, told in the same clause
 
 
 @dataclass(frozen=True)

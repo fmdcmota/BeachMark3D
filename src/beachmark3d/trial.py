@@ -387,9 +387,12 @@ def try_changes(
 
     `first` are those that stop the machine, which come before any in the ranking.
     """
-    modes = [*(first or []), *(s.mode for s in standings)]
-    trials, helped = _Trials(ctx, modes, steps), 0
-    for place, mode in enumerate(modes):
+    first = first or []
+    trials, helped = _Trials(ctx, [*first, *(s.mode for s in standings)], steps), 0
+    for mode in first:  # they take no place from those in the ranking
+        mode.fixes = [fix for fix in (trials.of(mode, fix) for fix in mode.fixes) if fix]
+    for place, standing in enumerate(standings):
+        mode = standing.mode
         if place >= LOOKED_AT or helped == HELPED:
             mode.fixes = []
         tried = [trials.of(mode, fix) for fix in mode.fixes]

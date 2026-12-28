@@ -652,7 +652,8 @@ export function collisionText(pairs) {
 }
 
 export function changeText(report, c) {
-  const what = inputName(report, c.parameter).replace(",", "");
+  const more = c.also?.length ? ` and ${c.also.length} more like it` : "";
+  const what = inputName(report, c.parameter).replace(",", "") + more;
   if (c.to === null) return `${cap(c.change)} ${lower(what)}`;
   const to = quantity(c.to, c.unit);
   if (c.from === null) return `${what} ${to}`;

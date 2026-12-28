@@ -241,7 +241,8 @@ def analyse_mechanism(
         ranking.verdict += f" {ranking.down}"
         if ranking.confidence == "clear":
             ranking.confidence = "leaning"
-    try_changes(ctx, ranking.standings, steps, [c.mode for c in ranking.works.checks])
+    stops = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
+    try_changes(ctx, ranking.standings, steps, stops)
     return ctx, ranking
 
 

@@ -162,6 +162,7 @@ def _changes(modes: list[Mode]) -> list[dict]:
     return [
         {
             "parameter": f.parameter,
+            "also": [],  # other inputs that take the same change
             "change": f.change,
             "from": _num(f.now),
             "to": _num(f.to),
@@ -176,6 +177,20 @@ def _changes(modes: list[Mode]) -> list[dict]:
         for m in modes
         for f in m.fixes
     ]
+
+
+def _joined(changes: list[dict]) -> list[dict]:
+    """One change for all the joints that need the same clearance."""
+    out, groups = [], {}
+    for c in changes:
+        if c["parameter"].endswith(".clearance"):
+            key = (c["change"], c["from"], c["to"], c["unit"])
+            if key in groups:
+                groups[key]["also"].append(c["parameter"])
+                continue
+            groups[key] = c
+        out.append(c)
+    return out
 
 
 def _input(key: str, value: Value, i: Influence | None = None) -> dict:
@@ -427,9 +442,13 @@ def _moment(at: tuple[float, str, str] | None) -> dict | None:
 
 def _check(c: Check) -> dict:
     m = c.mode
+    title = names.of_check(m.where, m.title, m.id)
+    if c.also:
+        many = {"fit": "Play at {} joints", "mesh": "Teeth of {} gear pairs"}
+        title = many[m.id.rsplit(".", 1)[-1]].format(len(c.also) + 1)
     return {
         "id": m.id,
-        "title": names.of_check(m.where, m.title, m.id),
+        "title": title,
         "state": c.state,
         "reserve": _range(c.reserve, "", "unlimited"),
         "share": _num(c.share),
@@ -479,11 +498,19 @@ def _first_change(works: Works) -> str:
         advice = _FALLBACKS.get(mode.id) or _FALLBACKS.get(mode.id.rsplit(".", 1)[-1])
         return f"Change first: {advice}." if advice else ""
     fix = mode.fixes[0]
-    if fix.to is not None:
+    if fix.parameter.endswith(".clearance") and fix.to is not None:
+        said = f"draw {_quantity(fix.to, fix.unit)} of play"
+        if fix.now is not None:
+            said += f" instead of {_quantity(fix.now, fix.unit)}"
+        if works.lead.mode.reserve[0] >= 1:
+            said = f"print one joint and try it, or {said}"
+    elif fix.to is not None:
         said = f"{fix.change} the {_input_words(fix.parameter)}"
         if fix.now is not None:
             said += f" from {_fmt(fix.now)}"
         said += f" to {_quantity(fix.to, fix.unit)}"
+    elif fix.parameter.endswith(".shafts"):
+        said = f"use {fix.why}"
     elif fix.parameter.endswith(".friction"):
         where = names.plain(fix.parameter.removesuffix(".friction"))
         said = f"cut the friction at {where}, with grease, another material or a bearing"
@@ -513,9 +540,14 @@ def _gap(n: NotAssessed) -> dict:
 def to_dict(ctx: Context, ranking: Ranking) -> dict:
     wanted = ctx.mech.duty.life.nominal
     works = ranking.works and _works(ranking.works)
-    modes = [c.mode for c in ranking.works.checks] if works else []
-    modes += [s.mode for s in ranking.standings]
-    inputs, changes = _inputs(ctx, ranking), _changes(modes)
+    checks = ranking.works.checks if works else []
+    failing = [m for c in checks if c.state == "fails" for m in (c.mode, *c.also)]
+    rest = [m for c in checks if c.state != "fails" for m in (c.mode, *c.also)]
+    ranked = [s.mode for s in ranking.standings]
+    modes = [*failing, *rest, *ranked]
+    # What might stop it comes after what will break, unless it does stop it.
+    inputs = _inputs(ctx, ranking)
+    changes = _joined(_changes([*failing, *ranked, *rest]))
     said = [works["verdict"], works["change"]] if works else []
     fails_mostly = ranking.survive_share is not None and ranking.survive_share <= 0.5
     return {
@@ -642,6 +674,8 @@ def _hours(x: float) -> str:
 
 def _change(c: dict, name: str = "") -> str:
     text = f"{c['change']} {name[:1].lower() + name[1:] or c['parameter']}"
+    if c.get("also"):
+        text += f" and {len(c['also'])} more like it"
     if c["from"] is not None:
         text += f" from {_fmt(c['from'])}"
     if c["to"] is not None:
