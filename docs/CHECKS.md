@@ -19,7 +19,7 @@ This is the reference for every check in `src/beachmark3d/checks`, for the loads
 | Motor travel | Travel of the motor / travel of the motion |
 | Motor overheats | Effort allowed all the time / effort asked all the time |
 | Screw drives back | Friction slope / lead slope. Not a multiple of load |
-| Friction jam | 0 if it locks, otherwise infinite |
+| Friction jam | How many times as rough every joint may be before it locks; infinite beyond 1.5 |
 | Hub split | Strength / assembly stress. The working load does not change it |
 | Screw yields, if tightening alone yields it | Sy / tightening stress |
 | Thread strips, if preload alone strips it | Strip load / preload |
@@ -120,7 +120,7 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 | `drive.jam` | friction locks the mechanism | drive | function | none |
 | `drive.speed` | motor too slow to follow | drive | function | motor_speed |
 | `drive.travel` | motor cannot turn that far | drive | function | motor_travel |
-| `drive.start` | motor cannot start it, or friction at rest locks it | drive | function | motor_torque and motor_speed, a servo, or static_friction |
+| `drive.start` | motor cannot start it, or friction at rest locks it | drive | function | motor_torque or motor_force |
 | `drive.heat` | motor overheats | drive | heat | motor_torque and motor_speed, or a servo (turning joints) |
 
 "Gear sizes" are teeth_a, teeth_b, module, pressure_angle and face_width. Teeth, module and pressure angle can come from the design.
@@ -133,6 +133,7 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 |---|---|---|
 | `motor_torque` or `motor_force` | Stall torque or force; `kg*cm` and `oz*in` are read as weights on an arm | Stall not assessed |
 | `motor_speed` | Speed with no load, `"300 rpm"` or `"0.16 s/60 deg"`, spread ±10% | Same torque taken at every speed, which flatters the motor |
+| `at` | Where on the part a sliding drive pushes: a frame name or `[x, y, z]` | On the joint's axis, listed as assumed |
 | `motor_travel` | How far a servo can turn or push | Not checked; listed as not assessed for a servo |
 | `static_friction` | Friction at rest over friction in motion | 1.25 (1.0 to 1.6) |
 | `continuous_share` | Share of the stall torque allowed all the time | 0.35 (0.2 to 0.5) |
@@ -140,13 +141,15 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 
 **Torque and speed.** Torque falls in a straight line, `T = T_stall (1 - w / w_no_load)`, and is compared with the need at each step at the speed there. Where the motor holds a load back, it is taken to have its stall torque. Steps faster than `w_no_load` are left to the speed check. A real servo under a heavy load slows down; the motion here does not.
 
-**Starting.** The loads are solved again where the motion sets off (the start, and the far end of a sweep), barely moving, with every friction coefficient times `static_friction`. A drive that turns on and on is taken to start where the design stands, though it could stop in a worse place.
+**Starting.** The loads are solved again where the motion sets off (the start, and the far end of a sweep), barely moving, with every friction coefficient times `static_friction`. A drive that turns on and on is taken to start where the design stands, though it could stop in a worse place. While `static_friction` is the default, this result is marked as resting on a guess, and alone says no more than that the motor only just starts it.
+
+**Locking.** Every friction coefficient in the loads is multiplied by 1.5; if the mechanism then locks at any step or end of a sweep, the factor at which it first does is found by halving, to 1%. The reserve is that factor, divided in each sample by how rough the joint with most friction in the effort is against its nominal value, and kept on the side of 1 that the sample itself shows. A lock beyond 1.5 is not reported (the 1.5 is judgement). It is not assessed where a joint that moves under load has no friction value. For a driven slider, a push more than L/(2 mu) beside it locks it at any force. A slider whose load is more than half from tilting (judgement) is offered a guide 1.5 / factor times as long, or a push within L/(3 mu).
 
 **Travel.** The motor is taken to be fitted so that its travel begins at one end of the sweep. A drive that turns on and on fails any travel.
 
 **Overheating.** The effort asked all the time is the larger of the mean over the cycle and the torque to stand still at an end of a sweep, averaged over both ways of coming to rest so that friction cancels. It assumes the motor stays powered there. The time to fail is `-warm_up ln(1 - reserve^2)`, from a cold start. This is a rough guide: heating really goes with the mean of the torque squared, so a peaky load is flattered, and only the maker's continuous torque is reliable.
 
-**Friction.** When a motor is short of torque (reserve below 1.5), the joint or gear mesh that takes most of its work as friction is named, with its share, if that is a tenth or more.
+**What takes the effort.** The stall and start results split the effort at its peak into weight, inertia, each load, the friction at each joint and between each pair of teeth. The parts add up to it; a negative one helps the motor. When a motor is short of torque (reserve below 1.5), the joint or mesh whose friction takes most of it is named, with its share, if that is a tenth or more. From half upwards that fix comes before a bigger motor (both shares are judgement).
 
 ## Plain pin (`type = "plain_pin"`)
 

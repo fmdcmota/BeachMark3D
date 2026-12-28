@@ -82,6 +82,16 @@ class Pull:
     sides: tuple[Side, ...]
 
 
+@dataclass(frozen=True)
+class Lock:
+    """How near friction is to locking the mechanism."""
+
+    factor: float  # times every friction coefficient at which it locks
+    drive: float  # where it first does, rad or m
+    joint: str  # the one with most friction in the effort just short of that
+    tilting: bool  # a slider whose load is mostly from tilting
+
+
 @dataclass
 class Motion:
     """One cycle of motion, and the loads at every joint."""
@@ -128,6 +138,12 @@ class Motion:
     start: Motion | None = None
     holds: Motion | None = None
     friction_power: dict[str, np.ndarray] = field(default_factory=dict)  # joint -> (T,) W
+    # "weight", "inertia", "load NAME" or "friction at JOINT" -> (T,) its part of the nominal
+    # effort. Together they are the effort.
+    parts: dict[str, np.ndarray] = field(default_factory=dict)
+    mu: dict[str, np.ndarray] = field(default_factory=dict)  # joint -> (n,) friction coefficient
+    frictionless: list[str] = field(default_factory=list)  # joints that move under load without
+    lock: Lock | None = None  # None where nothing locks it at 1.5 times the friction
 
     @cached_property
     def peaks(self) -> Motion:
@@ -167,7 +183,10 @@ class Motion:
             effort=join(self.effort, ends.effort, 1),
             jammed=join(self.jammed, ends.jammed, 1),
             applied=applied,
-            **{n: each(n) for n in ("pos", "rot", "joint_pos", "joint_rot", "spin", "slip")},
+            **{
+                n: each(n)
+                for n in ("pos", "rot", "joint_pos", "joint_rot", "spin", "slip", "parts")
+            },
             **{n: each(n, 1) for n in ("reaction", "mesh_force", "thread_force")},
             ends=None,
         )

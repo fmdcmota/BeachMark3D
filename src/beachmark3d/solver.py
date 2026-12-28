@@ -28,7 +28,7 @@ from .kinematics import (
     thread_problem,
 )
 from .model import GROUND, Mechanism, Origin, Value
-from .results import Applied, Determinacy, MissingInput, Motion, Pull, Side
+from .results import Applied, Determinacy, Lock, MissingInput, Motion, Pull, Side
 from .sampling import Sampler
 
 __all__ = ["Path", "SolveError", "solve", "trace"]
@@ -45,6 +45,7 @@ PLAIN = 30  # plain steps tried on the friction before following it up from zero
 STILL = 1e-9  # m/s or rad/s: slower than this is rounding, not motion
 LOCK = 1e4  # friction this many times the frictionless loads means it has locked
 DEAD = 1e-3  # a balance this near to singular, against its usual, is a dead point
+ROUGHER = 1.5  # times the friction: how far above it a lock is looked for
 HANGS = 0.2  # a peak that changes by this share with the steps half a step on depends on them
 SHIFT = 0.49  # of a step: half, but not so as to land right on a round angle
 CREEP = 1e-3  # speed at an end of a sweep, of the largest: it only says which way
@@ -116,6 +117,7 @@ def solve(
     if path.ends:
         motion.ends = _solve(mech, sampler, library, path.ends)
     _at_rest(motion, path, mech, sampler, library)
+    motion.lock = _lock(mech, library, path) if motion.mu else None
     _past_limits(motion, path, mech)
     _at_dead_points(motion, path, mech)
     if compare:  # a trial of another size needs none of what follows
@@ -131,24 +133,68 @@ def solve(
 def _at_rest(motion: Motion, path: Path, mech: Mechanism, sampler: Sampler, library) -> None:
     """The loads to break away from rest and to stand at the ends, where the motor needs them."""
     drive = mech.drive
-    if drive.effort is None or not (drive.rated or drive.static.origin is Origin.USER):
+    if drive.effort is None:
         return
     path.starts = path.starts or _starts(path)
     if path.starts:
-        motion.start = _solve(mech, sampler, library, path.starts, drive.static)
+        factor = sampler.draw("drive.static_friction", drive.static)
+        motion.start = _solve(mech, sampler, library, path.starts, factor)
     if drive.rated and drive.mode != "continuous":
         path.holds = path.holds or _holds(path)
         if path.holds:
             motion.holds = _solve(mech, sampler, library, path.holds)
 
 
+def _lock(mech: Mechanism, library, path: Path) -> Lock | None:
+    """How much rougher every joint could be before friction locks the mechanism."""
+
+    def at(factor):
+        run = _solve(mech, Sampler(0), library, path, factor)
+        if path.ends:
+            run.ends = _solve(mech, Sampler(0), library, path.ends, factor)
+        return run.peaks
+
+    locked = at(ROUGHER)
+    if not locked.jammed.any():
+        return None
+    low, high, free = 0.0, ROUGHER, None
+    while high - low > 0.01 * high and high > 0.01:
+        factor = (low + high) / 2
+        run = at(factor)
+        if run.jammed.any():
+            high, locked = factor, run
+        else:
+            low, free = factor, run
+    if free is None:  # it locks however smooth the joints are: friction is not the cause
+        return None
+    t = int(np.argmax(np.abs(free.effort[0])))
+    rubbed = {
+        k.removeprefix("friction at "): abs(v[t])
+        for k, v in free.parts.items()
+        if k.startswith("friction at ")
+    }
+    if not rubbed:
+        return None
+    joint = max(rubbed, key=rubbed.get)
+    tilting = False
+    iface = mech.interfaces.get(joint)  # none where it is the nut of a screw elsewhere
+    if iface and iface.kind == "slider" and "length" in iface.dims:
+        wrench = free.reaction[joint][0, t]
+        ends = end_forces(wrench[None, None], iface.dims["length"].nominal)
+        total = sum(float(np.linalg.norm(end)) for end in ends)
+        tilting = float(np.hypot(*wrench[:2])) < 0.5 * total
+    first = int(np.argmax(locked.jammed[0]))
+    return Lock((low + high) / 2, float(locked.drive[first]), joint, tilting)
+
+
 def _solve(
-    mech: Mechanism, sampler: Sampler, library, path: Path, static: Value | None = None
+    mech: Mechanism, sampler: Sampler, library, path: Path, rougher: np.ndarray | float = 1.0
 ) -> Motion:
+    """The loads along `path`, with every friction coefficient `rougher` times as large."""
     here = path.of(mech)
     link, cycle, svd, rank = here.link, here.cycle, here.svd, here.rank
     steps, notes = len(cycle["time"]), link.notes
-    vectors, coefficients, applied = _loads(link, cycle, sampler, notes)
+    vectors, coefficients, applied, named = _loads(link, cycle, sampler, notes)
     # At a dead point a step may fall where a motion is free. It is reported as that.
     usual = np.full(steps, rank.max()) if path.dead else rank
     _check_driven(link, cycle, vectors, svd[2], usual)
@@ -157,10 +203,9 @@ def _solve(
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
-    if static:
-        factor = sampler.draw("drive.static_friction", static)
-        friction = [entry | {"mu": entry["mu"] * factor} for entry in friction]
-    motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes)
+    friction = [entry | {"mu": entry["mu"] * rougher} for entry in friction]
+    motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes)
+    motion.frictionless = _frictionless(link, motion, friction)
     motion.path, motion.load = path, b[0]
     return motion
 
@@ -648,6 +693,7 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
         joint_pos=np.zeros((steps, nj, 3)),
         joint_rot=np.zeros((steps, nj, 3, 3)),
         screw_at={i: np.zeros((steps, 3)) for i in link.threads},  # on the screw, per nut
+        push_at=np.zeros((steps, 3)),  # where the drive acts
         coordinate=np.zeros((steps, nj)),  # each joint's angle or travel, as the limits are
         spin=np.zeros((steps, nj, size)),  # rows giving the relative velocity about z
         slip=np.zeros((steps, nj, size)),  # and along z
@@ -680,6 +726,7 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
             out["slip"][t, i] = link.line(x, i, along, pb)[:size]
         for i in link.threads:
             out["screw_at"][i][t] = link.screw_point(x, i)
+        out["push_at"][t] = link.push_point(x)
         for g, gear in enumerate(link.gears):
             ca, u = link._centre(x, gear)
             point = ca + gear["ra"] * u
@@ -714,12 +761,14 @@ def _point(link, cycle, body, local):
 def _loads(link, cycle, sampler, notes):
     """b as vectors (T, 6G), one per body and load, with coefficients (n, T).
 
-    The same forces come back by body as well, at the points where they act.
+    The same forces come back by body as well, at the points where they act, and at their
+    nominal size under the name of what each is.
     """
     mech = link.mech
     steps = len(cycle["time"])
     vectors, coefficients = [], []
     applied: dict[str, list[Applied]] = {}
+    named = []
     massless, centreless, turnless = [], [], []
 
     def act(body, name, key, point, force, couple, scale):
@@ -759,6 +808,10 @@ def _loads(link, cycle, sampler, notes):
         vectors.append(vector)
         scale = sampler.draw(f"{name}.mass", body.mass) / mass
         coefficients.append(np.repeat(scale[:, None], steps, axis=1))
+        weight = -mass * np.broadcast_to(mech.gravity, (steps, 3))
+        still = np.zeros_like(vector)
+        still[:, 6 * g : 6 * g + 6] = np.hstack([weight, np.cross(r, weight)])
+        named += [("weight", still * scale[0]), ("inertia", (vector - still) * scale[0])]
         act(name, "weight and inertia", f"{name}.mass", pos, -force, -couple, coefficients[-1])
     if massless:
         notes.append(f"no mass for {', '.join(massless)}, so no weight or inertia there")
@@ -799,13 +852,58 @@ def _loads(link, cycle, sampler, notes):
             vector[:, 6 * g : 6 * g + 6] = -np.hstack([direction, np.cross(r, direction)])
         vectors.append(vector)
         coefficients.append(size[:, None] * scale[None])
+        named.append((f"load {load.name}", vector * coefficients[-1][0][:, None]))
         nothing = np.zeros((steps, 3))
         force, couple = (nothing, direction) if load.kind == "moment" else (direction, nothing)
         act(load.body, load.name, key, pos, force, couple, coefficients[-1])
     if not vectors:
         vectors = [np.zeros((steps, 6 * link.n))]
         coefficients = [np.zeros((sampler.n, steps))]
-    return vectors, coefficients, applied
+    return vectors, coefficients, applied, named
+
+
+def _frictionless(link, motion, friction) -> list[str]:
+    """The joints that move under load and have no friction."""
+    rubbed = {link.joints[f[end]].name for f in friction for end in ("source", "act")}
+    return [
+        name
+        for name, wrench in motion.reaction.items()
+        if name not in rubbed
+        and max(np.abs(motion.spin[name]).max(), np.abs(motion.slip[name]).max()) > 1e-9
+        and np.abs(wrench[0]).max() > 1e-6
+    ]
+
+
+def _effort_parts(link, friction, named, inverse, sigma, m) -> dict[str, np.ndarray]:
+    """What each load and each joint's friction puts into the nominal effort, (T,) each.
+
+    The effort is linear in the loads and in the friction, so they add up to it.
+    """
+    solved = [inverse(tuple(pattern)) for pattern in sigma]
+    per_load = np.stack([p[0, t, -1] for t, (p, _) in enumerate(solved)])
+    per_friction = np.stack([change[0, t, -1] for t, (_, change) in enumerate(solved)])
+    parts: dict[str, np.ndarray] = {}
+    for name, vector in named:
+        parts[name] = parts.get(name, 0) + np.einsum("tj,tj->t", per_load, vector)
+    for f, entry in enumerate(friction):
+        name = f"friction at {link.joints[entry['source']].name}"
+        parts[name] = parts.get(name, 0) + per_friction[:, f] * m[:, f]
+    return parts
+
+
+def _push(link, cycle, lam, applied):
+    """A drive that pushes beside the joint's axis, as the part it pushes sees it.
+
+    The joint reports the force at its own frame, so it is moved to where it acts.
+    """
+    if link.mech.drive.at is None:
+        return
+    body = link.pushed()
+    way = 1.0 if body == link.mech.joints[link.mech.drive.joint].child else -1.0
+    force = way * lam[:, :, -1, None] * cycle["joint_rot"][:, link.driven, :, 2]
+    none = np.zeros_like(force)
+    acts = [(cycle["push_at"], force), (cycle["joint_pos"][:, link.driven], -force)]
+    applied.setdefault(body, []).extend(Applied("drive", (), at, f, none) for at, f in acts)
 
 
 def _check_driven(link, cycle, vectors, vt, rank):
@@ -1296,7 +1394,7 @@ def _determinacy(link, s_map, u, rank, p, b):
     }
 
 
-def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> Motion:
+def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes) -> Motion:
     n, steps = sampler.n, len(cycle["time"])
     nj, nr, ng, nf = len(link.joints), len(link.rows), len(link.gears), len(friction)
     draws = DRAWS + 1
@@ -1386,6 +1484,7 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
             )
 
     _thrust_on_screws(link, cycle, s_map, lam, applied)
+    _push(link, cycle, lam, applied)
 
     effort = np.where(jammed, np.inf, lam[:, :, -1])
     rubbed: dict[str, np.ndarray] = {}
@@ -1425,6 +1524,8 @@ def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, notes) -> M
         notes=notes,
         thread_force=_thread_forces(link, s_map, lam),
         friction_power=rubbed,
+        parts=_effort_parts(link, friction, named, inverse, sigma[0], m[0]),
+        mu={link.joints[f["source"]].name: f["mu"] for f in friction},
         unheld=link.unheld,
         pulls=[
             Pull(follower, leader, rack, tuple(Side(*s) for s in sides))

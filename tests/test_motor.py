@@ -75,7 +75,7 @@ def test_torque_falls_in_a_straight_line_with_speed():
 
 def test_without_a_speed_the_report_says_it_flatters():
     modes, _ = checked(rig(Drive("A", speed=30 * RPM, **motor(2.0)), moment=0.5))
-    assert list(modes) == ["drive.stall"]
+    assert list(modes) == ["drive.stall", "drive.start"]
     assert modes["drive.stall"].reserve[0] == pytest.approx(4.0, rel=1e-3)
     assert "flatters" in modes["drive.stall"].limits[0]
 
@@ -203,3 +203,156 @@ def test_factors_out_of_range_are_refused(key, value):
     table = {"joint": "A", "speed": "1 rpm", key: value}
     with pytest.raises(loadcase.LoadCaseError, match=key):
         loadcase.drive_from(rig(Drive("A")), table)
+
+
+def carriage(length, *, at=True, friction=0.4, **drive):
+    """A carriage on a runner of `length` m, pushed 40 mm beside it against 10 N along it."""
+    push = np.array([0.04, 0.0, 0.0]) if at else None
+    dims = {"length": exact(length, "m"), "friction": exact(friction)}
+    return Mechanism(
+        "carriage",
+        bodies={"carriage": Body("carriage", placement=Frame(np.zeros(3), np.eye(3)))},
+        joints={"rail": Joint("rail", "prismatic", "world", "carriage")},
+        interfaces={"rail": Interface("rail", "slider", dims)},
+        drive=Drive(
+            "rail",
+            mode="sweep",
+            start=0.02,
+            stop=0.12,
+            stroke_time=5.0,
+            at=push,
+            effort=exact(60, "N"),
+            **drive,
+        ),
+        loads=[
+            Load(
+                "shelf",
+                "carriage",
+                exact(10, "N"),
+                direction="with_world",
+                vector=np.array([0.0, 0.0, -1.0]),
+            )
+        ],
+        duty=Duty(exact(36000, "h"), exact(295.15, "degC")),
+        gravity=np.array([0.0, 0.0, -10.0]),
+    )
+
+
+def test_a_push_beside_the_rail_locks_it():
+    # 2 mu a / L = 2 x 0.4 x 40 / 20 = 1.6: it locks at mu 0.25, 0.625 of the 0.4 taken.
+    modes, _ = checked(carriage(0.02))
+    jam = modes["drive.jam"]
+    assert (jam.kind, jam.guessed) == ("works", False)
+    assert jam.reserve[0] == pytest.approx(0.625, rel=0.01)
+    assert jam.say == "friction locks it at 20 mm"
+    assert jam.at == (pytest.approx(0.02, abs=1e-3), "mm", "rail")
+    assert figure(jam, "largest offset of the push") == pytest.approx(0.025)
+    (fix,) = jam.fixes
+    assert (fix.parameter, fix.now, fix.to) == ("rail.length", 20, 48)
+    assert "push within 17 mm of the rail" in fix.why
+
+
+def test_the_longer_runner_needs_three_times_the_load():
+    # At 48 mm, F = 10 / (1 - 32 / 48) = 30 N on the way up.
+    modes, _ = checked(carriage(0.048))
+    assert figure(modes["drive.stall"], "peak demand") == pytest.approx(30, rel=0.01)
+    # It now locks at mu 0.6, 1.5 times that taken: just within what is looked for.
+    assert modes["drive.jam"].reserve[0] == pytest.approx(1.5, rel=0.01)
+
+
+def test_a_slide_that_nearly_locks():
+    # L = 36 mm: 2 mu a / L = 0.889, F = 90 N, and it locks at mu 0.45, 1.125 times 0.4.
+    modes, _ = checked(carriage(0.036))
+    jam = modes["drive.jam"]
+    assert figure(modes["drive.stall"], "peak demand") == pytest.approx(90, rel=0.01)
+    assert jam.reserve[0] == pytest.approx(1.125, rel=0.015)
+    assert jam.say == "12% more friction would lock it"
+
+
+def test_on_the_axis_there_is_nothing_to_lock():
+    modes, _ = checked(carriage(0.02, at=False))
+    assert "drive.jam" not in modes
+    assert figure(modes["drive.stall"], "peak demand") == pytest.approx(10, rel=1e-3)
+
+
+def test_the_push_acts_where_it_is_given():
+    motion = solve(carriage(0.048), Sampler(0), Library())
+    force, back = (a for a in motion.applied["carriage"] if a.name == "drive")
+    assert force.point[0][0] == pytest.approx(0.04)
+    assert back.point[0][0] == pytest.approx(0.0)
+    np.testing.assert_allclose(force.force, -back.force)
+
+
+@pytest.mark.parametrize(
+    ("factor", "start", "guessed"),
+    [(exact(1.3), 0.18 / 0.5265, False), (Drive("A").static, 0.18 / 0.50625, True)],
+)
+def test_a_servo_that_cannot_start_a_table(factor, start, guessed):
+    # 60 N on the end of a 30 mm post: 60 x 0.015 x 0.45 = 0.405 N m, all of it friction.
+    drive = swing(90, 1.0, static=factor, **motor(0.18))
+    modes, _ = checked(post(drive, 0.03, along=60))
+    assert modes["drive.start"].reserve[0] == pytest.approx(start, rel=0.01)
+    assert modes["drive.start"].guessed is guessed
+    assert modes["drive.stall"].reserve[0] == pytest.approx(0.444, rel=0.01)
+    first = modes["drive.start"].fixes[0]
+    assert first.parameter == "A.friction"
+    assert first.why.startswith("friction at A takes 100% of the torque: try a ball or thrust")
+    assert figure(modes["drive.stall"], "from friction at A") == pytest.approx(0.405, rel=0.01)
+
+
+def test_a_flap_that_runs_but_barely_starts():
+    # 40 N across a 20 mm axle: 0.4 mu / sqrt(1 + mu^2) N m, mu 0.45 moving and 0.585 at rest.
+    drive = swing(60, 2.0, static=exact(1.3), **motor(0.18))
+    modes, _ = checked(post(drive, 0.02, across=40))
+    assert modes["drive.start"].reserve[0] == pytest.approx(0.891, rel=0.01)
+    assert modes["drive.stall"].reserve[0] == pytest.approx(1.097, rel=0.01)
+
+
+def post(drive, d, *, along=0, across=0):
+    """A part on a plain pin along z, with a force along the pin and one across it."""
+    mech = rig(drive)
+    mech.interfaces = {
+        "A": Interface(
+            "A",
+            "plain_pin",
+            {"d": exact(d, "m"), "length": exact(0.02, "m"), "friction": exact(0.45)},
+        )
+    }
+    mech.loads = [
+        Load(
+            "weight",
+            "arm",
+            exact(float(np.hypot(along, across)), "N"),
+            direction="with_world",
+            vector=np.array([0.0, -across, -along]) / np.hypot(along, across),
+        )
+    ]
+    return mech
+
+
+def test_the_parts_of_the_effort_add_up_to_it():
+    modes, _ = checked(rig(swing(90, 0.2, **motor(2.0)), mass=1.0, out=0.1, moment=0.5, pivot=True))
+    stall = modes["drive.stall"]
+    parts = {k: v for k, (v, _) in stall.figures.items() if k.startswith("from ")}
+    assert set(parts) == {"from weight", "from inertia", "from load drag", "from friction at A"}
+    assert sum(parts.values()) == pytest.approx(figure(stall, "peak demand"), rel=2e-3)
+
+
+def test_a_loaded_joint_without_friction_cannot_be_judged():
+    _, missed = checked(rig(swing(90, 1.0, **motor(2.0)), mass=1.0, out=0.1))
+    gap = next(m for m in missed if m.title == "friction locks the mechanism")
+    assert gap.works
+    assert gap.needs == ("[joint.A] with its type and sizes",)
+
+
+def test_only_a_sliding_drive_pushes_somewhere():
+    table = {"joint": "A", "speed": "1 rpm", "at": [0, 0, 0]}
+    with pytest.raises(loadcase.LoadCaseError, match="only a sliding drive"):
+        loadcase.drive_from(rig(Drive("A")), table)
+
+
+def test_the_load_case_reads_where_a_slide_is_pushed():
+    table = {"joint": "rail", "sweep": ["0 mm", "10 mm"], "stroke_time": "1 s"}
+    drive = loadcase.drive_from(carriage(0.02), table | {"at": ["40 mm", "0 mm", "0 mm"]})
+    np.testing.assert_allclose(drive.at, [0.04, 0, 0])
+    assert loadcase.drive_from(carriage(0.02), table).at is None
