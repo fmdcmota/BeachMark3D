@@ -254,6 +254,28 @@ def test_a_planet_is_bent_both_ways_and_the_sun_by_every_planet():
     assert passes * 60 / motion.period == pytest.approx(240, rel=0.02)
 
 
+def test_every_result_for_one_gear_takes_the_same_wear_limit_and_cooling():
+    mech, lib = planetary(3), Library(steel(), plastic(), wear=1e-15)
+    for mesh in mech.gears.values():
+        mesh.materials.update(a="plastic", b="plastic")
+    ctx = Context(mech, solve(mech, Sampler(50), lib), Sampler(50), lib)
+    seen: dict = {}
+    for mesh in mech.gears.values():
+        for side in "ab":
+            for check in ("tooth_wear", "tooth_overheating"):
+                mode = CHECKS[f"{check}_{side}"](ctx, mesh)
+                if isinstance(mode, Mode):
+                    seen.setdefault((check, mode.part), []).append(mode.reserve)
+    several = [found for found in seen.values() if len(found) > 1]
+    assert {check for (check, _), found in seen.items() if len(found) > 1} == {
+        "tooth_wear",
+        "tooth_overheating",
+    }
+    for found in several:
+        for other in found[1:]:
+            np.testing.assert_allclose(other, found[0])
+
+
 def pla_pair(width, mat_b="plastic"):
     """20/40 teeth, module 1, 0.6 Nm on the 40 tooth gear, pinion at 1500 rpm, mu 0.45."""
     lib = Library(plastic(max_temp=323.15), steel(), mu=0.45)

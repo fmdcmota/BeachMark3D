@@ -202,6 +202,21 @@ def _all_meshes(ctx: Context, g, what: str, work) -> tuple[list, NotAssessed | N
     return done, gap
 
 
+def _of_gear(ctx: Context, meshes: list, name: str, usual) -> tuple[np.ndarray, str]:
+    """Samples of an input that belongs to the gear and not to one of its meshes, and its key.
+
+    Every result for the gear takes the same draw. It is kept under the mesh that gives the
+    value, the smallest where several do, or else under the first mesh of the gear.
+    """
+    places = list(ctx.mech.gears)
+    ordered = sorted(
+        (m.mesh for m, _ in meshes), key=lambda x: places.index(x.name) if x.name in places else 0
+    )
+    given = [mesh for mesh in ordered if name in mesh.dims]
+    mesh = min(given, key=lambda x: x.dims[name].nominal) if given else ordered[0]
+    return ctx.optional(mesh, name, usual), f"{mesh.name}.{name}"
+
+
 def _flank_peaks(ctx: Context, g, m) -> list[np.ndarray]:
     """The largest load on each flank of the gear of `g` in the mesh of `m`, (n,) each.
 
@@ -601,12 +616,11 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
     worn = np.maximum(*flanks)  # per cycle
     own, hv = meshes[0][1]
     depth = np.maximum(*own)
-    limit = ctx.optional(
-        mesh,
-        "wear_limit",
-        default(0.1 * g.m[0], "mm", "wear allowed: 0.1 of the module", 0.05 * g.m[0], 0.2 * g.m[0]),
+    usual = default(
+        0.1 * g.m[0], "mm", "wear allowed: 0.1 of the module", 0.05 * g.m[0], 0.2 * g.m[0]
     )
-    g.keys.append(f"{mesh.name}.wear_limit")
+    limit, key = _of_gear(ctx, meshes, "wear_limit", usual)
+    g.keys.append(key)
     g.limits.append("All the wear of the pair is counted on this gear, which is cautious.")
     with np.errstate(divide="ignore"):
         cycles = limit / worn
@@ -642,11 +656,8 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
     power = sum(found[0] for _, found in meshes)
     friction = [found[1] for _, found in meshes]
     loss = power.mean(axis=1)
-    h = ctx.optional(
-        mesh,
-        "h",
-        default(25.0, "W/m2K", "cooling of a gear turning in open air", 10.0, 50.0),
-    )
+    usual = default(25.0, "W/m2K", "cooling of a gear turning in open air", 10.0, 50.0)
+    h, cooling = _of_gear(ctx, meshes, "h", usual)
     area = np.pi * g.d**2 / 2 + np.pi * g.d * g.width  # two faces and the rim
     ambient = ctx.sampler.draw("duty.ambient", ctx.mech.duty.ambient)
     hot = ctx.prop(g.mat, "max_temp")
@@ -700,7 +711,7 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
         },
         limits=g.limits,
         inputs=list(dict.fromkeys(g.keys + friction))
-        + [f"{g.mat.name}.max_temp", f"{mesh.name}.h", "duty.ambient"],
+        + [f"{g.mat.name}.max_temp", cooling, "duty.ambient"],
         fixes=fixes,
     )
     mode.limits = list(dict.fromkeys(mode.limits))
