@@ -106,7 +106,15 @@ export function sentence({ report, before, testing, stale }) {
 
 const hollow = '<svg class="g-key" viewBox="0 0 9 7" aria-hidden="true"><path d="M1 .5h7L4.5 5.5z"/></svg>';
 
-function readingHtml({ report, before, stale, note }, row) {
+/** The figure and its facts. `bare` leaves both out, but never what was not assessed. */
+function readingHtml({ report, before, stale, note, bare }, row) {
+  const missing = report.not_assessed.length;
+  const unseen = [String(missing), '<button type="button" class="link" data-goto="unassessed" data-key="goto">not assessed</button>'];
+  if (bare) {
+    return missing
+      ? `<ul class="g-facts" data-key="facts"><li><strong>${unseen[0]}</strong><span>${unseen[1]}</span></li></ul>`
+      : "";
+  }
   const r = reserveOf(row);
   const facts = [];
   const life = duration(report.life_wanted.value);
@@ -114,10 +122,7 @@ function readingHtml({ report, before, stale, note }, row) {
     facts.push(["", `${report.survive_share > 0.5 ? "Nothing" : "Something"} fails within ${life}`]);
     facts.push(["", "Typical values only"]);
   } else facts.push([percent(1 - report.survive_share), `fail within ${life}`]);
-  const missing = report.not_assessed.length;
-  if (missing) {
-    facts.push([String(missing), '<button type="button" class="link" data-goto="unassessed" data-key="goto">not assessed</button>']);
-  }
+  if (missing) facts.push(unseen);
   const [was] = failures(before?.report);
   if (was) facts.push([reserveText(reserveOf(was)), `${hollow}in ${esc(before.label)}`]);
   const items = facts.map(([figure, words]) =>
@@ -194,7 +199,7 @@ function svgHtml(input, rows, width) {
 export function gaugeHtml(input, width) {
   const rows = failures(input.report);
   return (
-    (rows.length && !input.bare ? readingHtml(input, rows[0]) : "") +
+    (rows.length ? readingHtml(input, rows[0]) : "") +
     svgHtml(input, rows, width) +
     (input.report ? "" : `<p class="quiet small" data-key="note">Every failure that the test finds is put on this scale.</p>`)
   );

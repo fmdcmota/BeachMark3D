@@ -42,7 +42,8 @@ export function createApp() {
   let shown = 0; // the designs opened so far
   let ran = 0;
   let previewed = 0;
-  let edits = 0; // counts changes, so that a result knows whether it is of what is on screen
+  let edits = 0; // counts changes, so that work begun on a result is given up after one
+  const madeFrom = new WeakMap(); // result -> the design and setup it was tested with, see contentOf
   let changed = false; // a size was changed and the parts are not read again yet
   let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
   let reading = null; // the read of the design that is under way
@@ -143,7 +144,7 @@ export function createApp() {
           if (known.length) {
             forget(); // the results of before are not of these shapes
             app.state.meshes = { ...app.state.meshes, ...Object.fromEntries(known) };
-            stale(); // a new shape has a new weight
+            judge(); // a new shape has a new weight
             await (drawing = draw(app.state.design, true));
           }
           if (lost.length) {
@@ -291,6 +292,7 @@ export function createApp() {
       ran += 1; // a test still running belongs to the design before
       shown += 1;
       changed = false;
+      if (testing) call("stop", { job: testing.id }).catch(() => {});
       testing?.end();
       testing = null;
       solids.clear();
@@ -328,7 +330,7 @@ export function createApp() {
     setParam(body, name, text) {
       remember(`size ${body} ${name}`);
       setSize(body, name, text);
-      stale();
+      judge();
       changed = true;
       readSoon();
     },
@@ -343,12 +345,13 @@ export function createApp() {
       app.state.loadcase = next;
       app.state.error = null;
       app.state.problems = [];
-      stale();
+      judge();
       app.emit("loadcase", { path });
       if (path.startsWith("drive")) preview();
     },
 
-    async run() {
+    /** Test what is on screen. `step` is the step of undo of the change that is being tried. */
+    async run(step) {
       const { state } = app;
       if (testing || !state.design) return;
       const lacking = JSON.stringify(state.design.missing ?? []);
@@ -365,11 +368,12 @@ export function createApp() {
         // The parts must be drawn with the sizes on screen, because that gives their weights.
         await read();
         if (turn !== ran) return;
-        const asked = edits;
         state.error = null;
         state.problems = [];
         const { loadcase, params, view: { samples } } = state;
-        const tested = { loadcase, params, typed: new Set(state.typed), samples };
+        const { files, meshes, main } = state;
+        const tested = { loadcase, params, typed: new Set(state.typed), samples, files, meshes, main };
+        const content = contentOf(tested);
         if (job.stopped) return app.say("Test stopped");
         // The test begins at once, and takes what the search for clashes finds when that is done.
         const search = app.clashes?.(); // see clash.js
@@ -384,18 +388,28 @@ export function createApp() {
         state.before = state.result;
         state.result = answer;
         state.result.report.changes.forEach((change, i) => Object.assign(change, answer.edits[i]));
-        state.stale = false;
+        madeFrom.set(answer, content);
+        state.stale = content !== contentOf(state); // changed while the test ran
         state.selected = null;
         keepTest(answer, tested);
+        if (step) step.ran = answer;
+        // A step of undo back to what was just tested has this result, although it was made
+        // before the result was there.
+        for (const held of [...history.past, ...history.future]) {
+          if (madeFrom.get(held.result) === content) continue;
+          if (contentOf({ ...state, loadcase: held.loadcase, params: held.params }) !== content) continue;
+          Object.assign(held, { result: answer, before: state.before });
+        }
         app.emit("result", { ran: true });
-        if (asked !== edits) stale(); // changed while the test ran
         app.emit("select", null);
         app.clock.set({ mode: "cycle", life: 0 });
         play();
         collisions(state.result);
       } catch (error) {
         if (turn !== ran) return;
-        if (error.stopped || job.stopped) app.say("Test stopped");
+        if (job.stopped) app.say("Test stopped");
+        // Nobody pressed Stop: the program heard nothing from this page for too long.
+        else if (error.stopped) fail(Object.assign(new Error("It was given up because the window did not answer."), { again: true }), "test");
         else fail(error, "test");
       } finally {
         job.end();
@@ -424,14 +438,23 @@ export function createApp() {
     },
     stopping: () => Boolean(testing?.stopped),
 
-    /** Put a suggested change into the design or the setup, and test again. */
-    async applyChange({ edits: places }) {
-      if (!places?.length) return;
+    /** Put a suggested change into the design or the setup, and test again. A change is
+     *  suggested for one design and setup, so it is not made once they are others. `said`
+     *  is what `applied()` then tells. */
+    async applyChange({ edits: places }, said = "") {
+      if (!places?.length || testing || app.state.stale) return;
       remember(null);
-      history.past.at(-1).prefix = "Applied: ";
+      const step = history.past.at(-1);
+      Object.assign(step, { prefix: "Applied: ", applied: said });
       putEdits(places);
       app.emit("loadcase");
-      await app.run();
+      await app.run(step);
+    },
+    /** What was applied, while the test of it is on screen and `undo` would take it back. */
+    applied() {
+      const step = history.past.at(-1);
+      const shown = step?.ran && step.ran === app.state.result && !app.state.stale;
+      return shown ? step.applied : "";
     },
 
     /** Several changes as one step of undo, without a test. Each is {path: [...], value} or
@@ -447,19 +470,21 @@ export function createApp() {
       preview();
     },
 
-    /** Put back the setup, the sizes and the result of test `n`, as one step of undo. */
+    /** Put back the setup, the sizes and the result of test `n`, as one step of undo. The files
+     *  stay as they are, so a test of other files is shown as out of date. Whether it went back. */
     backTo(n) {
       const test = app.state.tests.find((t) => t.n === n);
-      if (!test || testing) return;
+      if (!test || testing) return false;
       const left = app.state.tests.find((t) => t.result === app.state.result);
       remember(null, `Back to test ${n}`);
       if (left && left !== test) app.state.against = left.n;
       const { loadcase, params, typed, result } = test;
       const before = app.state.tests[app.state.tests.indexOf(test) - 1]?.result ?? null;
-      restore({ loadcase, params, typed, result, before, stale: false });
+      restore({ loadcase, params, typed, result, before });
       touched();
       app.state.selected = null;
       app.emit("select", null);
+      return true;
     },
 
     /** What differs from one setup to another, each as a few words. */
@@ -692,10 +717,22 @@ export function createApp() {
 
   const named = (path, { loadcase }) => fieldName(path, app.state.design, app.state.schema, loadcase);
 
-  /** Two setups, each {loadcase, params, typed}. Sizes come first, since a size can take drafted
+  /** Two setups, each {loadcase, params, typed}, with {files, meshes} where the design may
+   *  differ too. Files come first, then sizes, since a size can take drafted
    *  values along with it; those are not named, only what was set by hand. */
   function changesBetween(from, to) {
     const out = [];
+    if (from.files && to.files) {
+      for (const [was, is, called] of [
+        [designFiles(from.files), designFiles(to.files), (name) => name],
+        [meshKeys(from.meshes), meshKeys(to.meshes), (name) => `STL of ${nice(name)}`],
+      ]) {
+        for (const name of keysOf(was, is)) {
+          const [a, b] = [own(was, name), own(is, name)];
+          if (a !== b) out.push(`${called(name)}${a === undefined ? " added" : b === undefined ? " removed" : ""}`);
+        }
+      }
+    }
     for (const part of keysOf(from.params, to.params)) {
       const sizes = [own(from.params, part), own(to.params, part)];
       for (const name of keysOf(...sizes)) {
@@ -740,29 +777,47 @@ export function createApp() {
       } else setSize(part, param, value);
     }
     app.state.loadcase = next;
-    stale();
+    judge();
     changed ||= places.some((p) => p.part); // parts still to be read stay to be read
   }
 
   function fail(error, during = "file") {
     app.state.error = error.message;
     app.state.errorIn = during;
+    app.state.again = Boolean(error.again);
     app.state.problems = error.problems ?? [];
     if (error.field) app.state.refused = { ...error.field, message: error.message };
     app.emit("error", error);
   }
 
-  function stale() {
+  /** A design and setup, known by what is in them: two that say the same give the same text,
+   *  however they were arrived at. A result belongs to the one it was tested with. */
+  function contentOf({ files, meshes, main, params, loadcase }) {
+    const sizes = {};
+    for (const [part, of] of Object.entries(params)) {
+      for (const [name, value] of Object.entries(of)) {
+        if (value !== designed.get(`${part}.${name}`)) (sizes[part] ??= {})[name] = value;
+      }
+    }
+    return ordered({ files: designFiles(files), meshes: meshKeys(meshes), main, sizes, loadcase });
+  }
+
+  /** The one rule for what is out of date: the result shown is of another design or setup. */
+  const outdated = () => Boolean(app.state.result) && madeFrom.get(app.state.result) !== contentOf(app.state);
+
+  /** Something was changed. */
+  function judge() {
     edits += 1;
-    if (!app.state.result || app.state.stale) return;
-    app.state.stale = true;
-    app.emit("result", { stale: true });
+    const now = outdated();
+    if (now === app.state.stale) return;
+    app.state.stale = now;
+    app.emit("result", { stale: now });
   }
 
   /** What can be set, and the test that belongs to it. The load case is replaced, never changed. */
   function moment() {
-    const { loadcase, params, typed, result, before, stale } = app.state;
-    return { loadcase, params, typed: new Set(typed), result, before, stale };
+    const { loadcase, params, typed, result, before } = app.state;
+    return { loadcase, params, typed: new Set(typed), result, before };
   }
 
   /** Keep how things are before a change of `what`. Quick changes of one thing are one step. */
@@ -790,8 +845,8 @@ export function createApp() {
     const name = stepName(from, from.length - Math.min(count, from.length));
     let now = moment();
     for (let i = 0; i < count && from.length; i++) {
-      const { label, prefix, ...setup } = from.pop();
-      to.push({ ...now, label, prefix });
+      const { label, prefix, applied, ran: tried, ...setup } = from.pop();
+      to.push({ ...now, label, prefix, applied, ran: tried });
       now = setup;
     }
     history.last = null;
@@ -813,11 +868,13 @@ export function createApp() {
 
   function restore(then) {
     const now = moment();
+    const was = app.state.stale;
     edits += 1;
     Object.assign(app.state, then, { typed: new Set(then.typed), error: null, refused: null, problems: [] });
+    app.state.stale = outdated();
     if (!same(now.params, then.params)) changed = true;
     app.emit("loadcase");
-    if (now.result !== then.result || now.stale !== then.stale) app.emit("result", { stale: then.stale });
+    if (now.result !== then.result || was !== app.state.stale) app.emit("result", { stale: app.state.stale });
     app.emit("history");
     if (changed) readSoon();
     preview();
@@ -894,6 +951,7 @@ export function createApp() {
       asks: quoted(answer.asks), notes: quoted(answer.draft_notes),
       error: null, refused: null, problems: answer.problems ?? [],
     });
+    judge(); // the drawn values have followed the parts
     await (drawing = draw(answer.design, true));
     app.emit("design", { fresh: false });
     if (followed) app.emit("loadcase");
@@ -972,7 +1030,7 @@ export function createApp() {
     const rest = async (answer) => {
       const value = await answer;
       await new Promise((done) => setTimeout(done, 30));
-      if (asked !== `${opened} ${ran} ${edits}` || app.state.result !== result) throw new Error("changed");
+      if (asked !== `${opened} ${ran} ${edits}` || app.state.result !== result || app.state.stale) throw new Error("changed");
       return value;
     };
     try {
@@ -1059,7 +1117,7 @@ export function createApp() {
 
   /** Another setup, without the results of this one. */
   const goTo = ({ loadcase, params, typed }) =>
-    restore({ loadcase, params, typed, result: null, before: null, stale: false });
+    restore({ loadcase, params, typed, result: null, before: null });
 
   /** Show the mechanism moving before any test, at a stand-in speed while there is none. */
   const preview = later(async () => {
@@ -1160,6 +1218,14 @@ function put(object, path, value) {
   put(object[key], rest, value);
   if (value === undefined && !Array.isArray(object) && isEmpty(object[key])) delete object[key];
 }
+
+/** The files that make the design. A setup file is left out: what it says is in the load case. */
+const designFiles = (files) =>
+  Object.fromEntries(Object.entries(files).filter(([n, t]) => !(/\.toml$/i.test(n) && SETUP.test(t))));
+const meshKeys = (meshes) => Object.fromEntries(Object.entries(meshes ?? {}).map(([name, m]) => [name, m.key]));
+/** As text, with the keys of every table in one order. */
+const ordered = (value) =>
+  JSON.stringify(value, (_, v) => (isTable(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
 const isEmpty = (x) => typeof x === "object" && x !== null && !Object.keys(x).length;
 const isTable = (x) => typeof x === "object" && x !== null && !Array.isArray(x);

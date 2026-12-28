@@ -14,6 +14,7 @@ import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
   merged, isAbout, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
+  appliedHtml, detailHtml,
 } from "../../src/beachmark3d/web/static/results.js";
 import { compare } from "../../src/beachmark3d/web/static/compare.js";
 import {
@@ -516,4 +517,53 @@ test("the failures of a part are those of its joints too", () => {
   assert.ok(isAbout(found, { kind: "body", name: "shin" }, design, places));
   assert.ok(isAbout(found, { kind: "joint", name: "knee" }, design, places));
   assert.ok(!isAbout(found, { kind: "body", name: "foot" }, design, places));
+});
+
+test("an answer that lacks a part, or a search, says so in its first line", () => {
+  const said = (verdict) => headline(works("no", { verdict })).title;
+  assert.equal(said("It won't move, with a part missing: a."), "Won't move, with a part missing");
+  assert.equal(said("It won't work, with clashes not checked: a."), "Won't work, with clashes not checked");
+  assert.equal(said("It won't move: a."), "Won't move");
+});
+
+const tested = (ranking, survive, not_assessed = [], state = "no") =>
+  ({ ...made(ranking, survive), samples: 400, not_assessed, works: { state, not_assessed: [] } });
+
+test("a check that dropped out is not called an improvement", () => {
+  const heats = row("drive.heat", { name: "Motor overheats", fail_share: 0.85 });
+  const wears = row("a.bush_wear", { name: "A wears", fail_share: 0.02, reserve: { median: 3, unlimited: {} } });
+  const gap = { where: "drive", title: "heat", reason: "no stall torque", needs: [] };
+  const was = tested([heats, wears], 0.15);
+  for (const now of [tested([wears], 0.98, [gap], "yes"), tested([wears], 0.98)]) {
+    const words = compare(was, now, "Test 1").rows.map((r) => r.word).filter(Boolean);
+    assert.deepEqual([...new Set(words)], ["not the same checks"]);
+  }
+  assert.equal(compare(tested([wears], 0.98, [], "yes"), was, "Test 1").rows[0].word, "worse");
+});
+
+test("both counts of what was not assessed leave out what is listed as not checked", () => {
+  const gap = (where) => ({ where, title: "t", reason: "r", needs: [] });
+  const now = tested([], null, [gap("a"), gap("b")]);
+  now.works.not_assessed = [gap("a")];
+  const found = compare(tested([], null), now, "Test 1").rows.find((r) => r.label === "Not assessed");
+  assert.deepEqual([found.was, found.now], ["0", String(unassessed(now).length)]);
+});
+
+test("the reserve of the test compared with is named after that test", () => {
+  const report = reports.hinged_lid;
+  const html = detailHtml({ state: {} }, report, report.ranking[0], { was: 0.76, label: "Test 1" }, new Set());
+  assert.match(html, /Reserve in Test 1/);
+  assert.doesNotMatch(html, /test before/);
+});
+
+test("the line of an applied change keeps its place while a test runs", () => {
+  assert.match(appliedHtml("Motor torque 11 → 22", "Testing"), /class="since hidden"/);
+  assert.match(appliedHtml("Motor torque 11 → 22", null), /class="since"/);
+  assert.equal(appliedHtml("", null), "");
+});
+
+test("a comparison breaks between words only, and keeps a figure with its unit", () => {
+  const css = readFileSync(join(root, "src/beachmark3d/web/static/results.css"), "utf8");
+  assert.match(css, /\.compare td \{[^}]*overflow-wrap: break-word/);
+  assert.match(css, /\.compare tr:not\(\.names\) td \{[^}]*white-space: nowrap/);
 });

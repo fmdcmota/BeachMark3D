@@ -4,6 +4,25 @@ import { cap, duration, nice, percent, times } from "./text.js";
 
 const reserveOf = (row) => (row.reserve.unlimited?.median ? Infinity : row.reserve.median);
 const reserve = (row) => (Number.isFinite(reserveOf(row)) ? times(reserveOf(row)) : "no limit");
+const key = (n) => `${n.where}\n${n.title}`;
+
+/** What was not assessed, without what "Does it work?" already lists as not checked. */
+export function unassessed(report) {
+  const told = new Set(report.works?.not_assessed.map(key));
+  return report.not_assessed.filter((n) => !told.has(key(n)));
+}
+
+/** Whether the two tests looked at different things: something was not assessed in only one of
+ *  them, or a failure that happened in one is not listed in the other. */
+function otherChecks(was, now) {
+  const only = (a, b) => {
+    const also = new Set(b.not_assessed.map(key));
+    return a.not_assessed.some((n) => !also.has(key(n)));
+  };
+  const listed = new Set(now.ranking.map((r) => r.mode));
+  return only(was, now) || only(now, was) || was.ranking.some((r) => r.fail_share >= 0.05 && !listed.has(r.mode));
+}
+
 const WORKS = { yes: "yes", barely: "only just", no: "no", unknown: "can't say" };
 const RANK = { yes: 0, barely: 1, no: 2 };
 
@@ -41,8 +60,12 @@ function rows(was, now) {
     };
     if (time(was) || time(now)) add("Typically after", time(was) || "-", time(now) || "-");
   }
-  const [m, n] = [was, now].map((r) => r.not_assessed.length);
+  const [m, n] = [was, now].map((r) => unassessed(r).length);
   if (m !== n) add("Not assessed", String(m), String(n));
+  // A check that dropped out is not an improvement.
+  if (otherChecks(was, now)) {
+    for (const row of out) if (row.word && row.word !== "worse") Object.assign(row, { word: "not the same checks", tone: "quiet" });
+  }
   return out;
 }
 

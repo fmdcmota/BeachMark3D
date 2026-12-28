@@ -2,7 +2,7 @@
 // what to change and what it all rests on.
 
 import { reserveBar, RESERVE_MAX } from "./charts.js";
-import { compare } from "./compare.js";
+import { compare, unassessed } from "./compare.js";
 import { morph, reveal } from "./dom.js";
 import { gaugeHtml } from "./gauge.js";
 import { failureIcon, icon } from "./icons.js";
@@ -227,7 +227,9 @@ export function headline(report) {
   const title = !not ? "Only just works" : cap(`${not[1]} ${not[2]}`);
   const assumed = works.verdict.includes("if friction at rest is as assumed") ? ", if friction at rest is as assumed" : "";
   return {
-    ...out, ...firstChange(report), tone: works.state === "no" ? "bad" : "warn", title,
+    ...out, ...firstChange(report), tone: works.state === "no" ? "bad" : "warn",
+    // What leaves the answer incomplete stays in the first line of one that says it does not work.
+    title: title + (/, with (a part missing|clashes not checked)/.exec(works.verdict)?.[0] ?? ""),
     reason: lead ? clause(lead) + assumed : "",
     then: works.state === "no" && !works.once ? "" : out.then,
   };
@@ -342,11 +344,11 @@ function answerHtml(app, report, testing, gauge) {
   const note = h.state === "yes" && top
     ? `Works, by this estimate.${gaps ? ` ${link("goto", "unchecked", `${gaps} not checked`)}` : ""}`
     : "";
-  const busy = app.state.busy ? ' aria-disabled="true"' : "";
+  const busy = app.state.busy || app.state.stale ? ' aria-disabled="true"' : "";
   const change = h.change
     ? (h.or ? `<p class="advice">${tied(h.change)}</p>` : "") +
       `<div class="change" data-key="change"><p>${tied(h.or || h.change)}</p>` +
-      (h.fix === null ? "" : `<button type="button" class="btn" data-fix="${h.fix}" data-key="apply" data-tip="Apply and test again"${busy}>Apply</button>`) +
+      (h.fix === null ? "" : `<button type="button" class="btn" data-fix="${h.fix}" data-key="apply" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"${busy}>Apply</button>`) +
       `</div>`
     : "";
   const reason = h.ask ? `${tied(h.reason)}. ${link("ask", h.ask, "Give it")}` : tied(h.reason);
@@ -370,10 +372,12 @@ function answerHtml(app, report, testing, gauge) {
 
 const reserveWord = (value) => (Number.isFinite(value) ? times(value) : "no limit");
 
-/** The change that was applied, with the way back. */
-const appliedHtml = (applied) =>
+const RETEST = "Run the test again first";
+
+/** The change that was applied, with the way back. While a test runs it keeps its place. */
+export const appliedHtml = (applied, busy) =>
   applied
-    ? `<div class="since" data-key="since"><p>${esc(applied)}. <button type="button" class="link" data-undo data-key="undo">Undo</button></p></div>`
+    ? `<div class="since${busy ? " hidden" : ""}" data-key="since"><p>${esc(applied)}. <button type="button" class="link" data-undo data-key="undo">Undo</button></p></div>`
     : "";
 
 const clock = (at) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -407,14 +411,14 @@ function compareHtml(app, report, pair, open) {
     (r.wide
       ? `<td colspan="2">${esc(r.was)}<span class="quiet">, the same</span></td>`
       : cell(r.was) + cell(r.now)) +
-    `${cell(r.word, r.tone)}</tr>`;
+    `${cell(r.word, r.word.startsWith("not ") ? "other" : r.tone)}</tr>`;
   const moved = found.moved.map((m) =>
     `<li data-key="${esc(m.name)}">${m.mode ? link("mode", m.mode, m.name) : esc(m.name)}` +
     `<span class="quiet small num">${tied(m.text)}</span></li>`);
   return (
     `<section class="part compare" data-key="compare" aria-label="Compared with an earlier test">` +
     `<div class="against-pick"><label for="against">Compared with</label>` +
-    `<button type="button" class="link" data-back="${was.n}" data-key="back">Go back to it</button>` +
+    `<button type="button" class="link" data-back="${was.n}" data-key="back"${app.state.busy ? ' aria-disabled="true"' : ""}>Go back to it</button>` +
     `<select class="select" id="against" data-key="against">${app.state.tests.filter((t) => t !== now).map(option).join("")}</select></div>` +
     what +
     `<table class="num"><thead><tr><td></td><th scope="col">${label}</th>` +
@@ -531,7 +535,7 @@ function inputRows(app, report, used) {
   );
 }
 
-function detailHtml(app, report, row, was, open) {
+export function detailHtml(app, report, row, was, open) {
   const mode = report.modes.find((m) => m.mode === row.mode);
   const inputs = new Map(report.inputs.map((i) => [i.key, i]));
   const used = (mode?.inputs ?? [])
@@ -547,7 +551,7 @@ function detailHtml(app, report, row, was, open) {
     ["5 to 95% range", `${esc(bound("low"))} to ${esc(bound("high"))}`],
     [`Fails within ${tied(duration(wanted))}`, `${percent(row.fail_share)} of samples`],
     ...timeRows(row, wanted),
-    ...(was ? [["Reserve in the test before", esc(reserveWord(was.was))]] : []),
+    ...(was ? [[`Reserve in ${esc(was.label)}`, esc(reserveWord(was.was))]] : []),
     ...(adds ? [["Gives way", esc(`${cap(nice(row.part))} at ${nice(row.where)}`)]] : []),
     ...Object.entries(figures)
       .filter(([name]) => !pair?.used.includes(name))
@@ -594,7 +598,7 @@ function rowHtml(app, report, row, diff, open) {
       .join("")}${other ? `<span class="was">was ${percent(before)}</span>` : ""}</span>` +
     reserveBar(row.reserve, riskLevel(reserve), was?.was) +
     `<span class="open">${icon("chevron", 12)}</span></button>` +
-    (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was, open)}</div>` : "") +
+    (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was && { ...was, label: diff.label }, open)}</div>` : "") +
     `</li>`
   );
 }
@@ -742,12 +746,7 @@ function keyHtml(report, open, compared) {
   return group("key", open, "info", "Key to the numbers", pairs(terms));
 }
 
-/** What was not assessed, without what "Does it work?" already lists as not checked. */
-export function unassessed(report) {
-  const key = (n) => `${n.where}\n${n.title}`;
-  const told = new Set(report.works?.not_assessed.map(key));
-  return report.not_assessed.filter((n) => !told.has(key(n)));
-}
+export { unassessed };
 
 /** Places said once: "Sun 1, 2, 3; ring 1, 2, 3". */
 export function places(names) {
@@ -877,8 +876,8 @@ function changesHtml(app, report) {
       `<li data-key="change${i}"><div class="top"><p class="name">${esc(text)}</p>` +
       (apply.edits
         ? `<button type="button" class="btn${hits ? " plain anyway" : ""}" data-fix="${i}" data-key="fix${i}" ` +
-          `aria-label="${esc(`Apply${hits ? " anyway" : ""}: ${text}, and test again`)}" data-tip="Apply and test again"` +
-          `${app.state.busy ? ' aria-disabled="true"' : ""}>${hits ? "Apply anyway" : "Apply"}</button>`
+          `aria-label="${esc(`Apply${hits ? " anyway" : ""}: ${text}, and test again`)}" data-tip="${app.state.stale ? RETEST : "Apply and test again"}"` +
+          `${app.state.busy || app.state.stale ? ' aria-disabled="true"' : ""}>${hits ? "Apply anyway" : "Apply"}</button>`
         : "") +
       `</div>` +
       (hits ? `<p class="fails small">${esc(collisionText(apply.collides))}</p>` : "") +
@@ -1038,6 +1037,7 @@ function errorHtml(app, failed) {
   return (
     `<div class="banner" data-key="error" role="alert"><p class="fails">` +
     `${state.errorIn === "test" ? "The test did not run. " : ""}${esc(what)}</p>` +
+    (state.again ? `<button type="button" class="link" data-run>Run again</button>` : "") +
     (items.length ? `<ul class="bare">${items.join("")}</ul>` : "") +
     (state.result && state.stale ? `<p class="quiet">The results below are from an earlier setup.</p>` : "") +
     `</div>`
@@ -1094,7 +1094,6 @@ export function mount(root, app) {
   let showAll = false;
   let before = null; // the parts that ran into each other when a change was last applied
   let refocus = false;
-  let applied = null; // {text, result} of a change that was applied, until something else changes
   let applying = false;
   let about = null; // {ref, all}: the part, joint or gear pair the list is about
 
@@ -1107,13 +1106,11 @@ export function mount(root, app) {
       return;
     }
     const pair = paired(app.state);
-    const diff = pair ? changedSince(reportOf(pair.was.result), r) : null;
-    const { busy, stale, result } = app.state;
-    const just = applied?.result === result && !busy && !stale ? applied.text : "";
+    const diff = pair ? { ...changedSince(reportOf(pair.was.result), r), label: `Test ${pair.was.n}` } : null;
     morph(
       body,
       answerHtml(app, r, testingText(app.state), gaugeOf(r, pair)) +
-        appliedHtml(just) +
+        appliedHtml(app.applied?.(), app.state.busy) +
         compareHtml(app, r, pair, open) +
         checksHtml(r, app.state.selected, open, app, tied(headline(r).reason)) +
         tableHtml(app, r, diff, showAll, open, about) +
@@ -1149,7 +1146,6 @@ export function mount(root, app) {
 
   function draw() {
     const { result, busy, stale } = app.state;
-    if (!busy && app.state.error) applied = null;
     morph(banners, bannerHtml(app, newOverlaps(app.state.overlaps, before), applying));
     body.classList.toggle("old", !!(busy || stale) && !!result);
     drawReport();
@@ -1201,17 +1197,19 @@ export function mount(root, app) {
       if (app.state.busy) return;
       before = app.state.overlaps;
       const change = report().changes[Number(at("[data-fix]").dataset.fix)];
-      applied = { text: changeText(report(), change), result: null };
+      if (app.state.stale) return;
       applying = true;
-      runFrom(() => app.applyChange(change));
+      runFrom(() => app.applyChange(change, changeText(report(), change)));
     } else if (at("[data-undo]")) {
       root.firstElementChild.focus({ preventScroll: true });
       app.undo();
     } else if (at("[data-back]")) {
+      if (app.state.busy) return;
       const n = Number(at("[data-back]").dataset.back);
       root.firstElementChild.focus({ preventScroll: true });
-      app.backTo(n);
-      app.say(`Back to test ${n}`);
+      if (app.backTo(n)) {
+        app.say(app.state.stale ? `Back to test ${n}. The files have changed since, so run it again` : `Back to test ${n}`);
+      }
     } else if (at("button[data-mode]")) {
       app.select({ kind: "mode", name: at("button[data-mode]").dataset.mode });
     } else if (at("[data-ask]")) {
@@ -1271,10 +1269,7 @@ export function mount(root, app) {
   );
 
   app.on("result", (what) => {
-    if (what?.ran) {
-      if (applied && !applied.result) applied.result = app.state.result;
-      applying = false;
-    }
+    if (what?.ran) applying = false;
     draw();
     if (!what?.ran) return;
     root.firstElementChild.scrollTop = 0;

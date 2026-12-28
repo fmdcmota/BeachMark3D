@@ -74,3 +74,13 @@ test("states: before, testing, result, out of date, broken, compared", () => {
 test("words for reserves", () => {
   assert.deepEqual([0, 0.004, 0.05, 12, Infinity].map(reserveText), ["0×", "<0.01×", "0.05×", ">10×", "no limit"]);
 });
+
+test("without its figure the gauge still says what was not assessed", () => {
+  const report = {
+    ranking: [{ mode: "a.wear", name: "A wears", reserve: { median: 2, unlimited: {} } }],
+    life_wanted: { value: 200 }, survive_share: 0.9, not_assessed: [{}, {}],
+  };
+  const html = gaugeHtml({ report, bare: true }, 360);
+  assert.match(html, /<strong>2<\/strong>.*not assessed/);
+  assert.ok(!html.includes("g-figure"));
+});
