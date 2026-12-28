@@ -22,6 +22,8 @@ Newest first. One line for each thing that a person using the program would noti
 - The report says which way up to print each part, with the reserve each way.
 - Weigh it against SolidWorks: each imported part's volume and mass beside SolidWorks' own, from the macro's file or typed.
 - For SolidWorks: a sheet of the changes a test asks for, ticked off when the newer STEP file gives the new size, and an offer to read a watched file again once it is saved.
+- Worm and wheel: give a gear pair a worm diameter. Friction is in the motor torque, and holding the load, wear and heat are checked.
+- Bevel gears: a gear pair on shafts that cross, with the radial and axial push on both.
 - `python -m beachmark3d` starts the program where Windows doesn't recognise `beachmark`.
 - Parts of one shape in an import share one line for their material, and a part named frame, base or housing is offered first as what stands still.
 - Belts and chains: a [belt.NAME] table gives the pull on both shafts, and checks slip, breaking and tooth jump.

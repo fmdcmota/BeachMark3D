@@ -160,6 +160,7 @@ flowchart LR
 
 | Module | Job |
 |---|---|
+| `checks/helical`, `bevel`, `worm`, `belt` | What these drives add: the force between two shafts for the load solver (a gear mesh is one row of its equations, a belt too), and their checks. `web/static/belts.js` is the belt form |
 | `partdown` | Reads the CAD source into a `Mechanism`, with a shape tree for each part. Records what it could not resolve |
 | `measure` | Drafts a load case from the shapes. Marks each answer as measured, from the design, or a guess |
 | `loadcase` | Adds what the CAD cannot know. Reports all mistakes at once |

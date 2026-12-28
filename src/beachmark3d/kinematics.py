@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .checks import belt, helical
+from .checks import belt, helical, worm
 from .model import GROUND, Drive, Frame, Mechanism, Origin, Value
 
 _EYE = np.eye(3)
@@ -492,10 +492,11 @@ class Linkage:
             module, alpha = helical.transverse(module, alpha, psi)
             z = self._frames(self.start, a)[0][:, 2]
             if abs(z @ self._frames(self.start, b)[0][:, 2]) < 0.9998:  # 1 degree
-                raise SolveError(
-                    f"gear mesh {mesh.name}: the two shafts are not parallel. "
-                    "Only spur gears can be solved"
-                )
+                sizes = teeth_a, teeth_b, module, alpha
+                out.append(worm.crossed(self, mesh, a, b, *sizes))
+                continue
+            if "worm_diameter" in mesh.dims:
+                raise SolveError(f"gear mesh {mesh.name}: a worm's shaft is square to its wheel's")
             between = self._frames(self.start, b)[3] - self._frames(self.start, a)[3]
             apart = float(np.linalg.norm(between - z * (z @ between)))
             count = abs(teeth_b - teeth_a) if mesh.internal else teeth_a + teeth_b
@@ -601,7 +602,17 @@ class Linkage:
         u -= z * (z @ u)
         return ca + gear["level"] * z, u / math.sqrt(u @ u)
 
+    def _contact(self, x, gear):
+        """Pitch point, the way gear a's teeth go there, and the way from a towards b."""
+        if "contact" in gear:  # bevel and worm
+            return gear["contact"](self, x, gear)
+        ca, u = self._centre(x, gear)
+        way = _cross(self._frames(x, gear["a"])[0][:, 2], u)
+        return ca + gear["ra"] * u, way, u
+
     def _angles(self, x, gear):
+        if "angles" in gear:
+            return gear["angles"](self, x, gear)
         z, u = gear["z"], gear["u"]
         v = _cross(z, u)
         out = []
@@ -715,9 +726,8 @@ class Linkage:
             kind = row[0]
             if kind == "gear":
                 gear = self.gears[row[1]]
-                ca, u = self._centre(x, gear)
-                tangent = _cross(frames[gear["a"]][0][:, 2], u)
-                jac[k] = self._between(x, gear["ga"], gear["gb"], tangent, ca + gear["ra"] * u)
+                point, way, _ = self._contact(x, gear)
+                jac[k] = self._between(x, gear["ga"], gear["gb"], way, point)
                 if gear.get("kind") == "belt":
                     jac[k] = belt.row(self, x, gear)
                 a, b, line = self._angles(x, gear)

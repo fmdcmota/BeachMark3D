@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .checks import belt, helical, spring
+from .checks import belt, helical, spring, worm
 from .checks.base import SLIDING, drawn_face, end_forces, face_radius
 from .checks.base import friction as friction_of
 from .kinematics import (
@@ -370,12 +370,19 @@ def _solve(
     for c, v in zip(coefficients, vectors, strict=True):
         b += c[:, :, None] * v
     friction = _frictions(link, cycle, sampler, library, notes)
+    missing = None
+    for gear in link.gears:
+        if gear.get("kind") == "worm":
+            missing = worm.set_friction(link, gear, sampler, library) or missing
+            gear["mu"] *= float(np.ravel(rougher)[0])  # one figure; the nominal is first
     friction = [entry | {"mu": entry["mu"] * rougher} for entry in friction]
     tell(0)
     motion = _dynamics(
         link, cycle, sampler, b, friction, svd, rank, applied, named, notes, tell, whole
     )
     motion.frictionless = _frictionless(link, motion, friction)
+    if missing:
+        motion.unsure["drive"] = ("worm friction", missing)
     motion.path, motion.load = path, b[0]
     return motion
 
@@ -1008,10 +1015,9 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
             out["screw_at"][i][t] = link.screw_point(x, i)
         out["push_at"][t] = link.push_point(x)
         for g, gear in enumerate(link.gears):
-            ca, u = link._centre(x, gear)
-            point = ca + gear["ra"] * u
+            point, way, u = link._contact(x, gear)
             out["pitch"][t, g] = point
-            out["toward"][t, g] = np.cross(out["joint_rot"][t, gear["a"]][:, 2], u), u
+            out["toward"][t, g] = way, u
             out["radial"][t, g] = link._between(x, gear["ga"], gear["gb"], u, point)[:size]
             shaft = out["joint_rot"][t, gear["a"]][:, 2]
             out["axial"][t, g] = link._between(x, gear["ga"], gear["gb"], shaft, point)[:size]
@@ -1749,7 +1755,8 @@ def _tilted(link, cycle, sigma):
     """The Jacobian with each gear row along the tooth normal, tilted by `sigma`."""
     jac = cycle["jac"].copy()
     for g, gear in enumerate(link.gears):
-        jac[:, cycle["gear_rows"][g]] = helical.column(
+        column = worm.column if gear.get("kind") == "worm" else helical.column
+        jac[:, cycle["gear_rows"][g]] = column(
             gear, sigma[g], *(cycle[k][:, g] for k in ("tangent", "radial", "axial"))
         )
     return jac
@@ -1828,6 +1835,10 @@ def _dynamics(
         if g.get("kind") == "belt"
     }
     given = b
+    worms = [g for g in link.gears if g.get("kind") == "worm"]
+    for gear in worms:  # friction goes against the way the worm turns
+        turning = np.einsum("tij,tj->ti", cycle["spin"], cycle["v"])[:, gear["a"]]
+        gear["slide"] = np.sign(np.where(np.abs(turning) > 1e-9, turning, 0.0))[:, None]
     squeeze = sum(
         belt.together(link.gears[i], cycle["radial"][:, i], np.zeros((n, steps)), tension)
         for i, tension in belts.items()
@@ -1890,6 +1901,9 @@ def _dynamics(
         sigma = wanted
 
     _mesh_applied(link, cycle, sigma, lam, belts, applied)
+
+    for gear in worms:
+        gear.pop("slide")
     _thrust_on_screws(link, cycle, s_map, lam, applied)
     _push(link, cycle, lam, applied)
 
@@ -1964,7 +1978,8 @@ def _mesh_applied(link, cycle, sigma, lam, belts, applied) -> None:
             continue
         along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
         shaft = cycle["joint_rot"][:, gear["a"], :, 2]
-        normal = helical.column(gear, sigma[:, :, i, None], along, centres, shaft)
+        column = worm.column if gear.get("kind") == "worm" else helical.column
+        normal = column(gear, sigma[:, :, i, None], along, centres, shaft)
         force = lam[:, :, gear_rows[i], None] * normal
         for joint, part, way in ((gear["a"], "part_a", force), (gear["b"], "part_b", -force)):
             shaft = link.joints[joint].child

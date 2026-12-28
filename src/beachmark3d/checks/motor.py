@@ -286,6 +286,8 @@ class _Torque:
         rate = np.abs((motion.slip if self.linear else motion.spin)[self.drive.joint])
         self.lost, self.limits, self.rubbed, self.teeth = 0.0, [], [], {}
         for mesh in ctx.mech.gears.values():
+            if "worm_diameter" in mesh.dims:  # the solver has its friction
+                continue
             try:
                 power, key = tooth_friction(ctx, mesh)
             except MissingInput as e:

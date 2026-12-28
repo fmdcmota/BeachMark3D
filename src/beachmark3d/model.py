@@ -161,6 +161,7 @@ class GearMesh:
     # The share of the face width given that is side by side as drawn, where that is less than
     # all of it. A share, so that a trial with wider teeth widens what carries too.
     covered: float = 1.0
+    options: dict[str, str] = field(default_factory=dict)  # hand, must_hold
 
 
 @dataclass

@@ -8,7 +8,7 @@ import numpy as np
 
 from ..model import GearMesh
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from . import helical
+from . import bevel, helical
 from .base import WARM_UP, Context, default, goodman, heating, overload_cycles, peak_rise
 from .contact import line_contact
 
@@ -56,7 +56,18 @@ def _turning(ctx: Context, mesh: GearMesh, joint: str) -> np.ndarray:
     return speed
 
 
+def _cones(ctx: Context, mesh: GearMesh) -> tuple | None:
+    """The pitch cone angles, if the solver found this to be a bevel mesh."""
+    path = ctx.motion.path
+    for gear in path.link.gears if path else ():
+        if gear["name"] == mesh.name and gear.get("kind") == "bevel":
+            return gear["cones"]
+    return None
+
+
 def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
+    if "worm_diameter" in mesh.dims:
+        raise MissingInput("a worm pair is checked by itself", [f"{mesh.name}.worm_diameter"])
     signed = ctx.motion.mesh_force.get(mesh.name)  # the sign says which flank carries it
     if signed is None:
         raise MissingInput("the tooth force could not be solved", [f"{mesh.name}.mesh_force"])
@@ -69,6 +80,16 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     psi = np.full_like(m, 0.0)
     if "helix_angle" in mesh.dims:
         psi = ctx.dim(mesh, "helix_angle", "the helix angle")
+    cones = _cones(ctx, mesh)
+    zva, zvb = za, zb  # the teeth of the spur gears that stand for these
+    if cones:
+        if np.any(psi):
+            raise MissingInput(
+                "spiral bevel gears are not worked out", [f"{mesh.name}.helix_angle"]
+            )
+        outer = m * za / 2 / np.sin(cones[0])
+        m = bevel.mean_module(m, za, cones[0], width)
+        zva, zvb = za / np.cos(cones[0]), zb / np.cos(cones[1])
     mt, at = helical.transverse(m, alpha, psi)
     # Told apart from the spur case so that the tangential force stays `force * cos(alpha)`.
     signed = signed * (np.cos(alpha) * np.cos(psi) / np.cos(at))[:, None]
@@ -83,6 +104,7 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
             )
         ring = "a" if za[0] > zb[0] else "b"
     z = za if side == "a" else zb
+    zv = zva if side == "a" else zvb
     d = z * mt
     turning = _turning(ctx, mesh, joint[side])
     revs = float(np.abs(turning).mean() * ctx.motion.period / (2 * np.pi))
@@ -111,14 +133,20 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
             "side by side, so that is taken as the face width."
         )
     if ring == "a":
-        ratios = _contact_ratios(zb, za, mt, at, True, add=m)[::-1]
+        ratios = _contact_ratios(zvb, zva, mt, at, True, add=m)[::-1]
     else:
-        ratios = _contact_ratios(za, zb, mt, at, mesh.internal, add=m)
+        ratios = _contact_ratios(zva, zvb, mt, at, mesh.internal, add=m)
     total = ratios[0][0] + ratios[1][0] + helical.overlap_ratio(width[0], m[0], psi[0])
     if total < 1.2:
         limits.append(f"The contact ratio is only {total:.2f}, so the teeth may run roughly.")
     if not 3 <= width[0] / m[0] <= 16:
         limits.append("The face width is outside 3 to 16 modules, where these formulas hold.")
+    if cones:
+        limits.append(
+            "Bevel teeth: the size in the middle of the face, as the spur gear on the back cone."
+        )
+        if width[0] > outer[0] / 3:
+            limits.append("The face width is over a third of the cone distance, beyond the rule.")
     if psi[0]:
         limits.append(
             "Helical teeth: the form factor of the equivalent spur gear, and no credit for the "
@@ -126,9 +154,10 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         )
     if np.abs(psi[0]) > np.radians(45):
         limits.append("The helix angle is over 45 degrees, beyond what these formulas are for.")
-    if z[0] / np.cos(psi[0]) ** 3 < 17:
+    if zv[0] / np.cos(psi[0]) ** 3 < 17:
         limits.append("Below 17 teeth the tooth roots are likely undercut and weaker than assumed.")
     return SimpleNamespace(
+        zv=zv, zva=zva, zvb=zvb, dv=zv * mt, bevel=bool(cones),
         mesh=mesh, side=side, joint=joint[side], mat=mat, mate=mate, za=za, zb=zb, z=z, m=m,
         alpha=at, normal=alpha, psi=psi, mt=mt,
         width=width, d=d, turning=turning, speed=speed, revs=revs, ring=ring,
@@ -279,7 +308,7 @@ def _bending_stress(ctx: Context, g):
             "the tooth form factor is only known for a 20 degree pressure angle",
             [f"{g.mesh.name}.pressure_angle"],
         )
-    zv = helical.virtual_teeth(g.z, g.psi)
+    zv = helical.virtual_teeth(g.zv, g.psi)
     if np.any(zv < 12):
         raise MissingInput(
             "there is no tooth form factor below 12 teeth", [f"{g.mesh.name}.teeth_{g.side}"]
@@ -300,7 +329,7 @@ def _width_fix(g, reserve, why) -> list[Suggestion]:
     now = g.width[0] * 1000
     to = float(np.ceil(now * 1.5 / reserve[0] * 2) / 2)
     out = [Suggestion(f"{g.mesh.name}.face_width", "increase", float(now), to, "mm", why)]
-    if to > 16 * g.m[0] * 1000:
+    if to > 16 * g.m[0] * 1000 and not g.bevel:
         module = g.m[0] * 1000
         bigger = float(np.ceil(module * np.sqrt(1.5 / reserve[0]) * 4) / 4)
         out.append(
@@ -436,8 +465,8 @@ def _count_once(g, passes: np.ndarray) -> None:
 
 def _loss_factor(g, e1, e2):
     """Work lost to sliding over work passed on, for a friction coefficient of 1."""
-    za = -g.za if g.ring == "a" else g.za
-    zb = -g.zb if g.ring == "b" else g.zb
+    za = -g.zva if g.ring == "a" else g.zva
+    zb = -g.zvb if g.ring == "b" else g.zvb
     return np.pi * np.abs(1 / za + 1 / zb) * (1 - e1 - e2 + e1**2 + e2**2)
 
 
@@ -547,6 +576,8 @@ def _hands_clash(mech, mesh: GearMesh) -> str | None:
 
 def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     """Whether the teeth mesh."""
+    if _cones(ctx, mesh):
+        return _bevel_mesh(ctx, mesh)
     za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
     zb = ctx.dim(mesh, "teeth_b", "the number of teeth of gear b")
     m = ctx.dim(mesh, "module", "the module")
@@ -644,6 +675,26 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     )
 
 
+def _bevel_mesh(ctx: Context, mesh: GearMesh) -> Mode:
+    g = _setup(ctx, mesh, "a")
+    ratio = g.ratios[0] + g.ratios[1]
+    names = " and ".join(_wheel(ctx, mesh, side)[0].replace("_", " ") for side in "ab")
+    return Mode(
+        f"{mesh.name}.mesh",
+        mesh.name,
+        g.part,
+        "works",
+        "teeth may not mesh",
+        ratio,
+        overload_cycles(ratio),
+        "contact ratio of the spur gears on the back cones (Tredgold)",
+        {"contact ratio": (float(ratio[0]), "")},
+        ["That the two cones meet at one point as drawn is not checked."],
+        [f"{mesh.name}.{n}" for n in ("teeth_a", "teeth_b", "module", "pressure_angle")],
+        say=f"the teeth of {names} have a contact ratio of {ratio[0]:.2f}",
+    )
+
+
 def tooth_friction(ctx: Context, mesh: GearMesh, signed: bool = True) -> tuple[np.ndarray, str]:
     """Power lost between the teeth at each step, (n, T) in W, and the key of the friction.
 
@@ -686,7 +737,8 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
             "No flank fatigue data for plastic teeth is built in",
             ("flank strength against cycles for this plastic, at the working temperature",),
         )
-    r1, r2 = g.za * g.mt * np.sin(g.alpha) / 2, g.zb * g.mt * np.sin(g.alpha) / 2
+    r1 = g.zva * g.mt * np.sin(g.alpha) / 2
+    r2 = g.zvb * g.mt * np.sin(g.alpha) / 2
     r1 = -r1 if g.ring == "a" else r1
     r2 = -r2 if g.ring == "b" else r2
     load = np.max(np.abs(g.driven), axis=1)
@@ -750,14 +802,14 @@ def tooth_wear(ctx: Context, mesh: GearMesh, side: str):
             g.limits.append("The contact ratios are unusual, so the wear sharing formula is rough.")
         hv = _loss_factor(m, e1, e2)
         pb = np.pi * m.mt * np.cos(m.alpha)
-        rho = m.d * np.sin(m.alpha) / 2
+        rho = m.dv * np.sin(m.alpha) / 2
         own, mate = (e1, e2) if m.side == "a" else (e2, e1)
         if m.ring:  # the same ends for the pinion and the ring
             pinion, outer = (e2, e1) if m.ring == "a" else (e1, e2)
             start, end = rho - outer * pb, rho + pinion * pb
         else:
             start, end = rho - mate * pb, rho + own * pb
-        active = (end**2 - np.maximum(start, 0) ** 2) / (m.d * np.cos(m.alpha))
+        active = (end**2 - np.maximum(start, 0) ** 2) / (m.dv * np.cos(m.alpha))
         # A flank wears only while it carries the load. Average over the gear's travel:
         # each tooth in turn is taken to meet the whole cycle, so a flank gets its share
         # of the travel on every one of its passes.

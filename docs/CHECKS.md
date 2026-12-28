@@ -1311,6 +1311,38 @@ A power screw's Fz here is the thread force, one term for each nut. Here λ = at
 
 **Loads that equilibrium does not fix.** Where the split between joints depends on stiffness, each joint's stiffness is varied from 1/3 to 3 times in 16 draws, besides the nominal draw with all alike. The solver reports for each joint the largest change as a share of the joint's peak load, capped at 100%. Above 2% the result carries a note.
 
+## Bevel gears
+
+A gear pair whose shafts are not parallel and have no `worm_diameter` is a straight bevel pair. The axes must cross, at any angle, and each joint sit on its own gear's side of the crossing. `module` is that at the large end of the teeth.
+
+```
+tan ga = sin S / (zb / za + cos S),   gb = S - ga        S: angle between the shafts
+R = m za / (2 sin ga),   mm = m (1 - b / (2 R))           the module half way along the face
+Wr = Wt tan a cos g,   Wa = Wt tan a sin g                on each gear, with its own g
+```
+
+The force acts at the middle of the face on the pitch cones, so each shaft gets its radial and axial push. Bending, flank stress, wear and heat are those of the spur gear on the back cone (Tredgold): z / cos g teeth of module mm. Left out: spiral teeth (not assessed), mounting errors, whether the cone apexes meet as drawn, and the AGMA rating factors. Without a face width the force is taken at the large end. Over b = R / 3 a warning is given.
+
+Sources: Shigley ch. 13 and 15; a worked example that the test follows, https://gennonotes.github.io/EMEC-4438/EngDes2-W12.pdf .
+
+## Worm and wheel
+
+A gear pair with `worm_diameter` is a worm (gear a, `teeth_a` starts) and a wheel (gear b). The shafts are square to each other and pass by. `module` is the wheel's (the worm's axial one), `pressure_angle` the normal one, `hand` right or left.
+
+```
+tan g = za m / d1                          lead angle
+W = Wt / (cos a cos g - mu sin g)          normal force, worm driving; Wt on the wheel
+efficiency = (cos a - mu tan g) / (cos a + mu / tan g)
+sliding = w1 d1 / (2 cos g),   lost = mu W x sliding
+the wheel cannot turn the worm if  mu >= cos a tan g        (with must_hold = "yes")
+wheel bending = Kv Wt / (b m cos g Y(z2))
+wear depth per cycle = k W x sliding distance / (z2 b 2 m / cos a)
+```
+
+Friction is part of the force between the teeth that the load solver works with, so the motor's torque, the bearing loads and a worm that must be driven downwards all come out of it. The solver uses the nominal friction figure; without one the drive is not passed. A wheel that drives a self-locking worm has no motion to solve. Heat is the whole friction loss against the surfaces of wheel and worm in open air; a metal wheel is allowed 90 degC. Not assessed: the wheel's flank pitting life, and wear of hard metal wheels. Not checked: the worm's thread and its bending, and that the drawn teeth fit (only the distance of the shafts). Friction at rest and under vibration differs; a worm is not a brake.
+
+Sources: efficiency and self-locking, https://roymech.org/Useful_Tables/Drive/Worm_Gears.html ; forces, Shigley ch. 13 and 15.
+
 ## Belt and chain drives (`[belt.<name>]`)
 
 For two turning joints on parallel shafts where one `follows` the other and they turn the same way (an open drive). Sizes: `type` (flat, v, toothed or chain), `joint_a`, `joint_b`, `diameter_a` (pitch diameter at joint a; the `follows` ratio gives the other), `tension` Ti in each run at rest, `friction` mu, `groove_angle`, `strength` (breaking load) and `tooth_force`.

@@ -26,6 +26,7 @@ def _tables() -> dict:
     from .member import LINK, SHAFT, SHAPE
     from .pin import PLAIN_PIN, SLIDER
     from .spring import SPRING
+    from .worm import WORM
 
     return {
         "plain_pin": PLAIN_PIN,
@@ -38,6 +39,7 @@ def _tables() -> dict:
         "shaft": SHAFT,
         "shape": SHAPE,
         "gear": GEAR,
+        "worm": WORM,
         "belt": BELT,
         "contact": CONTACT,
         "spring": SPRING,
@@ -77,7 +79,9 @@ def run_checks(
         # The solver finds no load at a cam contact; that joint is listed below instead.
         if getattr(mech.joints.get(i.joint), "kind", "") != "rides"
     ]
-    items += [(g.name, "gear", g) for g in mech.gears.values()]
+    items += [
+        (g.name, "worm" if "worm_diameter" in g.dims else "gear", g) for g in mech.gears.values()
+    ]
     items += [(b.name, "belt", b) for b in mech.belts.values()]
     items += [(c.name, "contact", c) for c in mech.contacts.values()]
     items += [(s.name, "spring", s) for s in mech.springs.values()]
@@ -150,8 +154,12 @@ def _geometry(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Non
     """Whether the teeth mesh and the joints can move, which needs no loads."""
     from .gear import mesh_check
     from .pin import fit
+    from .worm import mesh_check as worm_mesh
 
-    items = [(g.name, mesh_check, g) for g in ctx.mech.gears.values()]
+    items = [
+        (g.name, worm_mesh if "worm_diameter" in g.dims else mesh_check, g)
+        for g in ctx.mech.gears.values()
+    ]
     items += [
         (i.joint, fit, i)
         for i in ctx.mech.interfaces.values()

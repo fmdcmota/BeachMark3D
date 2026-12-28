@@ -15,6 +15,7 @@ The smallest release that another developer would find useful: point it at an as
 | FEA | 3D Builds already tests single parts. The missing piece is the loads |
 | Impact, backlash, and motion that slows with the motor | The motion is prescribed, so they need a different solver. A motor too slow for it is reported |
 | A cord on a drum | Its force stays put while the drum turns. Give the force at the drum's axis and the torque, as in `examples/geared_winch`. Belts and chains between two shafts are worked out |
+| Spiral bevel and hypoid gears | Need their own forces and test cases |
 | Motion driven by a cam | Needs the cam's outline. The contact check works if you give the force |
 | Mates from SolidWorks | STEP does not hold them. The joints are proposed from the shapes, and nothing counts until it is accepted |
 

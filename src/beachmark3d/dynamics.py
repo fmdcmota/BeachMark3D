@@ -177,6 +177,12 @@ class Machine:
         sampler = Sampler(0)
         self.stiffness = _weights(link, sampler)[0]
         self.friction = self._friction(library, sampler)
+        crossed = [g["name"] for g in link.gears if g.get("kind") in ("bevel", "worm")]
+        if crossed:  # where they touch, and a worm's friction, are not followed step by step
+            raise CannotRun(
+                f"{', '.join(crossed)}: bevel and worm gears cannot be followed through time yet. "
+                "The test of one cycle covers them."
+            )
         self.sigma = np.ones(len(link.gears))
         self.belts = {
             i: belt.solver_tension(sampler, mech.belts[g["name"]])

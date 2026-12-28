@@ -1636,6 +1636,8 @@ def tooth_overlap(mech: Mechanism) -> dict[str, tuple[float, float]]:
         if None in joints:
             continue
         z = _axis(mech, joints[0]).rot[:, 2]
+        if abs(z @ _axis(mech, joints[1]).rot[:, 2]) < 0.9998:  # crossed: not seen this way
+            continue
         rows = []
         for side, joint in zip("ab", joints, strict=True):
             part = getattr(mesh, f"part_{side}") or joint.child

@@ -246,6 +246,7 @@ MEMBERS = {
         "options": {"finish": _FINISH},
     },
 }
+GEAR_OPTIONS = {"hand": ("right", "left"), "must_hold": ("yes", "no")}
 GEAR_SIZES = {
     "teeth_a": (_N, "+", "teeth on the gear at joint_a"),
     "teeth_b": (_N, "+", "teeth on the gear at joint_b"),
@@ -253,6 +254,7 @@ GEAR_SIZES = {
     "pressure_angle": (units.ANGLE, "+", "pressure angle"),
     "face_width": (_L, "+", "face width"),
     "helix_angle": (units.ANGLE, "any", "helix of gear a: 0 spur, + right hand, - left hand"),
+    "worm_diameter": (_L, "+", "pitch diameter of the worm, which makes gear a a worm"),
     "backlash": (_L, "0+", "how much thinner than standard the two teeth are together"),
     "fillet_factor": (_N, "1+", "stress concentration at the tooth root"),
     "h": _COOL,
@@ -957,7 +959,11 @@ class _Reader:
         where = f"[gear.{name}]"
         t = self.table(raw, where)
         sides = ["joint_a", "joint_b", "part_a", "part_b", "a", "b"]
-        self.keys(t, [*sides, "internal", *GEAR_SIZES], where)
+        self.keys(t, [*sides, "internal", *GEAR_OPTIONS, *GEAR_SIZES], where)
+        options = {}
+        for key, choices in GEAR_OPTIONS.items():
+            if key in t and self.known(t[key], choices, f"{where}.{key}", key):
+                options[key] = t[key]
         joints, parts = {}, {}
         for side in ("a", "b"):
             joint = self.text(t, f"joint_{side}", where)
@@ -1010,6 +1016,7 @@ class _Reader:
             f"load case {where}",
             parts.get("a", ""),
             parts.get("b", ""),
+            options=options,
         )
 
     def contact(self, name: str, raw) -> Contact:
@@ -1396,6 +1403,8 @@ LABELS = {
     "pressure_angle": "Pressure angle",
     "face_width": "Width of the teeth",
     "helix_angle": "Helix angle (right hand +, left -)",
+    "worm_diameter": "Worm pitch diameter (worm pairs)",
+    "hand": "Hand of the worm",
     "fillet_factor": "Stress factor at the tooth root",
     "diameter_a": "Pulley diameter at joint A",
     "tension": "Tension in each run at rest",
@@ -1531,7 +1540,7 @@ def schema() -> dict:
             kind: {"label": _KIND_LABELS[kind], **_form(kind, spec["sizes"], spec["options"])}
             for kind, spec in MEMBERS.items()
         },
-        "gears": {"label": "Pair of meshing gears", **_form("gear", GEAR_SIZES, {})},
+        "gears": {"label": "Pair of meshing gears", **_form("gear", GEAR_SIZES, GEAR_OPTIONS)},
         "belts": {
             "label": "Belt or chain",
             "types": list(belt.KINDS),
