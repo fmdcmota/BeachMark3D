@@ -39,50 +39,145 @@ export function setPath(object, path, value) {
 
 // ---- Quantities ----
 
-// Exponents of length, mass, time, temperature, angle.
-const BASE = {
-  m: [1, 0, 0, 0, 0], inch: [1, 0, 0, 0, 0], in: [1, 0, 0, 0, 0], ft: [1, 0, 0, 0, 0],
-  g: [0, 1, 0, 0, 0], lb: [0, 1, 0, 0, 0], t: [0, 1, 0, 0, 0],
-  s: [0, 0, 1, 0, 0], min: [0, 0, 1, 0, 0], h: [0, 0, 1, 0, 0], hour: [0, 0, 1, 0, 0],
-  hours: [0, 0, 1, 0, 0], day: [0, 0, 1, 0, 0], days: [0, 0, 1, 0, 0], year: [0, 0, 1, 0, 0],
-  years: [0, 0, 1, 0, 0], K: [0, 0, 0, 1, 0], degC: [0, 0, 0, 1, 0], degF: [0, 0, 0, 1, 0],
-  rad: [0, 0, 0, 0, 1], deg: [0, 0, 0, 0, 1], rev: [0, 0, 0, 0, 1], rpm: [0, 0, -1, 0, 1],
-  Hz: [0, 0, -1, 0, 0], N: [1, 1, -2, 0, 0], kgf: [1, 1, -2, 0, 0], lbf: [1, 1, -2, 0, 0],
-  Pa: [-1, 1, -2, 0, 0], psi: [-1, 1, -2, 0, 0], J: [2, 1, -2, 0, 0], W: [2, 1, -3, 0, 0],
-  "%": [0, 0, 0, 0, 0],
+// Each unit as [how much of the base unit it is, exponents of length, mass, time, temperature,
+// angle], as units.py has them.
+const G = 9.80665;
+const UNITS = {
+  m: [1, 1, 0, 0, 0, 0], inch: [0.0254, 1, 0, 0, 0, 0], in: [0.0254, 1, 0, 0, 0, 0], ft: [0.3048, 1, 0, 0, 0, 0],
+  g: [1e-3, 0, 1, 0, 0, 0], lb: [0.45359237, 0, 1, 0, 0, 0], oz: [0.028349523125, 0, 1, 0, 0, 0], t: [1e3, 0, 1, 0, 0, 0],
+  s: [1, 0, 0, 1, 0, 0], min: [60, 0, 0, 1, 0, 0], h: [3600, 0, 0, 1, 0, 0], hour: [3600, 0, 0, 1, 0, 0],
+  hours: [3600, 0, 0, 1, 0, 0], day: [86400, 0, 0, 1, 0, 0], days: [86400, 0, 0, 1, 0, 0],
+  year: [31557600, 0, 0, 1, 0, 0], years: [31557600, 0, 0, 1, 0, 0],
+  K: [1, 0, 0, 0, 1, 0], degC: [1, 0, 0, 0, 1, 0], degF: [5 / 9, 0, 0, 0, 1, 0],
+  rad: [1, 0, 0, 0, 0, 1], deg: [Math.PI / 180, 0, 0, 0, 0, 1], rev: [2 * Math.PI, 0, 0, 0, 0, 1],
+  rpm: [Math.PI / 30, 0, 0, -1, 0, 1], Hz: [1, 0, 0, -1, 0, 0],
+  N: [1, 1, 1, -2, 0, 0], kgf: [G, 1, 1, -2, 0, 0], lbf: [4.4482216152605, 1, 1, -2, 0, 0],
+  Pa: [1, -1, 1, -2, 0, 0], psi: [6894.757293168, -1, 1, -2, 0, 0], J: [1, 2, 1, -2, 0, 0], W: [1, 2, 1, -3, 0, 0],
+  "%": [0.01, 0, 0, 0, 0, 0],
 };
+// What a temperature of 0 in the unit is in kelvin.
+const OFFSET = { degC: 273.15, degF: 273.15 - (32 * 5) / 9 };
+const PREFIX = { n: 1e-9, u: 1e-6, µ: 1e-6, m: 1e-3, c: 1e-2, k: 1e3, M: 1e6, G: 1e9 };
 const PREFIXABLE = new Set(["m", "g", "s", "N", "Pa", "J", "W", "Hz"]);
 const SLIPS = { Nm: "N*m", Nmm: "N*mm", sec: "s", hr: "h", hrs: "h", mins: "min", C: "degC",
   RPM: "rpm", degree: "deg", degrees: "deg", Mpa: "MPa", KN: "kN" };
 const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
+// How a servo's speed is written: the time it takes to turn 60 degrees.
+const TIMED = /^s(?:ec)?\s*\/\s*60\s*(?:deg|°)$/;
+export const SERVO_SPEED = "s/60 deg";
 
-/** The dimensions of a unit such as "N*m" or "mm3/N/m", or null if it is not one. */
-export function unitDims(unit) {
+const sameDims = (a, b) => a && b && a.every((e, i) => e === b[i]);
+
+/** {factor, dims} of a unit such as "N*m" or "mm3/N/m", or null if it is not one. */
+function unitOf(unit) {
   const dims = [0, 0, 0, 0, 0];
+  let factor = 1;
   const text = String(unit).trim();
-  if (!text) return dims;
+  if (!text) return { factor, dims };
+  if (TIMED.test(text)) return { factor, dims: [0, 0, -1, 0, 1], timed: true };
   const token = /\s*([*/·-]?)\s*([A-Za-zµ%]+)(?:\^?(\d))?/y;
   while (token.lastIndex < text.length) {
     const m = token.exec(text);
     if (!m) return null;
     const [, op, name, power] = m;
     const short = name.slice(1);
-    const base = BASE[name] ?? (/^[nuµmckMG]/.test(name) && PREFIXABLE.has(short) && BASE[short]);
+    const own = Object.hasOwn(UNITS, name) ? UNITS[name] : null;
+    const base = own ?? (PREFIXABLE.has(short) && Object.hasOwn(PREFIX, name[0]) ? UNITS[short] : null);
     if (!base) return null;
     const p = Number(power ?? 1) * (op === "/" ? -1 : 1);
-    base.forEach((e, i) => (dims[i] += e * p));
+    factor *= (own ? base[0] : PREFIX[name[0]] * base[0]) ** p;
+    base.slice(1).forEach((e, i) => (dims[i] += e * p));
   }
-  return dims;
+  // Servo makers write kg*cm and oz*in for the torque of that weight on that arm.
+  if (sameDims(dims, [1, 1, 0, 0, 0])) return { factor: factor * G, dims: [2, 1, -2, 0, 0] };
+  return { factor, dims };
 }
 
-const sameDims = (a, b) => a && b && a.every((e, i) => e === b[i]);
+export const unitDims = (unit) => unitOf(unit)?.dims ?? null;
+
+const round = (x) => Number(x.toPrecision(6));
+const fail = (message) => {
+  throw new Error(message);
+};
+
+/** A sum such as "1 in + 5", as a number of the unit of the field. */
+function evaluate(text, unit) {
+  const field = unitOf(unit);
+  const part = new RegExp(String.raw`\s*(?:((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(\s*${WORDS})?|([-+*/()]))`, "y");
+  const parts = [];
+  const source = text.trim();
+  while (part.lastIndex < source.length) {
+    const m = part.exec(source) ?? fail(`Cannot read '${source}'`);
+    parts.push(m[3] ?? { x: Number(m[1]), unit: m[2]?.trim() });
+  }
+  let at = 0;
+  // A number without a unit is a plain factor, and takes the unit of the field when added.
+  const value = ({ x, unit: given }) => {
+    if (!given) return { x, dims: null };
+    if (SLIPS[given]) fail(`Write ${SLIPS[given]} instead of ${given}`);
+    const u = unitOf(given) ?? fail(`'${given}' is not a unit`);
+    if (given in OFFSET && parts.length > 1) fail("Write one temperature, without a sum");
+    return { x: x * u.factor + (OFFSET[given] ?? 0), dims: u.dims };
+  };
+  const atom = () => {
+    const next = parts[at++];
+    if (next === "-" || next === "+") {
+      const inner = atom();
+      return { ...inner, x: next === "-" ? -inner.x : inner.x };
+    }
+    if (next === "(") {
+      const inner = sum();
+      if (parts[at++] !== ")") fail("A bracket is not closed");
+      return inner;
+    }
+    return typeof next === "object" ? value(next) : fail(`Cannot read '${source}'`);
+  };
+  const product = () => {
+    let out = atom();
+    while (parts[at] === "*" || parts[at] === "/") {
+      const times = parts[at++] === "*";
+      const b = atom();
+      if (times) {
+        if (out.dims && b.dims) fail("Two values with units cannot be multiplied");
+        out = { x: out.x * b.x, dims: out.dims ?? b.dims };
+      } else {
+        if (b.dims && !sameDims(out.dims, b.dims)) fail("Cannot divide by that unit");
+        out = { x: out.x / b.x, dims: b.dims ? null : out.dims };
+      }
+    }
+    return out;
+  };
+  const inField = (v) => (v.dims ? v.x : v.x * field.factor + (OFFSET[unit] ?? 0));
+  function sum() {
+    let out = product();
+    while (parts[at] === "+" || parts[at] === "-") {
+      const sign = parts[at++] === "+" ? 1 : -1;
+      const b = product();
+      if (!out.dims && !b.dims) out = { x: out.x + sign * b.x, dims: null };
+      else {
+        if (out.dims && b.dims && !sameDims(out.dims, b.dims)) fail("Cannot add different kinds of unit");
+        out = { x: inField(out) + sign * inField(b), dims: out.dims ?? b.dims };
+      }
+    }
+    return out;
+  }
+  const out = sum();
+  if (at < parts.length) fail(`Cannot read '${source}'`);
+  if (!Number.isFinite(out.x)) fail("Cannot divide by zero");
+  if (!out.dims) return round(out.x);
+  if (!sameDims(out.dims, field.dims)) fail(unit ? `Needs a unit like ${unit}` : "Takes no unit");
+  return round((out.x - (OFFSET[unit] ?? 0)) / field.factor);
+}
 
 // A value with the least and the most it may be: "25 (15 to 35)".
 const RANGE = /^([^()]+?)\s*\(\s*([^()]+?)\s+to\s+([^()]+?)\s*\)$/;
+// A unit, or units joined by * / - as in N*m: what may stand behind one number.
+const WORDS = String.raw`[A-Za-zµ%]+\^?\d?(?:(?:\s*[*/·]\s*|-)[A-Za-zµ%]+\^?\d?)*`;
+const SINGLE = new RegExp(`^(${NUMBER})\\s*(s(?:ec)?\\s*/\\s*60\\s*(?:deg|°)|${WORDS})?$`);
 
 /**
  * Read what was typed into a field whose unit is `unit`.
- * Returns {kind: "empty"|"number"|"ref"|"bad", number, unit, ref, message}.
+ * Returns {kind: "empty"|"number"|"ref"|"bad", number, unit, ref, message}, the number in `unit`.
  */
 export function parseQuantity(text, unit = "") {
   const raw = String(text ?? "").trim();
@@ -93,7 +188,6 @@ export function parseQuantity(text, unit = "") {
     const bad = [value, low, high].find((read) => read.kind === "bad");
     return bad ?? { ...value, low: low.number, high: high.number };
   }
-  if (/[()]/.test(raw)) return { kind: "bad", message: "Write a range as 25 (15 to 35)" };
   const [main, spread, extra] = raw.split(/\+\/-|±/).map((s) => s.trim());
   if (extra !== undefined) return { kind: "bad", message: "Give one +/- spread" };
   if (main.startsWith("=")) {
@@ -102,22 +196,30 @@ export function parseQuantity(text, unit = "") {
       ? { kind: "ref", ref }
       : { kind: "bad", message: "Write =part.size, such as =rod.thick" };
   }
-  const m = main.match(new RegExp(`^(${NUMBER})\\s*(.*)$`));
-  if (!m) return { kind: "bad", message: `'${main}' is not a number` };
-  const [, number, given] = m;
-  if (/^[\d,_]/.test(given)) {
-    return { kind: "bad", message: "Write one number with a decimal point, then the unit" };
+  if (/\d,\d/.test(main)) return { kind: "bad", message: `Write ${main.replace(",", ".")}` };
+  const [, number, given] = main.match(SINGLE) ?? [];
+  // A servo's speed stays as the data sheet has it, or turns a speed into that time.
+  const timed = TIMED.test(given ?? "");
+  if (number !== undefined && (timed || unit === SERVO_SPEED)) {
+    const speed = given && !timed ? unitOf(given) : null;
+    if (spread !== undefined) return { kind: "bad", message: "Takes one value, without a spread" };
+    if (given && !timed && !sameDims(speed?.dims, unitDims("rpm"))) return { kind: "bad", message: "Needs a time for 60 degrees" };
+    if (timed && !sameDims(unitDims(unit), unitDims("rpm"))) return { kind: "bad", message: `Needs a unit like ${unit}` };
+    // 60 degrees in t seconds is 10 / t revolutions a minute, and back again.
+    const turned = speed || (timed && unit !== SERVO_SPEED);
+    const n = turned ? round(10 / (Number(number) * (speed ? speed.factor / UNITS.rpm[0] : 1))) : Number(number);
+    return { kind: "number", number: n, unit: unit || SERVO_SPEED };
   }
-  if (given) {
-    if (SLIPS[given]) return { kind: "bad", message: `Write ${SLIPS[given]} instead of ${given}` };
-    const dims = unitDims(given);
-    if (!dims) return { kind: "bad", message: `'${given}' is not a unit` };
-    if (!sameDims(dims, unitDims(unit))) {
-      return { kind: "bad", message: unit ? `Needs a unit like ${unit}` : "Takes no unit" };
-    }
+  try {
+    if (number !== undefined && (!given || given.trim() === unit)) return { kind: "number", number: Number(number), unit };
+    return { kind: "number", number: evaluate(main, unit), unit };
+  } catch (error) {
+    return { kind: "bad", message: error.message };
   }
-  return { kind: "number", number: Number(number), unit: given || unit };
 }
+
+// Units of torque that stay as written, as a data sheet has them.
+const KEPT = new Set(["N*m", "kg*cm", "oz*in"]);
 
 /** What to keep in the load case: a bare number gets the unit shown beside the field. */
 export function storedText(text, unit = "") {
@@ -130,9 +232,40 @@ export function storedText(text, unit = "") {
   }
   const [main, spread] = raw.split(/\s*(?:\+\/-|±)\s*/);
   const bare = new RegExp(`^${NUMBER}$`);
-  if (!unit || !bare.test(main)) return raw;
-  if (spread === undefined) return `${main} ${unit}`;
-  return `${main} ${unit} +/- ${bare.test(spread) ? `${spread} ${unit}` : spread}`;
+  let value = main;
+  if (bare.test(main)) value = unit ? `${main} ${unit}` : main;
+  else {
+    const [, number, given] = main.match(SINGLE) ?? [];
+    // One number with its unit stays as written; a sum is worked out. A servo's speed and the
+    // units of a data sheet are spelled one way, so that the field knows them again.
+    const named = given?.replace(/[·-]/, "*");
+    const read = parseQuantity(main, unit);
+    if (KEPT.has(unit) && KEPT.has(named)) value = `${number} ${named}`;
+    else if (read.kind === "number" && (!given || unit === SERVO_SPEED)) {
+      value = unit ? `${read.number} ${unit}` : String(read.number);
+    }
+  }
+  if (spread === undefined) return value;
+  return `${value} +/- ${bare.test(spread) && unit ? `${spread} ${unit}` : spread}`;
+}
+
+const decimals = (text) => (/\.(\d+)/.exec(text)?.[1].length ?? 0);
+
+/** A field after `by` steps of the arrows: each one in the second figure, or `step` if given. */
+export function stepped(text, unit, by, step) {
+  const raw = String(text).trim();
+  // Only the number itself moves; a range or a spread behind it stays.
+  let [, lead, tail = ""] = new RegExp(`^(${NUMBER})(\\s*(?:\\(.*|±.*|\\+\\/-.*|[A-Za-zµ%].*))?$`).exec(raw) ?? [];
+  if (lead === undefined) {
+    const read = parseQuantity(raw, unit);
+    if (read.kind !== "number") return text;
+    lead = String(read.number);
+  }
+  const start = Number(lead);
+  const size = step ?? 10 ** (start ? Math.floor(Math.log10(Math.abs(start)) - 1) : -1);
+  const next = start + by * size;
+  const places = Math.max(decimals(lead), decimals(String(round(size * Math.min(1, Math.abs(by))))));
+  return `${Number(next.toFixed(places))}${tail}`;
 }
 
 /** How a stored value is shown: the number alone when it is in the field's own unit. */
@@ -197,6 +330,16 @@ export function switchKind(load, kind, kept = {}) {
   return { ...rest, [kind]: kept[kind] };
 }
 
+/** Which way is down, in a few words: "-Z, assumed". */
+export function gravitySummary(gravity) {
+  if (gravity === false) return "no weight";
+  const d = gravity?.direction;
+  if (!d) return "\u2212Z, assumed";
+  const at = d.findIndex((x) => Number(x) !== 0);
+  const axis = d.filter((x) => Number(x) !== 0).length === 1 ? `${Number(d[at]) < 0 ? "\u2212" : "+"}${"XYZ"[at]}` : "own direction";
+  return [axis, said(gravity.strength, "m/s2")].filter(Boolean).join(", ");
+}
+
 /** A value with its unit and whatever range it has, for a line of words. */
 export function spoken(stored, unit = "", design = null) {
   const { spread } = display(stored, unit, design);
@@ -218,6 +361,41 @@ export function resolveRef(design, ref) {
     if (param) return param;
   }
   return null;
+}
+
+// ---- Motor or servo ----
+
+export const TORQUE_UNITS = ["N*m", "kg*cm", "oz*in"];
+const timedText = (v) => typeof v === "string" && /\/\s*60\s*(?:deg|°)/.test(v);
+
+/** Whether the drive is shown as a servo: it says so the way the engine reads it. */
+export const isServo = (drive, joint) => drive?.motor_travel !== undefined || timedText(drive?.motor_speed) ||
+  /servo/i.test(`${joint?.name ?? ""} ${joint?.child ?? ""}`);
+
+/** The unit of the torque as it was last written, or what a data sheet of this kind has. */
+export function torqueUnit(stored, servo) {
+  const text = String((typeof stored === "object" ? stored?.value : stored) ?? "");
+  return TORQUE_UNITS.find((u) => text.includes(u)) ?? (servo ? "kg*cm" : "N*m");
+}
+
+/** The torque with `unit` in place of the unit it was written in; the numbers stay. */
+export function retorqued(stored, unit) {
+  if (typeof stored === "object" && stored) {
+    return Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, retorqued(v, unit)]));
+  }
+  return typeof stored === "string" ? stored.replace(/N[*·.]m|kg[*·]cm|oz[*·]in/g, unit) : stored;
+}
+
+/** The drive as a motor or as a servo: the speed said the other way, the travel only of a servo. */
+export function asMotor(drive, kind, turns, travel) {
+  const out = { ...drive };
+  const speed = typeof out.motor_speed === "string" ? out.motor_speed : "";
+  const want = kind === "servo" ? SERVO_SPEED : "rpm";
+  const read = parseQuantity(speed, want);
+  if (turns && speed && read.kind === "number") out.motor_speed = `${read.number} ${want}`;
+  if (kind === "motor") delete out.motor_travel;
+  else if (travel !== undefined) out.motor_travel ??= travel;
+  return out;
 }
 
 // ---- What still needs an answer ----
@@ -380,9 +558,11 @@ export const KINDS = {
   shaft: "Shaft",
 };
 
+const GRAVITY = { direction: "Down", strength: "Strength" };
 const DRIVE = {
   joint: "Driven joint", speed: "Speed", sweep: "Sweep", stroke_time: "Time for one stroke",
-  motor_torque: "Motor torque", motor_force: "Motor force",
+  motor_torque: "Stall torque", motor_force: "Stall force", motor_speed: "Motor speed", motor_travel: "Travel",
+  static_friction: "Friction at rest", continuous_share: "Holding share", warm_up: "Warm-up time",
 };
 const DUTY = { life: "Time wanted", ambient: "Room temperature" };
 const LOAD = { body: "Acts on", at: "Where", force: "Force", moment: "Moment", direction: "Direction", name: "Name" };
@@ -395,6 +575,7 @@ export function fieldLabel(path, loadcase = {}, schema = {}) {
   const named = (...words) => words.filter(Boolean).join(", ");
   if (head === "drive") return named("Drive", DRIVE[name]);
   if (head === "duty") return named("Running time", DUTY[name]);
+  if (head === "gravity") return named("Gravity", GRAVITY[name]);
   if (head === "load") {
     if (name === undefined) return "Loads";
     const load = loadcase.load?.[name]?.name ?? `load ${Number(name) + 1}`;

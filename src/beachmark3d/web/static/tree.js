@@ -3,7 +3,8 @@ import { fillRange } from "./controls.js";
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { makeMaterial } from "./material.js";
-import { joinPath, spoken } from "./setup-fields.js";
+import { numberFields } from "./number-field.js";
+import { joinPath, parseQuantity, spoken, storedText } from "./setup-fields.js";
 import { cap, esc, fmt, nice, prose, quantity, times, unit as printed } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 
@@ -202,20 +203,23 @@ export function mount(root, app) {
         <span class="tree-fixed num">${esc(typeof value === "number" ? fmt(value) : value)}
           <span class="unit">${esc(printed(p.unit ?? ""))}</span></span><span></span></div>`;
     }
-    const slider = p.low != null && p.high != null
+    const step = p.low != null && p.high != null ? niceStep(p.low, p.high) : null;
+    const slider = step
       ? `<input type="range" class="range" data-key="slide" ${data} aria-label="${esc(title)}" min="${p.low}" max="${p.high}"
-          step="${niceStep(p.low, p.high)}" value="${esc(value)}">`
+          step="${step}" value="${esc(value)}">`
       : "";
     const undo = typed === undefined ? "" : `<button type="button" class="btn square tree-undo" data-key="reset"
       data-reset="${esc(p.name)}" data-body="${esc(body.name)}" data-tip="Back to ${back}"
       aria-label="Undo the change of ${esc(title)}, back to ${back}">${icon("undo")}</button>`;
+    // A size that is a word, such as a thread, is taken as typed.
+    const number = typeof value === "number" ? `${numbers.attrs(id, p.unit ?? "", !!refused)} ${step ? `data-step="${step}"` : ""}` : "";
     return `<div class="tree-size" data-key="${esc(id)}">
       <label for="${esc(id)}" data-key="label" data-scrub title="${esc(title)}">${esc(title)}</label>
       <span class="quiet small num" data-key="was">${typed === undefined || before === undefined ? "" : esc(fmt(before))}</span>
-      <span class="field ${flash.has(key) ? "tree-flash" : ""}" data-key="field"><input class="num" type="${typeof value === "number" ? "number" : "text"}" step="any"
-        data-key="number" id="${esc(id)}" ${data} ${refused ? 'aria-invalid="true"' : ""} value="${esc(value)}">${
+      <span class="field ${flash.has(key) ? "tree-flash" : ""}" data-key="field"><input class="num" type="text" autocomplete="off" spellcheck="false"
+        data-key="number" id="${esc(id)}" ${data} ${number} ${refused ? 'aria-invalid="true"' : ""} value="${esc(value)}">${
   `<span class="unit">${esc(printed(p.unit ?? ""))}</span>`}</span>
-      <span class="tree-after" data-key="after">${undo}</span>${slider}${
+      <span class="tree-after" data-key="after">${undo}</span>${slider}${number ? numbers.line(id) : ""}${
   refused ? `<p class="problem small" data-key="refused">${esc(refused.message)}</p>` : ""}</div>`;
   }
 
@@ -506,26 +510,36 @@ export function mount(root, app) {
       choose(refOf(el));
     }
   });
+  /** Use what a size field or its slider holds. An empty field goes back to the design. */
+  function setSize(el) {
+    const { body, param, unit } = el.dataset;
+    const use = useName(body);
+    // A size is kept in its own unit: 0.5 in becomes 12.7 mm.
+    const read = parseQuantity(el.value, unit);
+    const stored = read.kind === "number" ? `${read.number} ${unit}`.trim() : storedText(el.value, unit);
+    if (stored === undefined) {
+      if (held(app.state.params, use)?.[param] !== undefined) undo(body, [param]);
+    } else {
+      const drawn = el.getAttribute("value");
+      if (parseFloat(stored) === Number(drawn) || stored === drawn) return;
+      reverted.delete(`${use} ${param}`);
+      app.setParam(use, param, stored);
+      seen = app.state.params;
+    }
+    render();
+  }
+
+  const numbers = numberFields(root, setSize, () => render());
   root.addEventListener("input", (event) => {
     const el = event.target;
     if (el.hasAttribute("data-filter")) {
       filter = el.value;
       render();
-      return;
-    }
-    if (!el.dataset.param || el.value === "") return;
-    const { body, param, unit } = el.dataset;
-    reverted.delete(`${useName(body)} ${param}`);
-    app.setParam(useName(body), param, `${el.value} ${unit}`.trim());
-    seen = app.state.params;
-    render();
+    } else if (el.type === "range") setSize(el);
   });
-  // A field left empty goes back to the design; what cannot be read as a number is marked.
   root.addEventListener("change", (event) => {
     const el = event.target;
-    if (!el.dataset.param || el.value !== "") return;
-    if (el.validity.badInput) el.setAttribute("aria-invalid", "true");
-    else undo(el.dataset.body, [el.dataset.param]);
+    if (el.dataset.param && el.dataset.number === undefined && el.type !== "range") setSize(el);
   });
   let hovered = null;
   const hover = (ref) => {
@@ -582,6 +596,7 @@ export function mount(root, app) {
       hidden.clear(); // the view shows every part of a design just opened
       seen = app.state.params;
       flash.clear();
+      numbers.clear();
       designed.clear(); // the files may have changed
       filter = "";
     }

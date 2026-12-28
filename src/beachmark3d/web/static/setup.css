@@ -22,7 +22,8 @@
 .su-val > .su-note { padding: 2px 0; }
 .su-guess { color: var(--warn); }
 .su-error { color: var(--bad); }
-.su-error:empty { display: none; }
+.su-error:empty, .nf-said:empty { display: none; }
+.nf-said { font-size: 12px; line-height: 16px; color: var(--bad); overflow-wrap: anywhere; }
 .su-why { display: none; }
 .su-row:focus-within .su-why { display: block; }
 
@@ -48,6 +49,7 @@
 .su-pick-button[aria-pressed="true"]:hover { background: var(--ink); }
 .su .seg > button { min-width: 0; padding: 0 4px; }
 .su-wide { display: grid; }
+.su-motor { margin-top: 8px; }
 .su-axes { display: grid; gap: 4px; border-radius: 6px; }
 /* The six axes in two rows, each under its opposite. */
 .su-axes > .seg:first-child { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: minmax(0, 1fr); }

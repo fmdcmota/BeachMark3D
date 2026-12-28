@@ -2,10 +2,12 @@
 
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
+import { numberFields } from "./number-field.js";
 import {
   KINDS, display, driveSummary, dutySummary, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath,
   linkProblem, loadSummary, parseQuantity, problemText, progress, resolveRef, setPath, shownText,
   splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
+  SERVO_SPEED, TORQUE_UNITS, asMotor, gravitySummary, isServo, retorqued, torqueUnit,
 } from "./setup-fields.js";
 import { cap, esc, nice, unit as shownUnit } from "./text.js";
 import { sizeName } from "./tree.js";
@@ -36,7 +38,7 @@ const mentioned = (name) => (name === "world" ? "the ground" : nice(name));
 export function mount(root, app) {
   const fresh = () => ({ open: {}, edited: new Set(), sweep: null, custom: new Set(), loads: null,
     ends: null, ranges: new Set(), lifeUnit: null, flash: new Set(), kinds: {},
-    moving: [] });
+    moving: [], motor: null, torque: null, travel: undefined, gravity: undefined });
   const ui = { ...fresh(), design: null, pick: false, hovered: null };
   let pending = null;
   let missing = new Set(); // paths still to be answered, as of this drawing
@@ -57,6 +59,8 @@ export function mount(root, app) {
   };
 
   function set(path, value) {
+    // The same value again would be a step of its own to undo.
+    if (JSON.stringify(getPath(lc(), path)) === JSON.stringify(value)) return;
     ui.edited.add(path);
     app.setLoadcase(path, value);
     later();
@@ -110,32 +114,30 @@ export function mount(root, app) {
     const bad = read.kind === "bad" || lost;
     if (bad) wrong.add(path);
     const wanted = !shown.full && (opts.missing ?? missing.has(path));
-    const u = shownUnit(shown.unit);
+    const u = shown.unit === SERVO_SPEED ? "s/60\u00b0" : shownUnit(shown.unit);
     // A blank field shows the value the test will use as if it were written there.
     const used = !shown.full && !wanted && filled(opts.used) ? shownText(opts.used, unit).text : "";
     const range = opts.range
       ? button("range", path, "±", `class="su-range" aria-expanded="${ui.ranges.has(path)}" ${tip("Give a range")}`) : "";
+    const id = `su-${path}`;
     return {
       shown, read, lost, used, unit: u,
       html: `<span class="field ${ui.flash.has(path) ? "su-flash" : ""}" data-key="well-${esc(path)}">
         ${opts.prefix ? `<span class="su-axis">${esc(opts.prefix)}</span>` : ""}${range}
-        <input id="su-${esc(path)}" data-path="${esc(path)}" data-unit="${esc(unit)}" ${opts.bare ? "data-bare" : ""}
+        <input id="${esc(id)}" data-path="${esc(path)}" ${numbers.attrs(id, unit, bad || faults.has(path))} ${opts.bare ? "data-bare" : ""}
           ${opts.list ? `list="${esc(opts.list)}"` : ""} ${opts.label ? `aria-label="${esc(opts.label)}"` : ""}
           autocomplete="off" spellcheck="false" inputmode="text" value="${esc(shown.rest)}" data-full="${esc(shown.full)}"
           placeholder="${esc(wanted ? "Needed" : used || (opts.fallback ?? ""))}" ${needs(path, wanted)}
-          ${used ? 'class="su-used"' : ""} ${bad || faults.has(path) ? 'aria-invalid="true"' : ""} ${shown.ref ? "data-ref" : ""}>
+          ${used ? 'class="su-used"' : ""} ${shown.ref ? "data-ref" : ""}>
         ${opts.prefix || opts.bare && !u ? "" : `<span class="unit">${esc(u)}</span>`}</span>`,
     };
   }
-
-  const live = (message) =>
-    `<span class="su-note su-error" data-key="live" role="status">${esc(message ?? "")}</span>`;
 
   function quantity(path, title, unit = "", opts = {}) {
     const stored = getPath(lc(), path) ?? opts.value;
     const { shown, read, lost, used, unit: u, html } = well(path, unit, stored, opts);
     const message = read.kind === "bad" ? read.message : "";
-    let under = live(message);
+    let under = numbers.line(`su-${path}`, message);
     const spread = shown.spread || (used ? opts.spread : "");
     const range = spread ? `${spread}${u && u !== "°" ? ` ${u}` : u}` : "";
     const how = [used && (opts.how ?? "assumed"), range].filter(Boolean).join(", ");
@@ -153,27 +155,29 @@ export function mount(root, app) {
   function boundsRow(path, unit, stored) {
     const ends = ["low", "high"].map((side) => {
       const value = typeof stored === "object" ? stored?.[side] : undefined;
+      const id = `su-${path}-${side}`;
       return `<span class="field"><span class="su-axis">${side === "low" ? "min" : "max"}</span>
-        <input data-bound="${side}" data-of="${esc(path)}" data-unit="${esc(unit)}" autocomplete="off"
+        <input id="${esc(id)}" data-bound="${side}" data-of="${esc(path)}" ${numbers.attrs(id, unit)} autocomplete="off"
           aria-label="${side === "low" ? "Least" : "Most"}" value="${esc(shownText(value, unit).text)}">
         <span class="unit">${esc(shownUnit(unit))}</span></span>`;
     }).join("");
+    const said = ["low", "high"].map((side) => numbers.line(`su-${path}-${side}`)).join("");
     return `<div class="su-row" data-key="${esc(`bounds-${path}`)}"><span></span>
-      <div class="su-val"><div class="su-two">${ends}</div></div></div>`;
+      <div class="su-val"><div class="su-two">${ends}</div>${said}</div></div>`;
   }
 
   // Three numbers of a point or a direction, side by side.
   function triple(path, title, values, unit) {
-    let message = "";
+    let said = "";
     const wells = [..."xyz"].map((axis, k) => {
       const out = well(`${path}.${k}`, unit, String(values[k] ?? ""),
         { bare: true, prefix: axis, label: `${title} ${axis}` });
-      if (out.read.kind === "bad") message ||= out.read.message;
+      said += numbers.line(`su-${path}.${k}`, out.read.message);
       return out.html;
     }).join("");
     const errors = [0, 1, 2].map((k) => fault(`${path}.${k}`)).join("");
     return `<div class="su-row" data-key="${esc(path)}"><span class="su-label">${esc(title)}${unit ? `, ${esc(unit)}` : ""}</span>
-      <div class="su-val"><div class="su-three">${wells}</div>${live(message)}${errors}</div></div>`;
+      <div class="su-val"><div class="su-three">${wells}</div>${said}${errors}</div></div>`;
   }
 
   /** A few choices side by side. A second press of an optional one takes it back. */
@@ -274,10 +278,58 @@ export function mount(root, app) {
         [["speed", slides ? "Runs one way" : "Turns"], ["sweep", "Back and forth"]],
         sweep ? "sweep" : "speed")}</div>
       ${motion}
-      ${quantity(`drive.${effortKey}`, slides ? "Motor force" : "Motor torque", effortUnit, {
-        fallback: "not given", range: true, ...list(effortUnit),
-        note: drive[effortKey] === undefined ? small("Left blank, stalling cannot be assessed") : "" })}
-      ${datalists("su-drive", names, [speed, "s", effortUnit])}`, true);
+      ${motorRows(drive, chosen, effortKey, list)}
+      ${datalists("su-drive", names, [speed, "s", slides ? "N" : "N*m"])}`, true);
+  }
+
+  const servoNow = (drive, chosen) => (ui.motor ? ui.motor === "servo" : isServo(drive, chosen));
+
+  // What the data sheet of a motor or a servo says; what few sheets say is folded away.
+  function motorRows(drive, chosen, effortKey, list) {
+    const slides = effortKey === "motor_force";
+    const turns = !slides;
+    const servo = servoNow(drive, chosen);
+    const path = `drive.${effortKey}`;
+    const unit = slides ? "N" : ui.torque ?? torqueUnit(drive[effortKey], servo);
+    const spec = schema().drive ?? {};
+    const seldom = [["static_friction", ""], ["continuous_share", ""], ["warm_up", "min"]];
+    const key = "more.drive";
+    const set = seldom.filter(([name]) => drive[name] !== undefined).length;
+    const units = turns ? row("drive.torque-unit", "Unit", seg("Unit of torque", "torque-unit",
+      TORQUE_UNITS.map((u) => [u, shownUnit(u)]), unit)) : "";
+    return `<div class="su-wide su-motor" data-key="motor">${seg("Motor or servo", "motor",
+        [["motor", "Motor"], ["servo", "Servo"]], servo ? "servo" : "motor")}</div>
+      ${quantity(path, slides ? "Stall force" : "Stall torque", unit, {
+        fallback: "not given", range: true, ...list(slides ? "N" : "N*m"),
+        note: drive[effortKey] === undefined ? small("Without it, stalling is not checked") : "" })}
+      ${units}
+      ${!turns ? quantity("drive.motor_speed", "Speed, no load", "mm/s", { fallback: "not given" })
+        : servo ? quantity("drive.motor_speed", "Time to turn 60\u00b0", SERVO_SPEED, { fallback: "not given" })
+          : quantity("drive.motor_speed", "Speed, no load", "rpm", { fallback: "not given" })}
+      ${servo ? quantity("drive.motor_travel", "Travel", slides ? "mm" : "deg", { fallback: "not given" }) : ""}
+      <details class="su-more" data-key="${key}" ${ui.open[key] ? "open" : ""}>
+        <summary data-open="${key}" class="${ui.flash.has(key) ? "su-flash" : ""}">${icon("chevron")}More${
+          set ? `<span class="quiet">${set} set</span>` : ""}</summary>
+        <div class="su-body">${seldom.map(([name, u]) => quantity(`drive.${name}`, spec[name]?.label ?? cap(nice(name)), u,
+          { used: spec[name]?.default })).join("")}</div></details>`;
+  }
+
+  // ---- Which way is down ----
+
+  function gravityGroup() {
+    const gravity = lc().gravity;
+    const none = gravity === false;
+    const d = gravity?.direction;
+    const current = d ? axisName(d) ?? "custom" : "";
+    const axes = seg("Which way is down", "down", DIRECTIONS.map((a) => [a, minus(a.toUpperCase()),
+      `Down is ${minus(a.toUpperCase())} of the design`]), current);
+    const path = "gravity.direction";
+    const body = none ? "" : `${row(path, "Down", `<div class="su-axes" id="su-${path}" data-path="${path}">${axes}</div>`,
+        { under: d ? "" : small("Not given: \u2212Z is assumed", "su-guess") })}
+      ${current === "custom" ? triple(path, "Vector", d, "") : ""}
+      ${quantity("gravity.strength", "Strength", "m/s2", { used: schema().gravity?.strength?.default })}`;
+    return group("gravity", "load", "Gravity", gravitySummary(gravity),
+      `${body}${toggle("gravity", "No weight", none, 'data-act="weightless"')}`);
   }
 
   // ---- Loads ----
@@ -602,7 +654,10 @@ export function mount(root, app) {
   function render() {
     clearTimeout(pending);
     pending = null;
-    if (design()?.name !== ui.design) Object.assign(ui, fresh(), { design: design()?.name });
+    if (design()?.name !== ui.design) {
+      Object.assign(ui, fresh(), { design: design()?.name });
+      numbers.clear();
+    }
     if (!design() || !app.state.schema) {
       morph(root, `${head(0)}<p class="su-empty quiet" data-key="empty">Open a mechanism to set up a test.</p>`);
       return;
@@ -617,7 +672,7 @@ export function mount(root, app) {
       if (filled(value) && !Array.isArray(value)) wrong.add(path);
     }
     const gears = toothed().length > 1 || Object.keys(lc().gear ?? {}).length > 0;
-    const groups = [driveGroup(), loadGroup(), dutyGroup(), jointGroup(),
+    const groups = [driveGroup(), loadGroup(), dutyGroup(), gravityGroup(), jointGroup(),
       gears ? gearGroup() : "", Object.keys(schema().members ?? {}).length ? partGroup() : ""].join("");
     morph(root, `${head(open.filter((p) => !wrong.has(p)).length)}
       <div class="scroll su-sheet" data-key="scroll">${groups}</div>`);
@@ -706,7 +761,7 @@ export function mount(root, app) {
     const was = joint(lc().drive?.joint);
     // Speeds and efforts of a turning joint mean nothing on a sliding one.
     if (was && slides !== (was.kind === "prismatic")) {
-      for (const key of ["speed", "sweep", "motor_torque", "motor_force"]) {
+      for (const key of ["speed", "sweep", "motor_torque", "motor_force", "motor_speed", "motor_travel"]) {
         if (lc().drive?.[key] !== undefined) set(`drive.${key}`, undefined);
       }
     }
@@ -724,6 +779,20 @@ export function mount(root, app) {
 
   const clicks = {
     next,
+    motor: (el) => {
+      const drive = lc().drive ?? {};
+      const turns = joint(drive.joint)?.kind !== "prismatic";
+      ui.motor = el.dataset.value;
+      // Kept for the way back.
+      ui.travel = drive.motor_travel ?? ui.travel;
+      set("drive", asMotor(drive, ui.motor, turns, ui.travel));
+    },
+    "torque-unit": (el) => {
+      ui.torque = el.dataset.value;
+      const stored = lc().drive?.motor_torque;
+      if (stored !== undefined) set("drive.motor_torque", retorqued(stored, ui.torque));
+    },
+    down: (el) => set("gravity.direction", axisVector(el.dataset.value)),
     // Asked a second time, the stage drops the question and calls the first `done`.
     pick: () => {
       ui.pick = true;
@@ -801,6 +870,12 @@ export function mount(root, app) {
 
   const changes = {
     "drive-joint": (el) => driveJoint(el.value),
+    weightless: (el) => {
+      if (el.checked) {
+        ui.gravity = lc().gravity;
+        set("gravity", false);
+      } else set("gravity", ui.gravity);
+    },
     type: (el) => chooseType(el.dataset.joint, el.value),
     hold: (el) => set(el.dataset.path, el.checked ? "yes" : undefined),
     frame: (el) => {
@@ -853,6 +928,10 @@ export function mount(root, app) {
 
   function commit(el) {
     const path = el.dataset.path;
+    // A strength alone is refused: without a direction the usual one is written with it.
+    if (path === "gravity.strength" && !lc().gravity?.direction && el.value.trim()) {
+      set("gravity.direction", [0, 0, -1]);
+    }
     const unit = el.dataset.unit;
     let value = el.value.trim() || undefined;
     if (unit !== undefined) value = storedText(el.value, unit);
@@ -902,34 +981,18 @@ export function mount(root, app) {
     clicks[el.dataset.act]?.(el);
     later();
   });
+  const numbers = numberFields(root, (el) => {
+    if (el.dataset.bound) bound(el);
+    else commit(el);
+    render();
+  }, () => later());
   root.addEventListener("change", (event) => {
     const el = event.target;
-    if (el.dataset.bound) bound(el);
-    else if (changes[el.dataset.act]) changes[el.dataset.act](el);
+    if (el.dataset.number !== undefined) return; // number-field.js takes these
+    if (changes[el.dataset.act]) changes[el.dataset.act](el);
     else if (el.dataset.path) commit(el);
     later();
   });
-  root.addEventListener("input", (event) => {
-    const el = event.target;
-    if (el.dataset.unit === undefined) return;
-    const read = parseQuantity(el.value, el.dataset.unit);
-    if (read.kind === "bad") el.setAttribute("aria-invalid", "true");
-    else el.removeAttribute("aria-invalid");
-    const words = el.closest(".su-val").querySelector('[data-key="live"]');
-    if (words) words.textContent = read.kind === "bad" ? read.message : "";
-  });
-  // A field shows its number at rest, and the formula or the range only while it is edited.
-  root.addEventListener("focusin", (event) => {
-    const el = event.target;
-    if (el.dataset.full === undefined || el.value === el.dataset.full) return;
-    el.value = el.dataset.full;
-    el.select();
-  });
-  root.addEventListener("focusout", (event) => {
-    const el = event.target;
-    if (el.dataset.full !== undefined && el.value === el.dataset.full) el.value = el.getAttribute("value");
-  });
-
   const refOf = (el) => (el ? { kind: el.dataset.hover, name: el.dataset.name } : null);
   let hovering = null;
   const hover = (event) => {
@@ -978,7 +1041,7 @@ export function mount(root, app) {
     if (!change && !ui.fresh && ui.design) {
       const before = shownValues();
       // What was chosen here and not yet written would hide what the setup says now.
-      Object.assign(ui, { sweep: null, ends: null });
+      Object.assign(ui, { sweep: null, ends: null, motor: null, torque: null });
       ui.custom.clear();
       flashChanged(before);
     } else later();

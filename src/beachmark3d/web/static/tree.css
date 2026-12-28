@@ -59,6 +59,7 @@
 .tree-fixed .unit { padding: 0 8px 0 4px; color: var(--text-2); font-size: 12px; }
 /* A thin slider under the field, for a size with a stated range. */
 .tree-size > .range { grid-column: 3; height: 14px; margin-bottom: 2px; }
+.tree-size > .nf-said, .tree-size > .problem { grid-column: 1 / -1; }
 .tree-size > .range::-webkit-slider-runnable-track { height: 2px; }
 .tree-size > .range::-moz-range-track { height: 2px; }
 .tree-size > .range::-webkit-slider-thumb { width: 8px; height: 8px; margin-top: -3px; }

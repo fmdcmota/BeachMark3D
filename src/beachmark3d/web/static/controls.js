@@ -33,14 +33,12 @@ function scrubbing() {
       const steps = Math.round((m.clientX - e.clientX) / 3);
       if (!moved && Math.abs(m.clientX - e.clientX) < 4) return;
       moved = true;
-      field.value = scrubbed(from, m.shiftKey ? steps / 10 : steps);
-    };
-    const done = () => {
-      label.removeEventListener("pointermove", drag);
-      if (!moved || field.value === from) return;
-      field.dispatchEvent(new Event("input", { bubbles: true }));
+      const next = scrubbed(from, m.shiftKey ? steps / 10 : steps);
+      if (next === field.value) return;
+      field.value = next;
       field.dispatchEvent(new Event("change", { bubbles: true }));
     };
+    const done = () => label.removeEventListener("pointermove", drag);
     label.setPointerCapture(e.pointerId);
     label.addEventListener("pointermove", drag);
     label.addEventListener("lostpointercapture", done, { once: true });
