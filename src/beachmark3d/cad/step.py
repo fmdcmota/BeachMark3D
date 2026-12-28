@@ -100,9 +100,7 @@ def frame(f: File, key: int, scale: float) -> tuple[np.ndarray, np.ndarray]:
         if size > 1e-6:
             break
     x, y, z = x / size, y / size, z / size
-    rot = np.array(
-        [[x, zy * z - zz * y, zx], [y, zz * x - zx * z, zy], [z, zx * y - zy * x, zz]]
-    )
+    rot = np.array([[x, zy * z - zz * y, zx], [y, zz * x - zx * z, zy], [z, zx * y - zy * x, zz]])
     return np.array([ax * scale, ay * scale, az * scale]), rot
 
 
@@ -326,8 +324,7 @@ class _Reader:
             )
         if any(k.startswith("TESSELLATED") for k in f.kinds):
             return (
-                "The file holds triangles only, not exact surfaces. Save it as STEP AP214 "
-                "instead."
+                "The file holds triangles only, not exact surfaces. Save it as STEP AP214 instead."
             )
         return "No solid was found in the file. Save the parts or the assembly as STEP AP214."
 
@@ -357,18 +354,20 @@ class _Reader:
                         return "#" + "".join(
                             f"{round(255 * min(max(float(c), 0), 1)):02x}" for c in args[1:4]
                         )
-                    if depth < 8 and kind not in ("CURVE_STYLE", ""):
+                    if depth < 20 and kind not in ("CURVE_STYLE", ""):
                         found = colour(args, depth + 1)
                         if found:
                             return found
-                elif isinstance(r, (list, tuple)) and depth < 8:
+                elif isinstance(r, (list, tuple)) and depth < 20:
                     found = colour(r[1] if isinstance(r, tuple) else r, depth + 1)
                     if found:
                         return found
             return None
 
         for name, bodies in self.tree.bodies.items():
-            found = next((c for b in bodies if b.item in styled and (c := colour(styled[b.item]))), None)
+            found = next(
+                (c for b in bodies if b.item in styled and (c := colour(styled[b.item]))), None
+            )
             if not found:  # colours on faces: the one that most faces have
                 votes: dict[str, int] = {}
                 for body in bodies:

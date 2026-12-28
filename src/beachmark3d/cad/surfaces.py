@@ -129,9 +129,7 @@ class Ring(Placed):
     def point(self, w):
         u, v = w.T
         r = self.big + self.small * np.cos(v)
-        return self.world(
-            np.column_stack([r * np.cos(u), r * np.sin(u), self.small * np.sin(v)])
-        )
+        return self.world(np.column_stack([r * np.cos(u), r * np.sin(u), self.small * np.sin(v)]))
 
     def steps(self, chord):
         return angle_step(abs(self.big) + self.small, chord), angle_step(self.small, chord)

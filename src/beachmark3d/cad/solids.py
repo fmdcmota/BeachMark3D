@@ -296,7 +296,7 @@ class _Mesher:
             sizes = [sum(map(len, face.loops)) for face in members]
             if not sum(sizes):
                 continue
-            ids = np.concatenate([np.array(l, int) for face in members for l in face.loops])
+            ids = np.concatenate([np.array(run, int) for face in members for run in face.loops])
             which = np.repeat(np.arange(len(members)), sizes)
             at = np.array([face.surface.at for face in members])[which]
             rot = np.array([face.surface.rot for face in members])[which]
@@ -352,7 +352,7 @@ class _Mesher:
 
     def cover(self, loops) -> list:
         """Close the hole that an unread face leaves with flat pieces from its own edges."""
-        loops = [l for l in loops if len(l) > 2]
+        loops = [run for run in loops if len(run) > 2]
         if not loops:
             return []
         p = self.points()
@@ -361,14 +361,17 @@ class _Mesher:
         size = np.linalg.norm(normal)
         if size > 1e-9:
             z = normal / size
-            every = p[[i for l in loops for i in l]] - ring.mean(0)
+            every = p[[i for run in loops for i in run]] - ring.mean(0)
             if np.abs(every @ z).max() <= 0.02 * max(np.ptp(ring, axis=0).max(), 1.0):
                 x = np.cross(np.eye(3)[np.argmin(np.abs(z))], z)
                 x /= np.linalg.norm(x)
-                ids = [i for l in loops for i in l]
+                ids = [i for run in loops for i in run]
                 on = dict(
-                    zip(ids, map(tuple, (p[ids] @ np.column_stack([x, np.cross(z, x)])).tolist()),
-                        strict=True)  # fmt: skip
+                    zip(
+                        ids,
+                        map(tuple, (p[ids] @ np.column_stack([x, np.cross(z, x)])).tolist()),
+                        strict=True,
+                    )  # fmt: skip
                 )
                 try:
                     return flat.triangles(on, loops)
@@ -385,7 +388,7 @@ class _Mesher:
     def lay(self, face: _Face) -> list:
         """Triangles of a face, their normals along the surface's if `face.same`."""
         s = face.surface
-        loops = [(l, w) for l, w in zip(face.loops, face.uv or [], strict=False) if len(l) > 1]
+        loops = [(a, w) for a, w in zip(face.loops, face.uv or [], strict=False) if len(a) > 1]
         if s.plane:
             points = {}
             for loop, uv in loops:
@@ -864,8 +867,15 @@ def _rounds(points, triangles, faces) -> list[Round]:
     size = np.add.reduceat(area, first)
     hole = np.add.reduceat(outward, first) < 0
     found = [
-        [face.surface.at, axes[n], face.surface.radius, float(low[n]), float(high[n]),
-         bool(hole[n]), float(size[n])]  # fmt: skip
+        [
+            face.surface.at,
+            axes[n],
+            face.surface.radius,
+            float(low[n]),
+            float(high[n]),
+            bool(hole[n]),
+            float(size[n]),
+        ]  # fmt: skip
         for n, face in enumerate(round_)
     ]
     # Faces of one cylinder that overlap or touch along it are one.
@@ -1018,4 +1028,3 @@ def _none(tree: Tree, name: str, why: str) -> Part:
         color=tree.colors.get(name),
         closed=False,
     )
-

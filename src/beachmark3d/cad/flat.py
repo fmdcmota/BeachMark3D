@@ -184,7 +184,9 @@ def _fill(points, piece, out):
     bottom = max(range(n), key=key.__getitem__)
     # Going on from the top is down the left side.
     left = [(key[i % n], piece[i % n], True) for i in range(top + 1, top + (bottom - top) % n)]
-    right = [(key[i % n], piece[i % n], False) for i in range(top - 1, top - (top - bottom) % n, -1)]
+    right = [
+        (key[i % n], piece[i % n], False) for i in range(top - 1, top - (top - bottom) % n, -1)
+    ]
     run = left
     for item in right:
         insort(run, item)
@@ -337,11 +339,7 @@ class Net:
             (ax, ay), (bx, by), (cx, cy), (dx, dy) = p[a], p[b], p[c], p[d]
             ax, ay, bx, by, cx, cy = ax - dx, ay - dy, bx - dx, by - dy, cx - dx, cy - dy
             sa, sb, sc = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
-            det = (
-                ax * (by * sc - cy * sb)
-                - ay * (bx * sc - cx * sb)
-                + sa * (bx * cy - cx * by)
-            )
+            det = ax * (by * sc - cy * sb) - ay * (bx * sc - cx * sb) + sa * (bx * cy - cx * by)
             if det <= 1e-10 * (sa + sb + sc) ** 2:
                 continue
             if turn(p[c], p[a], p[d]) <= 0 or turn(p[d], p[b], p[c]) <= 0:

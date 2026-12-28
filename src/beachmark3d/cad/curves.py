@@ -210,7 +210,7 @@ def curve(f: File, key: int, scale: float, depth: int = 0):
         origin, rot = frame(f, args[1], scale)
         a, b = args[2] * scale, args[-1] * scale
         if not (0 < a < 1e7 and 0 < b < 1e7):
-            raise damaged("a circle of no size")
+            raise ValueError("a circle of no size")
         return Conic(origin, rot, a, b)
     if kind in ("SURFACE_CURVE", "SEAM_CURVE", "INTERSECTION_CURVE", "TRIMMED_CURVE") and depth < 4:
         return curve(f, args[1], scale, depth + 1)
