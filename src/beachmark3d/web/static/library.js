@@ -90,6 +90,7 @@ const hoursSaid = (h) => (h === null || h > 1e6 ? "over a million" : Math.round(
 function dialog(label, html) {
   const box = document.createElement("dialog");
   box.className = "lib-dialog";
+  box.dataset.metric = ""; // makers' data and what is typed here are metric (inch.js)
   box.setAttribute("aria-label", label);
   box.innerHTML = `<div class="pane-head"><h2 class="grow">${label}</h2></div>${html}
     <form method="dialog"><button class="btn primary">Done</button></form>`;

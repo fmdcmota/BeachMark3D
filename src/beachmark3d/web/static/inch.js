@@ -112,7 +112,7 @@ export function label(text) {
   return [text.slice(0, found.index) + found[1] + other + found[3] + text.slice(found.index + found[0].length), factor];
 }
 
-const NUMBERS = new RegExp(String.raw`^\s*${NUM}(?:(?:\s*–\s*|\s+to\s+)${NUM})?\s*$`);
+const NUMBERS = new RegExp(String.raw`^\s*${NUM}(?:(?:\s*[–×]\s*|\s+to\s+)${NUM})*\s*$`);
 
 // ---------------------------------------------------------------- the page
 
@@ -147,11 +147,19 @@ function columns(table) {
     if (!node) continue;
     const original = before.get(node)?.text?.was ?? node.data;
     const found = mode ? label(original) : null;
+    const cells = [...table.rows].filter((row) => row.parentElement !== table.tHead && row !== head.parentElement)
+      .map((row) => {
+        let i = 0;
+        return [...row.cells].find((c) => (i += c.colSpan) > column);
+      });
+    // A head is renamed only when every number under it can be turned with it.
+    const stuck = found && cells.some((cell) => [...(cell?.childNodes ?? [])].some((child) => {
+      const bare = child.nodeType === 3 ? before.get(child)?.number?.was ?? child.data : "";
+      return /\d/.test(bare) && !NUMBERS.test(bare) && say(bare) === bare;
+    }));
+    if (stuck) continue;
     textNode(node, (was) => label(was)?.[0] ?? say(was));
-    for (const row of table.rows) {
-      if (row.parentElement === table.tHead || row === head.parentElement) continue;
-      let i = 0;
-      const cell = [...row.cells].find((c) => (i += c.colSpan) > column);
+    for (const cell of cells) {
       for (const child of cell?.childNodes ?? []) {
         if (child.nodeType !== 3) continue;
         const factor = found?.[1];
