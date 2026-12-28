@@ -20,6 +20,13 @@ test("a failure names its place once, and a reserve with no limit says so", () =
   assert.match(page(found), /over 100/);
 });
 
+test("a force that was cut is not a pass", () => {
+  const cut = { ...found, cut: true, most: 600, rows: [{ where: "rod", title: "rod buckles", usual: 9, reserve: 3.69 }] };
+  assert.match(page(cut), /3\.69 at most/);
+  assert.match(page(cut), /is not a pass/);
+  assert.match(page(cut), /more than 600 N/);
+});
+
 test("the limits are said with the answer", () => {
   const text = limits(found).join(" ");
   assert.match(text, /Pushing only/);

@@ -115,7 +115,8 @@ def look(
         shift = np.linalg.norm(gain[:, across], axis=1)
         tip = np.zeros(steps_done)
         if j["slides"] and j["length"] and tipping:
-            tip = np.linalg.norm(gain[:, tipping], axis=1) / j["length"]
+            # Its two ends can each go to either side, so it tips play / length both ways.
+            tip = 2 * np.linalg.norm(gain[:, tipping], axis=1) / j["length"]
         each = np.maximum(shift, tip)  # it shifts across by its play or tips by it, not both
         new, later = each * j["play"], each * (j["play"] + j["worn"])
         worst += later

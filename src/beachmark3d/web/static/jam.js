@@ -59,12 +59,13 @@ export function limits(found) {
 export function page(found) {
   const rows = found.rows.slice(0, 12).map((row, i) =>
     `<tr><th scope="row"><button type="button" class="link" data-row="${i}">${esc(named(row))}</button></th>` +
-    `<td>${times(row.usual)}</td><td class="${failing(row.reserve) ? "jam-fail" : ""}">${times(row.reserve)}</td></tr>`).join("");
+    `<td>${times(row.usual)}</td><td class="${failing(row.reserve) ? "jam-fail" : ""}">${times(row.reserve)}${found.cut && row.reserve !== null && !failing(row.reserve) ? " at most" : ""}</td></tr>`).join("");
   return `<p class="jam-answer">${esc(found.sentence)}</p>` +
-    `<p class="jam-key">Force at the output when blocked there, ${esc(unitOf(found))}. Click to see the machine at that moment.${found.capped.some(Boolean) ? " Dashed: more than 20 times the given load." : ""}</p>` +
+    `<p class="jam-key">Force at the output when blocked there, ${esc(unitOf(found))}. Click to see the machine at that moment.${found.cut ? ` Dashed: more than ${figure(found.most)} ${esc(unitOf(found))}.` : ""}</p>` +
     chart(found) +
     (rows ? `<table class="jam-table"><thead><tr><th>Failure</th><th>In use</th><th>Jammed</th></tr></thead><tbody>${rows}</tbody></table>` +
-      `<p class="jam-key">Reserves: how many times more it would take. Below 1 it gives way.</p>` : "") +
+      `<p class="jam-key">Reserves: how many times more it would take. Below 1 it gives way.${found.cut
+        ? " The force is cut where the dashed line runs, so a reserve above 1 is not a pass." : ""}</p>` : "") +
     limits(found).map((text) => `<p class="jam-note">${esc(text)}</p>`).join("");
 }
 

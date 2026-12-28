@@ -58,8 +58,8 @@ def look(mech: Mechanism, loadcase: dict, *, steps: int = 72, **given) -> dict:
     carrier, joint, put = _obstacle(mech)
     usual = {m.id: float(m.reserve[0]) for m in modes if _strength(m)}
 
-    tried = [_jammed(ctx, carrier, Sampler, steps)]
-    low = _jammed(ctx, carrier, _Oiled, steps)
+    tried = [_jammed(ctx, carrier, Sampler, steps, put)]
+    low = _jammed(ctx, carrier, _Oiled, steps, put)
     if low is not None and tried[0] is not None and _differs(low, tried[0]):
         tried.append(low)
     if tried[0] is None:
@@ -94,6 +94,9 @@ def look(mech: Mechanism, loadcase: dict, *, steps: int = 72, **given) -> dict:
         "drive": [float(q) for q in worst["drive"]],
         "force": [float(f) for f in worst["force"]],
         "capped": [bool(c) for c in worst["capped"]],
+        # Where the force is cut the machine is pushed harder than was checked.
+        "cut": bool(worst["capped"].any()),
+        "most": float(worst["most"]),
         "least_at": shares[step],
         "rows": rows,
         "friction": "low" if worst is not tried[0] else "typical",
@@ -154,7 +157,7 @@ def _solved(ctx: Context, mech: Mechanism, path, sampler) -> tuple[Context, np.n
     return here, (peaks.effort[0], np.broadcast_to(lost, peaks.effort[0].shape), peaks.jammed[0])
 
 
-def _jammed(ctx: Context, carrier: Load, kind: type[Sampler], steps: int) -> dict | None:
+def _jammed(ctx: Context, carrier: Load, kind: type[Sampler], steps: int, put: bool) -> dict | None:
     """The blocked machine at each step, or None where friction locks all of it."""
     mech = copy.copy(ctx.mech)
     drive = mech.drive
@@ -202,10 +205,12 @@ def _jammed(ctx: Context, carrier: Load, kind: type[Sampler], steps: int) -> dic
     slope = np.abs(b) + (lost2 - lost1) / base
     a = way * e1 + lost1 - slope * base
     flat = locked | (np.abs(b) <= SLACK * np.abs(b).max()) | (slope <= 0)
-    most = MOST * base
     with np.errstate(divide="ignore", invalid="ignore"):
-        force = np.where(flat, most, (stall - a) / np.where(flat, 1.0, slope))
-    force = np.clip(force, 0.0, most)
+        force = (stall - a) / np.where(flat, 1.0, slope)
+    # An obstacle that was put there has no size of its own to count the limit in.
+    usual = float(np.median(force[~flat])) if put and not flat.all() else 0.0
+    most = MOST * max(base, usual)
+    force = np.clip(np.where(flat, most, force), 0.0, most)
     # Friction is not quite straight in the loads, so go again from where this came out.
     for _ in range(3):
         here, (e, lost, j) = solve(force)
@@ -225,6 +230,7 @@ def _jammed(ctx: Context, carrier: Load, kind: type[Sampler], steps: int) -> dic
     return {
         "force": force,
         "capped": capped,
+        "most": most,
         "given": given,
         "time": time,
         "period": path.cycle["period"],
@@ -299,17 +305,21 @@ def sentence(found: dict) -> str:
     """The answer in two or three plain sentences."""
     unit, force, capped = found["unit"], found["force"], found["capped"]
     free = [f for f, c in zip(force, capped, strict=True) if not c]
+    beyond = _said(found["most"], unit)
+    if found["given"] is not None:
+        beyond += f", {MOST:g} times the given load"
     if not free:
-        out = f"Blocked anywhere in the cycle, the motor pushes with more than {MOST:g} times "
-        out += "the given load."
+        out = f"Blocked anywhere in the cycle, the motor pushes with more than {beyond}."
     elif min(free) <= 0:
         out = "At some places in the cycle the motor cannot push against anything more."
     else:
         out = f"Blocked at its easiest place, the motor pushes with {_said(min(free), unit)}."
-        if any(capped):
-            out += f" Near the worst place, with more than {MOST:g} times the given load."
+        if found["cut"]:
+            out += f" Near the worst place, with more than {beyond}."
         else:
             out += f" At the worst place, with {_said(max(free), unit)}."
+    if found["cut"]:
+        out += " A harder push than that was not checked."
     rows = [r for r in found["rows"] if r["reserve"] is not None]
     if not rows:
         return out + " Nothing that this test can check for strength is described."
@@ -322,4 +332,9 @@ def sentence(found: dict) -> str:
     if broken:
         more = f", and {len(broken) - 1} more give way too" if len(broken) > 1 else ""
         return f"{out} First to give: {said}{more}."
+    if found["cut"]:
+        return (
+            f"{out} So it is not settled that nothing breaks. Up to that force, the nearest: "
+            f"{said} at most."
+        )
     return f"{out} Nothing that was checked breaks. The nearest: {said}."

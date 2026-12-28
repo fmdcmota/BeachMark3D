@@ -219,8 +219,9 @@ force is put back at each step and solved again, and the overload checks and the
 those loads. Without friction a slider crank gives F = T / (r sin q (1 + r cos q / sqrt(l^2 - r^2
 sin^2 q))) (virtual work), which the tests compare with.
 
-Limits: above 20 times the given load, as near the end of a stroke, only "more than 20 times" is
-said, and the checks are run at 20 times. Friction is tried at its typical and its low value, and
+Limits: above 20 times the given load, as near the end of a stroke, only "more than" that force is
+said, the checks are run at it, and a reserve above 1 is then an upper figure, not a pass: nothing
+is said to be unbroken. With no load given, the limit is 20 times the middle force of the cycle. Friction is tried at its typical and its low value, and
 the worse is shown. Pushing only: a blow at speed, a jam anywhere but at the output, current limits,
 the flex of the frame and backlash are not counted, and nor are wear, heat or cracking. A servo is
 taken at its stall torque.
@@ -245,8 +246,9 @@ listed as not looked at, with whatever the test could not assess there.
 
 With the drive held, each pin and slide is moved by its play in each direction across it, and the
 movement of the output is read from the constraint rows of the mechanism (the pseudo-inverse of the
-Jacobian at each step). A slide either shifts across by its play or tips by play / length, the larger
-of the two at the output. Play = drawn or given clearance less what printing usually takes off (see
+Jacobian at each step). A slide either shifts across by its play or tips by play / length each way,
+so by twice that from side to side, whichever moves the output more. Roll about the slide's own
+axis is not counted. Play = drawn or given clearance less what printing usually takes off (see
 "Can it turn or slide freely?"), plus the depth worn after the hours given (the Archard depths of the
 wear checks, added once). The worst case adds the joints; the likely figure is the root of the sum
 of their squares. For a slider crank with one loose pin the ram's play is c / cos(f), where

@@ -38,7 +38,7 @@ def test_the_press_at_its_hardest_and_easiest(found):
     assert found["force"][0] == pytest.approx(483.5, rel=0.02)
     assert any(found["capped"])
     assert max(found["force"]) == pytest.approx(20 * 30)
-    assert "more than 20 times" in found["sentence"]
+    assert "20 times the given load" in found["sentence"]
     assert all(row["id"] != "crank_pin.bush_wear" for row in found["rows"])
 
 
@@ -71,3 +71,27 @@ def test_without_a_stall_torque_it_asks_for_one():
     del data["drive"]["motor_torque"]
     with pytest.raises(InputError, match="stall torque"):
         look(data)
+
+
+@pytest.mark.parametrize("given", ["30 N", "1 N"])
+def test_a_cut_force_is_not_a_pass(given):
+    """A strong motor on a light load: the force is cut, so what was not broken is not settled."""
+    data = press("8 N*m")
+    data["load"][0]["force"] = given
+    out = look(data)
+    assert out["cut"]
+    assert "Nothing that was checked breaks" not in out["sentence"]
+    assert "was not checked" in out["sentence"]
+    if all(row["reserve"] is None or row["reserve"] >= 1 for row in out["rows"]):
+        assert "not settled" in out["sentence"]
+    else:
+        assert given == "30 N"
+
+
+def test_with_no_load_given_the_force_is_not_cut_at_twenty_newtons():
+    data = press()
+    del data["load"]
+    data["no_external_load"] = True
+    out = look(data)
+    assert out["given"] is None
+    assert out["typical_least"] == pytest.approx(39.2, rel=0.02)
