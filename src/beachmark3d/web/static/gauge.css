@@ -1,0 +1,56 @@
+/* The reserve gauge at the head of the results. */
+
+.gauge { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; font-variant-numeric: tabular-nums; }
+.gauge p, .gauge ul { margin: 0; padding: 0; list-style: none; }
+
+.g-reading { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: 8px 12px; align-items: end; }
+/* In a narrow panel the facts go under the figure and are not broken into scraps. */
+@container (max-width: 289px) {
+  .g-reading { grid-template-columns: minmax(0, 1fr); }
+}
+.g-value { white-space: nowrap; }
+.g-figure { font-size: 40px; line-height: 40px; font-weight: 500; letter-spacing: -0.02em; }
+.g-value small { margin-left: 6px; color: var(--text-2); font-size: 12px; }
+.g-reading ul { display: grid; grid-template-columns: minmax(34px, max-content) minmax(0, 1fr); gap: 2px 8px; padding-bottom: 3px; }
+.g-reading li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.g-reading strong { justify-self: end; }
+.g-reading .g-wide { grid-column: 1 / -1; }
+.g-reading .link { display: inline; }
+.g-key { width: 9px; height: 7px; margin-right: 4px; fill: none; stroke: var(--text-2); }
+
+/* The pointers may stand above the drawing when a stack is full. */
+.g-scale { display: block; overflow: visible; }
+.g-scale text { fill: var(--text-2); font-size: 11px; letter-spacing: 0.02em; }
+.g-scale .g-end { fill: var(--text); font-weight: 500; }
+.g-rule, .g-one { fill: none; stroke-width: 1; shape-rendering: crispEdges; }
+.g-rule { stroke: var(--edge-2); }
+.g-one { stroke: var(--text); }
+.g-brick { shape-rendering: crispEdges; stroke: transparent; stroke-width: 1; animation: g-rise 80ms var(--d) backwards; }
+.g-brick:is(:hover, .lit) { stroke: var(--text); }
+.g-first { fill: var(--text); }
+.g-was { fill: var(--panel); stroke: var(--text-2); stroke-width: 1; }
+.g-mark, .g-share { fill: var(--text); }
+.g-mark { animation: g-along 1.4s ease-in-out infinite alternate; }
+.g-share { transform-origin: 0 0; transition: transform 0.4s linear; }
+@keyframes g-rise { from { opacity: 0; } }
+@keyframes g-along { to { transform: translateX(var(--run)); } }
+
+/* A test of an earlier setup claims no state and shows no colour of the scale. */
+.gauge.stale .g-figure { color: var(--text-2); }
+.g-old .g-brick { fill: var(--edge-2); }
+.gauge.stale .g-scale text { fill: var(--text-2); }
+.gauge.stale .g-one { stroke: var(--edge-2); }
+.gauge.stale .g-first { fill: var(--text-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .g-brick, .g-mark { animation: none; }
+  .g-share { transition: none; }
+}
+@media (prefers-contrast: more) {
+  .g-rule { stroke: var(--text-2); }
+}
+@media (forced-colors: active) {
+  .g-rule, .g-one { stroke: CanvasText; }
+  .g-scale text, .g-scale .g-brick, .g-first, .g-mark, .g-share { fill: CanvasText; }
+  .g-was { fill: Canvas; stroke: CanvasText; }
+}
