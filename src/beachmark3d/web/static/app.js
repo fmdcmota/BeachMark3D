@@ -185,6 +185,11 @@ const filmDialog = () =>
       seconds: 8, width, height, turn: true, labels: chosen.labels === "on",
     }));
 
+const apartDialog = () =>
+  dialog("Film of it coming apart", ["screen", "square", "wide"],
+    `<p class="quiet">8 seconds: apart in the order of assembly, and together again.</p>`,
+    ([width, height]) => app.emit("film", { seconds: 8, width, height, apart: true }));
+
 /** While a film is made the page is covered, so that nothing can be changed. */
 function holdStill() {
   const cover = Object.assign(document.createElement("div"), { className: "film-cover", hidden: true });
@@ -405,7 +410,7 @@ startControls(app);
 mountLayout(app);
 provideCommands(app, {
   pick: () => picker.click(), recentItems, exampleItems, clearRecent,
-  report: reportDialog, picture: pictureDialog, film: filmDialog,
+  report: reportDialog, picture: pictureDialog, film: filmDialog, apart: apartDialog,
 });
 mountButtons(app);
 mountRibbon(app);

@@ -314,6 +314,8 @@ says what the motor pushes with when the output is blocked at each step of the c
 breaks. A click on its chart or on a failure shows the machine at that moment. Nothing is worked out
 until it is asked for, and it never changes the verdict.
 
+The exploded view takes the design apart along the joints' axes, in the order of assembly backwards; copies of one part go together, and a dashed line runs from each joint to where its part has gone. The slider runs from together to apart, and the film of it holds the view still while the parts go out and come back.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

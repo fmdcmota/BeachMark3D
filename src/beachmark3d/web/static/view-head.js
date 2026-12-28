@@ -37,7 +37,7 @@ export function viewHead(strip, root, app, viewer, placesOf) {
       <button type="button" class="btn plain" data-flip data-tip="Keep the other side">Flip</button>
     </div>
     ${line}
-    <label class="apart"><span class="name">Apart</span><input type="range" class="range" min="0.05" max="1" step="0.01" value="0.5"
+    <label class="apart"><span class="name">Apart</span><input type="range" class="range" min="0.05" max="1" step="0.01" value="1"
       data-explode></label>`;
   root.append(set);
 

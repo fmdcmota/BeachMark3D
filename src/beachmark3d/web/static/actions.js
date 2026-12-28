@@ -52,6 +52,7 @@ export function provideCommands(app, files) {
   provide("json", () => app.exportJson());
   provide("picture", files.picture);
   provide("film", files.film);
+  provide("apart", files.apart);
   provide("cancelfilm", () => app.cancelFilm());
 
   // ---------------------------------------------------------------- the program

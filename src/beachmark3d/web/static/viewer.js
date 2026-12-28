@@ -2,6 +2,7 @@
 
 import * as T from "./vendor/three.js";
 import { Arrow, Labels, Pen, Sweep, arc, arrowMaterial, explodeShifts, jointSymbol } from "./marks.js";
+import { openAt, shiftAt, stagesOf } from "./explode.js";
 import {
   ContactShadow, edgeColor, edgeMaterial, makeBackdrop, makeMaterial, makeStudio, raw, roughen,
   setSpots, toEdges, toGeometry,
@@ -407,8 +408,10 @@ export class Viewer {
   #framing(apart) {
     const out = [...this.points];
     for (const [name, points] of this.spread) {
-      const by = this.layout?.get(name);
-      if (apart && by) for (const p of points) out.push(p.clone().addScaledVector(by, apart));
+      if (apart && this.layout?.has(name)) {
+        const by = new T.Vector3(...shiftAt(this.stages, name, apart));
+        for (const p of points) out.push(p.clone().add(by));
+      }
       else out.push(...points);
     }
     if (!apart) out.push(...this.#arrowReach());
@@ -438,9 +441,8 @@ export class Viewer {
     if (this.apart && this.layout) {
       const part = new T.Box3();
       for (const [name, entry] of this.bodies) {
-        const by = this.layout.get(name);
-        if (entry.mesh && by) {
-          part.setFromPoints(this.spread.get(name)).translate(P.copy(by).multiplyScalar(this.apart));
+        if (entry.mesh && this.layout.has(name)) {
+          part.setFromPoints(this.spread.get(name)).translate(this.#shift(name));
           box.union(part);
         }
       }
@@ -561,6 +563,7 @@ export class Viewer {
     });
     const found = explodeShifts(boxes, joints, this.size * 0.055);
     this.layout = new Map([...found].map(([name, by]) => [name, new T.Vector3(...by)]));
+    this.stages = stagesOf(found, joints);
   }
 
   /** Where a joint and its axis are now, carried by the part it holds, before any taking apart. */
@@ -587,8 +590,7 @@ export class Viewer {
 
   /** How far a part is from where it belongs, now. */
   #shift(name) {
-    const by = this.layout?.get(name);
-    return by ? by.clone().multiplyScalar(this.apart) : new T.Vector3();
+    return this.layout ? new T.Vector3(...shiftAt(this.stages, name, this.apart)) : new T.Vector3();
   }
 
   #layGuides() {
@@ -2131,7 +2133,7 @@ export class Viewer {
    *  and the film is 8 s or longer, so that it runs round without a jump.
    *  `progress` is told how far it has come, from 0 to 1. `signal` gives the film up. */
   async record({ seconds = 8, width = 1280, height = 720, fps = 30, speed = 1, labels = false,
-    turn = this.spinning, progress, signal } = {}) {
+    turn = this.spinning, apart = false, progress, signal } = {}) {
     if (!this.design) throw new Error(NOT_DRAWN);
     if (this.filming) throw new Error("A film is already being made");
     [width, height] = [width, height].map((x) => 2 * Math.round(x / 2)); // video needs even sizes
@@ -2141,6 +2143,14 @@ export class Viewer {
     const start = this.phase;
     this.filming = true;
     this.tween = this.slide = null;
+    const wasApart = this.apart;
+    if (apart) {
+      // The mechanism stands still while it comes apart, and the view holds it wholly apart.
+      if (!wasApart) this.layout = null;
+      this.#layOut();
+      this.apart = 1;
+      this.#standOn();
+    }
     const shot = this.#studioFor({ width, height, labels, fineness: 1.5 });
     // The frames are shown in the view as they are made, in their own shape.
     const screen = shot.canvas;
@@ -2150,19 +2160,24 @@ export class Viewer {
     try {
       const way = this.camera.position.clone().sub(this.controls.target).normalize();
       let seat = null;
-      if (turn) {
+      if (turn && !apart) {
         const up = Math.asin(T.MathUtils.clamp(way.z, -1, 1));
         const { target, distance } = this.#roundFit(up);
         this.far = distance;
         seat = { target, up, far: distance, round: Math.atan2(way.y, way.x) };
+      } else if (apart) {
+        const { target, distance } = this.#fitting(way, 1);
+        this.far = distance;
+        this.#sit(this.#seat(target, target.clone().addScaledVector(way, distance)));
       } else {
         shot.fit(way);
       }
-      const round = turn ? (seconds >= 8 ? 2 * Math.PI : SPIN * seconds) : 0;
+      const round = turn && !apart ? (seconds >= 8 ? 2 * Math.PI : SPIN * seconds) : 0;
       for (let i = 0; i < count; i++) {
         signal?.throwIfAborted();
         if (seat) this.#sit({ ...seat, round: seat.round + (round * i) / count });
-        this.#pose((start + (cycles * i) / count) % 1);
+        if (apart) this.apart = openAt(i / count);
+        this.#pose(apart ? start : (start + (cycles * i) / count) % 1);
         shot.draw();
         frames.push(new Promise((done) => screen.toBlob(done, "image/jpeg", 0.95)));
         await frames[i - 3]; // a few are packed while the next is drawn
@@ -2173,6 +2188,10 @@ export class Viewer {
     } finally {
       screen.remove();
       this.filming = false;
+      if (apart) {
+        this.apart = wasApart;
+        this.#standOn();
+      }
       this.#pose(start);
       shot.close();
     }
