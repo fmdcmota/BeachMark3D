@@ -552,6 +552,18 @@ class Linkage:
     def _level(self, mesh, a, b):
         """How far along its axis from joint a the teeth meet."""
         origin, axis = self._frames(self.start, a)[3], self._frames(self.start, a)[0][:, 2]
+        # Where the teeth are drawn says it best; a gear may be keyed well to one side of them.
+        for part, joint in ((mesh.part_a, a), (mesh.part_b, b)):
+            name = part or self.joints[joint].child
+            body = self.mech.bodies.get(name)
+            if body is None or body.teeth is None:
+                continue
+            point, normal = body.teeth
+            g, held = self.group[name], self.within[name]
+            turn = self.start[1][g] @ held.rot
+            if abs(axis @ (turn @ normal)) > 0.999:
+                world = self.start[0][g] + self.start[1][g] @ held.origin + turn @ point
+                return float(axis @ (world - origin))
         at = {}
         for part, joint in ((mesh.part_a, a), (mesh.part_b, b)):
             body = self.joints[joint].child

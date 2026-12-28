@@ -84,6 +84,8 @@ class Body:
     # of a mechanism leaves them out.
     shape: dict | None = field(default=None, metadata={"drawn": True})
     shape_gaps: list = field(default_factory=list, metadata={"drawn": True})
+    # (a point, the direction it was drawn along) at the middle of the toothed stretch
+    teeth: tuple | None = None
     cylinders: list = field(default_factory=list, metadata={"drawn": True})
     # (corners in mm, triangles) of an imported part, in its own axes
     mesh: tuple | None = field(default=None, metadata={"drawn": True})

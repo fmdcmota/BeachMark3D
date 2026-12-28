@@ -12,6 +12,7 @@ from fakes import Library, exact
 
 from beachmark3d.api import InputError, analyse
 from beachmark3d.checks.base import Context
+from beachmark3d.kinematics import Linkage
 from beachmark3d.checks.run import run_checks
 from beachmark3d.model import (
     Body,
@@ -967,3 +968,22 @@ def test_a_second_fixed_joint_between_two_parts_is_refused(tmp_path):
     design.write_text(f"{text[:-1]}{again}\n}}\n", encoding="utf-8")
     with pytest.raises(InputError, match="already held rigidly together"):
         analyse(design, tmp_path / "loadcase.toml", samples=5)
+
+
+def test_tooth_forces_act_where_the_teeth_are_drawn(tmp_path):
+    """Not where the gear happens to be keyed, which may be well to one side of them."""
+
+    def level(move):
+        folder = tmp_path / str(move)
+        shutil.copytree(Path(__file__).parents[1] / "examples" / "geared_winch", folder)
+        for part in ("wheel", "pinion"):
+            file = folder / f"{part}.part.txt"
+            text = file.read_text(encoding="utf-8")
+            assert "xy(-face / 2)" in text
+            moved = text.replace("xy(-face / 2)", f"xy(-face / 2 + {move} mm)")
+            file.write_text(moved, encoding="utf-8")
+        ctx, _ = analyse(folder / "main.asm.txt", folder / "loadcase.toml", samples=5)
+        (gear,) = Linkage(ctx.mech).gears
+        return gear["level"]
+
+    assert level(6) - level(0) == pytest.approx(0.006)

@@ -244,6 +244,7 @@ class Reader:
                 mass=part.mass,
                 com=part.com,
                 made_by=part.made_by,
+                teeth=part.teeth,
                 frames=dict(part.frames),
                 params=_with_units(part),
                 source=path.name if path else source,
@@ -554,7 +555,8 @@ def _mirrored(part: Part, axis: int) -> Part:
     }
     caps = {k: (axes * flip, *rest) for k, (axes, *rest) in part.caps.items()}
     com = None if part.com is None else part.com * flip
-    return replace(part, frames=frames, caps=caps, com=com)
+    teeth = None if part.teeth is None else tuple(v * flip for v in part.teeth)
+    return replace(part, frames=frames, caps=caps, com=com, teeth=teeth)
 
 
 def _mirrored_shape(shape, axis: int):

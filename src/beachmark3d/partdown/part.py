@@ -39,6 +39,7 @@ class Part:
     sets: dict[str, int] = field(default_factory=dict)  # frame set name -> count
     failed: dict[str, str] = field(default_factory=dict)  # frame name -> why
     caps: dict[str, tuple] = field(default_factory=dict)  # feature -> (axes, lower, upper, down)
+    teeth: tuple | None = None  # as `Body.teeth`
     taken: dict[str, tuple] = field(default_factory=dict)  # frame key -> (feature, frame name)
     declared: dict[str, tuple] = field(default_factory=dict)  # param -> (label, low, high) in SI
     missing: str = ""  # why the whole part could not be read
@@ -192,6 +193,7 @@ def _read_part(
         return part
     sketches: dict[str, tuple] = {}  # name -> (axes, offset) or None
     gears: list[tuple] = []  # (arguments, options, source)
+    toothed: set[str] = set()  # the sketches that have a gear in them
     unused = set(overrides)
     used: dict[str, str] = {}  # `use` name -> file
     taken: dict = {}
@@ -274,12 +276,15 @@ def _read_part(
             elif word == "frame":
                 _frame(part, name, Parser(toks, 3))
             elif word == "sketch":
+                before = len(gears)
                 _sketch(part, sketches, gears, toks, source)
+                if len(gears) > before:
+                    toothed.add(name)
             elif said := _not_drawn(toks, assigns):
                 why, effect = said
                 part.gaps.append(Gap(f"{path.stem} line {line}", why, effect, source))
             elif assigns and toks[2][1] == "extrude":
-                _extrude(part, sketches, word, Parser(toks, 2))
+                _extrude(part, sketches, word, Parser(toks, 2), toothed)
         except Refused:
             raise
         except Exception as error:  # one bad statement must not stop the import
@@ -528,7 +533,7 @@ def _sketch(part: Part, sketches: dict, gears: list, toks: list, source: str) ->
         sketches[name] = (_PLANES[plane], offset)
 
 
-def _extrude(part: Part, sketches: dict, name: str, parser: Parser) -> None:
+def _extrude(part: Part, sketches: dict, name: str, parser: Parser, toothed: set) -> None:
     _, _, args, options = parser.expr()
     if set(options) - {"height", "down", "both", "draft"} or not args:
         return
@@ -546,6 +551,8 @@ def _extrude(part: Part, sketches: dict, name: str, parser: Parser) -> None:
     else:
         lower, upper = offset, offset + h
     part.caps[name] = (axes, min(lower, upper), max(lower, upper), bool(down) != (h < 0))
+    if args[0][1] in toothed:
+        part.teeth = (axes[2] * (lower + upper) / 2, axes[2])
 
 
 def _gear(part: Part, args: list, options: dict, source: str) -> None:
