@@ -1,5 +1,5 @@
 // Click where a load pushes. On a hole or a shaft the middle of its axis is taken, on any other face the
-// point that was clicked; three buttons beside the arrow say which way. No size of a force is guessed.
+// point that was clicked; three buttons beside the arrow say which way. Neither size nor way is guessed.
 
 import * as T from "./vendor/three.js";
 import { STILL_WORDS, standsStill } from "./planned.js";
@@ -45,10 +45,44 @@ export function directionOf(how, normal) {
   return how === "down" ? [0, 0, -1] : "against_motion";
 }
 
-/** `load` with the part, the point and the direction of a click. A hole has no face to push against. */
+const placing = ({ pos, quat }) => new T.Matrix4().compose(new T.Vector3(...pos), new T.Quaternion(...quat), new T.Vector3(1, 1, 1));
+
+/** Where a click on a flat round end, the end of a pin, lies on the pin's axis, and the parts
+ *  that are jointed about that axis: {at: in the pin's axes, others: [{name, at: in that part's}]},
+ *  or null for any other face. */
+export function pinEnd(design, name, features, t) {
+  const face = t !== null && features?.faceAt(t);
+  if (face?.kind !== "flat") return null;
+  const corners = face.triangles.flatMap((i) => features.triangle(i));
+  const [low, high] = [0, 1].map((end) => [0, 1, 2].map((k) => Math[end ? "max" : "min"](...corners.map((p) => p[k]))));
+  const centre = low.map((x, k) => (x + high[k]) / 2);
+  const far = Math.max(...corners.map((p) => Math.hypot(...minus(p, centre))));
+  const area = face.triangles.reduce((sum, i) => sum + features.mesh.areas[i], 0);
+  if (area < 0.9 * Math.PI * far * far) return null; // not a disc
+  const bodies = new Map((design?.bodies ?? []).map((b) => [b.name, b]));
+  if (!bodies.has(name)) return null;
+  const mine = placing(bodies.get(name).placement);
+  const world = new T.Vector3(...centre).applyMatrix4(mine);
+  const out = new T.Vector3(...face.normal).transformDirection(mine);
+  const others = [];
+  for (const joint of design.joints ?? []) {
+    const other = joint.parent === name ? joint.child : joint.child === name ? joint.parent : null;
+    if (!bodies.has(other)) continue;
+    const axis = new T.Vector3(0, 0, 1).applyQuaternion(new T.Quaternion(...joint.quat));
+    const off = world.clone().sub(new T.Vector3(...joint.pos));
+    if (Math.abs(axis.dot(out)) < 0.99 || off.cross(axis).length() > 0.5 * far) continue;
+    const there = world.clone().applyMatrix4(placing(bodies.get(other).placement).invert()).toArray();
+    others.push({ name: other, at: rounded(there, 3) });
+  }
+  return others.length ? { at: rounded(centre, 3), others } : null;
+}
+
+/** `load` on the part and at the point of a click. A click does not say which way it pushes, so
+ *  the direction stays needed until one is chosen. One that belonged to a face clicked before goes. */
 export function placedLoad(load, body, place) {
-  const how = place.snapped || !place.normal ? "against" : "into";
-  return { ...load, body, at: place.at.map((v) => `${v} mm`), direction: directionOf(how, place.normal) };
+  const out = { ...load, body, at: place.at.map((v) => `${v} mm`) };
+  if (out.direction?.part) delete out.direction;
+  return out;
 }
 
 /** `layer` is the layer over the model. */
@@ -87,7 +121,11 @@ export function mountPush(app, viewer, layer) {
     if (!met) return null;
     const features = met.triangle === null ? null : viewer.features(met.name);
     const point = inPart(viewer.placeOf(met.name), met.point.toArray());
-    return { name: met.name, place: pickedPlace(features, met.triangle, point) };
+    const end = pinEnd(state.design, met.name, features, met.triangle);
+    if (!end) return { name: met.name, place: pickedPlace(features, met.triangle, point) };
+    // The end of a pin stands for its axis, and the parts that turn on it can be chosen instead.
+    const on = [{ name: met.name, at: end.at }, ...end.others];
+    return { name: met.name, place: { at: end.at, normal: null, snapped: true }, on };
   }
 
   const tool = {
@@ -126,9 +164,9 @@ export function mountPush(app, viewer, layer) {
         const load = loads()[index];
         if (!load) return;
         if (!found) return ask.quiet || app.emit("ask", { path: `load.${index}.at` }); // to be typed instead
-        const { name, place } = found;
+        const { name, place, on } = found;
         const next = placedLoad(load, name, place);
-        placed = { index, name, at: String(next.at), point: place.at, normal: place.normal };
+        placed = { index, name, at: String(next.at), point: place.at, normal: place.normal, on };
         write(index, next, `Load placed on ${nice(name)}`);
         app.emit("ask", { path: `load.${index}.force` });
         viewer.invalidate();
@@ -147,7 +185,9 @@ export function mountPush(app, viewer, layer) {
       : String(chosen) === String(directionOf(how, null)));
     const choice = (how, words) => `<button type="button" data-how="${how}" aria-pressed="${is(how)}">${words}</button>`;
     const motion = state.design?.motion;
-    const html = `<div class="seg" role="group" aria-label="Which way it pushes">${placed.normal ? choice("into", "Into the face") : ""}${
+    const which = (placed.on ?? []).map((p) => `<button type="button" data-on="${esc(p.name)}" aria-pressed="${p.name === load.body}">On the ${esc(nice(p.name))}</button>`);
+    const parts = which.length ? `<div class="seg" role="group" aria-label="Which part it pushes">${which.join("")}</div>` : "";
+    const html = `${parts}<div class="seg" role="group" aria-label="Which way it pushes">${placed.normal ? choice("into", "Into the face") : ""}${
       choice("against", "Against the motion")}${choice("down", "Straight down")}</div>${
       chosen?.part ? `<p>Turns with the ${esc(nice(load.body))}</p>` : ""}${
       standsStill(state.design, motion, load) ? `<p class="still" role="status">${esc(STILL_WORDS)}</p>` : ""}`;
@@ -155,6 +195,14 @@ export function mountPush(app, viewer, layer) {
   }
 
   card.addEventListener("click", (e) => {
+    const on = placed?.on?.find((p) => p.name === e.target.closest("[data-on]")?.dataset.on);
+    const moved = on && held();
+    if (moved) {
+      const next = placedLoad(moved, on.name, { at: on.at, normal: null, snapped: true });
+      placed = { ...placed, name: on.name, at: String(next.at), point: on.at };
+      write(placed.index, next, `Load placed on ${nice(on.name)}`);
+      return;
+    }
     const how = e.target.closest("[data-how]")?.dataset.how;
     const load = how && held();
     if (!load) return;

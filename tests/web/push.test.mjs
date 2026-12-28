@@ -5,7 +5,7 @@ import { before, test } from "node:test";
 
 import { Features } from "../../src/beachmark3d/web/static/features.js";
 import { STILL_WORDS, plannedLoads, standsStill } from "../../src/beachmark3d/web/static/planned.js";
-import { inPart, mountPush, pickedPlace, placedLoad } from "../../src/beachmark3d/web/static/push.js";
+import { directionOf, inPart, mountPush, pinEnd, pickedPlace, placedLoad } from "../../src/beachmark3d/web/static/push.js";
 import { build, ready } from "../../src/beachmark3d/web/static/solid.js";
 import { createApp } from "../../src/beachmark3d/web/static/store.js";
 import * as T from "../../src/beachmark3d/web/static/vendor/three.js";
@@ -70,8 +70,8 @@ test("the tip is taken where it is clicked, a hole by the middle of its axis, at
         const place = pickedPlace(features, t, inPart(matrix, world(point, matrix)));
         near(place.at, at);
         assert.equal(place.snapped, snapped, `${meant}, ${when}`);
-        if (into) near(placedLoad({}, "rocker", place).direction.part, into);
-        else assert.equal(placedLoad({}, "rocker", place).direction, "against_motion", meant);
+        if (into) near(directionOf("into", place.normal).part, into);
+        assert.equal(placedLoad({}, "rocker", place).direction, undefined, meant); // the way stays to be said
       }
     }
   }
@@ -80,7 +80,31 @@ test("the tip is taken where it is clicked, a hole by the middle of its axis, at
 test("a flat face is pushed into, where it was clicked, rounded to 0.1 mm", () => {
   const [t, point] = met([17.04, 2.96, 20], [0, 0, -1]);
   const load = placedLoad({ name: "load 1", force: "5 N" }, "rocker", pickedPlace(new Features(solid, ROCKER), t, point));
-  assert.deepEqual(load, { name: "load 1", force: "5 N", body: "rocker", at: ["17 mm", "3 mm", "5 mm"], direction: { part: [0, 0, -1] } });
+  assert.deepEqual(load, { name: "load 1", force: "5 N", body: "rocker", at: ["17 mm", "3 mm", "5 mm"] });
+});
+
+test("a way that was chosen stays, but not one into a face that was clicked before", () => {
+  const place = { at: [1, 2, 3], normal: [1, 0, 0], snapped: false };
+  assert.deepEqual(placedLoad({ direction: [0, 0, -1] }, "rocker", place).direction, [0, 0, -1]);
+  assert.equal(placedLoad({ direction: { part: [0, 1, 0] } }, "rocker", place).direction, undefined);
+});
+
+test("the flat end of a pin stands for its axis, and the part that turns on it can be chosen", async () => {
+  const pin = await build({ op: "union", of: [extrude(circle(2, [0, 0]), 10)] });
+  const features = new Features(pin, null);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(pin.positions, 3));
+  geometry.setIndex([...pin.index]);
+  const ray = new T.Raycaster(new T.Vector3(0.7, 0.4, 30), new T.Vector3(0, 0, -1));
+  const [hit] = ray.intersectObject(new T.Mesh(geometry, new T.MeshBasicMaterial({ side: T.DoubleSide })));
+  const at = (x, y, z) => ({ pos: [x, y, z], quat: [0, 0, 0, 1] });
+  const design = {
+    bodies: [{ name: "pin", placement: at(50, 0, 0) }, { name: "lever", placement: at(10, 0, 2) }],
+    joints: [{ parent: "lever", child: "pin", ...at(50, 0, 4) }],
+  };
+  assert.deepEqual(pinEnd(design, "pin", features, hit.faceIndex), { at: [0, 0, 10], others: [{ name: "lever", at: [40, 0, 8] }] });
+  design.joints[0].pos = [60, 0, 4]; // a joint about another line
+  assert.equal(pinEnd(design, "pin", features, hit.faceIndex), null);
 });
 
 test("no size of a force is made up", () => {
@@ -157,7 +181,7 @@ async function page() {
   return { app, asked, click: (where) => { clicked = where; ask.tool.press(0, 0); }, escape: () => ask.end(null), ask: () => ask };
 }
 
-test("one click fills in the part, the place and the direction, and one undo takes all of it back", async () => {
+test("one click fills in the part and the place and leaves the way open, and one undo takes all of it back", async () => {
   const { app, asked, click, ask } = await page();
   const before = structuredClone(app.state.loadcase);
   app.emit("push", { index: 0 });
@@ -167,7 +191,7 @@ test("one click fills in the part, the place and the direction, and one undo tak
   assert.ok(ask(), "still picking");
   click(met([60, 0, 2.5], [-1, 0, 0]));
   assert.equal(ask(), null);
-  assert.deepEqual(app.state.loadcase.load, [{ name: "load 1", body: "rocker", at: ["46 mm", "0 mm", "2.5 mm"], direction: { part: [-1, 0, 0] } }]);
+  assert.deepEqual(app.state.loadcase.load, [{ name: "load 1", body: "rocker", at: ["46 mm", "0 mm", "2.5 mm"] }]);
   assert.equal(asked.at(-1), "load.0.force"); // the cursor goes to the one thing that is still needed
   app.undo();
   assert.deepEqual(app.state.loadcase, before);
