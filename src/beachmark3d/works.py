@@ -75,8 +75,11 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     lead = checks[0] if checks else None
     if state == "no":
         lead = max((c for c in checks if not c.mode.guessed), key=lambda c: c.share)
-    elif state == "yes":  # the one with the least to spare says the most
-        finite = [c for c in checks if np.isfinite(c.mode.reserve[0])]
+    elif state == "barely":
+        lead = next(c for c in checks if not c.mode.guessed or c.mode.reserve[0] < 1)
+    elif state == "yes":  # what the motor has to spare says the most
+        motor = [c for c in checks if c.mode.where == "drive" and c.state == "passes"]
+        finite = [c for c in motor if np.isfinite(c.mode.reserve[0])]
         lead = min(finite, key=lambda c: c.mode.reserve[0], default=None)
     elif state == "unknown":
         lead = None
