@@ -2,6 +2,7 @@
 
 Newest first. One line for each thing that a person using the program would notice.
 
+- For SolidWorks: a sheet of the changes a test asks for, ticked off when the newer STEP file gives the new size, and an offer to read a watched file again once it is saved.
 - `python -m beachmark3d` starts the program where Windows doesn't recognise `beachmark`.
 - Parts of one shape in an import share one line for their material, and a part named frame, base or housing is offered first as what stands still.
 - Belts and chains: a [belt.NAME] table gives the pull on both shafts, and checks slip, breaking and tooth jump.

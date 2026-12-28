@@ -11,6 +11,7 @@ export const COMMANDS = [
   // File and program
   ["open", "Open", "Open files", "open", { key: "Ctrl+O", needs: "free", tip: "An assembly from 3D Builds with its parts, or a zip of them" }],
   ["solidworks", "SolidWorks", "Bring in an assembly from SolidWorks", "import", { key: "Ctrl+I", needs: "free solidworks", tip: "Parts and how they are put together. You see how each joint was read before it is used" }],
+  ["changesheet", "For SolidWorks", "The changes to make in SolidWorks, ticked off as they arrive", "list", { needs: "solidworks", why: "Only for a design from SolidWorks", tip: "Part, size, from, to and why" }],
   ["readjoints", "Joints read", "Show the joints read from SolidWorks", "list", { needs: "solidworks", why: "Only for a design from SolidWorks" }],
   ["recent", "Recent", "Open something recent", "clock", { needs: "free recent", tip: "What was open before, with its setup as you left it" }],
   ["example", "Examples", "Open an example", "gear", { needs: "free", tip: "Mechanisms that come with the program" }],
@@ -167,7 +168,7 @@ export const BAR = {
     ["Show", 1, "+reserve +first ~forces ~joints labels"],
     ["Play", 3, "+cycle +wholelife ~plot"],
     ["Read", 2, "works failures unassessed inputs how copytext"],
-    ["Improve", 1, "+changes +against ~goback"],
+    ["Improve", 1, "+changes +against ~goback changesheet"],
     ["Take away", 4, "+html picture film json"],
   ],
   study: [
@@ -184,7 +185,7 @@ export const BAR = {
 
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
-  file: "open solidworks readjoints - recent: - example: - kept save saveas savedparts export - html print picture film json",
+  file: "open solidworks readjoints changesheet - recent: - example: - kept save saveas savedparts export - html print picture film json",
   view: "solid reserve clear - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
   help: "keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",

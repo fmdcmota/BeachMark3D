@@ -1,0 +1,7 @@
+.rt-bar { position: fixed; z-index: 15; left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); padding: 8px 8px 8px 14px; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.rt-bar .btn { flex: none; }
+.save-dialog.rt-sheet { width: 900px; max-height: calc(100vh - 48px); overflow: auto; }
+.rt-table { overflow: auto; max-height: 55vh; }
+.rt-table table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
+.rt-table th, .rt-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.rt-table .rt-done td { color: var(--text-2); }
