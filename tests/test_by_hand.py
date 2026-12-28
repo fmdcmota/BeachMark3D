@@ -241,6 +241,11 @@ def test_thrust_rubs_on_the_face_that_is_drawn(tmp_path, post, torque):
     assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(torque, rel=0.005)
 
 
+def test_a_part_that_rests_on_the_end_of_its_pin_rubs_over_the_whole_of_it(tmp_path):
+    ctx, _ = analyse(tmp_path, table(30), POST, TABLE_LOAD.replace('d = "5 mm"', 'd = "30 mm"'))
+    assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(0.45 * 60 * 0.010, rel=0.005)
+
+
 def test_a_thrust_face_that_is_given_wins_over_the_drawing(tmp_path):
     load = TABLE_LOAD + 'thrust_od = "12 mm"\nthrust_id = "8 mm"\n'
     ctx, _ = analyse(tmp_path, table(30), POST, load)

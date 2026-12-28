@@ -120,15 +120,16 @@ def face_radius(inside, outside):
 
 
 def drawn_face(iface: Interface, d: float, way: int) -> tuple[float, float] | None:
-    """(inside, outside) diameter of the drawn face that takes a thrust `way`, where it
-    acts further out than the pin of diameter `d`."""
-    found = None
-    for side, inside, outside in iface.drawn_faces:
-        inside = max(inside, d)
-        if side == way and outside > inside:
-            if found is None or face_radius(inside, outside) > face_radius(*found):
-                found = inside, outside
-    return found
+    """(inside, outside) diameter of the drawn face that takes a thrust `way` on the pin of
+    diameter `d`, where the drawing settles it.
+
+    It is a ring that acts further out than the pin, or else the whole end of the pin,
+    where the other part rests on it with no bore.
+    """
+    faces = [(inside, outside) for side, inside, outside in iface.drawn_faces if side == way]
+    wide = [(max(a, d), b) for a, b in faces if b > 1.01 * max(a, d)]
+    ends = [(a, b) for a, b in faces if a == 0 and b >= 0.99 * d]
+    return max(wide or ends, key=lambda f: face_radius(*f), default=None)
 
 
 def default(nominal, unit, why, low=None, high=None) -> Value:

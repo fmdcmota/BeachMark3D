@@ -1358,7 +1358,7 @@ def _thrust_radii(sampler, iface, d):
     out = []
     for way in (-1, 1):
         face = drawn_face(iface, iface.dims["d"].nominal, way)
-        out.append(d / 2 if face is None else face_radius(np.maximum(d, face[0]), face[1]))
+        out.append(d / 2 if face is None else np.full_like(d, face_radius(*face)))
     return tuple(out)
 
 

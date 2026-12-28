@@ -235,7 +235,7 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 
 Sizes: d pin diameter, L `length` of bush bearing on the pin. Roles: `pin`, `bush`. Options: `support` = `single` or `double`, `pin_fixed_to` = `parent` or `child`, `lubrication`.
 
-**Friction of a thrust along a pin.** A thrust F along the pin adds mu F r to its friction torque. r is that of the face it rubs on, under even pressure: 2/3 (R^3 - r0^3)/(R^2 - r0^2) for a ring from r0 to R. The face is `thrust_od` with `thrust_id` (the pin's diameter if left out). Without them, it is the drawn face where round walls of the two parts end level (within 0.6 mm), if that acts further out than the pin; else r is the pin's radius. The report says which was taken.
+**Friction of a thrust along a pin.** A thrust F along the pin adds mu F r to its friction torque. r is that of the face it rubs on, under even pressure: 2/3 (R^3 - r0^3)/(R^2 - r0^2) for a ring from r0 to R. The face is `thrust_od` with `thrust_id` (the pin's diameter if left out). Without them, it is the drawn face where round walls of the two parts end level (within 0.6 mm), if that acts further out than the pin, or where the other part rests on the whole end of the pin with no bore (then r is 2/3 of its radius); else r is the pin's radius. The report says which was taken.
 
 If `support` is not given the pin is taken as held at one end. If `pin_fixed_to` is not given the child part holds the pin and the parent part is the bush.
 
