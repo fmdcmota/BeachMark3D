@@ -803,7 +803,8 @@ def _experiments_section(d: dict) -> list[str]:
 _PRINT_SAID = (
     "Each printed part checked three times on the same loads, with its own x, y or z axis "
     "pointing up from the bed. Reserve is how many times larger the loads could be. Only the "
-    "strength across the layers changes here: supports, warping and surface finish are not judged."
+    "strength across the layers changes here: supports, warping and surface finish are not judged. "
+    "With several jobs, the loads are those of the job that runs longest."
 )
 
 
