@@ -32,6 +32,7 @@ const SPIN = 0.22; // rad/s of the turntable
 const LAMP = 0.075; // how wide the key light is, in shares of its distance: what makes a shadow soft
 const REST_MS = 90; // after which a still view is drawn finer
 const SLOW_MS = 13; // for one frame: the view is then drawn more plainly while it moves
+const COARSE = [0.6, 0.8]; // share of the pixels each way while things move, without and with a graphics card
 const PICTURE_PX = 2400; // width of a saved picture, at least
 const DRAWN_PX = 20e6; // most pixels drawn for a picture, before it is scaled down
 export const NOT_DRAWN = "The parts are not drawn yet";
@@ -39,7 +40,9 @@ export const NOT_DRAWN = "The parts are not drawn yet";
 export class Viewer {
   constructor(root) {
     this.root = root;
-    this.renderer = new T.WebGLRenderer({ antialias: true, stencil: true, alpha: true });
+    // Without a graphics card, edges are smoothed only by the average of the still view.
+    const plain = drawnByHand();
+    this.renderer = new T.WebGLRenderer({ antialias: !plain, stencil: true, alpha: true });
     this.renderer.localClippingEnabled = true;
     this.renderer.toneMapping = T.NeutralToneMapping; // keeps the parts' own colours
     this.renderer.shadowMap.enabled = true;
@@ -65,13 +68,14 @@ export class Viewer {
       this.held = false;
       if (this.spinning) this.invalidate();
     });
-    this.#light();
+    this.#light(plain);
     this.#makeOutline();
     this.corners = new CornerShade();
     this.average = new Average();
-    // 2: everything. 1: the shade in corners waits until the view is still. 0: fewer pixels as well.
-    this.fine = this.most = drawnByHand(this.renderer) ? 0 : 2;
+    // 2: everything. 1: the shade in corners waits until the view is still. 0: so do most of the pixels.
+    this.fine = this.finest = plain ? 0 : 2;
     this.timing = { at: 0, times: [], query: null };
+    this.thick = 1; // px of a pixel of the drawing, for the edges
 
     this.world = new T.Group(); // everything that belongs to the design
     this.marks = new T.Group(); // everything drawn over it
@@ -147,13 +151,13 @@ export class Viewer {
 
   /** A studio all round, one key light that casts the shadows, and a weak light from the
    *  camera so that no side of a part is ever in the dark. */
-  #light() {
+  #light(plain) {
     this.studio = makeStudio(this.renderer);
     this.scene.environment = this.studio;
     this.scene.environmentIntensity = 0.96;
     this.key = new T.DirectionalLight("white", 2.2);
     this.key.castShadow = true;
-    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.mapSize.setScalar(plain ? 1024 : 2048);
     this.key.shadow.radius = 4;
     const fill = new T.DirectionalLight("white", 0.65);
     fill.position.set(0.5, 0.35, 1);
@@ -991,6 +995,7 @@ export class Viewer {
     const on = this.loads && this.options.forces && !this.apart;
     const [at, force] = [new T.Vector3(), new T.Vector3()];
     const eye = new T.Vector3();
+    const said = []; // a push and the push back at one place are one figure
     for (const a of this.arrows ?? []) {
       a.label.shown = a.arrow.group.visible = false;
       if (!on) continue;
@@ -1013,8 +1018,10 @@ export class Viewer {
       const ink = quiet ? "faint" : a.into || picked ? "full" : "held";
       a.arrow.material(this.inks[ink], this.inks[ink === "full" ? "rim" : `${ink}Rim`]);
       a.arrow.set(a.start, a.tip, px, eye.copy(this.camera.position).sub(at).normalize());
-      a.label.shown = share > 0.05 && (a.kind === "load" || picked);
       const text = quantity(Number(size.toPrecision(3)), "N");
+      a.label.shown = share > 0.05 && (a.kind === "load" || picked)
+        && !said.some((o) => o.text === text && o.at.distanceTo(at) < 90 * px);
+      if (a.label.shown) said.push({ text, at: at.clone() });
       if (a.label.shown && a.el.textContent !== text) a.el.textContent = text;
     }
     this.#placeTorque();
@@ -1063,7 +1070,8 @@ export class Viewer {
   /** Paint the joint symbols over the model. */
   #paintMarks() {
     const { ctx } = this.pen;
-    const ratio = this.renderer.getPixelRatio();
+    // The lines are cheap, so they stay sharp when the model is drawn with fewer pixels.
+    const ratio = this.frame ? this.renderer.getPixelRatio() : Math.min(devicePixelRatio, 2);
     const { width, height } = this.view;
     if (this.ink.width !== Math.round(width * ratio) || this.ink.height !== Math.round(height * ratio)) {
       this.ink.width = Math.round(width * ratio);
@@ -1155,7 +1163,7 @@ export class Viewer {
       else if (xray) pen.color.copy(material.userData.color).lerp(new T.Color(this.stage.ink), 0.3);
       else if (risk) pen.color.set(this.stage.neutral).multiplyScalar(0.28);
       else pen.color.copy(edgeColor(material, dark));
-      pen.linewidth = lit ? 1.8 : 1;
+      pen.linewidth = (lit ? 1.8 : 1) * this.thick;
       pen.opacity = lit ? 1 : xray ? 0.55 : 0.72;
       const { uLine, uLift } = material.userData.uniforms;
       const line = raw(pen.color.getStyle());
@@ -1748,7 +1756,7 @@ export class Viewer {
   #resize() {
     const { clientWidth: w, clientHeight: h } = this.root;
     if (!w || !h || this.frame) return;
-    this.renderer.setPixelRatio(this.fine ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -1767,6 +1775,7 @@ export class Viewer {
       this.#step(now);
       this.controls.update();
       this.moving = true;
+      this.#sharpness(this.fine ? 1 : COARSE[this.finest ? 1 : 0]);
       this.#timed(now, () => this.draw());
       this.moving = false;
       if (this.again) {
@@ -1776,13 +1785,23 @@ export class Viewer {
     });
   }
 
+  /** Draw the model with a `share` of the pixels each way that the screen has. */
+  #sharpness(share) {
+    const wanted = Math.min(devicePixelRatio, this.fine ? 2 : 1) * share;
+    if (Math.abs(this.renderer.getPixelRatio() - wanted) > 1e-3) this.renderer.setPixelRatio(wanted);
+    if (this.thick === 1 / share) return;
+    this.thick = 1 / share; // or the edges would break up into dashes
+    this.#highlight();
+  }
+
   /** The view is still: draw it again from slightly different places, and show the average of all. */
   #settle(n) {
     if (this.waiting || this.filming || this.canvas.hidden || !this.box) return;
     requestAnimationFrame(() => {
       if (this.waiting || this.filming || this.frame) return;
+      this.#sharpness(1);
       this.#averaged(n);
-      if (n + 1 < (this.fine ? SEATS.length : 5)) this.#settle(n + 1);
+      if (n + 1 < (this.fine ? SEATS.length : 8)) this.#settle(n + 1);
     });
   }
 
@@ -1826,11 +1845,8 @@ export class Viewer {
     if (timing.times.length < 24) return;
     const usual = timing.times.sort((a, b) => a - b)[8];
     timing.times = [];
-    const next = usual > SLOW_MS ? Math.max(0, this.fine - 1) : usual < SLOW_MS / 3 ? Math.min(this.most, this.fine + 1) : this.fine;
-    if (next === this.fine) return;
-    const pixels = Boolean(next) !== Boolean(this.fine);
-    this.fine = next;
-    if (pixels) this.#resize();
+    if (usual > SLOW_MS) this.fine = Math.max(0, this.fine - 1);
+    else if (usual < SLOW_MS / 3) this.fine = Math.min(this.finest, this.fine + 1);
   }
 
   draw() {
@@ -2134,10 +2150,13 @@ export class Viewer {
 }
 
 /** Whether the graphics are worked out by the processor, for want of a graphics card. */
-function drawnByHand(renderer) {
-  const gl = renderer.getContext();
+function drawnByHand() {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return false;
   const info = gl.getExtension("WEBGL_debug_renderer_info");
-  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "");
+  const name = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "";
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name);
 }
 
 /** A soft round patch of colour about a joint that runs hot. */
