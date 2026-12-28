@@ -1,7 +1,7 @@
 // If it jams: what the motor can push with when something blocks the output, and what that breaks.
 // A what-if beside the model. It is never part of the verdict, and nothing is worked out until asked.
 
-import { esc, nice } from "./text.js";
+import { cap, esc, nice } from "./text.js";
 
 const WIDE = 360;
 const HIGH = 130;
@@ -9,7 +9,7 @@ const LEFT = 44;
 const FOOT = 18;
 
 const figure = (x) => (x >= 1000 ? Math.round(x).toString() : String(Number(x.toPrecision(3))));
-const unitOf = (found) => found.unit.replace("N*m", "N m");
+const unitOf = (found) => found.unit.replace("N*m", "N·m");
 const times = (x) => (x === null ? "over 100" : x >= 10 ? Math.round(x).toString() : x.toFixed(2));
 const failing = (x) => x !== null && x < 1;
 
@@ -39,7 +39,7 @@ export function chart(found) {
 
 /** A failure with its place, each said once. */
 function named({ where, title }) {
-  const place = nice(where);
+  const place = cap(nice(where));
   return where === "drive" || title.toLowerCase().startsWith(`${place.toLowerCase()} `) ? title : `${place}: ${title}`;
 }
 
@@ -50,9 +50,9 @@ export function limits(found) {
     : ` The moving parts carry up to ${figure(found.energy >= 1 ? found.energy : found.energy * 1000)} ${found.energy >= 1 ? "J" : "mJ"} at speed.`;
   out.push(`Pushing only. A blow at speed is not counted.${energy}`);
   if (found.friction === "low") out.push("Friction is taken at the low end of its range, as the better it is oiled the harder it jams.");
-  if (found.given === null) out.push(`No load on the output was given, so the block stands against the motion at ${nice(found.output)}.`);
+  if (found.given === null) out.push(`No load on the output was given, so the block stands against the motion at ${cap(nice(found.output))}.`);
   out.push("A flexing frame, backlash and a motor's current limit make it kinder than shown. Wear, heat and cracking are not looked at.");
-  if (found.unlooked.length) out.push(`Not everything about strength is checked at: ${found.unlooked.map(nice).join(", ")}.`);
+  if (found.unlooked.length) out.push(`Not everything about strength is checked at: ${found.unlooked.map((name) => cap(nice(name))).join(", ")}.`);
   return out;
 }
 

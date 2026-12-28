@@ -48,7 +48,7 @@ def out_factor(found):
 def test_with_no_clearance_anywhere_it_asks():
     mech = read_design(PRESS / "main.asm.txt", False)
     with pytest.raises(InputError, match="clearance"):
-        play.look(mech, loadcases.read(PRESS / "loadcase.toml"), folder=PRESS)
+        play.look(mech, loadcases.read(PRESS / "loadcase.toml"), 0, folder=PRESS)
 
 
 def carriage(height):
@@ -86,3 +86,16 @@ def test_a_slide_tips_both_ways(height, length, gap):
     }
     out = play.look(carriage(height / 1000), data, 0)
     assert out["new"] == pytest.approx(2 * gap * height / length, rel=0.002)
+
+
+def test_wear_counts_where_the_clearance_is_not_known():
+    out = look("main_bearing", 200)
+    row = next(r for r in out["rows"] if r["joint"] == "crank_pin")
+    assert "crank_pin" in out["unknown"]
+    assert row["play"] is None
+    assert row["worn"] > 0 and row["gives"] > 0
+
+
+def test_no_number_is_said_twice():
+    said = look("crank_pin", 0)["sentence"]
+    assert said.count(" 0.52 mm") == 1, said

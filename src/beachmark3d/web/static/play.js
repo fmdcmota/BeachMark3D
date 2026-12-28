@@ -9,6 +9,7 @@ const LEFT = 44;
 const FOOT = 18;
 
 const figure = (x) => String(Number(x.toPrecision(2)));
+const named = (name) => cap(nice(name));
 const unitWord = (found) => (found.unit === "mm" ? "mm" : "degrees");
 
 /** The play through the cycle. Where it cannot be said the line breaks off. */
@@ -33,11 +34,14 @@ export function chart(found) {
 /** What is counted and what is not. */
 export function limits(found) {
   const out = [];
-  if (found.unknown.length) out.push(`Not counted, as no clearance is known: ${found.unknown.map(nice).join(", ")}.`);
+  const counted = new Set(found.rows.filter((r) => r.play === null).map((r) => r.joint));
+  const missing = found.unknown.filter((name) => !counted.has(name));
+  if (counted.size) out.push(`Clearance not known, so only the wear counts: ${[...counted].map(named).join(", ")}.`);
+  if (missing.length) out.push(`Not counted, as no clearance is known: ${missing.map(named).join(", ")}.`);
   if (found.gears.length) out.push("Backlash between gear teeth is not counted.");
   if (found.screws.length) out.push("The play of a nut on its screw is not counted.");
-  if (found.bearings.length) out.push(`The play inside rolling bearings is not counted: ${found.bearings.map(nice).join(", ")}.`);
-  const unworn = found.rows.filter((r) => !r.wear_checked).map((r) => nice(r.joint));
+  if (found.bearings.length) out.push(`The play inside rolling bearings is not counted: ${found.bearings.map(named).join(", ")}.`);
+  const unworn = found.rows.filter((r) => !r.wear_checked).map((r) => named(r.joint));
   if (unworn.length) out.push(`Wear is not known, so only the clearance counts: ${unworn.join(", ")}.`);
   if (found.refused) out.push("The line breaks off near a dead point, where play does not add up like this.");
   out.push("Drawn clearances less what printing usually takes off. Wear is taken to deepen each hole on one side, so a load that turns round can give more. Flex is not counted.");
@@ -46,7 +50,7 @@ export function limits(found) {
 
 export function page(found) {
   const rows = found.rows.map((row) =>
-    `<tr><th scope="row">${esc(cap(nice(row.joint)))}<span>${figure(row.play)} mm of play, ${figure(row.worn)} mm worn</span></th>` +
+    `<tr><th scope="row">${esc(named(row.joint))}<span>${row.play === null ? "clearance not known" : `${figure(row.play)} mm of play`}, ${figure(row.worn)} mm worn</span></th>` +
     `<td>${figure(row.gives)}</td><td>${Math.round(100 * row.share)}%</td></tr>`).join("");
   return `<p class="jam-answer">${esc(found.sentence)}</p>` +
     `<p class="jam-key">Most it can be, through the cycle, in ${unitWord(found)}. Click to see the machine at that moment.</p>` +

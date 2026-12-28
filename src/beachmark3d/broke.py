@@ -263,8 +263,14 @@ def _solved(margin) -> float | None:
 
 
 def _figure(x: float, unit: str) -> str:
-    shown = f"{x:.3g}" if 1e-3 <= abs(x) < 1e4 else f"{x:.2g}"
-    unit = unit.replace("mm3", "mm\u00b3").replace("N*m", "N m").replace("/N/m", "/(N m)")
+    # No powers of ten: the inch display reads plain numbers only.
+    if abs(x) >= 1e4:
+        shown = f"{float(f'{x:.3g}'):,.0f}"
+    elif 0 < abs(x) < 1e-3:
+        shown = np.format_float_positional(x, precision=2, fractional=False, trim="-")
+    else:
+        shown = f"{x:.3g}"
+    unit = unit.replace("mm3", "mm\u00b3").replace("N*m", "N\u00b7m").replace("/N/m", "/(N\u00b7m)")
     return f"{shown} {unit}".strip()
 
 

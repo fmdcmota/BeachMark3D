@@ -296,7 +296,7 @@ def _finite(x) -> float | None:
 
 
 def _said(x: float, unit: str) -> str:
-    unit = unit.replace("N*m", "N m")
+    unit = unit.replace("N*m", "N\u00b7m")
     digits = f"{x:.3g}" if x < 1000 else f"{x:.0f}"
     return f"{digits} {unit}"
 

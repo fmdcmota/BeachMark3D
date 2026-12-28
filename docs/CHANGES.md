@@ -6,6 +6,7 @@ Newest first. One line for each thing that a person using the program would noti
 - A part whose name has underscores is named once in the call-out of its failure.
 - A clash found for a change stands until it is looked at again, and a lower reserve further down the list is explained beside the answer.
 - Inch units read a number with an exponent and N m correctly.
+- Play at the output counts the wear of a joint whose clearance is not known, and figures in inches come out right for large and turning loads.
 - The report kept in a project file cannot fetch anything from outside, however the address is spelled.
 - Projects no longer lose work: a file that fails to open leaves what was there, Save asks where after another design was opened, Cancel changes nothing, and the copy of unsaved work is kept for each window and offered at every start until recovered or discarded.
 - A new example: a skateboard, with ten jobs for what the rider does. New materials: 4140 steel, maple plywood, cast polyurethane.

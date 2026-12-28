@@ -37,20 +37,23 @@ def _played(ctx, modes, hours: float) -> tuple[list[dict], list[str]]:
             continue
         try:
             figures = fit(ctx, item).figures
+            play = max(figures["clearance"][0] - figures["lost in printing"][0], 0.0)
         except MissingInput:
             unknown.append(name)
-            continue
-        play = max(figures["clearance"][0] - figures["lost in printing"][0], 0.0)
+            play = None
         ids = {f"{name}.{kind}" for kind in _WEAR}
         cycles = hours * HOUR / motion.period
         worn = sum(float(m.figures["depth per cycle"][0]) for m in modes if m.id in ids) * cycles
         checked = any(m.id in ids for m in modes)
+        if play is None and not worn > 0:
+            continue
         length = item.dims.get("length")
         found.append(
             {
                 "joint": name,
                 "slides": item.kind == "slider",
-                "play": float(play),
+                "play": float(play or 0.0),
+                "fits": play is not None,
                 "worn": float(worn),
                 "checked": checked,
                 "length": float(length.nominal) if length else None,
@@ -125,6 +128,7 @@ def look(
             {
                 "joint": j["joint"],
                 "play": j["play"],
+                "fits": j["fits"],
                 "worn": j["worn"],
                 "wear_checked": j["checked"],
                 "new": new,
@@ -150,7 +154,7 @@ def look(
             (
                 {
                     "joint": row["joint"],
-                    "play": row["play"] * 1000,
+                    "play": row["play"] * 1000 if row["fits"] else None,
                     "worn": row["worn"] * 1000,
                     "wear_checked": row["wear_checked"],
                     "share": float(row["later"][most] / worst[most]) if worst[most] > 0 else 0.0,
@@ -175,9 +179,9 @@ def sentence(found: dict) -> str:
     what = names.plain(found["output"])
     hours = f"{found['hours']:,.0f} hours" if found["hours"] >= 1 else "no running"
     more = "at least " if found["unknown"] or found["gears"] or found["screws"] else ""
-    said = (
-        f"After {hours} there is {more}{found['most']:.2g} {unit} of play at the {what} at its "
-        f"loosest, and {found['likely']:.2g} {unit} is more likely. New, it has up to "
-        f"{found['new']:.2g} {unit}."
-    )
+    most, likely, new = (f"{found[key]:.2g}" for key in ("most", "likely", "new"))
+    said = f"After {hours} there is {more}{most} {unit} of play at the {what} at its loosest"
+    said += "." if likely == most else f", and {likely} {unit} is more likely."
+    if new not in (most, likely):
+        said += f" New, it has up to {new} {unit}."
     return said
