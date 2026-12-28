@@ -307,7 +307,7 @@ def test_a_copy_placed_as_a_mapped_item():
     tree = outline(text)
     part = solids(tree)["holder"]
     check(part, exact)
-    assert part.points.max(0)[0] == pytest.approx(100)
+    assert [part.points.min(0)[0], part.points.max(0)[0]] == pytest.approx([100, 102])
     assert np.ptp(part.points, axis=0) == pytest.approx([2, 10, 8])
 
 
