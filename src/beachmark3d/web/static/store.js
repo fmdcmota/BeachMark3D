@@ -202,10 +202,10 @@ export function createApp() {
     },
 
     /** The files that reading a STEP file made, opened like any design. */
-    async openImported(files, main) {
+    async openImported(files, main, loadcase = null) {
       const job = begin("Opening the assembly");
       try {
-        if (!(await app.openDesign(files, { main, job }))) return false;
+        if (!(await app.openDesign(files, { main, job, loadcase }))) return false;
         await comeBack(false);
         keepRecent();
         return true;

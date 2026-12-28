@@ -207,6 +207,9 @@ export function showFromSolidWorks(open) {
 function readStep(app, name, text) {
   const dialog = box(`Open ${name}`, "im-read");
   const out = new Set(); // the parts to leave out
+  // With an imported design open, this file may be a newer one of the same assembly.
+  const old = app.state.design?.imported ? app.state.design : null;
+  let keep = old?.imported.file === name;
   let listed = null;
   let job = null;
   let closed = false;
@@ -231,6 +234,8 @@ function readStep(app, name, text) {
     frame(`
       <p class="quiet">${esc([writer && !/^(none|unknown)$/i.test(writer) && `Saved by ${writer}`, count(parts.length, "part")].filter(Boolean).join(". "))}.
         Untick what has no work to do, such as labels or cables.</p>
+      ${old ? `<label class="check"><input type="checkbox" data-keep${keep ? " checked" : ""}><span>A newer file of ${
+        esc(old.name)}: keep its joints, materials and setup</span></label>` : ""}
       <div class="im-table" role="group" aria-label="Parts to read"><table>
         <thead><tr><th scope="col">Part</th><th scope="col">How many</th><th scope="col">Faces</th></tr></thead>
         <tbody>${parts.map((p) => `<tr data-key="${esc(p.name)}"><td><label class="check"><input type="checkbox" data-part="${esc(p.name)}"${
@@ -265,14 +270,21 @@ function readStep(app, name, text) {
       const at = await post("progress", { job: id }).catch(() => null);
       if (job === id && !closed && at?.words) reading({ share: at.share ?? null, words: at.words });
     }, 400);
-    const answer = await post("import", { name, text, leave_out: [...out], job: id }).catch(() => null);
+    const before = keep ? { files: app.state.files, main: app.state.main, loadcase: app.state.loadcase } : null;
+    const driveTyped = keep && app.state.typed.has("drive.joint");
+    const answer = await (before
+      // What was left out before stays out, along with anything unticked now.
+      ? post("reimport", { name, text, ...before, job: id,
+        leave_out: out.size ? [...(old.imported.left_out ?? []), ...out] : null })
+      : post("import", { name, text, leave_out: [...out], job: id })).catch(() => null);
     clearInterval(follow);
     if (closed || job !== id) return;
     job = null;
     if (answer?.stopped) return list(true);
     if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
     dialog.close();
-    await app.openImported(answer.files, answer.main);
+    if (!await app.openImported(answer.files, answer.main, before ? answer.loadcase : null)) return;
+    if (before) app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, driveTyped });
   }
 
   dialog.addEventListener("click", ({ target }) => {
@@ -288,6 +300,7 @@ function readStep(app, name, text) {
     }
   });
   dialog.addEventListener("change", ({ target }) => {
+    if (target.dataset.keep !== undefined) return void (keep = target.checked);
     if (!target.dataset.part) return;
     if (target.checked) out.delete(target.dataset.part);
     else out.add(target.dataset.part);
@@ -397,7 +410,12 @@ export function createImport(app, root) {
         chosen ? `${esc(cap(nice(chosen)))} stands still` : "Pick the part that stands still"}</button>`;
   };
 
-  const rows = () => orderRows(proposals());
+  // A joint that a newer file left in doubt says why, in the words of the change.
+  const rows = () => {
+    const doubts = new Set((ui.newer?.changes ?? []).filter((c) => c.status === "look" && c.what === "joint")
+      .map((c) => nice(c.words)));
+    return orderRows(proposals().map((p) => ({ ...p, look: doubts.has(nice(p.why ?? "")) })));
+  };
   const current = () => rows().find((p) => p.id === ui.row) ?? rows().find((p) => state(p) === "open") ?? rows()[0];
 
   const swatch = (i) => `<i class="im-swatch" style="background:${COLOURS[i]}"></i>`;
@@ -475,11 +493,7 @@ export function createImport(app, root) {
     const summary = open.length
       ? ["ask", "check", "likely"].filter(n).map((t) => `${n(t)} ${t === "ask" ? "to ask" : t === "check" ? "to check" : "likely"}`).join(", ")
       : "All decided";
-    // What a newer file of the same assembly kept of the answers given before.
-    const again = design().imported?.reopened;
-    const kept = again ? `<p class="im-kept"><strong>${count(again.kept, "joint")} kept</strong>${
-      again.look ? `, ${again.look} need${again.look === 1 ? "s" : ""} a look` : ""}</p>` : "";
-    return `${first}${kept}
+    return `${first}${keptList()}
       <div class="im-sum"><p><strong>${esc(summary)}</strong><span class="quiet small">, ${list.length - open.length} of ${list.length} decided</span></p>
         ${sure.length ? `<button type="button" class="btn" data-do="likely"${ground() ? "" : " disabled"}>Accept the ${
           count(sure.length, "likely one")}</button>` : ""}</div>
@@ -494,6 +508,36 @@ export function createImport(app, root) {
       }).join("")}</ul>
       <div class="im-after">${add}<span class="quiet small">↑ ↓ step · Enter accept · C change · N not a joint</span></div>`;
   };
+
+  /** What a newer file of the assembly kept of the work done on the one before, and what no
+   *  longer fits, which is listed first. */
+  const keptList = () => {
+    if (!ui.newer) return "";
+    const { changes, matches } = ui.newer;
+    const kept = changes.filter((c) => c.what === "joint" && c.status !== "look").length;
+    const look = changes.filter((c) => c.status === "look");
+    const moved = changes.filter((c) => c.status === "moved");
+    const line = (c) => `<li><strong>${esc(cap(nice(c.name)))}</strong>: ${esc(c.words)}</li>`;
+    return `<section class="im-kept" aria-label="From the file before">
+      <p><strong>${count(kept, "joint")} kept</strong>${look.length ? `, ${look.length} need${look.length === 1 ? "s" : ""} a look` : ""}</p>
+      ${look.length ? `<ul class="small near">${look.map(line).join("")}</ul>` : ""}
+      ${matches.map((m, i) => `<button type="button" class="btn" data-do="match" data-match="${i}">${
+        esc(`${cap(nice(m.new))} is ${nice(m.old)} renamed`)}</button>`).join("")}
+      ${moved.length ? `<details><summary class="small">${moved.length} moved with the drawing</summary><ul class="small quiet">${
+        moved.map(line).join("")}</ul></details>` : ""}</section>`;
+  };
+
+  /** The newer file read again, with a part said to be an old one under a new name. */
+  async function match(button) {
+    const { name, text, before, driveTyped, matches, said = {} } = ui.newer;
+    const one = matches[button.dataset.match];
+    const all = { ...said, [one.old]: one.new };
+    button.disabled = true;
+    const answer = await post("reimport", { name, text, ...before, matches: all }).catch(() => null);
+    if (!answer?.ok) return app.say(answer?.error ?? "The program behind this page does not answer");
+    if (!await app.openImported(answer.files, answer.main, answer.loadcase)) return;
+    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, driveTyped, said: all });
+  }
 
   const looseStep = () => {
     if (ui.edit) return editor();
@@ -788,6 +832,7 @@ export function createImport(app, root) {
     save,
     same,
     pick: pickAxis,
+    match,
     setup: () => ((ui.open = false), render(), app.emit("ask", { path: "drive.speed" })),
   };
 
@@ -871,6 +916,13 @@ export function createImport(app, root) {
   // ------------------------------------------------------------ what happens elsewhere
 
   app.importStep = (name, text) => readStep(app, name, text);
+  app.reopened = (answer) => {
+    ui.newer = answer;
+    if (answer.driveTyped && driven()) app.state.typed.add("drive.joint");
+    [ui.step, ui.open] = ["joints", true];
+    render();
+  };
+
   app.blocked = () => {
     if (!design()?.imported) return null;
     const left = loose();
