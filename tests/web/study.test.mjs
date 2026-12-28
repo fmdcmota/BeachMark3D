@@ -74,3 +74,13 @@ test("materials stand side by side, and one that cannot be worked out has no bar
   assert.match(chart.svg, /nothing could be assessed/);
   assert.deepEqual(chart.at(chart.move(chart.start(), 0, -1)).values, { material: "POM" });
 });
+
+test("a map does not say that all holds where parts run into each other", () => {
+  const xs = [0, 1], ys = [0, 1];
+  const points = xs.flatMap((x) => ys.map((y) => ({ at: { a: x, b: y }, results: { "pin.wear": { reserve: 2, title: "Pin wears" } } })));
+  const side = (key) => ({ key, label: key, unit: "N", now: 0 });
+  const map = mapDrawing({ variable: side("a"), up: side("b"), points, xs, ys, hit: [{}] }, 700, 400);
+  assert.doesNotMatch(map.svg, new RegExp(HOLDS));
+  assert.match(map.svg, />parts run into each other</);
+  assert.equal(map.svg.match(/class="st-hit"/g).length, 4);
+});

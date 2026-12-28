@@ -9,6 +9,7 @@
 // size there where it can, and "Use this value" puts it into the design.
 
 import { post } from "./api.js";
+import { driveOf, plan } from "./clash.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
@@ -19,6 +20,7 @@ const NAMES = { sweep: "Sweep", best: "Best value", map: "Two at once", material
 const RUN = { sweep: "Sweep", best: "Find it", map: "Draw the map", materials: "Try them" };
 const CAPTION = "Typical values. The spread is not shown: run a test at the value you choose.";
 const NOBODY = "Nobody looked whether parts run into each other at these values.";
+const DEEP = 0.5; // mm: deeper than this a test says the machine will not work (clashes.py)
 
 const states = new WeakMap(); // app -> what was asked and found, kept when the pane is rebuilt
 
@@ -317,6 +319,149 @@ export function mount(root, app, { chart }) {
     sub.textContent = words;
   }
 
+  // ------------------------------------------------------------ whether parts run into each other
+
+  /** The sizes at `values`, as words to remember a look by. */
+  const placeKey = (done, values) => JSON.stringify(done.variable ? sizesAt(done.params, values ?? {}, done) : done.params);
+
+  /** What the page's own search finds with these sizes: the pairs that a test would fail for. */
+  async function search(done, values) {
+    const sizes = done.variable ? sizesAt(done.params, values ?? {}, done) : done.params;
+    let answer;
+    if (JSON.stringify(sizes) === JSON.stringify(app.state.params)) answer = await app.clashes();
+    else {
+      const { files, main } = app.state;
+      const loadcase = done.loadcase;
+      const { design } = await call("open", { files, main, params: sizes });
+      const drive = driveOf(design, loadcase);
+      if (!drive) return { failed: true };
+      const { solids } = await weigh(sizes);
+      const { parts, pairs } = plan(design, solids);
+      const { motion } = await call("move", { files, main, params: sizes, loadcase, drive, steps: 360 });
+      for (const part of parts) part.track = motion.bodies[part.name];
+      answer = { found: await inWorker(parts, pairs, motion.drive.value) };
+    }
+    if (!answer?.found) return { failed: true };
+    const hits = answer.found.filter((r) => r.kind !== "fixed" && r.depth_mm - r.fit_mm > DEEP);
+    return { pairs: [...new Set(hits.map((r) => `${nice(r.a)} and ${nice(r.b)}`))] };
+  }
+
+  /** The search of clash.js in one worker, a pair at a time. */
+  function inWorker(parts, pairs, drive) {
+    if (!pairs.length) return [];
+    const worker = new Worker(new URL("./clash.js", import.meta.url), { type: "module" });
+    const found = [];
+    const waiting = [...pairs];
+    return new Promise((yes, no) => {
+      const next = () => (waiting.length ? worker.postMessage({ pair: waiting.shift() }) : yes(found));
+      worker.onmessage = ({ data }) => {
+        if (!data.found) return no(new Error("the search failed"));
+        found.push(...data.found);
+        next();
+      };
+      worker.onerror = no;
+      worker.postMessage({ parts, drive });
+      next();
+    }).finally(() => worker.terminate());
+  }
+
+  const lookAt = (done, values) => done.looks.get(placeKey(done, values));
+
+  /** The values worth looking at, the recommended one first. For a map or a list of materials
+   *  that changes no size, the parts as they are now stand for every value. */
+  function toLook(done) {
+    if (!done.read) return [];
+    const sizes = [done.variable, done.up].filter((v) => v?.group === SIZES);
+    if (!sizes.length) return [{}];
+    const list = [];
+    const best = recommendation(done);
+    if (best !== null) list.push({ [done.variable.key]: best });
+    if (done.chosen) list.push(done.chosen);
+    if (done.up) {
+      // Each size once, at the present value of the other side.
+      for (const v of sizes) {
+        const xs = v === done.variable ? done.xs : done.ys;
+        list.push(...[v.now, xs[0], xs.at(-1), ...xs].map((x) => ({ [v.key]: x })));
+      }
+    } else {
+      const xs = done.points.filter((p) => !p.gap).map((p) => p.at[done.variable.key]).sort((a, b) => a - b);
+      if (xs.length) list.push(...[xs[0], xs.at(-1), ...xs].map((x) => ({ [done.variable.key]: x })));
+    }
+    return list;
+  }
+
+  const recommendation = (done) => (done.up || !done.read ? null : (done.search ? done.read.answer?.found : done.read.recommend) ?? null);
+
+  /** Look, one value after another, until all have been or the study is out of date. */
+  async function lookThrough(done) {
+    if (done.looking) return;
+    done.looking = true;
+    try {
+      for (;;) {
+        if (s.running || !Object.values(s.done).includes(done) || outdated(done)) return;
+        const values = toLook(done).find((v) => !lookAt(done, v));
+        if (!values) return;
+        const key = placeKey(done, values);
+        let answer;
+        try {
+          answer = await search(done, values);
+        } catch {
+          answer = { failed: true };
+        }
+        done.looks.set(key, { ...answer, values });
+        render();
+      }
+    } finally {
+      done.looking = false;
+    }
+  }
+
+  const hitsAt = (done, values) => (values && lookAt(done, values)?.pairs?.length ? lookAt(done, values).pairs : null);
+
+  /** The headline and what follows it, with what was seen of parts that run into each other. */
+  function checked(done, said) {
+    if (!said.length || !done.read || done.stopped) return said;
+    const [first, ...more] = said;
+    const bare = first.replace(/\.$/, "");
+    const sizes = [done.variable, done.up].some((v) => v?.group === SIZES);
+    const best = recommendation(done);
+    const at = best === null ? null : { [done.variable.key]: best };
+    const there = best === null ? "" : ` at ${valueText(best, done.variable.unit)}`;
+    const elsewhere = [...done.looks.values()].filter((l) => l.pairs?.length);
+    if (!sizes || done.up) {
+      const now = sizes ? lookAt(done, { [done.variable.group === SIZES ? done.variable.key : done.up.key]: (done.variable.group === SIZES ? done.variable : done.up).now }) : lookAt(done, {});
+      if (!now) return [`${bare}. Looking whether parts run into each other.`, ...more];
+      if (now.pairs?.length) return [`${bare}, but ${now.pairs[0]} run into each other.`, ...more];
+      return [first, ...more, now.failed ? "Whether parts run into each other could not be found out."
+        : "Parts do not run into each other as they are now."];
+    }
+    if (at) {
+      const seen = lookAt(done, at);
+      if (!seen) return [`${bare}. Looking whether parts run into each other there.`, ...more];
+      if (seen.pairs?.length) return [`${bare}, but ${seen.pairs[0]} run into each other${there}.`, ...more];
+      return [first, ...more, seen.failed ? `Whether parts run into each other${there} could not be found out.`
+        : `Parts do not run into each other${there}. ${toLook(done).every((v) => lookAt(done, v)) ? "" : "Looking at other values."}`];
+    }
+    if (elsewhere.length) {
+      const { pairs, values } = elsewhere[0];
+      return [`${bare}, but ${pairs[0]} run into each other at ${valueText(values[done.variable.key], done.variable.unit)}.`, ...more];
+    }
+    if (!toLook(done).every((v) => lookAt(done, v))) return [`${bare}. Looking whether parts run into each other.`, ...more];
+    return said;
+  }
+
+  /** Which values were looked at, and what was found there, for under the chart. */
+  function lookedAt(done) {
+    const all = [...done.looks.values()].filter((l) => !l.failed);
+    if (!all.length) return NOBODY;
+    const sizes = [done.variable, done.up].filter((v) => v?.group === SIZES);
+    if (!sizes.length) return "Whether parts run into each other was looked at for the parts as they are now.";
+    const words = (list) => [...new Set(list.flatMap((l) => sizes.filter((v) => v.key in l.values).map((v) => l.values[v.key])))]
+      .sort((a, b) => a - b).map((x) => valueText(x, sizes[0].unit)).join(", ");
+    const hit = all.filter((l) => l.pairs.length);
+    return `Looked whether parts run into each other at ${words(all)}: ${hit.length ? `they do at ${words(hit)}` : "they do not"}. Nobody looked at other values.`;
+  }
+
   async function test(run, at) {
     const { done, payload, params } = run;
     if (done.part) {
@@ -396,6 +541,7 @@ export function mount(root, app, { chart }) {
     if (!done.part) done.range = [Math.min(...ends(v.key)), Math.max(...ends(v.key))];
     done.total = queue.length;
     done.sig = signature(done);
+    Object.assign(done, { looks: new Map(), looking: false, params: structuredClone(params), loadcase: structuredClone(loadcase) });
     const run = { done, params: structuredClone(params), payload: { files, main, loadcase: structuredClone(loadcase) }, from: performance.now() };
     s.done[mode] = done;
     Object.assign(s, { running: run, problem: "", cursor: null });
@@ -424,10 +570,12 @@ export function mount(root, app, { chart }) {
     if (s.running !== run) return;
     s.running = null;
     // What the search found is what "Use this value" would take.
-    const found = done.read?.answer?.found;
-    if (found !== null && found !== undefined) pick({ [v.key]: found });
+    // What the study recommends is what "Use this value" would take.
+    const found = recommendation(done);
+    if (found !== null && (done.search || done.variable.group === SIZES)) pick({ [v.key]: found });
     else render();
-    said.textContent = headline(done).join(" ");
+    lookThrough(done);
+    said.textContent = checked(done, headline(done)).join(" ");
   }
 
   const netOf = (list) => [list[0], list[Math.floor((list.length - 1) / 2)], list.at(-1)];
@@ -449,6 +597,7 @@ export function mount(root, app, { chart }) {
     done.chosen = at;
     render();
     look(at);
+    lookThrough(done);
   }
 
   const words = (done, at) => (done.part ? `${done.part.words} made of ${at.material}`
@@ -611,7 +760,7 @@ export function mount(root, app, { chart }) {
   function render() {
     const done = shown();
     const old = outdated(done);
-    const [first, ...more] = headline(done);
+    const [first, ...more] = done ? checked(done, headline(done)) : [];
     morph(head, s.problem ? `<p class="st-problem" role="alert">${esc(s.problem)}</p>`
       : old ? `<p class="st-problem">The setup has changed since this was worked out. ${esc(RUN[s.mode])} again.</p>`
       : first ? `<h2>${esc(first.replace(/\.$/, ""))}</h2>${more.map((t) => `<p>${esc(t)}</p>`).join("")}${unassessed(done)}`
@@ -630,7 +779,22 @@ export function mount(root, app, { chart }) {
     chart.classList.toggle("st-tall", s.mode === "map" || s.mode === "materials" || s.asTable);
     drawChart();
     subtitle();
+    useWords();
     app.emit("commands");
+  }
+
+  /** The button that takes the chosen value says so where parts run into each other there. */
+  function useWords() {
+    const done = shown();
+    const anyway = Boolean(here() && done?.chosen && done.looks && hitsAt(done, done.chosen));
+    for (const button of document.querySelectorAll("[data-do=keep]")) {
+      const words = button.querySelector(".words");
+      const word = anyway ? "Use it anyway" : "Use this value";
+      if (words && words.textContent.replace(/\s+/g, " ").trim() !== word) {
+        words.innerHTML = button.classList.contains("large") ? word.replace(/ (?=[^ ]*$)/, " <br>") : word;
+      }
+      button.setAttribute("aria-label", word);
+    }
   }
 
   // ------------------------------------------------------------ the chart
@@ -650,8 +814,10 @@ export function mount(root, app, { chart }) {
     plot.classList.toggle("st-old", outdated(done));
     let svg = "";
     if (!asTable && done?.points.length && done.read && width > 120 && height > 90) {
+      const hit = [...done.looks.values()].filter((l) => l.pairs?.length).map((l) => l.values);
       geometry = done.part ? barsDrawing({ rows: done.read.rows, chosen: done.chosen?.material }, width, height)
-        : done.up ? mapDrawing(done, width, height) : sweepDrawing(done, width, height);
+        : done.up ? mapDrawing({ ...done, hit }, width, height)
+        : sweepDrawing({ ...done, hit: hit.map((v) => v[done.variable.key]).filter((x) => x !== undefined) }, width, height);
       svg = geometry.svg;
     }
     draw.innerHTML = svg || `<p class="st-empty quiet">${s.running ? "Working out the first point" : "The chart appears here."}</p>`;
@@ -662,7 +828,7 @@ export function mount(root, app, { chart }) {
   }
 
   function notes(done, unnamed) {
-    const out = [`${CAPTION} ${NOBODY}`];
+    const out = [`${CAPTION} ${lookedAt(done)}`];
     if (done.stopped) out.unshift(`Stopped after ${done.points.length} values.`);
     if (unnamed.length) out.push(`No room to name on the chart: ${unnamed.join(", ")}.`);
     const v = [done.variable, done.up].filter(Boolean);
@@ -851,6 +1017,7 @@ export function mount(root, app, { chart }) {
       render();
     }),
     app.on("theme", () => drawChart()),
+    app.on("commands", useWords), app.on("layout", useWords),
   ];
   const sized = new ResizeObserver(() => drawChart());
   sized.observe(box);

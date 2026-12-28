@@ -177,6 +177,10 @@ export function sweepDrawing(done, width, height) {
   for (const { x, y, words, anchor, red, k } of labels.placed) {
     out += text(x, y, words, `st-label st-s${k}${red ? " st-bad" : ""}`, anchor);
   }
+  // Where a search found parts that run into each other.
+  const hit = (done.hit ?? []).filter((v) => v >= low && v <= high);
+  for (const v of hit) out += `<path class="st-hit" d="M${n1(X(v) - 4)} ${n1(inner.y1 - 9)}l8 8m0 -8l-8 8"/>`;
+  if (hit.length) out += text(Math.min(...hit.map(X)) + 8, inner.y1 - 3, "parts run into each other", "st-label st-bad");
   const picked = xs.indexOf(done.chosen?.[key]);
   if (picked >= 0) {
     const x = X(xs[picked]);
@@ -354,7 +358,10 @@ export function mapDrawing(done, width, height) {
       const v = node(have(i, j));
       if (!v) continue;
       const [name, low] = Object.entries(v).sort((a, b) => a[1] - b[1])[0];
-      cells.set(`${i} ${j}`, { i, j, low, name: low < 1 ? name.charAt(0).toLowerCase() + name.slice(1) : HOLDS });
+      const at = { [across.key]: xs[i], [up.key]: ys[j] };
+      // A search at one size holds for every cell of that size; one with no size, for all.
+      const hit = (done.hit ?? []).some((v) => Object.entries(v).every(([k, x]) => at[k] === x));
+      cells.set(`${i} ${j}`, { i, j, low, hit, name: low < 1 ? name.charAt(0).toLowerCase() + name.slice(1) : hit ? "parts run into each other" : HOLDS });
     }
   }
 
@@ -400,23 +407,21 @@ export function mapDrawing(done, width, height) {
   // The name of each region, once, in its largest block of cells.
   const unplaced = [];
   const names = [...new Set([...cells.values()].map((c) => c.name))];
+  // A name stands within one row of cells, above the numbers there, so that it covers none.
+  const lines = Math.floor((ch - 17) / 13);
+  const marked = `${xs.indexOf(across.now)} ${ys.indexOf(up.now)}`; // says "now" where the name would go
   for (const name of names) {
-    const own = new Set([...cells].filter(([, c]) => c.name === name).map(([k]) => k));
-    let rows = null;
-    const spot = block(own, nx, ny, (w, h) => {
-      const fit = !small && wrap(name, w * cw, Math.floor((h * ch - 18) / 14));
-      return Boolean(fit);
-    });
-    if (spot) rows = wrap(name, spot.w * cw, Math.floor((spot.h * ch - 18) / 14));
-    if (!rows) {
+    const own = new Set([...cells].filter(([k, c]) => c.name === name && !(cw >= 72 && k === marked)).map(([k]) => k));
+    const spot = !small && lines > 0 && block(own, nx, ny, (w, h) => h === 1 && Boolean(wrap(name, w * cw, lines)));
+    if (!spot) {
       unplaced.push(name);
       continue;
     }
     const x = X(spot.i) + (spot.w * cw) / 2;
-    // In the upper part of the block's middle row, clear of the numbers.
-    const room = spot.h * ch - 16;
-    const y = Y(spot.j + spot.h - 1) + Math.max(12, (room - rows.length * 14) / 2 + 11);
-    rows.forEach((row, k) => (out += text(x, y + k * 14, row, "st-label st-strong", "middle")));
+    wrap(name, spot.w * cw, lines).forEach((row, k) => (out += text(x, Y(spot.j) + 12 + k * 13, row, "st-label st-strong", "middle")));
+  }
+  for (const c of cells.values()) {
+    if (c.hit) out += `<path class="st-hit" d="M${n1(X(c.i) + cw - 11)} ${n1(Y(c.j) + 3)}l8 8m0 -8l-8 8"/>`;
   }
 
   // The values, under each column and beside each row.

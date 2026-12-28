@@ -223,3 +223,10 @@ def test_the_service_reads_tests_and_says(tmp_path):
     shapes = service.handle("sweep_shapes", {**base, "params": {"rod": {"thick": "12 mm"}}})
     assert [b["name"] for b in shapes["bodies"]].count("rod") == 1
     assert not service.handle("sweep_point", {**base, "at": {"rod.thick": "12"}})["ok"]
+
+
+def test_the_value_the_sentence_names_is_given_to_look_at():
+    points = made([10, 14], pin=[0.5, 1.5], teeth=[1.2, 1.2])
+    found = sweep.recommended(points, SIZE)
+    assert f"From {found:g} mm" in sweep.sentence(points, SIZE)
+    assert sweep.recommended(made([10, 14], pin=[1.1, 1.5], teeth=[1.2, 1.2]), SIZE) is None

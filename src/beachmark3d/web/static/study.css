@@ -99,3 +99,4 @@
 .study .st-chosen { fill: none; stroke: var(--text); stroke-width: 3; }
 .study .st-picked { fill: var(--selected); }
 .study .st-cross rect { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.study .st-hit { fill: none; stroke: var(--bad); stroke-width: 2; }

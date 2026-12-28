@@ -644,6 +644,17 @@ def map_sentence(points: list[dict], across: dict, up: dict) -> str:
     return " ".join(out)
 
 
+def recommended(points: list[dict], variable: dict) -> float | None:
+    """The value that the sentence names as where every checked failure begins, or stops, to
+    stay above 1×: to three figures, as it is said. None where the sentence names none."""
+    all_lines = lines(points)
+    low = [r[0][0] for i in range(len(points)) if (r := _lowest(all_lines, i))]
+    if not low or not min(low) < 1 <= max(low):
+        return None
+    found = crossings(_xs(points, variable["key"]), all_lines)
+    return float(f"{found[0]['x']:.3g}") if found else None
+
+
 def summary(points: list[dict], variable: dict) -> dict:
     """All that is drawn and said about one value swept."""
     points = sorted(points, key=lambda p: p["at"][variable["key"]])
@@ -656,6 +667,7 @@ def summary(points: list[dict], variable: dict) -> dict:
         "low": [r[0][0] if (r := _lowest(all_lines, i)) else None for i in range(len(points))],
         "gaps": [p.get("gap") for p in points],
         "sentence": sentence(points, variable) if points else "",
+        "recommend": recommended(points, variable),
         "missed": sorted(set.intersection(*seen)) if seen else [],
         "missed_some": sorted(set.union(*seen) - set.intersection(*seen)) if seen else [],
     }
