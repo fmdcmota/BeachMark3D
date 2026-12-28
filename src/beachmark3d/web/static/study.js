@@ -475,6 +475,7 @@ export function mount(root, app, { chart = null } = {}) {
 
   function notes(done, unnamed) {
     const out = [`${CAPTION} ${NOBODY}`];
+    if (done.stopped) out.unshift(`Stopped after ${done.points.length} values.`);
     if (unnamed.length) out.push(`No room to name on the chart: ${unnamed.join(", ")}.`);
     const v = [done.variable, done.up].filter(Boolean);
     if (v.some((x) => x.group === SIZES)) out.push("Parts are weighed again at each size.");
