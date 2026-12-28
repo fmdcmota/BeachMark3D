@@ -260,6 +260,9 @@ class _Torque:
 
     def _mode(self, name, title, reserve, method, figures, limits, inputs, fixes, parts):
         share, less = self._less_friction(reserve, parts)
+        # At a dead point less friction is no help, unless friction is what stops it.
+        if self._dead() and reserve[0] > 0:
+            less = []
         # A motor is the dearer cure where friction is most of the trouble.
         fixes = less + fixes if share >= 0.5 else fixes + less
         return Mode(
@@ -277,11 +280,13 @@ class _Torque:
             fixes=fixes,
         )
 
+    def _dead(self) -> bool:
+        return self.ctx.motion.unsure.get("drive", ("",))[0] == "the load at a dead point"
+
     def _bigger(self, reserve, need, why) -> list[Suggestion]:
         """A motor with `WANTED` times `need`, the nominal effort that stops this one."""
         # At a dead point the need only shows how near a step came to it.
-        dead = self.ctx.motion.unsure.get("drive", ("",))[0] == "the load at a dead point"
-        if not reserve[0] < WANTED or dead:
+        if not reserve[0] < WANTED or self._dead():
             return []
         scale = parse_unit(self.unit)[0]
         now, to = float(self.have[0] / scale), _round_up(WANTED * need / scale)
