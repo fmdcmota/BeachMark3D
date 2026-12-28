@@ -202,10 +202,10 @@ export function createApp() {
     },
 
     /** The files that reading a STEP file made, opened like any design. */
-    async openImported(files, main, loadcase = null) {
+    async openImported(files, main) {
       const job = begin("Opening the assembly");
       try {
-        if (!(await app.openDesign(files, { main, job, loadcase }))) return false;
+        if (!(await app.openDesign(files, { main, job }))) return false;
         await comeBack(false);
         keepRecent();
         return true;
@@ -229,10 +229,34 @@ export function createApp() {
         if (of !== shown) return false;
         remember(null, label);
         app.state.files = answer.files;
-        stale();
+        judge();
         if (app.state.selected) app.select(null);
         changed = true;
         await read();
+        keepRecent();
+        return true;
+      } catch (error) {
+        fail(error, "motion");
+        return false;
+      } finally {
+        job.end();
+      }
+    },
+
+    /** A newer file of the imported design that is open: its files and the setup as they now
+     *  are, put in as one step of undo, so that nothing is lost by trying. */
+    async updateImported(files, loadcase, label) {
+      if (testing) return false;
+      const job = begin("Updating the design");
+      try {
+        remember(null, label);
+        app.state.files = files;
+        app.state.loadcase = loadcase;
+        judge();
+        if (app.state.selected) app.select(null);
+        changed = true;
+        await read();
+        app.emit("loadcase");
         keepRecent();
         return true;
       } catch (error) {

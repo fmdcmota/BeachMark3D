@@ -203,13 +203,21 @@ export function showFromSolidWorks(open) {
   dialog.showModal();
 }
 
+/** Whether a file looks like a newer one of the design that is open: by its name, or because
+ *  half of its parts or more are already there. */
+export function sameAssembly(design, name, parts) {
+  const bare = (s) => s.toLowerCase().replace(/\.(step|stp)$/, "").replace(/[ _-]*(v|rev)?[ _.-]*\d+$/, "");
+  const there = new Set(design.bodies.map((b) => stem(b.name)));
+  return bare(name) === bare(design.imported?.file ?? "") || parts.filter((p) => there.has(p.name)).length * 2 >= parts.length;
+}
+
 /** The list of parts, then the reading of their shapes, which can be stopped. */
 function readStep(app, name, text) {
   const dialog = box(`Open ${name}`, "im-read");
   const out = new Set(); // the parts to leave out
   // With an imported design open, this file may be a newer one of the same assembly.
   const old = app.state.design?.imported ? app.state.design : null;
-  let keep = old?.imported.file === name;
+  let keep = false; // whether that design is being updated
   let listed = null;
   let job = null;
   let closed = false;
@@ -225,7 +233,9 @@ function readStep(app, name, text) {
   const failed = (words) => frame(
     `<p class="fails" role="alert">${esc(cap(words))}</p>
      <p class="quiet">Nothing was opened.</p>`,
-    `${cancel.replace("Cancel", "Close")}<button type="button" class="btn" data-do="help">From SolidWorks</button>`);
+    `${cancel.replace("Cancel", "Close")}<button type="button" class="btn" data-im="help">From SolidWorks</button>`);
+
+  const alikeOld = () => Boolean(old) && sameAssembly(old, name, listed.parts);
 
   const list = (stopped) => {
     const { parts, writer, notes = [] } = listed;
@@ -234,8 +244,8 @@ function readStep(app, name, text) {
     frame(`
       <p class="quiet">${esc([writer && !/^(none|unknown)$/i.test(writer) && `Saved by ${writer}`, count(parts.length, "part")].filter(Boolean).join(". "))}.
         Untick what has no work to do, such as labels or cables.</p>
-      ${old ? `<label class="check"><input type="checkbox" data-keep${keep ? " checked" : ""}><span>A newer file of ${
-        esc(old.name)}: keep its joints, materials and setup</span></label>` : ""}
+      ${alikeOld() ? `<p><strong>This looks like a newer file of ${esc(old.name)}.</strong> Updating keeps its joints, materials
+        and setup where the parts still fit, and Undo takes it back.</p>` : ""}
       <div class="im-table" role="group" aria-label="Parts to read"><table>
         <thead><tr><th scope="col">Part</th><th scope="col">How many</th><th scope="col">Faces</th></tr></thead>
         <tbody>${parts.map((p) => `<tr data-key="${esc(p.name)}"><td><label class="check"><input type="checkbox" data-part="${esc(p.name)}"${
@@ -243,14 +253,17 @@ function readStep(app, name, text) {
           p.faces.toLocaleString("en-GB")}</td></tr>`).join("")}</tbody></table></div>
       ${notes.map((n) => `<p class="small near">${esc(cap(n))}</p>`).join("")}
       <p class="quiet small" role="status">${stopped ? "Stopped. Nothing was opened." : `${count(faces, "face")} to read.`}</p>`,
-    `${cancel}<button type="button" class="btn primary" data-do="read"${chosen.length ? "" : " disabled"}>Read ${
-      count(chosen.length, "part")}</button>`);
+    alikeOld()
+      ? `${cancel}<button type="button" class="btn" data-im="read"${chosen.length ? "" : " disabled"}>Open as a new one</button>
+         <button type="button" class="btn primary" data-im="update"${chosen.length ? "" : " disabled"}>Update this design</button>`
+      : `${cancel}<button type="button" class="btn primary" data-im="read"${chosen.length ? "" : " disabled"}>Read ${
+        count(chosen.length, "part")}</button>`);
   };
 
   const reading = ({ share = null, words = "" }) => frame(`
       <p role="status">${esc(words || "Reading the shapes")}</p>
       <progress aria-label="Reading the shapes"${share === null ? "" : ` max="1" value="${share}"`}></progress>`,
-    `<button type="button" class="btn" data-do="stop">Stop</button>`);
+    `<button type="button" class="btn" data-im="stop">Stop</button>`);
 
   async function ask() {
     frame('<p role="status">Reading the list of parts</p><progress aria-label="Reading"></progress>', cancel);
@@ -259,19 +272,18 @@ function readStep(app, name, text) {
     if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
     listed = answer;
     list();
-    dialog.querySelector("[data-do=read]")?.focus();
+    dialog.querySelector("[data-im=update], [data-im=read]")?.focus();
   }
 
   async function read() {
     const id = (job = crypto.randomUUID());
     reading({});
-    dialog.querySelector("[data-do=stop]").focus();
+    dialog.querySelector("[data-im=stop]").focus();
     const follow = setInterval(async () => {
       const at = await post("progress", { job: id }).catch(() => null);
       if (job === id && !closed && at?.words) reading({ share: at.share ?? null, words: at.words });
     }, 400);
     const before = keep ? { files: app.state.files, main: app.state.main, loadcase: app.state.loadcase } : null;
-    const driveTyped = keep && app.state.typed.has("drive.joint");
     const answer = await (before
       // What was left out before stays out, along with anything unticked now.
       ? post("reimport", { name, text, ...before, job: id,
@@ -283,13 +295,17 @@ function readStep(app, name, text) {
     if (answer?.stopped) return list(true);
     if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
     dialog.close();
-    if (!await app.openImported(answer.files, answer.main, before ? answer.loadcase : null)) return;
-    if (before) app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, driveTyped });
+    if (!before) return void await app.openImported(answer.files, answer.main);
+    if (!await app.updateImported(answer.files, answer.loadcase, `Update from ${name}`)) return;
+    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before });
   }
 
   dialog.addEventListener("click", ({ target }) => {
-    const act = target.closest("[data-do]")?.dataset.do;
-    if (act === "read") read();
+    const act = target.closest("[data-im]")?.dataset.im;
+    if (act === "read" || act === "update") {
+      keep = act === "update";
+      read();
+    }
     if (act === "stop" && job) {
       post("stop", { job }).catch(() => {});
       target.closest("button").textContent = "Stopping";
@@ -300,7 +316,6 @@ function readStep(app, name, text) {
     }
   });
   dialog.addEventListener("change", ({ target }) => {
-    if (target.dataset.keep !== undefined) return void (keep = target.checked);
     if (!target.dataset.part) return;
     if (target.checked) out.delete(target.dataset.part);
     else out.add(target.dataset.part);
@@ -319,16 +334,13 @@ const STEPS = [
 const STATES = { accepted: "Accepted", changed: "Changed", rejected: "Not a joint" };
 
 /**
- * The steps from a read file to a design that can be tested, in `root`, which may be any pane: the
- * panel lies over what else is there while it is open. Returns {render}.
+ * The steps from a read file to a design that can be tested, drawn in `root`, a pane of the frame.
+ * The pane is there while something is drawn in it: closing the steps empties it. Returns {render}.
  */
 export function createImport(app, root) {
   const doc = root.ownerDocument;
-  const el = doc.createElement("section");
-  el.className = "im";
-  el.hidden = true;
-  el.setAttribute("aria-label", "Setting up the assembly");
-  root.prepend(el);
+  const el = root;
+  el.classList.add("im");
 
   let ui = fresh();
   let meshes = {};
@@ -406,15 +418,16 @@ export function createImport(app, root) {
           <span class="grow clip">${esc(cap(nice(name)))}</span>
           <span class="small quiet">${n ? `in ${count(n, "proposed joint")}${i === 0 && !now ? ", offered first" : ""}` : "in none proposed"}</span>
         </label>`).join("")}</div>
-      <button type="button" class="btn primary" data-do="ground" data-part="${esc(chosen ?? "")}"${chosen ? "" : " disabled"}>${
+      <button type="button" class="btn primary" data-im="ground" data-part="${esc(chosen ?? "")}"${chosen ? "" : " disabled"}>${
         chosen ? `${esc(cap(nice(chosen)))} stands still` : "Pick the part that stands still"}</button>`;
   };
 
   // A joint that a newer file left in doubt says why, in the words of the change.
+  /** What the last update said, while the design is still of that file. */
+  const newer = () => (ui.newer && ui.newer.sha1 === design().imported?.sha1 ? ui.newer : null);
   const rows = () => {
-    const doubts = new Set((ui.newer?.changes ?? []).filter((c) => c.status === "look" && c.what === "joint")
-      .map((c) => nice(c.words)));
-    return orderRows(proposals().map((p) => ({ ...p, look: doubts.has(nice(p.why ?? "")) })));
+    const doubts = new Set((newer()?.changes ?? []).filter((c) => c.status === "look").map((c) => c.proposal));
+    return orderRows(proposals().map((p) => ({ ...p, look: doubts.has(p.id) })));
   };
   const current = () => rows().find((p) => p.id === ui.row) ?? rows().find((p) => state(p) === "open") ?? rows()[0];
 
@@ -428,8 +441,8 @@ export function createImport(app, root) {
     const holders = is === "open" && p.holders?.length > 1 ? p.holders : [];
     const off = ground() ? "" : " disabled";
     const accept = holders.length
-      ? holders.map((name) => `<button type="button" class="btn" data-do="hold" data-part="${esc(name)}"${off}>Held by ${esc(nice(name))}</button>`).join("")
-      : p.kind ? `<button type="button" class="btn" data-do="accept" data-tip="Accept" data-keys="Enter"${off}>Accept</button>` : "";
+      ? holders.map((name) => `<button type="button" class="btn" data-im="hold" data-part="${esc(name)}"${off}>Held by ${esc(nice(name))}</button>`).join("")
+      : p.kind ? `<button type="button" class="btn" data-im="accept" data-tip="Accept" data-keys="Enter"${off}>Accept</button>` : "";
     return `<div class="im-detail">
       <p class="im-pair"><span>${swatch(1)}${esc(nice(moves))}</span><span>${swatch(0)}${esc(nice(other))}</span></p>
       <p class="small">${esc(cap(nice(p.why ?? "")))}</p>
@@ -437,12 +450,12 @@ export function createImport(app, root) {
       <div class="im-acts">
         ${is === "open"
           ? `${accept}
-             <button type="button" class="btn" data-do="change" data-keys="C">${p.kind ? "Change" : "Say what it is"}</button>
-             <button type="button" class="btn plain" data-do="reject" data-keys="N"${off}>Not a joint</button>`
-          : `<button type="button" class="btn" data-do="change" data-keys="C">Change</button>
-             <button type="button" class="btn plain" data-do="reopen">Ask again</button>`}
+             <button type="button" class="btn" data-im="change" data-keys="C">${p.kind ? "Change" : "Say what it is"}</button>
+             <button type="button" class="btn plain" data-im="reject" data-keys="N"${off}>Not a joint</button>`
+          : `<button type="button" class="btn" data-im="change" data-keys="C">Change</button>
+             <button type="button" class="btn plain" data-im="reopen">Ask again</button>`}
       </div>
-      ${same.length ? `<button type="button" class="link small" data-do="same">Do the same for the ${same.length} like it</button>` : ""}
+      ${same.length ? `<button type="button" class="link small" data-im="same">Do the same for the ${same.length} like it</button>` : ""}
     </div>`;
   };
 
@@ -463,14 +476,14 @@ export function createImport(app, root) {
       ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Axis</span><select class="select" data-edit="axis">
         ${e.axis ? (own ? option("keep", "as proposed", true) : "") : option("", "choose an axis", true)}
         ${round.map((c, i) => option(String(i), c.text, i === round.findIndex(same))).join("")}</select></label>
-      <button type="button" class="btn" data-do="pick"${round.length ? "" : " disabled"}>Pick a hole or pin in the view</button>
+      <button type="button" class="btn" data-im="pick"${round.length ? "" : " disabled"}>Pick a hole or pin in the view</button>
       ${round.length ? "" : '<p class="small near">Neither part has a round face.</p>'}`}
       ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Pin fixed in</span><select class="select" data-edit="holder">
         ${option("", "as the shapes say", !e.holder)}${[e.a, e.b].map((n) => option(n, cap(nice(n)), n === e.holder)).join("")}</select></label>`}
       <div class="im-acts">
-        <button type="button" class="btn primary" data-do="save"${
+        <button type="button" class="btn primary" data-im="save"${
           e.kind && e.a !== e.b && (e.kind === "fixed" || e.axis) && ground() ? "" : " disabled"}>Use this joint</button>
-        <button type="button" class="btn plain" data-do="cancel">Cancel</button></div>
+        <button type="button" class="btn plain" data-im="cancel">Cancel</button></div>
       ${e.a === e.b ? '<p class="small near">A joint needs two parts.</p>' : ""}
     </form>`;
   };
@@ -478,7 +491,7 @@ export function createImport(app, root) {
   const jointsStep = () => {
     if (ui.edit) return editor();
     const list = rows();
-    const add = '<button type="button" class="btn plain" data-do="add">Add a joint</button>';
+    const add = '<button type="button" class="btn plain" data-im="add">Add a joint</button>';
     const first = ground() ? "" : `<p class="near">Say <button type="button" class="link near" data-step="ground">what stands still</button> first.</p>`;
     if (!list.length) {
       return `<div class="im-none"><h3>No joints found</h3>
@@ -495,7 +508,7 @@ export function createImport(app, root) {
       : "All decided";
     return `${first}${keptList()}
       <div class="im-sum"><p><strong>${esc(summary)}</strong><span class="quiet small">, ${list.length - open.length} of ${list.length} decided</span></p>
-        ${sure.length ? `<button type="button" class="btn" data-do="likely"${ground() ? "" : " disabled"}>Accept the ${
+        ${sure.length ? `<button type="button" class="btn" data-im="likely"${ground() ? "" : " disabled"}>Accept the ${
           count(sure.length, "likely one")}</button>` : ""}</div>
       <ul class="im-rows" role="listbox" aria-label="Proposed joints" aria-activedescendant="">${list.map((p) => {
         const on = p.id === now?.id;
@@ -512,31 +525,36 @@ export function createImport(app, root) {
   /** What a newer file of the assembly kept of the work done on the one before, and what no
    *  longer fits, which is listed first. */
   const keptList = () => {
-    if (!ui.newer) return "";
-    const { changes, matches } = ui.newer;
-    const kept = changes.filter((c) => c.what === "joint" && c.status !== "look").length;
-    const look = changes.filter((c) => c.status === "look");
-    const moved = changes.filter((c) => c.status === "moved");
+    const said = newer();
+    if (!said) return "";
+    const kept = said.changes.filter((c) => c.what === "joint" && c.status !== "look").length;
+    const look = said.changes.filter((c) => c.status === "look");
+    const moved = said.changes.filter((c) => c.status === "moved");
     const line = (c) => `<li><strong>${esc(cap(nice(c.name)))}</strong>: ${esc(c.words)}</li>`;
+    // A match is a guess by shape, put as a question while nothing else has been done since.
+    const asks = said.files === app.state.files ? said.matches : [];
     return `<section class="im-kept" aria-label="From the file before">
       <p><strong>${count(kept, "joint")} kept</strong>${look.length ? `, ${look.length} need${look.length === 1 ? "s" : ""} a look` : ""}</p>
+      ${asks.map((m, i) => `<div class="im-match"><p class="small">${esc(cap(nice(m.new)))} looks like the old ${esc(nice(m.old))}. Same part?</p>
+        <button type="button" class="btn" data-im="match" data-match="${i}">Same part</button>
+        <button type="button" class="btn plain" data-im="differ" data-match="${i}">No</button></div>`).join("")}
       ${look.length ? `<ul class="small near">${look.map(line).join("")}</ul>` : ""}
-      ${matches.map((m, i) => `<button type="button" class="btn" data-do="match" data-match="${i}">${
-        esc(`${cap(nice(m.new))} is ${nice(m.old)} renamed`)}</button>`).join("")}
       ${moved.length ? `<details><summary class="small">${moved.length} moved with the drawing</summary><ul class="small quiet">${
         moved.map(line).join("")}</ul></details>` : ""}</section>`;
   };
 
-  /** The newer file read again, with a part said to be an old one under a new name. */
+  /** The newer file read again, with a part said to be an old one under a new name. It takes
+   *  the place of the update before, so that one Undo still takes back the whole. */
   async function match(button) {
-    const { name, text, before, driveTyped, matches, said = {} } = ui.newer;
+    const { name, text, before, matches, said = {} } = ui.newer;
     const one = matches[button.dataset.match];
     const all = { ...said, [one.old]: one.new };
     button.disabled = true;
     const answer = await post("reimport", { name, text, ...before, matches: all }).catch(() => null);
     if (!answer?.ok) return app.say(answer?.error ?? "The program behind this page does not answer");
-    if (!await app.openImported(answer.files, answer.main, answer.loadcase)) return;
-    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, driveTyped, said: all });
+    app.undo();
+    if (!await app.updateImported(answer.files, answer.loadcase, `Update from ${name}`)) return;
+    app.reopened({ changes: answer.changes, matches: answer.matches, name, text, before, said: all });
   }
 
   const looseStep = () => {
@@ -549,8 +567,8 @@ export function createImport(app, root) {
         each is joined or left out. Accepting more joints may hold them.</p>
       <ul class="im-list">${list.map((name) => `<li class="im-item im-loose" data-key="${esc(name)}" data-show="${esc(name)}">
         <span class="grow clip">${esc(cap(nice(name)))}</span>
-        <button type="button" class="btn" data-do="join" data-part="${esc(name)}">Join</button>
-        <button type="button" class="btn plain" data-do="leave" data-part="${esc(name)}">Leave out</button></li>`).join("")}</ul>`;
+        <button type="button" class="btn" data-im="join" data-part="${esc(name)}">Join</button>
+        <button type="button" class="btn plain" data-im="leave" data-part="${esc(name)}">Leave out</button></li>`).join("")}</ul>`;
   };
 
   const materialSelect = (label, value, attribute) => `<select class="select" aria-label="${esc(label)}" ${attribute}>
@@ -576,8 +594,8 @@ export function createImport(app, root) {
         <select class="select" aria-label="Driven joint" data-drive>${driven() ? "" : '<option value="">choose a joint</option>'}
           ${moving.map((j) => `<option value="${esc(j.name)}"${j.name === driven() ? " selected" : ""}>${esc(jointWords(j))}</option>`).join("")}</select>
         ${driven() && !app.state.typed.has("drive.joint") ? `<p class="small near">A guess: choose it to confirm.</p>
-        <button type="button" class="btn" data-do="drive">Use this joint</button>` : ""}
-        <button type="button" class="btn" data-do="setup"${driven() ? "" : " disabled"}>Open the setup</button>`
+        <button type="button" class="btn" data-im="drive">Use this joint</button>` : ""}
+        <button type="button" class="btn" data-im="setup"${driven() ? "" : " disabled"}>Open the setup</button>`
       : `<p class="near">No joint that moves has been accepted. <button type="button" class="link near" data-step="joints">Look at the joints</button></p>`}`;
   };
 
@@ -595,35 +613,46 @@ export function createImport(app, root) {
 
   function render() {
     const imported = design()?.imported;
-    el.hidden = !imported;
-    if (!imported) return view();
+    if (!imported) return empty();
     if (read !== app.state.files) [meshes, read] = [drawings(app.state.files, app.state.main), app.state.files];
     ui.step ??= next() ?? "drive";
     ui.open ??= Boolean(next());
-    el.classList.toggle("open", ui.open);
     const is = done();
-    if (!ui.open) {
-      morph(el, `<div class="im-bar"><span class="grow"><strong>From STEP</strong><br><span class="small quiet">${esc(summaryLine())}</span></span>
-        <button type="button" class="btn" data-do="review">Review</button></div>`);
-      return view();
-    }
+    if (!ui.open) return empty();
     const following = next(ui.step);
     morph(el, `
-      <div class="pane-head"><h2 class="grow clip">From STEP: ${esc(design().name)}</h2>
-        <button type="button" class="btn plain" data-do="close">Close</button></div>
+      <div class="pane-head"><h2 class="grow clip">Joints from SolidWorks</h2>
+        <button type="button" class="btn plain" data-im="close">Close</button></div>
       <nav class="im-steps" aria-label="Steps">${STEPS.map(([id, label], i) => `<button type="button" data-step="${id}"
         class="${is[id] ? "is-done" : ""}"${id === ui.step ? ' aria-current="step"' : ""}><i>${is[id] ? "✓" : i + 1}</i><span>${label}</span></button>`).join("")}</nav>
       ${ui.error ? `<p class="im-error" role="alert">${esc(cap(ui.error))}</p>` : ""}
       <div class="im-body scroll" data-key="body ${ui.step}"${ui.waiting ? ' aria-busy="true"' : ""}>${VIEWS[ui.step]()}</div>
       <div class="im-said" role="status">${ui.waiting ? "<span>Putting the joints in</span>"
-        : ui.said ? `<span class="grow">${esc(ui.said)}</span><button type="button" class="link" data-do="undo">Undo</button>` : ""}</div>
+        : ui.said ? `<span class="grow">${esc(ui.said)}</span><button type="button" class="link" data-im="undo">Undo</button>` : ""}</div>
       <div class="im-foot">
         <span class="grow quiet small">${esc(summaryLine())}</span>
-        <button type="button" class="btn${following && !is[ui.step] ? "" : " primary"}" data-do="next">${
+        <button type="button" class="btn${following && !is[ui.step] ? "" : " primary"}" data-im="next">${
           following ? `Next: ${STEPS.find(([id]) => id === following)[1].toLowerCase()}` : "Go to the setup"}</button>
       </div>`);
     view();
   }
+
+  function empty() {
+    el.replaceChildren();
+    view();
+  }
+
+  /** The pane brought into sight, from wherever the person is. */
+  function reveal() {
+    app.go?.("design");
+    app.layout?.open("import");
+  }
+
+  app.showJoints = () => {
+    ui.open = true;
+    render();
+    reveal();
+  };
 
   /** What the model is to show for the step that is open. */
   function picture() {
@@ -796,7 +825,6 @@ export function createImport(app, root) {
 
   const ACTS = {
     close: () => ((ui.open = false), render()),
-    review: () => ((ui.open = true), render()),
     next() {
       const to = next(ui.step);
       if (to) return choose(to);
@@ -833,6 +861,7 @@ export function createImport(app, root) {
     same,
     pick: pickAxis,
     match,
+    differ: (button) => (ui.newer.matches.splice(button.dataset.match, 1), render()),
     setup: () => ((ui.open = false), render(), app.emit("ask", { path: "drive.speed" })),
   };
 
@@ -848,7 +877,7 @@ export function createImport(app, root) {
       ui.gap = ui.gap === button.dataset.gap ? null : button.dataset.gap;
       return render();
     }
-    ACTS[button.dataset.do]?.(button);
+    ACTS[button.dataset.im]?.(button);
   });
 
   el.addEventListener("change", ({ target }) => {
@@ -909,7 +938,7 @@ export function createImport(app, root) {
     ui.row = e.target.dataset.row;
     if (act === "change") return edit(current());
     // Enter does not answer for the person who could hold a pin.
-    if (act === "accept" && current().holders?.length > 1) return el.querySelector("[data-do=hold]")?.focus();
+    if (act === "accept" && current().holders?.length > 1) return el.querySelector("[data-im=hold]")?.focus();
     if (state(current()) === "open" && !e.repeat) ACTS[act]();
   });
 
@@ -917,10 +946,10 @@ export function createImport(app, root) {
 
   app.importStep = (name, text) => readStep(app, name, text);
   app.reopened = (answer) => {
-    ui.newer = answer;
-    if (answer.driveTyped && driven()) app.state.typed.add("drive.joint");
+    ui.newer = { ...answer, sha1: design().imported?.sha1, files: app.state.files };
     [ui.step, ui.open] = ["joints", true];
     render();
+    reveal();
   };
 
   app.blocked = () => {
@@ -928,6 +957,7 @@ export function createImport(app, root) {
     const left = loose();
     if (ground() && !left.length) return null;
     choose(ground() ? "loose" : "ground");
+    reveal();
     return ground()
       ? `Join or leave out ${left.length === 1 ? nice(left[0]) : `${left.length} parts that nothing holds`} first`
       : "Say what stands still first";
@@ -937,7 +967,7 @@ export function createImport(app, root) {
     if (opened) {
       ui = fresh();
       [read, shown] = [null, ""];
-      if (design()?.imported) doc.querySelector("#app")?.classList.remove("no-right");
+      if (design()?.imported) queueMicrotask(reveal);
     }
     ui.edit = null;
     render();
