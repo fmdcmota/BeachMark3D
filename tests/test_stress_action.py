@@ -8,7 +8,7 @@ import fe_shapes as shapes
 import numpy as np
 import pytest
 
-from beachmark3d.web import service
+from beachmark3d.web import service, stress
 
 LEG = Path(__file__).parent.parent / "examples" / "slider_crank"
 
@@ -45,3 +45,28 @@ def test_stress_refuses_in_words():
     assert "choose a part" in service.handle("stress", request("nut", points, triangles))["error"]
     open_shape = service.handle("stress", request("ram", points, triangles[:-1]))
     assert "not closed" in open_shape["error"]
+
+
+def test_teeth_are_loaded_where_they_are(monkeypatch):
+    """The winch's gear pair names only its joints: the tooth force is still the wheel's."""
+    seen = {}
+
+    def stop(points, triangles, forces, *args, **more):
+        seen.update({f.name: f for f in forces})
+        raise ValueError("far enough")
+
+    monkeypatch.setattr(stress.fe_part, "analyse", stop)
+    winch = LEG.parent / "geared_winch"
+    for part, outside in (("wheel", 47.0), ("shaft", 4.0)):
+        seen.clear()
+        asked = request(part, *shapes.extrude(shapes.circle(outside, 60), -5, 5))
+        asked["files"] = {p.name: p.read_text(encoding="utf-8") for p in winch.glob("*.txt")}
+        asked["loadcase"] = tomllib.loads((winch / "loadcase.toml").read_text(encoding="utf-8"))
+        service.handle("stress", asked)
+        force = np.linalg.norm(seen["reduction"].force)
+        if part == "wheel":  # 30 N on a 15 mm drum, taken off at 45 mm by 20 degree teeth
+            assert seen["reduction"].kind == "teeth"
+            assert force == pytest.approx(10 / np.cos(np.radians(20)), rel=0.1)
+        else:  # the same force, come in through the key with the arm it had
+            assert seen["reduction"].kind == "joint"
+            assert abs(seen["reduction"].moment[2]) == pytest.approx(450, rel=0.1)

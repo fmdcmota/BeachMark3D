@@ -80,14 +80,14 @@ def stresses(
     size = float(np.ptp(points, axis=0).max()) / 1000
     try:
         if phase is None:
-            step = fe_part.worst_step(mech, motion, part, size)
+            step = fe_part.worst_step(mech, motion, part, size, points)
         else:
             step = int(np.argmin(np.abs(motion.time - phase * motion.period)))
         if motion.jammed[0, step]:
             raise InputError("friction locks the mechanism there, so no load is known")
         down = np.asarray(mech.gravity, float)
         down = down if np.linalg.norm(down) else np.array([0.0, 0.0, -1.0])
-        forces, notes, off = fe_part.part_forces(mech, motion, part, step, down)
+        forces, notes, off = fe_part.part_forces(mech, motion, part, step, down, points)
         spin = fe_part.spin_at(motion, part, step)
         volume = abs(float(fe_part.fe_mesh.volume(points, triangles)))  # mm3
         mass = body.mass.nominal if body.mass else None

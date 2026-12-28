@@ -81,7 +81,44 @@ def _fixed_beyond(mech: Mechanism, motion: Motion, part: str):
         yield joint, found, ground
 
 
-def part_forces(mech: Mechanism, motion: Motion, part: str, t: int, down: np.ndarray):
+def _teeth_are_on(
+    mech: Mechanism, motion: Motion, part: str, body: str, act, t: int, points
+) -> bool:
+    """Whether a tooth load that is booked on `body` acts on the teeth of `part`. A gear pair
+    may name only its joints, and the teeth are then on whichever part, rigidly joined to
+    the one that the joint carries, reaches out to where they meet."""
+    mesh = mech.gears[act.name]
+    ring = False
+    for named, name in ((mesh.part_a, mesh.joint_a), (mesh.part_b, mesh.joint_b)):
+        if mech.joints[name].child == body:
+            if named and named != body:
+                return named == part
+            joint, ring = mech.joints[name], mesh.internal and name == mesh.joint_b
+            break
+    else:
+        return body == part
+    if points is None:
+        return body == part
+    pos, rot = motion.pos[part][t], motion.rot[part][t]
+    centre = motion.pos[body][t] + motion.rot[body][t] @ joint.frame_child.origin
+    centre = rot.T @ (centre - pos) * 1000
+    axis = rot.T @ motion.joint_rot[joint.name][t][:, 2]
+
+    def split(p):
+        along = (p - centre) @ axis
+        return along, np.linalg.norm(p - centre - np.multiply.outer(along, axis), axis=-1)
+
+    height, radius = split(rot.T @ (act.point[t] - pos) * 1000)
+    heights, radii = split(points)
+    tooth = mesh.dims["module"].nominal * 1000
+    if not heights.min() - tooth <= height <= heights.max() + tooth:
+        return False
+    if ring:  # inward teeth: the rim goes on past them
+        return radii.min() <= radius + 1.5 * tooth and radii.max() >= radius
+    return radius - 1.5 * tooth <= radii.max() <= radius + 2.5 * tooth
+
+
+def part_forces(mech: Mechanism, motion: Motion, part: str, t: int, down: np.ndarray, points=None):
     """The loads on `part` at step `t`, in its own axes; what had to be assumed; and how far
     the joint loads and the part's weight and acceleration are from balancing, N."""
     pos, rot = motion.pos[part][t], motion.rot[part][t]
@@ -106,15 +143,36 @@ def part_forces(mech: Mechanism, motion: Motion, part: str, t: int, down: np.nda
                 out.width = length.nominal * 500 if length else None
         return out
 
+    fixed = list(_fixed_beyond(mech, motion, part))
+
+    def mine(body, label):
+        act = next(a for a in motion.applied[body] if a.name == label)
+        return _teeth_are_on(mech, motion, part, body, act, t, points)
+
     forces, own = [], []
     for label, kind, joint, point, force, moment in _on_body(mech, motion, part, t, True):
         if label == WEIGHT:
             own.append((point, force, moment))  # the elements make this one themselves
+        elif kind == "teeth" and fixed and not mine(part, label):
+            # The teeth are on a part fixed to this one: their load comes in at that joint.
+            hubs = []
+            for held, _, _ in fixed:
+                frame = held.frame_parent if held.parent == part else held.frame_child
+                hubs.append((pos + rot @ frame.origin, held))
+            hub, held = min(hubs, key=lambda h: np.linalg.norm(h[0] - point))
+            moved = local(label, "joint", hub, force, moment + np.cross(point - hub, force))
+            frame = held.frame_parent if held.parent == part else held.frame_child
+            moved.axis = frame.rot[:, 2]
+            forces.append(moved)
         else:
             forces.append(local(label, kind, point, force, moment, joint))
+    for body in {name for _, beyond, _ in fixed for name in beyond}:
+        for label, kind, _, point, force, moment in _on_body(mech, motion, body, t, True):
+            if kind == "teeth" and mine(body, label):
+                forces.append(local(label, kind, point, force, moment))
 
     unknown = []
-    for joint, beyond, ground in _fixed_beyond(mech, motion, part):
+    for joint, beyond, ground in fixed:
         frame = joint.frame_parent if joint.parent == part else joint.frame_child
         hub = pos + rot @ frame.origin
         axis = rot @ frame.rot[:, 2]
@@ -123,9 +181,11 @@ def part_forces(mech: Mechanism, motion: Motion, part: str, t: int, down: np.nda
             continue
         force, moment = np.zeros(3), np.zeros(3)
         for name in beyond:
-            for _, _, other, point, f, m in _on_body(mech, motion, name, t, True):
+            for label, kind, other, point, f, m in _on_body(mech, motion, name, t, True):
                 if other is not None and part in (other.parent, other.child):
                     continue  # it acts on the part itself and is counted there
+                if kind == "teeth" and mine(name, label):
+                    continue  # likewise
                 force += f
                 moment += m + np.cross(point - hub, f)
         held = local(joint.name, "joint", hub, force, moment)
@@ -165,7 +225,7 @@ def part_forces(mech: Mechanism, motion: Motion, part: str, t: int, down: np.nda
     return forces, notes, off
 
 
-def worst_step(mech: Mechanism, motion: Motion, part: str, size: float) -> int:
+def worst_step(mech: Mechanism, motion: Motion, part: str, size: float, points=None) -> int:
     """The step at which the loads on the part are largest. `size` in m turns moments into
     forces for this."""
     down = np.array([0.0, 0.0, -1.0])
@@ -174,7 +234,7 @@ def worst_step(mech: Mechanism, motion: Motion, part: str, size: float) -> int:
         if motion.jammed[0, t]:
             score.append(-1.0)
             continue
-        loads = part_forces(mech, motion, part, t, down)[0]
+        loads = part_forces(mech, motion, part, t, down, points)[0]
         score.append(
             sum(np.linalg.norm(f.force) + np.linalg.norm(f.moment) / size / 1000 for f in loads)
         )
