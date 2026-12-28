@@ -204,6 +204,9 @@ export function createApp() {
             const words = `${replaced.join(", ")} now drawn from the STL file${known.length > 1 ? "s" : ""}`;
             remember(null, words);
             app.state.meshes = { ...app.state.meshes, ...Object.fromEntries(known) };
+            // What was said of a file that was refused before goes with this one.
+            Object.assign(app.state, { error: null, problems: [] });
+            app.emit("error", null);
             judge(); // a new shape has a new weight
             await (drawing = draw(app.state.design, true));
             app.say(`${words}. Undo brings back the shape of before`);

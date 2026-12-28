@@ -622,7 +622,7 @@ export function createImport(app, root) {
         <button type="button" class="btn" data-im="match" data-match="${i}">Same part</button>
         <button type="button" class="btn plain" data-im="differ" data-match="${i}">No</button></div>`).join("")}
       ${look.length ? `<ul class="small near">${look.map(line).join("")}</ul>` : ""}
-      ${moved.length ? `<details><summary class="small">${moved.length} moved with the drawing</summary><ul class="small quiet">${
+      ${moved.length ? `<details><summary class="small">${moved.length} changed with the drawing</summary><ul class="small quiet">${
         moved.map(line).join("")}</ul></details>` : ""}</section>`;
   };
 
@@ -1124,7 +1124,7 @@ export function createImport(app, root) {
   });
   app.on("error", (error) => {
     if (!design()?.imported) return;
-    ui.error = error.message;
+    ui.error = error?.message;
     render();
   });
   app.on("result", (what) => {
