@@ -21,8 +21,15 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -q
+      - name: Test the calculations
+        shell: bash
+        run: pytest -q --tb=short | tee pytest.log
+      - name: Name what failed
+        if: failure()
+        shell: bash
+        run: grep -E "^(FAILED|ERROR|E  )" pytest.log | head -20 | sed "s/^/::error::/"
       - name: Test the app's scripts
-        run: node --test tests/web/planned.test.mjs tests/web/solid.test.mjs tests/web/setup.test.mjs tests/web/results.test.mjs
+        shell: bash
+        run: node --test tests/web/*.test.mjs
       - name: Run the sample
         run: beachmark run examples/slider_crank/main.asm.txt examples/slider_crank/loadcase.toml --json out.json --html out.html
