@@ -1318,6 +1318,13 @@ The number of starts in an hour of running. Each is one stress cycle from the st
 
 Assumed: the whole load goes off when it stops (a weight that stays on would make the swing smaller), and a start puts no more on the parts than running does. What a stalled motor can put on them is not counted here. Gear teeth and bearings get nothing more.
 
+## Mechanisms drawn in the program
+
+The motion shown while drawing comes from the drawn pose: every pin holds two places together, a slide holds a block on its line, and gears turn as the ratio of their teeth. It is followed round in steps of 5 deg. Where no step can be taken, the motor cannot go right round and is set to swing between the two ends instead. For a four-bar this is said with [Grashof's rule](https://en.wikipedia.org/wiki/Four-bar_linkage): the shortest and longest bars together must not exceed the other two together.
+
+Assumed in the files written: printed pins 0.4 mm smaller than their bores, pins held on one side only, a wear limit of 0.3 mm, and, for a shaft in two ball bearings, a mild steel 8 mm shaft in 608 bearings (C 3.45 kN, C0 1.37 kN, f0 12; take the figures of the bearing you buy). Motor torque, running time and loads are written only when given. Parts are put in layers by their outlines in plan view over the motion; the app's own clash check on the solids is the second look. Pins have no retaining heads, so how the parts are held on along their pins is not drawn or checked.
+
+
 ## What is not checked at all
 
 Nothing below appears as a failure. Most of it is not listed as "not assessed" either.

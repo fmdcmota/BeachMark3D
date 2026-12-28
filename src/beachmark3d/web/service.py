@@ -25,6 +25,7 @@ import numpy
 
 from .. import (
     __version__,
+    build,
     crash,
     dynamics_run,
     experiments,
@@ -985,6 +986,10 @@ def _about(payload: dict) -> dict:
 
 
 _ACTIONS = {
+    "build": build.web_write,
+    "build_motion": build.web_motion,
+    "build_reopen": build.web_reopen,
+    "build_starters": build.web_starters,
     "about": _about,
     "solidworks_macro": _macro,
     "import_list": _import_list,

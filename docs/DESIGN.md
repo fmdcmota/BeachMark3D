@@ -170,6 +170,7 @@ flowchart LR
 | `trial` | Puts each suggested change into the mechanism and works it out again |
 | `report` | One dictionary, three outputs |
 | `web` | The app: a server for this computer only, the scene to draw, and the page in `web/static`. `clash.js` there tests the solids of every pair of parts over the motion, in a worker |
+| `build` | A mechanism drawn on a plane (`web/static/build.js`): follows its motion, lays the parts in layers so that no pin or part crosses another, and writes ordinary `.asm` and `.part` text with a load case. The drawing rides in a comment of the assembly, so it opens in the plane again |
 | `desktop` | The window around the app, its icon and its shortcuts |
 
 ### The model, shortened

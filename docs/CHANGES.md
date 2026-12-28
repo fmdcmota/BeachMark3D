@@ -14,5 +14,6 @@ Newest first. One line for each thing that a person using the program would noti
 - A SolidWorks macro writes the mates, materials and masses beside your STEP file, and the joints are then proposed from the mates. It has not yet been run in SolidWorks.
 - A setup can hold several jobs, each with its own speed, loads and share of the running time, and `[duty] starts` counts starts and stops for cracking.
 - A page, [PROOF.md](PROOF.md), puts 50 answers printed by other people beside the program's, and says where they differ and why.
+- New mechanism: draw pivots, links, slides and gears on a plane, watch them move, and test what you drew. Six starters to change, and "Change it here" to come back.
 - An STL that doesn't look like the part it is named after is asked about before it takes the part's place.
 - With a joint of an imported assembly undecided, the answer is "Can't say", and it names that joint first.

@@ -1,5 +1,6 @@
 // Puts the page together: header, menus, start page, model and panels.
 
+import { mountBuild } from "./build.js";
 import { watchClashes } from "./clash.js";
 import { provideCommands } from "./actions.js";
 import { mountButtons, openItems } from "./buttons.js";
@@ -257,6 +258,7 @@ function start() {
       <p>Open a mechanism from 3D Builds or SolidWorks, say what drives it and what it works against, and test it.</p>
       <div class="drop">
         <button class="btn" data-open>${icon("open")}Choose files</button>
+        <button class="btn" data-new>New mechanism</button>
         <p class="quiet">Or drop them anywhere in the window: the <span class="mono">.asm.txt</span> file with
           every <span class="mono">.part.txt</span> it uses, a zip of them, or a STEP file of an assembly
           (<span class="mono">.step</span>, <span class="mono">.stp</span>). They stay on this computer.</p>
@@ -280,6 +282,7 @@ function start() {
     </section>
   </div>`;
   $("[data-open]", root).addEventListener("click", () => picker.click());
+  $("[data-new]", root).addEventListener("click", () => app.do("newmech"));
   $("[data-solidworks]", root).addEventListener("click", fromSolidWorks);
   $("[data-clear]", root).addEventListener("click", clearRecent);
   const refresh = async () => {
@@ -426,6 +429,7 @@ mountKeys(app);
 watchOffers(app);
 mountThumbs(app);
 mountPartsList(app);
+mountBuild(app);
 mountDone(app);
 mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

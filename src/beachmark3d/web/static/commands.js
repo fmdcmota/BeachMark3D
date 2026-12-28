@@ -9,6 +9,8 @@
 //   why        what the tip says when it is grey, where the need alone does not say it well
 export const COMMANDS = [
   // File and program
+  ["newmech", "New", "New mechanism: draw it here", "joint", { needs: "free", tip: "Draw pivots, links, slides and gears on a plane, and test what you drew" }],
+  ["changehere", "Change here", "Change it here", "caliper", { tip: "Opens a mechanism drawn here in the plane again" }],
   ["open", "Open", "Open files", "open", { key: "Ctrl+O", needs: "free", tip: "An assembly from 3D Builds with its parts, or a zip of them" }],
   ["solidworks", "SolidWorks", "Bring in an assembly from SolidWorks", "import", { key: "Ctrl+I", needs: "free solidworks", tip: "Parts and how they are put together. You see how each joint was read before it is used" }],
   ["changesheet", "For SolidWorks", "The changes to make in SolidWorks, ticked off as they arrive", "list", { needs: "solidworks", why: "Only for a design from SolidWorks", tip: "Part, size, from, to and why" }],
@@ -151,7 +153,7 @@ export const WORKSPACES = [
  *  commands]. "+" is a large button, "~" one in a wide window; the others stand three in a column. */
 export const BAR = {
   design: [
-    ["Files", 2, "+open +solidworks ~example ~addfile savedparts"],
+    ["Files", 2, "+open +newmech +solidworks ~example ~addfile changehere savedparts"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
     ["Look into", 3, "+measure mass clashes move"],
     ["Data", 4, "+library parts filter resetall rename units"],
@@ -185,7 +187,7 @@ export const BAR = {
 
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
-  file: "open solidworks readjoints changesheet - recent: - example: - kept save saveas savedparts export - html print picture film json",
+  file: "newmech changehere - open solidworks readjoints changesheet - recent: - example: - kept save saveas savedparts export - html print picture film json",
   view: "solid reserve clear - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
   help: "keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",

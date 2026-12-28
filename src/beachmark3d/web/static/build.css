@@ -1,0 +1,63 @@
+/* The plane where a mechanism is drawn (build.js). It takes the whole window. */
+
+dialog.build { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text); }
+dialog.build[open] { display: grid; grid-template: "head head" auto "tools tools" auto "plane side" 1fr "said said" auto / minmax(0, 1fr) 300px; gap: 1px; }
+.build-head, .build-tools { display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--chrome); }
+.build-head { grid-area: head; height: 40px; gap: 8px; }
+.build-head h2 { margin: 0 8px 0 0; font-size: 14px; }
+.build-name { display: flex; align-items: center; gap: 6px; }
+.build-name .input { width: 220px; }
+.build-tools { grid-area: tools; min-height: 36px; flex-wrap: wrap; background: var(--bar); }
+.build-gap { width: 1px; height: 20px; margin: 0 6px; background: var(--hair-2); }
+.build-step { display: flex; align-items: center; gap: 6px; }
+.build-step .select { width: 90px; }
+.build-plane { grid-area: plane; position: relative; min-width: 0; min-height: 0; background: var(--view); }
+.build-plane svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; }
+.build-type { position: absolute; margin: 0; }
+.build-type .input { width: 76px; box-shadow: var(--float); }
+.build-side { grid-area: side; overflow: auto; padding: 0 10px 16px; background: var(--panel); }
+.build-side h3 { margin: 12px 0 6px; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-2); }
+.build-side .row { display: grid; grid-template-columns: minmax(0, 1fr) 112px 28px; align-items: center; gap: 6px; min-height: 28px; }
+.build-side .row select { grid-column: 2 / -1; }
+.build-side .row .switch { justify-self: start; }
+.build-side .row i { font-style: normal; font-size: 12px; color: var(--text-2); }
+.build-side ul { margin: 0; padding: 0; list-style: none; }
+.build-side .item { display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: 24px; padding: 2px 6px; border: 0; border-radius: 3px; background: none; text-align: left; }
+.build-side .item:hover { background: var(--hover); }
+.build-side .item.chosen { background: var(--selected); }
+.build-side .starters .item { flex-direction: column; gap: 0; padding: 5px 6px; }
+.build-side .btn { margin: 4px 4px 0 0; }
+.build-said { grid-area: said; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 24px; min-height: 28px; margin: 0; padding: 5px 10px; background: var(--chrome); font-size: 12px; line-height: 18px; }
+.build-said .warn { color: var(--warn); font-weight: 600; }
+
+/* The drawing. --px is one screen pixel in millimetres. */
+.build-plane .grid { stroke: var(--hair); stroke-width: var(--px); }
+.build-plane .grid.axis { stroke: var(--hair-2); stroke-width: calc(2 * var(--px)); }
+.build-plane .link { fill: none; stroke: var(--edge-2); stroke-linecap: round; stroke-linejoin: round; opacity: 0.42; cursor: pointer; }
+.build-plane .link.driven { stroke: var(--text); opacity: 0.45; }
+.build-plane .link.chosen { opacity: 0.75; }
+.build-plane .gear .tip { fill: var(--edge-2); fill-opacity: 0.18; stroke: var(--text-2); stroke-width: var(--px); }
+.build-plane .gear .pitch { fill: none; stroke: var(--text-2); stroke-width: var(--px); stroke-dasharray: calc(4 * var(--px)); pointer-events: none; }
+.build-plane .gear .spoke { stroke: var(--text-2); stroke-width: calc(2 * var(--px)); }
+.build-plane .gear.driven .tip { fill: var(--text); }
+.build-plane .gear.chosen .tip { stroke: var(--ink); stroke-width: calc(3 * var(--px)); }
+.build-plane .rail { stroke: var(--text-2); stroke-width: calc(4 * var(--px)); stroke-dasharray: calc(10 * var(--px)) calc(4 * var(--px)); }
+.build-plane .rail.chosen { stroke: var(--ink); }
+.build-plane .trace { fill: none; stroke: var(--text-2); stroke-width: var(--px); stroke-dasharray: calc(2 * var(--px)) calc(3 * var(--px)); pointer-events: none; }
+.build-plane .ghost { pointer-events: none; }
+.build-plane .ghost .bone { fill: none; stroke: var(--ink); }
+.build-plane .ghost circle { fill: var(--ink); }
+.build-plane .ghost .gear .tip, .build-plane .ghost .gear .pitch { display: none; }
+.build-plane .ghost .gear .spoke { stroke: var(--ink); }
+.build-plane .point circle { fill: var(--raised); stroke: var(--ink); stroke-width: calc(1.5 * var(--px)); cursor: pointer; }
+.build-plane .point.fixed circle { fill: var(--ink); }
+.build-plane .point.chosen circle { stroke-width: calc(4 * var(--px)); }
+.build-plane .point .foot { fill: none; stroke: var(--ink); stroke-width: var(--px); }
+.build-plane .point.bearings .foot { stroke-width: calc(3 * var(--px)); }
+.build-plane .point .slider { fill: var(--raised); stroke: var(--ink); stroke-width: var(--px); }
+.build-plane .pending { fill: none; stroke: var(--ink); stroke-width: var(--px); }
+.build-plane text { fill: var(--text); paint-order: stroke; stroke: var(--view); stroke-width: calc(3 * var(--px)); }
+.build-plane text.dim { fill: var(--text-2); cursor: text; }
+.build-plane text.name { font-weight: 600; pointer-events: none; }
+.build-plane .loadmark .shaft { stroke: var(--text); stroke-width: calc(2 * var(--px)); }
+.build-plane .loadmark circle { fill: none; stroke: var(--text); stroke-width: var(--px); stroke-dasharray: calc(3 * var(--px)); }
