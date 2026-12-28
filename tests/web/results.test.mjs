@@ -13,8 +13,9 @@ import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/
 import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
-  merged, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
+  merged, isAbout, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
 } from "../../src/beachmark3d/web/static/results.js";
+import { compare } from "../../src/beachmark3d/web/static/compare.js";
 import {
   damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
 } from "../../src/beachmark3d/web/static/timeline.js";
@@ -474,4 +475,28 @@ test("the moment of a check is where the drive is nearest to it", () => {
   assert.equal(moment(motion, { value: 355, unit: "deg", joint: "crank" }), 0);
   assert.equal(moment(motion, { value: 100, unit: "deg", joint: "other" }), null);
   assert.equal(moment(motion, null), null);
+});
+
+test("two tests: what failed more often is said to be worse, and what moved is named", () => {
+  const of = (survive, fail_share, median) => ({
+    ...made([row("a.bush_wear", { name: "A wears", fail_share, reserve: { median, unlimited: {} } })], survive),
+    samples: 400,
+  });
+  const found = compare(of(0.82, 0.11, 3.9), of(0.7, 0.21, 2.6), "Test 1");
+  assert.deepEqual(found.rows.map((r) => [r.label, r.was, r.now, r.word]), [
+    ["Fail within 200 h", "18%", "30%", "worse"],
+    ["Nearest its limit", "A wears", "the same", ""],
+    ["Its reserve", "3.9×", "2.6×", ""],
+  ]);
+  assert.deepEqual(found.moved.map((m) => m.text), ["11% → 21% fail, 3.9× → 2.6×"]);
+  assert.equal(compare(of(0.8, 0.1, 2), of(0.79, 0.1, 2), "Test 1").rows[0].word, "about the same");
+});
+
+test("the failures of a part are those of its joints too", () => {
+  const design = { joints: [{ name: "knee", parent: "thigh", child: "shin" }] };
+  const places = { "knee.wear": { kind: "joint", name: "knee" } };
+  const found = row("knee.wear", { where: "knee", part: "thigh" });
+  assert.ok(isAbout(found, { kind: "body", name: "shin" }, design, places));
+  assert.ok(isAbout(found, { kind: "joint", name: "knee" }, design, places));
+  assert.ok(!isAbout(found, { kind: "body", name: "foot" }, design, places));
 });
