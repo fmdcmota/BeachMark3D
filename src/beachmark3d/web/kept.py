@@ -11,7 +11,12 @@ import os
 from pathlib import Path
 
 # name -> the key of the page's storage that early.js fills before the page starts
-STORAGE = {"recent": None, "layout": "beachmark-layout", "used": "beachmark-used", "parts": "beachmark-parts"}
+STORAGE = {
+    "recent": None,
+    "layout": "beachmark-layout",
+    "used": "beachmark-used",
+    "parts": "beachmark-parts",
+}
 MOST_SMALL = 64 * 1024  # characters; the layout and the commands used are far smaller
 
 

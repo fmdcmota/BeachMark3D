@@ -373,7 +373,7 @@ export function mount(root, app) {
   function updateLife() {
     const r = report();
     const wanted = r.life_wanted.value;
-    time.textContent = `${duration(hours())} of ${duration(wanted)}`;
+    time.textContent = hours() > wanted ? `${duration(hours())}, ${duration(wanted)} wanted` : `${duration(hours())} of ${duration(wanted)}`;
     body.querySelector(".tm-cursor").style.left = percentAt(position());
     body.querySelectorAll(".tm-row").forEach((el) => {
       const x = damageAt(lives.find((row) => row.mode === el.dataset.mode), hours(), wanted);
