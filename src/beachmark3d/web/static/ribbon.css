@@ -47,8 +47,6 @@
 .group-of:last-child::after { display: none; }
 .group-name { position: absolute; left: 0; right: 0; bottom: 3px; color: var(--text-2); font-size: 11px; line-height: 13px; text-align: center; white-space: nowrap; }
 .column { display: flex; flex-direction: column; gap: 1px; }
-.group-of.icons .cmd.small { padding: 0 5px; }
-.group-of.icons .cmd.small .words { display: none; }
 .folded-group { display: none; }
 .group-of.folded > :not(.folded-group) { display: none; }
 .group-of.folded > .folded-group { display: flex; }

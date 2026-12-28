@@ -93,7 +93,7 @@ export function mountStatus(root, app) {
     step.disabled = !next?.id;
     step.dataset.id = next?.id ?? "";
     const told = reading(app);
-    write(".st-answer", told ? `Test ${told.n ?? ""}${told.stale ? ", before the last change" : ""}: ${told.figure || told.title}` : design ? "Not tested yet" : "")
+    write(".st-answer", told ? `Test ${told.n ?? ""}${told.stale ? ", before the last change" : ""}: ${told.figure || told.title}` : design ? (app.state.busy === "Testing" ? "Testing" : "Not tested yet") : "")
       .dataset.tip = told ? `${told.title}. From ${fmt(result.report.samples)} samples. Click for the results` : "The last answer";
     const lines = app.viewer?.step;
     write(".st-grid", view.grid === false ? "Grid off" : lines ? `Grid ${fmt(lines)} mm` : "Grid");

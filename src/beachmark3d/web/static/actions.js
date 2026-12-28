@@ -60,7 +60,19 @@ export function provideCommands(app, files) {
 
   provide("undo", { run: () => app.undo(), tip: () => app.undoName() ?? "" });
   provide("redo", { run: () => app.redo(), tip: () => app.redoName() ?? "" });
-  provide("run", { run: () => app.run(), tip() {
+  // Asked while the parts are still being drawn, the test starts when that is done.
+  let waiting = null;
+  const run = () => {
+    if (!state.busy) return app.run();
+    app.say("The test starts when this is done");
+    waiting ??= app.on("busy", (busy) => {
+      if (busy) return;
+      waiting();
+      waiting = null;
+      app.run();
+    });
+  };
+  provide("run", { run, tip() {
     const joints = openJoints(state.design);
     if (!joints.length) return undefined;
     const more = joints.length > 1 ? ` And ${joints.length - 1} more like it.` : "";

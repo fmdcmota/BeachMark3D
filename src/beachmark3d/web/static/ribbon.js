@@ -80,15 +80,13 @@ export function mountRibbon(app) {
     fit();
   }
 
-  /** What gives way when the groups do not fit: the words of small buttons, then whole groups. */
+  /** What gives way when the groups do not fit: whole groups, into a button that keeps their name. */
   function fit() {
     const all = [...groups.children];
-    for (const group of all) group.classList.remove("icons", "folded");
+    for (const group of all) group.classList.remove("folded");
     const over = () => groups.scrollWidth > groups.clientWidth + 1;
-    for (const how of ["icons", "folded"]) {
-      for (let turn = 4; turn > 0 && over(); turn--) {
-        for (const group of all) if (Number(group.dataset.gives) === turn && over()) group.classList.add(how);
-      }
+    for (let turn = 4; turn > 0 && over(); turn--) {
+      for (const group of all) if (Number(group.dataset.gives) === turn && over()) group.classList.add("folded");
     }
   }
   new ResizeObserver(fit).observe(groups);

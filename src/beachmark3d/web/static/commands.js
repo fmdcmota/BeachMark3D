@@ -9,9 +9,9 @@
 //   why        what the tip says when it is grey, where the need alone does not say it well
 export const COMMANDS = [
   // File and program
-  ["newmech", "New", "New mechanism: draw it here", "joint", { needs: "free", tip: "Draw pivots, links, slides and gears on a plane, and test what you drew" }],
-  ["changehere", "Change here", "Change it here", "caliper", { tip: "Opens a mechanism drawn here in the plane again" }],
-  ["open", "Open", "Open files", "open", { key: "Ctrl+O", needs: "free", tip: "An assembly from 3D Builds with its parts, or a zip of them" }],
+  ["newmech", "New mechanism", "New mechanism", "joint", { needs: "free", tip: "Draw pivots, links, slides and gears on a plane, and test what you drew" }],
+  ["changehere", "Edit mechanism", "Edit the mechanism", "caliper", { tip: "Opens a mechanism drawn here in the plane again" }],
+  ["open", "Open", "Open", "open", { key: "Ctrl+O", needs: "free", tip: "An assembly from 3D Builds with its parts, or a zip of them" }],
   ["solidworks", "SolidWorks", "Bring in an assembly from SolidWorks", "import", { key: "Ctrl+I", needs: "free solidworks", tip: "Parts and how they are put together. You see how each joint was read before it is used" }],
   ["changesheet", "For SolidWorks", "The changes to make in SolidWorks, ticked off as they arrive", "list", { needs: "solidworks", why: "Only for a design from SolidWorks", tip: "Part, size, from, to and why" }],
   ["readjoints", "Joints read", "Show the joints read from SolidWorks", "list", { needs: "solidworks", why: "Only for a design from SolidWorks" }],
@@ -32,7 +32,7 @@ export const COMMANDS = [
   ["savedparts", "Changed parts", "Save the changed parts", "part", { needs: "changes", tip: "A zip of the design with the sizes you changed" }],
   ["undo", "Undo", "Undo", "undo", { key: "Ctrl+Z", needs: "idle undo", tip: "Right click for the list of steps" }],
   ["redo", "Redo", "Redo", "redo", { key: "Ctrl+Y", also: "Ctrl+Shift+Z", needs: "idle redo" }],
-  ["run", "Run test", "Run the test", "run", { key: "Ctrl+Enter", needs: "quiet", tip: "Works out the motion and the forces, checks every joint and part, and says what fails first" }],
+  ["run", "Run test", "Run the test", "run", { key: "Ctrl+Enter", needs: "idle", tip: "Works out the motion and the forces, checks every joint and part, and says what fails first" }],
   ["stop", "Stop", "Stop the test", "stop", { key: "Ctrl+.", needs: "testing", tip: "Keeps the test before" }],
   ["samples", "Samples", "Samples: 200, 400 or 1,500", "settings", { tip: "How often the test is worked out, each time with other values for the uncertain inputs. More take longer and give steadier shares" }],
   ["search", "Find a command", "Find a command, a part or a size", "search", { key: "Ctrl+K", needs: "free", tip: "Type what you want, or a size and its new value: face width 12" }],
@@ -186,7 +186,7 @@ export const WORKSPACES = [
  *  commands]. "+" is a large button, "~" one in a wide window; the others stand three in a column. */
 export const BAR = {
   design: [
-    ["Files", 2, "+open +newmech +solidworks saveproject ~example ~addfile changehere openproject newproject savedparts"],
+    ["File", 1, "+newmech +open +solidworks openproject saveproject example ~addfile changehere"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
     ["Look into", 3, "+measure mass weigh clashes gap move"],
     ["Data", 4, "+library stdparts parts filter resetall rename units"],
@@ -200,15 +200,15 @@ export const BAR = {
     ["Answers", 4, "nextopen resetall kept"],
   ],
   results: [
-    ["Show", 1, "+reserve +stress +first ~forces ~joints labels"],
-    ["Play", 3, "+cycle +wholelife +runup ~plot"],
-    ["Read", 2, "works failures everygear unassessed inputs how copytext"],
+    ["Show", 1, "+reserve +stress +first"],
+    ["Play", 2, "+cycle +wholelife +runup ~plot"],
+    ["Read", 4, "works failures unassessed inputs how copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet targets"],
-    ["What if", 2, "slack jam broke"],
-    ["Take away", 4, "+html picture film json"],
+    ["What if", 3, "slack jam broke"],
+    ["Report", 4, "+html"],
   ],
   study: [
-    ["Try many", 1, "+sweep +sweep2 +optimise +swapmat"],
+    ["Try many", 1, "+sweep +sweep2 +optimise +swapmat everygear"],
     ["Aim", 2, "targets"],
     ["Take over", 2, "+keep table csv"],
     ["Tests", 3, "+against goback"],
@@ -223,7 +223,7 @@ export const BAR = {
 
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
-  file: "newproject openproject saveproject saveprojectas - newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print drawing picture film json",
+  file: "newmech newproject - open openproject solidworks - recent: - example: - saveproject saveprojectas save saveas savedparts - changehere kept readjoints changesheet weigh - export html print drawing picture film json",
   view: "saveview pinnote viewsnotes - solid reserve clear stress wire - forces joints paths labels grid - section exploded balloons measure - fit zoomarea home views: look axis - left right bottom slim usual - theme:",
   views: "viewfront viewback viewleft viewright viewtop viewbottom viewisometric",
   help: "help tour keys checksdoc about",

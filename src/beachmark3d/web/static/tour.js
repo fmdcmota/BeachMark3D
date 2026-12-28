@@ -65,7 +65,8 @@ export function mountTour(app) {
   }
   /** At the lower left of the model, clear of the player and of the results. */
   function place() {
-    const view = document.querySelector(".view").getBoundingClientRect();
+    const view = document.querySelector(".view")?.getBoundingClientRect();
+    if (!view) return; // not laid out yet: the style sheet's own place will do
     card.style.left = `${view.left + 12}px`;
     card.style.bottom = `${Math.max(12, innerHeight - view.bottom + 52)}px`; // above the bar of what is chosen
   }
@@ -140,6 +141,9 @@ export function mountTour(app) {
 
   app.provide("tour", start);
   // After a design named on the command line or in the address has had its chance to open.
-  setTimeout(offer, 1500);
+  setTimeout(async () => {
+    await app.opening;
+    offer();
+  }, 1500);
   return { start, shut };
 }

@@ -13,8 +13,8 @@ const LIMITS = { left: [240, 620], right: [280, 700], dock: [100, 640] };
 /** The panes of each place, in the order of their tabs: [name, words on the tab, the only workspace it is for]. */
 const LEFT = [["design", "Design"], ["properties", "Properties"], ["right", "Results"]];
 const DOCK = [["motion", "Motion"], ["sweep", "Sweep", "study"], ["messages", "Messages"], ["tests", "Tests"],
-  ["dynamics", "Run-up and impact", "results"], ["shift", "Clutches", "setup"], ["everygear", "Every gear", "results"],
-  ["notes", "Views and notes"]];
+  ["dynamics", "Run-up", "results"], ["shift", "Clutches", "setup"], ["everygear", "Every gear", "results"],
+  ["notes", "Views"]];
 
 const $ = (selector) => document.querySelector(selector);
 const pane = (name) => $(`[data-pane="${name}"]`);
@@ -127,6 +127,7 @@ export function mountLayout(app) {
     for (const [name] of DOCK) pane(name).classList.toggle("closed", name !== dock && pane(name).parentElement !== $(".foot"));
     drawTabs($(".left-tabs"), tabs, leftTab, "--left-tabs");
     drawTabs($(".dock-tabs"), dockTabs(), dock, "--dock-tabs");
+    stack();
     for (const el of document.querySelectorAll(".tm-fold")) {
       const words = hidden("bottom") ? "Show the lower pane" : "Fold the lower pane";
       el.setAttribute("aria-expanded", String(!hidden("bottom")));
@@ -140,6 +141,15 @@ export function mountLayout(app) {
     if (sizes.tree) page.style.setProperty("--tree", `${(100 * sizes.tree).toFixed(1)}%`);
     else page.style.removeProperty("--tree");
   }
+
+  /** The tabs of the lower pane lie over the head of the pane, until its controls need the room. */
+  function stack() {
+    const box = $(".dock");
+    box.classList.remove("stacked");
+    const head = box.querySelector(":scope > .pane:not(.closed) :is(.tm-bar, .pane-head)");
+    if (head && !$(".dock-tabs").hidden && head.scrollWidth > head.clientWidth + 1) box.classList.add("stacked");
+  }
+  new ResizeObserver(stack).observe($(".dock"));
 
   let waiting = false;
   /** Draw the frame again, once for all that happened together. */

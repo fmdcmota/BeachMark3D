@@ -481,5 +481,4 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
 // A link can name a sample, and the command line a design.
 globalThis.beachmarkOpenGiven = () => app.openGiven(); // a second start, see desktop/one.py
 const wanted = new URLSearchParams(location.search).get("sample");
-if (wanted) app.openSample(wanted);
-else app.openGiven();
+app.opening = wanted ? app.openSample(wanted) : app.openGiven();
