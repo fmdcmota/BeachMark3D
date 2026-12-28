@@ -9,6 +9,7 @@ from fakes import context, steady
 from beachmark3d import clashes, report
 from beachmark3d.ranking import answer
 from beachmark3d.results import Mode, NotAssessed, Suggestion
+from beachmark3d.works import _check
 
 N = 101  # the nominal case and 100 samples
 LOCKS = "friction locks it at 72 deg"
@@ -237,3 +238,14 @@ def test_locked_at_rest_is_said_first_though_friction_at_rest_is_assumed():
     assert text.startswith(
         "It may not move: friction at rest locks it at 0 deg, if friction at rest is as assumed."
     )
+
+
+def test_the_words_of_a_check_give_the_reserve_that_stands_beside_them():
+    mode = make("drive.stall", 2.6, say="the motor has 2.6 times what it needs")
+    spread = replace(mode, reserve=np.array([2.6, 2.5, 2.7, 2.9]))
+    check = _check(spread, slice(1, None))
+    assert f"{check.reserve[1]:.2g}" == "2.7"
+    assert check.said == "the motor has 2.7 times what it needs"
+    # A figure that is something else than the reserve is left alone.
+    other = replace(spread, say="it could take 3.5 times the friction")
+    assert _check(other, slice(1, None)).said == "it could take 3.5 times the friction"

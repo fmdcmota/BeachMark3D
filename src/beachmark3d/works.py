@@ -12,6 +12,7 @@ import numpy as np
 
 from . import names
 from .checks.base import Context
+from .checks.motor import _times
 from .results import Check, Mode, NotAssessed, Works
 
 CLOSE = 1.3  # a nominal reserve below this is "only just"
@@ -180,6 +181,11 @@ def _check(mode: Mode, use: slice) -> Check:
         elif mode.id != "drive.jam":  # whose clause already says what happens
             said = mode.title
         said += f" in {names.percent(share)} of samples"
+    # The reserve that stands beside it is the median of the samples, so the words give that one
+    # too, not the figure of the typical values, which is a little off it. What only just works
+    # keeps its own where the median would sound like plenty.
+    elif nominal >= 1 and reserve[1] >= 1 and (state == "passes" or reserve[1] < 1.5):
+        said = said.replace(f"{_times(nominal)} times", f"{_times(reserve[1])} times", 1)
     return Check(mode, state, share, reserve, said)
 
 
