@@ -439,7 +439,7 @@ class _Torque:
             say += f" {there}"
         figures["peak demand"] = (float(effort[0].max()), self.unit)
         figures["available"] = (self.have[0], self.unit)
-        top_t = int(np.argmax(effort[0]))
+        top_t = first_peak(effort[0])
         teeth = {name: v[top_t] for name, v in self.teeth.items()}
         self.peak = self._parts(peaks, top_t, teeth)
         figures |= self._part_figures(self.peak)

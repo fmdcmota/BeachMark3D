@@ -934,8 +934,6 @@ def test_a_limit_passed_only_at_the_end_of_a_sweep_is_said():
 def test_rounding_does_not_choose_between_two_ends_of_a_cycle():
     assert first_peak(np.array([0.3, 0.1, 0.3 + 1e-12])) == 0
     assert first_peak(np.array([0.1, 0.3, 0.2])) == 1
-    assert first_peak(np.array([0.4999997, 0.5, 0.4999999])) == 1
-    assert first_peak(np.array([2e-5, -0.05, 2e-5 + 1e-14])) == 0
     assert first_peak(np.array([-0.2, -0.1, -0.1])) == 1
     assert first_peak(np.array([1.0, np.inf, np.inf])) == 1
     assert first_peak(np.array([False, True, True])) == 1

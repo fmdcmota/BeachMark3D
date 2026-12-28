@@ -19,8 +19,7 @@ def first_peak(values) -> int:
     top = np.max(values)
     if not np.isfinite(top):
         return int(np.argmax(values))
-    size = np.max(np.abs(np.where(np.isfinite(values), values, 0.0)))
-    return int(np.argmax(values >= top - 1e-9 * size))
+    return int(np.argmax(values >= top - 1e-6 * abs(top)))
 
 
 class MissingInput(Exception):
