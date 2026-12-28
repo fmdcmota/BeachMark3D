@@ -800,10 +800,19 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
     )
 
 
+def _turning(rot: np.ndarray, period: float) -> float:
+    """The mean turning speed of a body over one cycle, from its attitude at each step."""
+    trace = np.einsum("tij,tij->t", rot, np.roll(rot, -1, axis=0))
+    return float(np.arccos(np.clip((trace - 1) / 2, -1, 1)).sum()) / period
+
+
 def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     """Fatigue of the shaft."""
     # Turns are counted over the equal steps, the stresses with the ends among them.
-    spins = [np.abs(ctx.motion.spin[j]).mean() for j in (member.start, member.end)]
+    ends = (member.start, member.end)
+    spins = [np.abs(ctx.motion.spin[j]).mean() for j in ends if j in ctx.motion.spin]
+    # A fixed joint has no turning of its own. With none at either end, the shaft's own is used.
+    spins = spins or [_turning(ctx.motion.rot[member.body], ctx.motion.period)]
     ctx = ctx.at_peaks()
     loads = section_loads(ctx, member)
     material = _material(ctx, member)

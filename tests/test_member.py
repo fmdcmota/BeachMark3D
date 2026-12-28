@@ -209,6 +209,15 @@ def test_rocking_shaft_counts_every_swing():
     assert often.reserve[0] == pytest.approx(once.reserve[0])
 
 
+@pytest.mark.parametrize("fixed", [("a",), ("a", "b")])
+def test_shaft_held_by_a_fixed_joint(fixed):
+    """A fixed joint has no turning of its own, which used to end the whole test."""
+    ctx, member = central_load(2 * np.pi * np.arange(72) / 72)
+    for joint in fixed:
+        ctx.motion.spin.pop(joint, None)
+    assert shaft_fatigue(ctx, member).reserve[0] > 0
+
+
 def test_link_surface_finish():
     ctx, member = bar([0] * 6, [0] * 6)
     wave = np.cos(ctx.motion.drive + 2 * np.pi * ctx.motion.time)[None, :, None]

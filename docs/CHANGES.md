@@ -37,6 +37,7 @@ Newest first. One line for each thing that a person using the program would noti
 - A setup can hold several jobs, each with its own speed, loads and share of the running time, and `[duty] starts` counts starts and stops for cracking.
 - A page, [PROOF.md](PROOF.md), puts 50 answers from outside the program beside its own, and says where they differ, why, and where it is on the unsafe side.
 - New mechanism: draw pivots, links, slides and gears on a plane, watch them move, and test what you drew. Six starters to change, and "Change it here" to come back.
+- A shaft check that starts or ends at a fixed joint no longer stops the test.
 
 - "If it jams" says how hard the motor pushes when something blocks the output, and what that breaks.
 - Standard parts to choose from, a search for the bearing that lasts, materials of your own, and a gauge that finds your printer's fit.
