@@ -1346,6 +1346,13 @@ Limits: Miner's rule takes no account of the order of the loads. With a mean str
 The number of starts in an hour of running. Each is one stress cycle from the stress at rest (none; a screw keeps its preload) to the highest and lowest of the running machine, on the Goodman and Basquin lines of the fatigue check, added to the damage of running by Miner's rule, at each point of the part. A part whose stress is steady while it runs has no other swing.
 
 Assumed: the whole load goes off when it stops (a weight that stays on would make the swing smaller), and a start puts no more on the parts than running does. What a stalled motor can put on them is not counted here. Gear teeth and bearings get nothing more.
+## Standard parts, your own materials and your printer's fit
+
+**Bearings in the parts table** (`data/parts.toml`): C and C0 are the lower of the figures of NSK (https://www.nsk.com/engineering/6000-dgbb-sr.html and its deep groove tables) and Koyo (https://koyo.jtekt.co.jp/en/products/detail/print.php?pno=608), and the speed is the lower of their grease limits, all read on 28 December 2026. "Which bearing lasts" runs the bearing life and static checks above once for each bearing, with every input at its typical value: a bearing lasts when its L10 life reaches the hours, C0 holds the largest load and the joint does not turn faster than the grease limit. It is a choice by rating, not a check of fits, seals or housing. Screws (ISO 261, 4762, 4032), dowel pins (ISO 8734), bronze bushes and round bar give sizes only.
+
+**A material of your own** is a material of the table with the figures you typed put over it. A typed figure with no limits of its own is taken as uncertain, in share, as the figure it replaces; everything else, friction and wear against other materials included, stays that of the copied material. Figures for printed parts should be measured on printed pieces.
+
+**The printer's gauge** is one 8 mm pin and seven holes 0.05 to 0.5 mm over, printed flat. The clearance your printer loses lies between the largest hole that held the pin and the smallest that let it turn; the middle is taken. It speaks for round holes printed upright, with that material and those settings. A printed pin gives the loss with both sides printed, a metal rod that with one side printed. It replaces the usual assumption in "Can it turn or slide freely?", sliders included.
 
 ## Mechanisms drawn in the program
 

@@ -128,6 +128,8 @@ export const COMMANDS = [
   ["home", "First view", "First view", "home", { key: "Home", needs: "drawn", tip: "The cube has the six sides" }],
 
   // On what is chosen: right click, and beside it in the view
+  ["stdparts", "Standard parts", "Standard parts", "part", { needs: "free", tip: "Bearings, screws, pins and bushes with their sizes and ratings, and which bearing lasts here" }],
+  ["printerfit", "Printer fit", "Your printer's fit", "ruler", { needs: "free", tip: "Print a small gauge once, and every fit uses what your printer loses" }],
   ["props", "Properties", "Properties", "settings", { key: "Alt+Enter", needs: "chosen" }],
   ["look", "Look at it", "Look at it", "target", { key: "Z", needs: "chosen drawn" }],
   ["axis", "Along its axis", "Look along its axis", "axis", { needs: "jointed drawn" }],
@@ -160,14 +162,14 @@ export const BAR = {
     ["Files", 2, "+open +newmech +solidworks ~example ~addfile changehere savedparts"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
     ["Look into", 3, "+measure mass clashes move"],
-    ["Data", 4, "+library parts filter resetall rename units"],
+    ["Data", 4, "+library stdparts parts filter resetall rename units"],
     ["Beside another", 4, "+designs"],
     ["Take out", 4, "+export"],
   ],
   setup: [
     ["Motion", 1, "+drive +motors ~life ~room output drivethis"],
     ["Loads", 2, "+load ~gravity noload"],
-    ["Joints and parts", 3, "+joint +gears +check ~fasten uncheck alike"],
+    ["Joints and parts", 3, "+joint +gears +check stdparts ~fasten printerfit uncheck alike"],
     ["Answers", 4, "nextopen resetall kept"],
   ],
   results: [

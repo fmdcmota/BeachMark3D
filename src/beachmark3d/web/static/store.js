@@ -512,6 +512,11 @@ export function createApp() {
       return call(action, { ...design(), loadcase: app.state.loadcase, masses: masses(), ...more });
     },
 
+    /** Which bearings of the parts table last `hours` at a joint, under the present setup. */
+    partsSearch(joint, hours, bore) {
+      return call("parts_search", { ...design(), loadcase: app.state.loadcase, masses: masses(), joint, hours, bore });
+    },
+
     /** Put a motor of the table into the setup, in place of the one there, in one step. */
     chooseMotor(row) {
       if (!app.state.design) return;

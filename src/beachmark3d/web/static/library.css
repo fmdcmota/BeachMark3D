@@ -1,0 +1,37 @@
+/* Standard parts, the materials library and the printer's gauge: dialogs of one kind */
+
+.lib-dialog { width: min(820px, calc(100vw - 24px)); height: min(640px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.lib-dialog[open] { display: flex; flex-direction: column; }
+.lib-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.lib-dialog > form { display: flex; justify-content: flex-end; padding: 8px 12px; background: var(--bar); box-shadow: inset 0 1px 0 var(--hair); }
+.lib-dialog .pane-head { display: flex; padding: 8px 12px 4px; }
+.lib-dialog .pane-head h2 { font-size: 13px; line-height: 20px; }
+
+.lib-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 4px 12px; font-size: 12px; }
+.lib-bar[hidden] { display: none; }
+.lib-bar label { display: flex; align-items: center; gap: 6px; }
+.lib-bar .select, .lib-bar .input { width: auto; max-width: 220px; }
+.lib-bar .input.lib-num { width: 80px; }
+
+.lib-said { margin: 0; padding: 4px 12px; font-size: 12px; line-height: 16px; }
+.lib-said:empty { display: none; }
+.lib-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 8px; }
+.lib-note, .lib-kind { margin: 0; padding: 6px 12px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.lib-kind { padding-inline: 0; }
+
+.lib-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.lib-table thead th { position: sticky; top: 0; background: var(--raised); color: var(--text-2); font-size: 11px; text-align: left; box-shadow: inset 0 -1px 0 var(--hair); }
+.lib-table th, .lib-table td { padding: 4px; text-align: left; vertical-align: top; }
+.lib-table tbody tr { border-bottom: 1px solid var(--hair); }
+.lib-table .btn { height: 22px; padding: 0 8px; }
+.lib-table .lib-what { width: 100%; }
+.lib-table .lib-value { white-space: nowrap; font-weight: 600; }
+.lib-table .lib-source { max-width: 360px; color: var(--text-2); font-size: 11px; line-height: 14px; overflow-wrap: anywhere; }
+.lib-table .lib-not { color: var(--text-2); }
+.lib-table a { color: inherit; }
+
+.lib-form { font-size: 12px; line-height: 16px; }
+.lib-form label { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 520px; margin: 4px 0; }
+.lib-form .input, .lib-form .select { width: 260px; flex: none; }
+.lib-form div { margin: 8px 0; }
+.lib-form p { max-width: 560px; }

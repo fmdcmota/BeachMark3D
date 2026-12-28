@@ -619,7 +619,9 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const kind = select(`${base}.type`, fixed ? "Held by" : "Kind", kinds.map(([v, s]) => [v, fixed ? { screw: "Screws", press_fit: "A press fit" }[v] ?? s.label : KINDS[v] ?? s.label ?? cap(nice(v))]),
       { value: held?.type ?? "", blank: "Not said", attrs: `data-act="type" data-joint="${esc(j.name)}"`,
         under: spec ? "" : small("Until this is said, the joint is not assessed", "quiet") });
-    return `${fault(base)}${kind}${spec ? sizeFields(base, held.type, spec, spec.roles ?? [], [j.parent, j.child], j) : ""}`;
+    const standard = `<div class="pf-add" data-key="standard">${held?.standard ? `<span class="small quiet">From the parts table: ${esc(held.standard)}</span>` : ""}
+      <button type="button" class="btn plain" data-do="stdparts">${icon("part")}Standard parts</button></div>`;
+    return `${fault(base)}${kind}${standard}${spec ? sizeFields(base, held.type, spec, spec.roles ?? [], [j.parent, j.child], j) : ""}`;
   }
 
   function gearFields(name) {

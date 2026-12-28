@@ -6,6 +6,7 @@ import {
   KINDS, display, gearSizes, gearsOn, getPath, isServo, isSpread, isSweep, isToothed, joinPath, parseQuantity, progress,
   requiredPaths, resolveRef, said, spoken, splitPath,
 } from "./setup-fields.js";
+import { fromTable } from "./library.js";
 import { cap, nice } from "./text.js";
 import { fieldName, materialEdits, openJoints } from "./words.js";
 
@@ -177,6 +178,8 @@ function wayBack(state, path, unit, usually) {
  * the tip of the mark. `given` is set where a part of the design already says it.
  */
 export function origin(state, path, { unit = unitAt(state, path), required = false, given = false } = {}) {
+  const listed = fromTable(state, path);
+  if (listed) return listed;
   const value = getPath(state.loadcase, path);
   const usually = usual(state, path);
   if (!filled(value)) {

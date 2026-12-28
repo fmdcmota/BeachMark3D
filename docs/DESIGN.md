@@ -304,6 +304,7 @@ answer to `start`, and is opened there as a dropped file is, so there is one way
 `.mates.json` beside a STEP file goes with it.
 
 `[case.<name>]` tables are the jobs of one machine (`cases.py`): each is a whole test of its own, and only the results are joined. See CHECKS.md.
+**Parts, materials and the printer** (`library.js`, `standard.py`). Three dialogs: standard parts, the materials library and the printer's gauge. A setup writes the sizes of a chosen part and says `standard = "608"`; it carries its own materials as `[[material]]` tables and the gauge's reading as `[printer]`, so that it gives the same answer on another computer. Both are also kept in the data folder of this one.
 
 `beachmark check` and `scripting.py` run designs for scripts: what was not assessed ends with its own
 exit code and is never a pass unless it is named as allowed. See SCRIPTING.md.

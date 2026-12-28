@@ -19,6 +19,7 @@ Newest first. One line for each thing that a person using the program would noti
 - New mechanism: draw pivots, links, slides and gears on a plane, watch them move, and test what you drew. Six starters to change, and "Change it here" to come back.
 
 - "If it jams" says how hard the motor pushes when something blocks the output, and what that breaks.
+- Standard parts to choose from, a search for the bearing that lasts, materials of your own, and a gauge that finds your printer's fit.
 - An STL that doesn't look like the part it is named after is asked about before it takes the part's place.
 - With a joint of an imported assembly undecided, the answer is "Can't say", and it names that joint first.
 - Clicking the end of a pin to place a load takes its axis, and offers the parts that turn on it.
