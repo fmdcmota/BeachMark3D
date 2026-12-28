@@ -2,6 +2,7 @@
 
 Newest first. One line for each thing that a person using the program would notice.
 
+- `python -m beachmark3d` starts the program where Windows doesn't recognise `beachmark`.
 - A STEP or project file can be named when the program is started, and a window that is already open takes it.
 - Helical gears: give a gear pair a helix angle, and the push along the shafts reaches the bearings.
 - The eyes of an imported part, and the faces under its pin heads, are measured from its shape, so nothing has to be typed for them.

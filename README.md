@@ -23,6 +23,8 @@ beachmark ui
 
 This opens the program in a window of its own. `beachmark shortcut` puts it in the Start menu or applications menu (`--desktop` on the desktop too), and from then on no terminal is needed.
 
+If Windows doesn't recognise `beachmark`, Python's folder for commands is not on your PATH. `python -m beachmark3d ui` starts it all the same, and `python -m beachmark3d shortcut` makes the shortcut.
+
 ![The start page: a button for your own files, and six examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
 
 For a first test, pick **Slider crank press** and press **Run test**. Then try the others, or drop in your own design:
