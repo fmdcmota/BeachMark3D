@@ -2,6 +2,7 @@
 // gives way in a small window. As the user left it, kept in this browser.
 
 import { WORKSPACES } from "./commands.js";
+import { lasting } from "./lasting.js";
 import { esc } from "./text.js";
 
 const KEY = "beachmark-layout";
@@ -52,6 +53,7 @@ export function mountLayout(app) {
     const { grid, samples } = app.state.view;
     try {
       localStorage.setItem(KEY, JSON.stringify({ sizes, spaces, slim, grid: grid !== false, samples }));
+      lasting("layout", KEY);
     } catch {
       // Private windows may refuse storage. The layout then lasts for this page.
     }
@@ -299,6 +301,7 @@ export function mountLayout(app) {
   app.state.view.samples = was.samples ?? app.state.view.samples;
   app.emit("view", app.state.view);
   app.on("view", keep);
+  lasting("layout", KEY); // carries over what only this browser holds
   app.on("ask", () => layout.open("properties"));
   app.on("design", (what) => {
     if (what?.fresh) asked = null;

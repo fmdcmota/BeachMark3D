@@ -117,7 +117,8 @@ def test_what_the_ui_command_opens(monkeypatch, argv, opened):
     assert main(argv) == 0 and seen == [opened]
 
 
-def test_the_program_reports_a_missing_design(tmp_path, capsys):
+def test_the_program_reports_a_missing_design(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("BEACHMARK3D_HOME", str(tmp_path / "home"))  # not the user's own folder
     assert desktop.main([str(tmp_path / "none.asm.txt")]) == 2
     assert "none.asm.txt" in capsys.readouterr().err
 

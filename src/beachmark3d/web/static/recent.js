@@ -1,5 +1,8 @@
-// The designs opened lately, kept in this browser's own storage. Nothing leaves the computer.
-// Where storage is refused, as in some private windows, there is simply no list.
+// The designs opened lately, kept by the program in the data folder and in this browser's own
+// storage, which is lost when the program's address changes. Nothing leaves the computer.
+// Where there is neither, as in some private windows, there is simply no list.
+
+import { post } from "./api.js";
 
 export const MOST = 10;
 export const MOST_BYTES = 20 * 1024 * 1024;
@@ -52,11 +55,41 @@ function stored(mode, use) {
   });
 }
 
+/** The list as it was written last, of the two that are kept: {at, list}. A list written
+ *  before the program kept one is an array, and counts as the oldest. */
+export function newest(...found) {
+  const whole = found.map((doc) => (Array.isArray(doc) ? { at: 0, list: doc } : doc))
+    .filter((doc) => Array.isArray(doc?.list));
+  return whole.sort((a, b) => b.at - a.at)[0] ?? null;
+}
+
+async function load() {
+  const [own, theirs] = await Promise.all([
+    stored("readonly", (store) => store.get("list")).catch(() => null),
+    post("kept", { name: "recent" }).catch(() => null),
+  ]);
+  const found = newest(theirs?.value, own);
+  // What only this browser holds is carried over to the program.
+  if (found && theirs?.kept && found.at > (theirs.value?.at ?? -1)) {
+    await post("kept", { name: "recent", value: found }).catch(() => {});
+  }
+  return found?.list ?? [];
+}
+
+async function save(list) {
+  const doc = { at: Date.now(), list };
+  const done = await Promise.allSettled([
+    stored("readwrite", (store) => store.put(doc, "list")),
+    post("kept", { name: "recent", value: doc }).then((reply) => reply.kept || Promise.reject()),
+  ]);
+  if (done.every((one) => one.status === "rejected")) throw new Error("nowhere to keep the list");
+}
+
 /** [{name, main, files, at, bytes}], newest first. */
 export async function list() {
   try {
     await queue;
-    return (await stored("readonly", (store) => store.get("list"))) ?? [];
+    return await load();
   } catch {
     return [];
   }
@@ -66,8 +99,7 @@ export async function list() {
 function change(to) {
   const done = queue.then(async () => {
     try {
-      const now = (await stored("readonly", (store) => store.get("list"))) ?? [];
-      await stored("readwrite", (store) => store.put(to(now), "list"));
+      await save(to(await load()));
     } catch {
       return false; // no storage, no list
     }

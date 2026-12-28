@@ -7,12 +7,14 @@ import json
 import secrets
 import sys
 import webbrowser
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .. import crash
-from . import service
+from ..api import InputError
+from . import kept, service
 
 STATIC = Path(__file__).parent / "static"
 MOST_BODY = 64 * 1024 * 1024
@@ -98,6 +100,38 @@ class _Handler(BaseHTTPRequestHandler):
         self._refuse(403, "this app only answers on 127.0.0.1 and localhost")
         return False
 
+    def _hand(self, payload: object) -> None:
+        given = self.headers.get("X-BeachMark-Hand", "").encode("latin-1", "replace")
+        word = self.server.word
+        if not word or not hmac.compare_digest(given, word.encode()):
+            self._refuse(403, "this is for another start of BeachMark3D")
+            return
+        forward = self.server.forward
+        if forward is None:
+            self._refuse(409, "there is no window to bring forward")
+            return
+        design = payload.get("design") if isinstance(payload, dict) else None
+        if design:
+            try:
+                files, main = service.folder_files(Path(str(design)))
+            except (InputError, OSError) as error:
+                self._refuse(400, str(error))
+                return
+            self.server.start = {"files": files, "main": main}
+        forward(bool(design))
+        self._answer(200, {"ok": True})
+
+    def _kept(self, payload: object) -> None:
+        """Read, or with "value" write, one of the things that must last."""
+        folder = self.server.settings
+        name = payload.get("name") if isinstance(payload, dict) else None
+        if folder is None or not isinstance(name, str) or name not in kept.STORAGE:
+            self._answer(200, {"ok": True, "kept": False})
+        elif "value" in payload:
+            self._answer(200, {"ok": True, "kept": kept.put(folder, name, payload["value"])})
+        else:
+            self._answer(200, {"ok": True, "kept": True, "value": kept.get(folder, name)})
+
     def do_GET(self):
         if not self._ours():
             return
@@ -107,7 +141,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
         body = file.read_bytes()
         if file.name == "early.js" and self.server.settings:
-            body = _theme_script(self.server.settings) + body
+            put_back = kept.script(self.server.settings).encode()
+            body = _theme_script(self.server.settings) + put_back + body
         self._send(200, _TYPES.get(file.suffix, "application/octet-stream"), body)
 
     do_HEAD = do_GET
@@ -136,6 +171,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(400, "the request is not JSON")
             return
         action = path.removeprefix("/api/")
+        if action == "hand":  # a second start, which knows the word in place of the key
+            self._hand(payload)
+            return
         if action == "enter":
             if self.server.redeem(payload.get("ticket") if isinstance(payload, dict) else None):
                 self._answer(200, {"ok": True, "key": self.server.key})
@@ -149,6 +187,8 @@ class _Handler(BaseHTTPRequestHandler):
         if action == "theme":
             self.server.keep_theme(payload.get("chosen") if isinstance(payload, dict) else None)
             self._answer(200, {"ok": True})
+        elif action == "kept":
+            self._kept(payload)
         elif action == "fault":
             self._answer(200, {"ok": True, **_fault(payload)})
         elif action == "start":
@@ -170,6 +210,9 @@ class _Server(ThreadingHTTPServer):
         # Asked of every call, so that no other program or account reads the design.
         self.key = secrets.token_urlsafe(16)
         self._tickets: set[str] = set()
+        # Set by the program's own window: what a second start must say, and what then happens.
+        self.word = ""
+        self.forward: Callable[[bool], None] | None = None
 
     def handle_error(self, request, client_address):
         error = sys.exc_info()[1]

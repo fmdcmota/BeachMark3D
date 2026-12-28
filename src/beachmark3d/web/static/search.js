@@ -1,6 +1,7 @@
 // Find a command: one field for every command, for the parts, joints and failures of the design, and
 // for its sizes and settings, which take a new value here: "face width 12".
 
+import { lasting } from "./lasting.js";
 import { BAR, command, COMMANDS, MENUS, WORKSPACES } from "./commands.js";
 import { icon } from "./icons.js";
 import { fieldName, joinPath, parseQuantity, splitPath, storedText } from "./setup.js";
@@ -148,12 +149,14 @@ function lately() {
 function remember(id) {
   try {
     localStorage.setItem(USED, JSON.stringify([id, ...lately().filter((other) => other !== id)].slice(0, 12)));
+    lasting("used", USED);
   } catch {
     // No storage: nothing is remembered.
   }
 }
 
 export function mountSearch(app) {
+  lasting("used", USED);
   let box = null;
 
   function open(text = "") {

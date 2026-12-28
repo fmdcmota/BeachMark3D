@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ago, list, MOST_BYTES, remember, trim } from "../../src/beachmark3d/web/static/recent.js";
+import { ago, list, MOST_BYTES, newest, remember, trim } from "../../src/beachmark3d/web/static/recent.js";
 
 const entry = (at, bytes = 1) => ({ name: `d${at}`, main: "main.asm.txt", files: {}, at, bytes });
 
@@ -24,4 +24,12 @@ test("times are said in words", () => {
 test("without storage there is no list, and nothing fails", async () => {
   await remember("Thing", "main.asm.txt", { "main.asm.txt": "x" });
   assert.deepEqual(await list(), []);
+});
+
+test("the list written last wins, and one from before the program kept it is the oldest", () => {
+  const old = [entry(1)];
+  assert.deepEqual(newest(null, old), { at: 0, list: old });
+  assert.equal(newest({ at: 5, list: [] }, old).at, 5);
+  assert.equal(newest({ at: 5, list: [] }, { at: 9, list: old }).at, 9);
+  assert.equal(newest(null, undefined), null);
 });

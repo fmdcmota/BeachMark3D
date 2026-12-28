@@ -149,6 +149,8 @@ declare(user32, "GetMessageW", B, c_void_p, H, U, U)
 declare(user32, "TranslateMessage", B, c_void_p)
 declare(user32, "DispatchMessageW", wintypes.LPARAM, c_void_p)
 declare(user32, "ShowWindow", B, H, c_int)
+declare(user32, "IsIconic", B, H)
+declare(user32, "SetForegroundWindow", B, H)
 declare(user32, "DestroyWindow", B, H)
 declare(user32, "SetWindowTextW", B, H, wintypes.LPCWSTR)
 declare(user32, "SetWindowPos", B, H, H, c_int, c_int, c_int, c_int, U)
@@ -246,8 +248,16 @@ def ask_save(owner: int, suggested: str) -> str | None:
 
 
 class Window:
-    def __init__(self, address: str, data: Path, failed: list[str] | None = None, key: str = ""):
+    def __init__(
+        self,
+        address: str,
+        data: Path,
+        failed: list[str] | None = None,
+        key: str = "",
+        server=None,
+    ):
         self.address, self.data, self.key = address, data, key
+        self.server = server
         self.server_failed = failed if failed is not None else []
         # Off the screen and without the focus, for tests on a computer that is in use.
         self.background = bool(os.environ.get("BEACHMARK3D_BACKGROUND"))
@@ -424,8 +434,22 @@ class Window:
         if not good:
             self.die("The app's page could not be loaded.")
             return
+        if self.server is not None:  # from now on a second start can hand over to this window
+            self.server.forward = lambda design: self.post(lambda: self.come_forward(design))
         if user32.GetFocus() == self.hwnd:
             self.web.focus()
+
+    def come_forward(self, design: bool) -> None:
+        """A second start: show this window, and let the page open the design it brought."""
+        if not self.hwnd or not self.web:
+            return
+        if not self.background:
+            if user32.IsIconic(self.hwnd):
+                user32.ShowWindow(self.hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(self.hwnd)
+            self.web.focus()
+        if design:
+            self.web.evaluate("void globalThis.beachmarkOpenGiven?.()", lambda _: None)
 
     def _told(self, said: str) -> None:
         try:

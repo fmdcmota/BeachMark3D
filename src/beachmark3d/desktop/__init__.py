@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import os
 import shutil
 import sys
 import threading
@@ -15,7 +16,7 @@ from pathlib import Path
 from .. import crash
 from ..api import InputError
 from ..web.server import make_server
-from . import choose, state
+from . import choose, one, state
 
 
 class Unavailable(Exception):
@@ -25,15 +26,19 @@ class Unavailable(Exception):
 def open_app(design: str | Path | None = None, port: int = 0) -> None:
     """Serve the app and show it, until its window is closed."""
     data, temporary = state.usable_folder()
+    if port == 0 and not temporary and one.hand_over(data, design):
+        return  # the window that is open has it now
     with _serve_from(port, design, data) as server:
         failed: list[str] = []
         serving = threading.Thread(target=_serve, args=(server, failed), daemon=True)
         serving.start()
+        server.word = one.announce(data, server.server_address[1], os.getpid())
         address = f"http://127.0.0.1:{server.server_address[1]}/"
         try:
             with contextlib.suppress(KeyboardInterrupt):
                 _show(address, failed, data, server)
         finally:
+            one.withdraw(data, server.word)
             server.shutdown()
             serving.join(5)
             if temporary:
@@ -75,7 +80,7 @@ def _show(address: str, failed: list[str], data: Path, server=None) -> None:
             if way == "webview2":
                 from .window import Window
 
-                Window(address, data, failed, key).run()
+                Window(address, data, failed, key, server).run()
             elif way == "gtk":
                 from . import gtk
 
