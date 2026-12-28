@@ -285,7 +285,10 @@ class _Trials:
         if motion.ends:
             motion = replace(motion, ends=replace(motion.ends, mesh_force=forces[1]))
         motion = replace(motion, mesh_force=forces[0])
-        return self._checked(mech, motion, sampler), " ".join(said)
+        found = self._checked(mech, motion, sampler)
+        for name in names:  # their shafts move to suit, which this motion does not show
+            found.pop(f"{name}.mesh", None)
+        return found, " ".join(said)
 
     def of(self, mode: Mode, fix: Suggestion) -> Suggestion | None:
         """The suggestion with what came of it, or None if it does not help."""

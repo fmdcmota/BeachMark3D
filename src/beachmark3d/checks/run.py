@@ -88,10 +88,12 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
     _unsure(ctx, modes, missed)
     _silent(ctx, modes, missed)
     _unchecked(mech, missed)
+    # After the doubts about loads, which geometry does not rest on.
+    _geometry(ctx, modes, missed)
 
     for mode in modes:
         det = ctx.motion.determinate.get(mode.where)
-        if det and det.matters:
+        if det and det.matters and mode.kind != "works":
             mode.limits.append(
                 "The load on this joint is not fixed by equilibrium alone. It moves by "
                 f"{det.moves} with how stiff the joints are, which was varied between samples."
@@ -99,6 +101,43 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
     if leave_out:
         modes = _without_false_passes(modes, missed)
     return modes, _merge(missed)
+
+
+def _geometry(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
+    """Whether the teeth mesh and the joints can move, which needs no loads."""
+    from .gear import mesh_check
+    from .pin import fit
+
+    items = [(g.name, mesh_check, g) for g in ctx.mech.gears.values()]
+    items += [
+        (i.joint, fit, i)
+        for i in ctx.mech.interfaces.values()
+        if i.kind in ("plain_pin", "slider")
+        and i.joint in ctx.mech.joints
+        and ctx.mech.joints[i.joint].kind != "rides"
+    ]
+    loose = []  # joints with no clearance to go by
+    for where, check, item in items:
+        try:
+            modes.append(check(ctx, item))
+        except MissingInput as e:
+            if check is fit and e.needs == [f"{where}.clearance"]:
+                loose.append(where)
+                continue
+            title = check.__doc__.strip().rstrip(".")
+            missed.append(NotAssessed(where, title, e.reason, tuple(e.needs), works=True))
+    if loose:
+        missed.append(
+            NotAssessed(
+                "moving joints",
+                "whether they can turn or slide freely",
+                f"no clearance is given for {_names(loose)}. Give it to have this looked at",
+                tuple(f"{name}.clearance" for name in loose),
+                names=tuple(loose),
+                works=True,
+                minor=True,
+            )
+        )
 
 
 def _without_false_passes(modes: list[Mode], missed: list[NotAssessed]) -> list[Mode]:
@@ -182,8 +221,10 @@ def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
         old = out.get(key)
         if old is None:
             out[key] = e
-        elif e.title not in old.title.split("; "):
-            out[key] = replace(old, title=f"{old.title}; {e.title}")
+            continue
+        if e.title not in old.title.split("; "):
+            old = replace(old, title=f"{old.title}; {e.title}")
+        out[key] = replace(old, works=old.works or e.works)
     return list(out.values())
 
 

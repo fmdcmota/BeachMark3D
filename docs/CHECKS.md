@@ -114,6 +114,8 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 | `<part>.buckling` | link buckles | `link` in compression | overload | from, to, section, material |
 | `<part>.eye` | an eye of the link tears | `link` | overload | eye_width, edge, thickness, pin d |
 | `<part>.eye_fatigue` | an eye of the link cracks | `link` | fatigue | eye_width, edge, thickness, pin d |
+| `<mesh>.mesh` | teeth do not mesh | gear | works | teeth, module, pressure angle |
+| `<joint>.fit` | too tight to move | `plain_pin`, `slider` | works | clearance, unless drawn |
 | `drive.stall` | motor stalls | drive | function | motor_torque or motor_force |
 | `drive.jam` | friction locks the mechanism | drive | function | none |
 | `drive.speed` | motor too slow to follow | drive | function | motor_speed |
@@ -706,6 +708,37 @@ The reserve and time follow from Heat over time. mu is `friction` on the mesh, o
 | `h` | 25 W/m2/K | 10 to 50 |
 
 Each gear is given half the loss of each of its meshes, added up over all of them, even beside a metal one. This is the average temperature of the gear. The tooth flanks run hotter. A wider face is suggested, or, if it would pass 16 modules, grease or a metal gear (give `friction` to try grease). The method and `h` are judgement. It is not the VDI 2736 calculation.
+
+### Do the teeth mesh?
+
+Kind `works`: below 1 the machine does not work. a is the distance between the shafts as drawn, z1 the pinion, z2 the other gear.
+
+```
+a0 = m (z1 + z2) / 2     ra = m (z/2 + 1)     rb = m z cos(α) / 2     pb = π m cos α
+cos αw = (rb1 + rb2) / a     s = a sin αw     u = sqrt(ra^2 - rb^2)
+reserve = contact ratio = (min(u1, s) + min(u2, s) - s) / pb
+ring (z2):  a0 = m (z2 - z1) / 2,  ra2 = m (z2/2 - 1),  cos αw = (rb2 - rb1) / a
+            reserve = (u1 - max(u2 - s, 0)) / pb
+```
+
+The reserve is 0 if the tips do not reach each other (a >= ra1 + ra2; ring: a <= ra2 - ra1), or if the teeth wedge: 2 (a0 - a) tan α > `backlash` + 0.02 m (ring: a - a0 in place of a0 - a). `backlash` is how much thinner than standard the two teeth are together, 0 if not given. It is not read from the design. A ring with under 10 teeth more than its pinion, or whose tips reach inside its base circle (under 34 teeth at 20 degrees), is not assessed. The 0.02 m let pass, the 10 teeth and the 0.1 mm of play that the report asks of printed teeth are judgement. Standard involute teeth without profile shift are assumed.
+
+## Can it turn or slide freely? (`<joint>.fit`)
+
+Kind `works`, for `plain_pin` and `slider`. `clearance` is the play on the diameter of a pin, or across a guide with both sides together. For a pin drawn in its hole it is measured from the drawing if not given.
+
+```
+reserve = clearance / print_loss
+with print_loss = 0:  no limit if clearance > 0, else 0
+```
+
+| `print_loss`, what printing takes off the drawn clearance | Default | Range |
+|---|---|---|
+| one side printed | 0.15 mm | 0.05 to 0.35 mm |
+| both sides printed | 0.25 mm | 0.1 to 0.5 mm |
+| neither | 0 | exact |
+
+These values are judgement. Printed or not comes from the two materials. All joints of one kind share the draw, as one printer makes them all. `clearance_of = "parts"` says that the clearance was measured on the real parts, so nothing is lost. A result that rests on the default is marked as guessed. Joints with no clearance are listed together as not assessed.
 
 ## Cam contacts (`[contact.<name>]`)
 

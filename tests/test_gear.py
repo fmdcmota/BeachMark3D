@@ -3,7 +3,7 @@ import pytest
 from fakes import Library, context, exact, plastic, steady, steel
 
 from beachmark3d.checks.base import Context
-from beachmark3d.checks.gear import GEAR, tooth_friction
+from beachmark3d.checks.gear import GEAR, mesh_check, tooth_friction
 from beachmark3d.model import Body, Drive, Duty, Frame, GearMesh, Joint, Load, Mechanism
 from beachmark3d.results import MissingInput, Mode, NotAssessed
 from beachmark3d.sampling import Sampler
@@ -373,3 +373,51 @@ def test_the_ring_can_be_either_gear():
         two = CHECKS[f"{kind}_{'b' if side == 'a' else 'a'}"](ctx, mech.gears["other"])
         if isinstance(one, Mode):
             assert two.reserve[0] == pytest.approx(one.reserve[0])
+
+
+def meshing(apart, za=12, zb=36, internal=False, backlash=None):
+    """A module 1 pair with the shafts `apart` mm from each other: does it mesh?"""
+    ctx, mesh = mesh_of(za, zb)
+    mesh.dims["module"] = exact(0.001)
+    mesh.internal = internal
+    if backlash is not None:
+        mesh.dims["backlash"] = exact(backlash * 1e-3)
+    ctx.motion.joint_pos["jb"] = np.tile([apart * 1e-3, 0.0, 0.0], (72, 1))
+    return mesh_check(ctx, mesh)
+
+
+def test_gears_too_far_apart():
+    # tip radii 7 + 19 = 26 mm < 26.5
+    mode = meshing(26.5)
+    assert mode.reserve[0] == 0 and mode.kind == "works" and mode.id == "m.mesh"
+    assert mode.say.endswith("do not touch: the shafts are 26.5 mm apart, for 24")
+    assert mode.fixes[0].why == "shafts 24 mm apart, or teeth that add up to 53"
+
+
+def test_gears_barely_apart():
+    # rb 5.638 and 16.914, alpha_w 23.00 deg, s 9.572, u 4.149 and 8.655
+    mode = meshing(24.5)
+    assert mode.reserve[0] == pytest.approx(1.094, abs=0.001)
+    assert "contact ratio of 1.09" in mode.say and not mode.limits
+
+
+def test_tips_past_the_base_circle_do_not_count():
+    mode = meshing(24)
+    assert mode.reserve[0] == pytest.approx(1.405, abs=0.001)  # not the 1.556 of the tips
+    assert mode.limits[0].startswith("No backlash is given") and not mode.fixes
+    assert not meshing(24, backlash=0.1).limits
+
+
+def test_shafts_too_close_wedge():
+    # 2 (24 - 23.9) tan 20 = 0.073 mm, past 0.02 of the module
+    assert meshing(23.9).reserve[0] == 0 and "wedge" in meshing(23.9).say
+    assert meshing(23.9, backlash=0.1).reserve[0] > 1
+
+
+def test_ring_gear():
+    # pinion 15, ring 60, module 1: u1 4.752, u2 6.804 < s 7.697, so eps = u1 / pb = 1.610
+    assert meshing(22.5, 15, 60, internal=True).reserve[0] == pytest.approx(1.610, abs=0.001)
+    assert meshing(24, 15, 60, internal=True).reserve[0] == 0  # wedged outwards
+    assert meshing(1, 15, 60, internal=True).reserve[0] == 0  # the tips never reach
+    with pytest.raises(MissingInput, match="under 10 teeth"):
+        meshing(4.5, 30, 39, internal=True)

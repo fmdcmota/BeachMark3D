@@ -398,6 +398,90 @@ def _loss_factor(g, e1, e2):
     return np.pi * np.abs(1 / za + 1 / zb) * (1 - e1 - e2 + e1**2 + e2**2)
 
 
+def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
+    """Whether the teeth mesh."""
+    za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
+    zb = ctx.dim(mesh, "teeth_b", "the number of teeth of gear b")
+    m = ctx.dim(mesh, "module", "the module")
+    alpha = ctx.dim(mesh, "pressure_angle", "the pressure angle")
+    why = "the teeth are taken at full thickness, with no play of their own"
+    backlash = ctx.optional(mesh, "backlash", default(0.0, "mm", why))
+    pos, rot = ctx.motion.joint_pos, ctx.motion.joint_rot[mesh.joint_a][0]
+    between = pos[mesh.joint_b][0] - pos[mesh.joint_a][0]
+    apart = float(np.linalg.norm(between - rot[:, 2] * (rot[:, 2] @ between)))
+
+    z1, z2 = np.minimum(za, zb), np.maximum(za, zb)  # z2 is the ring, where there is one
+    inward = -1 if mesh.internal else 1
+    teeth = [f"{mesh.name}.teeth_a", f"{mesh.name}.teeth_b"]
+    if mesh.internal and np.any(z2 - z1 < 10):
+        raise MissingInput(
+            "a ring gear with under 10 teeth more than its pinion can foul it in ways that "
+            "are not worked out",
+            teeth,
+        )
+    ra1, ra2 = m * (z1 / 2 + 1), m * (z2 / 2 + inward)
+    rb1, rb2 = m * z1 * np.cos(alpha) / 2, m * z2 * np.cos(alpha) / 2
+    if np.any(ra2 < rb2):
+        raise MissingInput("the ring gear tips reach inside its base circle", teeth)
+    made_for = m * (z2 + inward * z1) / 2
+    working = np.arccos(np.minimum((rb2 + inward * rb1) / apart, 1))
+    s = apart * np.sin(working)
+    u1, u2 = np.sqrt(ra1**2 - rb1**2), np.sqrt(ra2**2 - rb2**2)
+    if mesh.internal:
+        path = u1 - np.maximum(u2 - s, 0)
+        clear = apart <= ra2 - ra1
+    else:
+        path = np.minimum(u1, s) + np.minimum(u2, s) - s
+        clear = apart >= ra1 + ra2
+    ratio = np.maximum(path / (np.pi * m * np.cos(alpha)), 0)
+    # How far the shafts push the flanks into each other; 0.02 of a module is let pass.
+    squeeze = inward * 2 * (made_for - apart) * np.tan(alpha)
+    wedged = squeeze > backlash + 0.02 * m
+    reserve = np.where(clear | wedged, 0.0, ratio)
+
+    names = " and ".join(_wheel(ctx, mesh, side)[0].replace("_", " ") for side in "ab")
+    distance = f"the shafts are {apart * 1000:.4g} mm apart, for {made_for[0] * 1000:.4g}"
+    if clear[0]:
+        say = f"the teeth of {names} do not touch: {distance}"
+    elif wedged[0]:
+        say = f"the teeth of {names} wedge: {distance}"
+    else:
+        say = f"the teeth of {names} have a contact ratio of {ratio[0]:.2f}"
+
+    limits, fixes = [], []
+    off = abs(apart - made_for[0]) > 0.001 * m[0]
+    if not off and backlash[0] == 0:
+        limits.append(
+            "No backlash is given. Printed teeth need about 0.1 mm of play: draw them that "
+            "much thinner and give it as backlash."
+        )
+    if off and reserve[0] < 1.3:
+        teeth_to = "differ by" if mesh.internal else "add up to"
+        why = f"shafts {made_for[0] * 1000:.4g} mm apart, or teeth that {teeth_to} "
+        why += f"{round(2 * apart / m[0])}"
+        fixes.append(Suggestion(f"{mesh.name}.shafts", "change", None, None, "", why))
+    return Mode(
+        f"{mesh.name}.mesh",
+        mesh.name,
+        _wheel(ctx, mesh, "a")[0],
+        "works",
+        "teeth may not mesh",
+        reserve,
+        overload_cycles(reserve),
+        "contact ratio of standard involute teeth at the distance of the shafts; 0 where they "
+        "do not reach or wedge",
+        {
+            "shafts apart": (apart, "mm"),
+            "made for": (float(made_for[0]), "mm"),
+            "contact ratio": (float(ratio[0]), ""),
+        },
+        limits,
+        [*teeth, *(f"{mesh.name}.{n}" for n in ("module", "pressure_angle", "backlash"))],
+        fixes,
+        say=say,
+    )
+
+
 def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
     """Power lost between the teeth at each step, (n, T) in W, and the key of the friction."""
     g = _setup(ctx, mesh, "a")

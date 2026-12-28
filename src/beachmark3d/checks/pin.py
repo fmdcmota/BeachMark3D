@@ -28,6 +28,75 @@ _ONE_END = (
 )
 
 
+# What one printed side and two take off the drawn clearance, m: nominal, low, high.
+_PRINT_LOSS = {1: (0.15e-3, 0.05e-3, 0.35e-3), 2: (0.25e-3, 0.1e-3, 0.5e-3)}
+
+
+def fit(ctx: Context, item) -> Mode:
+    """Whether it can turn or slide freely."""
+    name, slides = item.joint, item.kind == "slider"
+    drawn = "clearance" not in item.dims and item.drawn_clearance is not None
+    if drawn:
+        gap = ctx.sampler.draw(f"{name}.clearance", item.drawn_clearance)
+    else:
+        gap = ctx.dim(item, "clearance", "the clearance")
+    keys, guessed = [f"{name}.clearance"], False
+    measured = item.options.get("clearance_of") == "parts"
+    if measured:
+        loss = np.zeros_like(gap)
+    else:
+        key, value = f"{name}.print_loss", item.dims.get("print_loss")
+        if value is None:
+            roles = ("runner", "rail") if slides else ("pin", "bush")
+            printed = sum(m.printed for m in _materials(ctx, item, *roles))
+            sides = ("no printed side", "one printed side", "both sides printed")[printed]
+            nominal, low, high = _PRINT_LOSS.get(printed, (0.0, None, None))
+            why = f"what printing usually takes off, with {sides}"
+            value = default(nominal, "mm", why, low, high)
+            guessed = printed > 0
+            # One printer makes every part, so joints alike are tight or free together.
+            key = f"printing.{('none', 'one_side', 'both_sides')[printed]}"
+        loss = ctx.sampler.draw(key, value)
+        keys.append(key)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        reserve = np.where(loss > 0, gap / loss, np.where(gap > 0, np.inf, 0.0))
+
+    part = ctx.mech.joints[name].child
+    how = "slide on its guide" if slides else "turn on its pin"
+    say = f"{part.replace('_', ' ')} may not {how}: {gap[0] * 1000:.3g} mm of play is "
+    say += "measured" if measured else "drawn"
+    if loss[0] > 0:
+        say += f", and printing takes about {loss[0] * 1000:.3g} mm"
+    balance = ctx.motion.determinate.get(name)
+    if balance and not balance.radial:
+        say += "; its holes must line up within that play"
+    limits = []
+    if drawn:
+        limits.append("No clearance is given, so the one in the drawing is used.")
+    fixes = []
+    if reserve[0] < 1.5:
+        to = float(np.ceil(loss[0] * 1.5e5 - 1e-6) / 100) if loss[0] > 0 else None
+        now = float(gap[0] * 1000)
+        why = "leaves room for what printing takes off; or drill the hole out"
+        fixes.append(Suggestion(f"{name}.clearance", "increase", now, to, "mm", why))
+    return Mode(
+        f"{name}.fit",
+        name,
+        part,
+        "works",
+        "may be too tight to move",
+        reserve,
+        overload_cycles(reserve),
+        "clearance / what printing takes off it",
+        {"clearance": (float(gap[0]), "mm"), "lost in printing": (float(loss[0]), "mm")},
+        limits,
+        keys,
+        fixes,
+        say=say,
+        guessed=guessed,
+    )
+
+
 def _theta(ctx: Context, joint: str) -> np.ndarray:
     """Angle of the child about z at each step, (T,)."""
     spin = ctx.motion.spin[joint]

@@ -5,8 +5,9 @@ import pytest
 from fakes import Library, context, exact, plastic, spread, steady, steel
 
 from beachmark3d.checks import pin
+from beachmark3d.checks.run import _geometry
 from beachmark3d.materials import Pair
-from beachmark3d.model import Interface
+from beachmark3d.model import Interface, Joint
 from beachmark3d.results import MissingInput
 
 RPM60 = 2 * np.pi  # rad/s, one turn per 1 s period
@@ -319,3 +320,64 @@ def test_slider_pressure_takes_the_weaker_face_in_every_sample():
     a, b = (ctx.prop(m, "yield_strength") for m in faces)
     np.testing.assert_allclose(mode.reserve, np.minimum(a, b) / 150e3)
     assert {"a.yield_strength", "b.yield_strength"} <= set(mode.inputs)
+
+
+def fitted(clearance=0.1, **options):
+    """A printed lever on a steel pin, the hole drawn `clearance` mm larger."""
+    item = iface(**options)
+    if clearance is not None:
+        item.dims["clearance"] = exact(clearance * 1e-3)
+    ctx = context(steady("j", [0] * 6), interfaces=(item,), samples=1000)
+    ctx.mech.joints = {"j": Joint("j", "revolute", "base", "lever")}
+    return ctx, item
+
+
+@pytest.mark.parametrize(
+    "clearance, reserve, tight, within", [(0.1, 2 / 3, 73, 4), (0.4, 8 / 3, 3, 2)]
+)
+def test_printed_hole_on_a_steel_pin(clearance, reserve, tight, within):
+    mode = pin.fit(*fitted(clearance))
+    assert mode.id == "j.fit" and mode.kind == "works" and mode.guessed
+    assert mode.reserve[0] == pytest.approx(reserve)
+    assert 100 * np.mean(mode.reserve < 1) == pytest.approx(tight, abs=within)
+
+
+def test_tight_hole_is_said_and_fixed():
+    mode = pin.fit(*fitted())
+    assert (
+        mode.say == "lever may not turn on its pin: 0.1 mm of play is drawn, "
+        "and printing takes about 0.15 mm"
+    )
+    assert mode.fixes[0].to == pytest.approx(0.23)
+
+
+def test_play_measured_on_the_parts_loses_nothing():
+    mode = pin.fit(*fitted(clearance_of="parts"))
+    assert np.all(np.isinf(mode.reserve)) and not mode.guessed
+    assert pin.fit(*fitted(0.0, clearance_of="parts")).reserve[0] == 0
+
+
+def test_given_print_loss_is_no_guess():
+    ctx, item = fitted()
+    item.dims["print_loss"] = exact(0.05e-3)
+    mode = pin.fit(ctx, item)
+    assert mode.reserve[0] == pytest.approx(2) and not mode.guessed
+
+
+def test_drawn_play_is_used_and_said():
+    ctx, item = fitted(None)
+    item.drawn_clearance = exact(0.2e-3)
+    mode = pin.fit(ctx, item)
+    assert mode.reserve[0] == pytest.approx(4 / 3)
+    assert "0.2 mm of play is drawn" in mode.say and "drawing" in mode.limits[0]
+
+
+def test_no_clearance_is_one_line_that_is_minor():
+    items = [replace(iface(), joint=name) for name in ("j", "k")]
+    motion = steady("j", [0] * 6)
+    ctx = context(motion, interfaces=items)
+    ctx.mech.joints = {n: Joint(n, "revolute", "base", "lever") for n in ("j", "k")}
+    modes, missed = [], []
+    _geometry(ctx, modes, missed)
+    (gap,) = missed
+    assert not modes and gap.works and gap.minor and gap.needs == ("j.clearance", "k.clearance")
