@@ -264,7 +264,9 @@ def _carry_joints(old, new, shapes_old, shapes_new, placed, to, offered, changes
         moved = False
         # Why it is a joint is read from the shapes as they are now.
         if not was.why.startswith(_ADDED):
-            kept.why = found.why if found else "Kept from the file before, where the shapes gave it."
+            kept.why = (
+                found.why if found else "Kept from the file before, where the shapes gave it."
+            )
             if found:
                 kept.trust, kept.holders = found.trust, list(found.holders)
         if fits:
