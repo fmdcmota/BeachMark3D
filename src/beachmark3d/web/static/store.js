@@ -7,7 +7,10 @@ import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { cap, nice, percent, times } from "./text.js";
 import * as T from "./vendor/three.js";
 
-const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
+const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml|mesh)$/i;
+const STEP = /\.(step|stp)$/i;
+const NATIVE = /\.(sldasm|sldprt)$/i;
+export const NATIVE_WORDS = "SolidWorks files cannot be read here. In SolidWorks: File, Save As, STEP AP214. Then open that file.";
 // What a .toml file holds when it is meant as a setup.
 const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size)\b|no_external_load\b)/m;
 
@@ -127,9 +130,19 @@ export function createApp() {
       const files = {};
       const meshes = {};
       const skipped = [];
+      // An assembly from another program is read in its own steps, which import.js shows.
+      const given = [...entries(list)];
+      const step = given.find(([name]) => STEP.test(name));
+      if (step && app.importStep) {
+        if (given.length > 1) app.say(`Only ${step[0]} is opened: a STEP file is a whole design`);
+        const [name, file] = step;
+        return app.importStep(name, typeof file === "string" ? file : await file.text());
+      }
       const job = begin("Reading your files");
       try {
-        for (const [name, file] of entries(list)) {
+        const native = given.find(([name]) => NATIVE.test(name));
+        if (native) throw new Error(NATIVE_WORDS);
+        for (const [name, file] of given) {
           if (typeof file === "string") files[name] = file;
           else if (/\.zip$/i.test(name)) {
             Object.assign(files, (await call("unpack", { name, data: await base64(file) })).files);
@@ -183,6 +196,48 @@ export function createApp() {
         if (skipped.length) app.say(`Not used: ${listed(skipped)}`);
       } catch (error) {
         fail(error);
+      } finally {
+        job.end();
+      }
+    },
+
+    /** The files that reading a STEP file made, opened like any design. */
+    async openImported(files, main) {
+      const job = begin("Opening the assembly");
+      try {
+        if (!(await app.openDesign(files, { main, job }))) return false;
+        await comeBack(false);
+        keepRecent();
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      } finally {
+        job.end();
+      }
+    },
+
+    /** What is said about the joints of an imported design: `answers` is {id: {state, ...}},
+     *  `more` may give `ground` and `leave_out`. One step of undo, called `label`. */
+    async decide(answers, label, more = {}) {
+      if (testing) return false;
+      const job = begin("Putting the joints in");
+      const of = shown;
+      try {
+        const { files, main } = app.state;
+        const answer = await call("decide", { files, main, ...more, answers });
+        if (of !== shown) return false;
+        remember(null, label);
+        app.state.files = answer.files;
+        stale();
+        if (app.state.selected) app.select(null);
+        changed = true;
+        await read();
+        keepRecent();
+        return true;
+      } catch (error) {
+        fail(error, "motion");
+        return false;
       } finally {
         job.end();
       }
@@ -354,6 +409,8 @@ export function createApp() {
     async run(step) {
       const { state } = app;
       if (testing || !state.design) return;
+      const held = app.blocked?.(); // an imported design with parts that nothing holds
+      if (held) return app.say(held);
       const lacking = JSON.stringify(state.design.missing ?? []);
       if (lacking !== "[]" && lacking !== agreed && app.askMissing) {
         if (!(await app.askMissing(state.design.missing))) return;
@@ -550,6 +607,16 @@ export function createApp() {
       } catch (error) {
         fail(error);
         return false;
+      }
+    },
+    /** The folder of an imported design as a zip: the joints, the parts and the setup. */
+    async exportDesign() {
+      try {
+        const { data } = await call("design_zip", { files: app.state.files });
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        await save(`${fileName(app.state.design.name)}.zip`, bytes, "application/zip");
+      } catch (error) {
+        fail(error);
       }
     },
     /** A zip of the design files with the changed sizes written into them. */
@@ -818,8 +885,8 @@ export function createApp() {
 
   /** What can be set, and the test that belongs to it. The load case is replaced, never changed. */
   function moment() {
-    const { loadcase, params, typed, result, before } = app.state;
-    return { loadcase, params, typed: new Set(typed), result, before };
+    const { files, loadcase, params, typed, result, before, stale } = app.state;
+    return { files, loadcase, params, typed: new Set(typed), result, before, stale };
   }
 
   /** Keep how things are before a change of `what`. Quick changes of one thing are one step. */
@@ -873,8 +940,8 @@ export function createApp() {
     const was = app.state.stale;
     edits += 1;
     Object.assign(app.state, then, { typed: new Set(then.typed), error: null, refused: null, problems: [] });
-    app.state.stale = outdated();
-    if (!same(now.params, then.params)) changed = true;
+    // The joints of an imported design are in its files.
+    if (!same(now.params, then.params) || (then.files && then.files !== now.files)) changed = true;
     app.emit("loadcase");
     if (now.result !== then.result || was !== app.state.stale) app.emit("result", { stale: app.state.stale });
     app.emit("history");

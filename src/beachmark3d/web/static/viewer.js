@@ -321,6 +321,8 @@ export class Viewer {
     this.loads = this.turn = this.paths = this.hovered = null;
     this.selected = [];
     this.broken = null;
+    this.showAxis(null);
+    this.pair = this.hatched = null;
   }
 
   /** Where the design is, and how large, over its whole motion. */
@@ -852,6 +854,7 @@ export class Viewer {
       patch?.quaternion.copy(mark.quaternion);
       halo?.position.copy(mark.position);
     }
+    if (this.pair) this.#swing();
     if (this.design) this.#layGuides();
     if (this.options.section) this.#layCaps();
     this.#placeForces();
@@ -1029,6 +1032,218 @@ export class Viewer {
       pen.linewidth = lit ? 1.8 : 1;
       pen.opacity = lit ? 1 : xray ? 0.55 : 0.72;
     }
+    if (this.pair) this.#dressPair();
+  }
+
+  // ---------------------------------------------------------------- one joint of an imported design
+
+  /**
+   * Bring one or two parts forward and fade the rest, or with null put everything back.
+   * `parts` are names and `colours` the colour of each. `moving` names what goes to and fro about
+   * or along `axis` ({at in mm, axis}), `turn` or `slide` says how. `faces` is
+   * {name, positions, index, ranges: [[first, count]]}, triangles to draw hatched.
+   */
+  showPair(spec) {
+    const had = this.pair;
+    if (!spec && !had) return;
+    this.#dropPair();
+    this.pair = spec ? { ...spec, began: performance.now() } : null;
+    this.showAxis(spec?.axis ? { ...spec.axis, turn: spec.turn, slide: spec.slide, parts: spec.parts } : null);
+    if (spec?.faces) this.#hatch(spec.faces);
+    this.setOptions({}); // puts every material back, then dresses the pair
+    if (!spec) return;
+    if (spec.look) this.#lookAtParts(spec.parts);
+    const pair = this.pair;
+    if (!pair.moving?.length || still.matches || !(pair.turn || pair.slide)) return;
+    let drawn = 0;
+    const tick = (now) => {
+      if (this.pair !== pair) return;
+      requestAnimationFrame(tick);
+      if (now - drawn < 30) return;
+      drawn = now;
+      const { stale } = this;
+      this.#pose(this.phase);
+      this.stale = stale; // the shadows do not follow so small a motion: they are dear to draw
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** Draw a joint axis as a centre line over the model: `at` in mm, or nothing with null. */
+  showAxis(spec) {
+    if (this.axisMark) {
+      free(this.axisMark);
+      this.over.remove(this.axisMark);
+      this.axisMark = null;
+    }
+    if (!spec) return this.invalidate();
+    const way = new T.Vector3(...spec.axis).normalize();
+    const at = new T.Vector3(...spec.at);
+    // Long enough to stand out of the parts that it joins.
+    let [low, high] = [-this.size * 0.14, this.size * 0.14];
+    const box = new T.Box3();
+    for (const name of spec.parts ?? []) {
+      const entry = this.bodies.get(name);
+      if (!entry?.mesh) continue;
+      box.copy(entry.mesh.geometry.boundingBox).applyMatrix4(this.#poseNow(name));
+      for (let i = 0; i < 8; i++) {
+        const along = corner(box, i, P).sub(at).dot(way);
+        low = Math.min(low, along - this.size * 0.05);
+        high = Math.max(high, along + this.size * 0.05);
+      }
+    }
+    const r = this.size * 0.0026;
+    const group = new T.Group();
+    group.position.copy(at);
+    group.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), way);
+    const ink = new T.MeshBasicMaterial({ color: this.stage.ink, toneMapped: false, depthTest: false });
+    const rim = new T.MeshBasicMaterial({ color: this.stage.rim, toneMapped: false, depthTest: false });
+    const piece = (geometry, material, z, order) => {
+      const mesh = new T.Mesh(geometry, material);
+      mesh.position.z = z;
+      mesh.renderOrder = order;
+      group.add(mesh);
+      return mesh;
+    };
+    const rod = (from, to, radius, material, order) => {
+      const shape = new T.CylinderGeometry(radius, radius, to - from, 10);
+      shape.rotateX(Math.PI / 2);
+      piece(shape, material, (from + to) / 2, order);
+    };
+    // The centre line of a drawing: long dash, short dash.
+    const step = this.size * 0.07;
+    for (let z = low; z < high; z += step) {
+      for (const [from, to] of [[0, 0.62], [0.74, 0.86]]) {
+        const [a, b] = [z + from * step, Math.min(high, z + to * step)];
+        if (b <= a) continue;
+        rod(a - r, b + r, r * 2.1, rim, 30);
+        rod(a, b, r, ink, 31);
+      }
+    }
+    const head = (z, up) => {
+      const shape = new T.ConeGeometry(r * 3.6, r * 11, 16);
+      shape.rotateX(up ? Math.PI / 2 : -Math.PI / 2);
+      piece(shape, ink, z, 32);
+    };
+    head(high + r * 5, true);
+    if (spec.slide) head(low - r * 5, false);
+    if (spec.turn) {
+      const radius = this.size * 0.045;
+      const arc = new T.TorusGeometry(radius, r * 1.2, 8, 48, Math.PI * 1.55);
+      piece(arc, ink, high - this.size * 0.02, 32);
+      const tip = new T.ConeGeometry(r * 3.4, r * 9, 14);
+      const end = Math.PI * 1.55;
+      const cone = piece(tip, ink, high - this.size * 0.02, 33);
+      cone.position.x = radius * Math.cos(end);
+      cone.position.y = radius * Math.sin(end);
+      cone.rotation.z = end; // a cone points along +y, the way the arc runs at angle 0
+    }
+    this.axisMark = group;
+    this.over.add(group);
+    this.invalidate();
+  }
+
+  #dropPair() {
+    const pair = this.pair;
+    this.pair = null;
+    if (this.hatched) {
+      this.hatched.parent?.remove(this.hatched);
+      free(this.hatched);
+      this.hatched = null;
+    }
+    if (!pair) return;
+    for (const entry of this.bodies.values()) {
+      entry.faded = false;
+      if (entry.plain) entry.material.color.copy(entry.plain);
+      if (entry.mesh) entry.mesh.castShadow = this.options.mode !== "xray";
+    }
+    this.#pose(this.phase);
+  }
+
+  #dressPair() {
+    const { parts, colours = [], moving = [] } = this.pair;
+    for (const [name, entry] of this.bodies) {
+      if (!entry.pen) continue;
+      entry.plain ??= entry.material.color.clone();
+      const at = parts.indexOf(name);
+      // What is carried along with the moving part takes its colour.
+      const colour = colours[at] ?? (moving.includes(name) ? colours[1] : null);
+      const faded = at < 0 && colour === null;
+      entry.faded = faded;
+      const { material, pen, mesh } = entry;
+      material.color.copy(entry.plain);
+      if (colour) material.color.set(colour);
+      material.userData.uniforms.uXray.value = 0;
+      material.transparent = faded;
+      material.opacity = faded ? 0.09 : 1;
+      material.depthWrite = !faded;
+      material.needsUpdate = true;
+      mesh.castShadow = !faded;
+      pen.color.set(this.stage.ink);
+      pen.opacity = faded ? 0.16 : 0.75;
+      pen.linewidth = faded ? 1 : 1.4;
+    }
+  }
+
+  /** A small to and fro of the moving parts, on top of the pose they are in. */
+  #swing() {
+    const { axis, moving = [], turn, slide, began } = this.pair;
+    if (!axis || !moving.length || still.matches) return;
+    const s = Math.sin(((performance.now() - began) / 1800) * 2 * Math.PI);
+    const way = new T.Vector3(...axis.axis).normalize();
+    const at = new T.Vector3(...axis.at);
+    const quat = new T.Quaternion().setFromAxisAngle(way, turn ? s * 0.16 : 0);
+    const by = way.clone().multiplyScalar(slide ? s * this.size * 0.035 : 0);
+    for (const name of moving) {
+      const group = this.bodies.get(name)?.group;
+      if (!group) continue;
+      group.position.sub(at).applyQuaternion(quat).add(at).add(by);
+      group.quaternion.premultiply(quat);
+    }
+  }
+
+  #hatch({ name, positions, index, ranges }) {
+    const entry = this.bodies.get(name);
+    if (!entry) return;
+    const out = [];
+    for (const [first, count] of ranges) {
+      for (let i = 3 * first; i < 3 * (first + count) && i < index.length; i++) {
+        out.push(positions[3 * index[i]], positions[3 * index[i] + 1], positions[3 * index[i] + 2]);
+      }
+    }
+    if (!out.length) return;
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute("position", new T.Float32BufferAttribute(out, 3));
+    const material = new T.ShaderMaterial({
+      side: T.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      uniforms: { ink: { value: new T.Color("#141517") }, paper: { value: new T.Color("#ffb627") } },
+      vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform vec3 ink; uniform vec3 paper;
+        void main() { gl_FragColor = vec4(mod(gl_FragCoord.x + gl_FragCoord.y, 9.0) < 3.0 ? ink : paper, 1.0); }`,
+    });
+    this.hatched = new T.Mesh(geometry, material);
+    entry.group.add(this.hatched);
+  }
+
+  /** Turn to the parts if they are off screen or too small to make out. */
+  #lookAtParts(names) {
+    const box = new T.Box3();
+    const one = new T.Box3();
+    for (const name of names) {
+      const entry = this.bodies.get(name);
+      if (entry?.mesh) box.union(one.copy(entry.mesh.geometry.boundingBox).applyMatrix4(this.#poseNow(name)));
+    }
+    if (box.isEmpty()) return;
+    const sphere = box.getBoundingSphere(new T.Sphere());
+    const seen = sphere.center.clone().project(this.camera);
+    const half = Math.tan(T.MathUtils.degToRad(this.camera.fov / 2));
+    const across = (sphere.radius * this.view.height) / (this.camera.position.distanceTo(sphere.center) * half);
+    if (Math.max(Math.abs(seen.x), Math.abs(seen.y)) < 0.85 && across >= 40) return;
+    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.framed = null;
+    this.#fly(sphere.center, direction, this.#distance(Math.max(sphere.radius * 2.5, this.size * 0.4)), true);
   }
 
   #listen() {
@@ -1048,10 +1263,11 @@ export class Viewer {
         }
         if (found) return { kind: "joint", name: found };
       }
-      const meshes = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible).map((b) => b.mesh);
+      const meshes = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible && !b.faded).map((b) => b.mesh);
       const hit = ray.intersectObjects(meshes, false).find((h) => {
         return !this.options.section || this.clip.distanceToPoint(h.point) >= 0;
       });
+      this.lastHit = hit?.point.clone() ?? null; // for whoever asked for a place on a part
       return hit?.object.userData.ref ?? null;
     };
     this.canvas.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));

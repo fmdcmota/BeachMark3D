@@ -290,7 +290,7 @@ export function mount(root, app) {
       ? `<div class="tree-all" data-key="all"><button type="button" class="link small" data-undo-all="${esc(body.name)}">Undo all</button></div>`
       : "";
     return `<div class="tree-detail" role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="detail">
-      ${material(body)}${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${body.editable === false && body.params?.length
+      ${material(body)}${body.imported ? '<p class="tree-facts tree-note quiet small" data-key="imported">The sizes of an imported part are changed in SolidWorks. Save the STEP file again and open it.</p>' : ""}${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${body.editable === false && body.params?.length
   ? `<p class="tree-facts quiet small" data-key="fixed">Fixed here: change these in the files of the sub-assembly ${
     esc(nice(body.name.slice(0, body.name.lastIndexOf("."))))}.</p>` : ""}${measured(body)}${weight(body)}</div>`;
   }

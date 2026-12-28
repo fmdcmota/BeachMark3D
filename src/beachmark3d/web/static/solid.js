@@ -356,7 +356,18 @@ function fromKernelMesh(node, { verts, tris }) {
   );
 }
 
+/** The numbers of a mesh that came packed: little-endian float32 "v" and uint32 "t", as base64. */
+export function unpack({ v, t }) {
+  const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
+  return { positions: new Float32Array(bytes(v)), index: new Uint32Array(bytes(t)) };
+}
+
 function soup(node) {
+  if (typeof node.v === "string" && typeof node.t === "string") {
+    const { positions, index } = unpack(node);
+    if (!index.length) fail(node, 'a mesh needs "vertices" and "triangles".');
+    return { verts: positions, tris: index };
+  }
   const { vertices, triangles } = node;
   if (!Array.isArray(vertices) || !Array.isArray(triangles) || !triangles.length) {
     fail(node, 'a mesh needs "vertices" and "triangles".');

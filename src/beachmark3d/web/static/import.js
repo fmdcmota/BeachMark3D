@@ -1,0 +1,873 @@
+// An assembly that was saved as STEP: reading it, and saying what moves. A STEP file holds the
+// parts and where they are, and no mates, so every joint is a proposal that the person decides.
+
+import { post } from "./api.js";
+import { morph } from "./dom.js";
+import { unpack } from "./solid.js";
+import { cap, esc, nice } from "./text.js";
+import { materialEdits, materialOf } from "./words.js";
+
+// The part that holds, and the part that moves. Nothing green.
+export const COLOURS = ["#3f7fd6", "#ef8d22"];
+export const KINDS = {
+  revolute: "Turning joint",
+  prismatic: "Slide",
+  cylindrical: "Turns and slides",
+  fixed: "No movement",
+  ball: "Ball joint",
+  pin_slot: "Pin in a slot",
+};
+const VERBS = {
+  revolute: "turns on", prismatic: "slides on", cylindrical: "turns and slides on",
+  fixed: "is held by", ball: "swivels on", pin_slot: "runs in",
+};
+const RANK = { ask: 0, check: 1, likely: 2 };
+const TRUST = {
+  likely: "The shapes leave one answer",
+  check: "Something is not settled by the shapes",
+  ask: "The shapes do not say",
+};
+
+// ---------------------------------------------------------------- what follows from the answers
+
+/** The proposals as listed: those that must be asked first, then those to check. */
+export function orderRows(proposals) {
+  return proposals.map((p, i) => [p, i])
+    .sort(([a, i], [b, j]) => (RANK[a.trust] ?? 0) - (RANK[b.trust] ?? 0) || i - j)
+    .map(([p]) => p);
+}
+
+/** The ids that "accept the likely ones" takes: never "check" or "ask". */
+export const likelyOpen = (proposals) =>
+  proposals.filter((p) => p.trust === "likely" && (p.state ?? "open") === "open").map((p) => p.id);
+
+/** A part's name without its place among copies: "side.arm[2]" is "arm". */
+export const stem = (name) => name.split(".").at(-1).replace(/\[\d+\]$/, "");
+
+/** The other open proposals between copies of the same two parts. */
+export function alike(proposals, p) {
+  const shape = (q) => `${q.trust} ${q.kind} ${q.parts.map(stem).sort().join("|")}`;
+  return proposals.filter((q) => q.id !== p.id && (q.state ?? "open") === "open" && shape(q) === shape(p));
+}
+
+/** The part that stands still, as the joints of the design say. */
+export const groundOf = (design) => design.joints.find((j) => j.parent === "world")?.child ?? null;
+
+/** The parts that the joints tie to `from`, itself with them. */
+function tied(joints, from) {
+  const found = new Set(from);
+  for (let more = true; more;) {
+    more = false;
+    for (const { parent, child } of joints) {
+      for (const [a, b] of [[parent, child], [child, parent]]) {
+        if (found.has(a) && !found.has(b)) {
+          found.add(b);
+          more = true;
+        }
+      }
+    }
+  }
+  return found;
+}
+
+/** The parts that no joint ties to the one that stands still. */
+export function looseParts(design, ground = groundOf(design)) {
+  if (!ground) return [];
+  const held = tied(design.joints, ["world", ground]);
+  return design.bodies.map((b) => b.name).filter((name) => !held.has(name));
+}
+
+/** Which of the two parts of a joint moves in the picture: the one further from the ground. */
+export function moverOf(design, ground, parts, holder = null) {
+  if (parts.includes(ground)) return parts.find((p) => p !== ground);
+  if (parts.includes(holder)) return parts.find((p) => p !== holder);
+  const held = tied(design.joints, ["world", ...(ground ? [ground] : [])]);
+  return held.has(parts[1]) && !held.has(parts[0]) ? parts[0] : parts[1];
+}
+
+/** "crank turns on frame". */
+export function sentence(p, design, ground) {
+  const moves = moverOf(design, ground, p.parts, p.holder);
+  const other = nice(p.parts.find((q) => q !== moves));
+  if (!p.kind || !VERBS[p.kind]) return `${cap(nice(moves))} and ${other}: kind not known`;
+  return `${cap(nice(moves))} ${VERBS[p.kind]} ${other}`;
+}
+
+// ---------------------------------------------------------------- the drawings of the parts
+
+const turn = ([x, y, z, w], [a, b, c]) => {
+  const [u, v, s] = [2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)];
+  return [a + w * u + y * s - z * v, b + w * v + z * u - x * s, c + w * s + x * v - y * u];
+};
+
+/** The .mesh file of each part, by the name of the body, as far as the files hold them. */
+export function drawings(files, main) {
+  const out = {};
+  try {
+    for (const [name, body] of Object.entries(JSON.parse(files[main]).bodies)) {
+      if (body.drawing && files[body.drawing]) out[name] = JSON.parse(files[body.drawing]);
+    }
+  } catch {
+    // Not a design with drawings: nothing is known about its shapes.
+  }
+  return out;
+}
+
+const AXES = ["X", "Y", "Z"];
+const alongWords = (axis) => {
+  const at = axis.findIndex((v) => Math.abs(v) > 0.999);
+  return at < 0 ? "slanting" : `along ${AXES[at]}`;
+};
+
+/** The round faces of the named parts, where they stand: what an axis can be taken from. */
+export function cylinders(design, meshes, names) {
+  const out = [];
+  for (const name of names) {
+    const body = design.bodies.find((b) => b.name === name);
+    for (const row of meshes[name]?.cylinders ?? []) {
+      const [ox, oy, oz, ax, ay, az, radius, start, end, hole] = row;
+      const { pos, quat } = body.placement;
+      const axis = turn(quat, [ax, ay, az]);
+      const origin = turn(quat, [ox, oy, oz]).map((v, k) => v + pos[k]);
+      const at = origin.map((v, k) => v + (axis[k] * (start + end)) / 2);
+      out.push({
+        part: name, hole: Boolean(hole), radius, at, axis, length: end - start,
+        text: `${cap(nice(name))}: ${hole ? "hole" : "round"} ${+(2 * radius).toFixed(2)} mm, ${alongWords(axis)}`,
+      });
+    }
+  }
+  return out;
+}
+
+/** The cylinder of `list` whose surface is nearest to a point of the model. */
+export function nearest(list, point) {
+  let [best, found] = [Infinity, -1];
+  list.forEach((c, i) => {
+    const d = point.map((v, k) => v - c.at[k]);
+    const along = d.reduce((s, v, k) => s + v * c.axis[k], 0);
+    const out = Math.hypot(...d.map((v, k) => v - along * c.axis[k]));
+    const off = Math.hypot(out - c.radius, Math.max(0, Math.abs(along) - c.length / 2));
+    if (off < best) [best, found] = [off, i];
+  });
+  return found;
+}
+
+// ---------------------------------------------------------------- reading the file
+
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function box(label, className = "") {
+  const dialog = document.createElement("dialog");
+  dialog.className = `save-dialog ${className}`;
+  dialog.setAttribute("aria-label", label);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  return dialog;
+}
+
+/** What to do in SolidWorks, and what comes across. */
+export function showFromSolidWorks(open) {
+  const dialog = box("From SolidWorks", "im-help");
+  dialog.innerHTML = `<form method="dialog"><h2>From SolidWorks</h2>
+    <ol class="im-how">
+      <li>Open the assembly in SolidWorks.</li>
+      <li>Choose <strong>File, Save As</strong>, and as the type <strong>STEP AP214 (*.step, *.stp)</strong>.</li>
+      <li>Save it as one file, and open that file here.</li>
+    </ol>
+    <div class="im-cross">
+      <section><h3>Comes across</h3><ul>
+        <li>The tree of parts and their names</li><li>Where each part is</li><li>Units</li>
+        <li>Exact holes, shafts and flat faces</li><li>Colours</li></ul></section>
+      <section><h3>Does not</h3><ul>
+        <li><strong>Mates.</strong> Joints are proposed from the shapes, and you decide each one.</li>
+        <li>Materials: you choose them here</li><li>Sizes that can be changed</li><li>Motors and loads</li></ul></section>
+    </div>
+    <p class="quiet small">.sldasm and .sldprt files cannot be read. The file stays on this computer.</p>
+    <div class="actions"><button class="btn plain" value="">Close</button>${
+      open ? '<button class="btn primary" value="open">Choose a STEP file</button>' : ""}</div></form>`;
+  dialog.addEventListener("close", () => dialog.returnValue === "open" && open());
+  dialog.showModal();
+}
+
+/** The list of parts, then the reading of their shapes, which can be stopped. */
+function readStep(app, name, text) {
+  const dialog = box(`Open ${name}`, "im-read");
+  const out = new Set(); // the parts to leave out
+  let listed = null;
+  let job = null;
+  let closed = false;
+  dialog.addEventListener("close", () => {
+    closed = true;
+    if (job) post("stop", { job }).catch(() => {});
+  });
+  const frame = (body, buttons) => {
+    morph(dialog, `<form method="dialog"><h2>${esc(name)}</h2>${body}<div class="actions">${buttons}</div></form>`);
+  };
+  const cancel = '<button class="btn plain" value="">Cancel</button>';
+
+  const failed = (words) => frame(
+    `<p class="fails" role="alert">${esc(cap(words))}</p>
+     <p class="quiet">Nothing was opened.</p>`,
+    `${cancel.replace("Cancel", "Close")}<button type="button" class="btn" data-do="help">From SolidWorks</button>`);
+
+  const list = (stopped) => {
+    const { parts, writer, notes = [] } = listed;
+    const chosen = parts.filter((p) => !out.has(p.name));
+    const faces = chosen.reduce((sum, p) => sum + p.faces * p.count, 0);
+    frame(`
+      <p class="quiet">${esc([writer && `Saved by ${writer}`, count(parts.length, "part")].filter(Boolean).join(". "))}.
+        Untick what has no work to do, such as labels or cables.</p>
+      <div class="im-table" role="group" aria-label="Parts to read"><table>
+        <thead><tr><th scope="col">Part</th><th scope="col">How many</th><th scope="col">Faces</th></tr></thead>
+        <tbody>${parts.map((p) => `<tr data-key="${esc(p.name)}"><td><label class="check"><input type="checkbox" data-part="${esc(p.name)}"${
+          out.has(p.name) ? "" : " checked"}><span>${esc(p.name)}</span></label></td><td class="num">${p.count}</td><td class="num">${
+          p.faces.toLocaleString("en-GB")}</td></tr>`).join("")}</tbody></table></div>
+      ${notes.map((n) => `<p class="small near">${esc(cap(n))}</p>`).join("")}
+      <p class="quiet small" role="status">${stopped ? "Stopped. Nothing was opened." : `${count(faces, "face")} to read.`}</p>`,
+    `${cancel}<button type="button" class="btn primary" data-do="read"${chosen.length ? "" : " disabled"}>Read ${
+      count(chosen.length, "part")}</button>`);
+  };
+
+  const reading = ({ share = null, words = "" }) => frame(`
+      <p role="status">${esc(words || "Reading the shapes")}</p>
+      <progress aria-label="Reading the shapes"${share === null ? "" : ` max="1" value="${share}"`}></progress>`,
+    `<button type="button" class="btn" data-do="stop">Stop</button>`);
+
+  async function ask() {
+    frame('<p role="status">Reading the list of parts</p><progress aria-label="Reading"></progress>', cancel);
+    const answer = await post("import_list", { name, text }).catch(() => null);
+    if (closed) return;
+    if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
+    listed = answer;
+    list();
+    dialog.querySelector("[data-do=read]")?.focus();
+  }
+
+  async function read() {
+    const id = (job = crypto.randomUUID());
+    reading({});
+    dialog.querySelector("[data-do=stop]").focus();
+    const follow = setInterval(async () => {
+      const at = await post("progress", { job: id }).catch(() => null);
+      if (job === id && !closed && at?.words) reading({ share: at.share ?? null, words: at.words });
+    }, 400);
+    const answer = await post("import", { name, text, leave_out: [...out], job: id }).catch(() => null);
+    clearInterval(follow);
+    if (closed || job !== id) return;
+    job = null;
+    if (answer?.stopped) return list(true);
+    if (!answer?.ok) return failed(answer?.error ?? "the program behind this page does not answer.");
+    dialog.close();
+    app.importNotes = answer.notes ?? [];
+    await app.openImported(answer.files, answer.main);
+  }
+
+  dialog.addEventListener("click", ({ target }) => {
+    const act = target.closest("[data-do]")?.dataset.do;
+    if (act === "read") read();
+    if (act === "stop" && job) {
+      post("stop", { job }).catch(() => {});
+      target.closest("button").textContent = "Stopping";
+    }
+    if (act === "help") {
+      dialog.close();
+      showFromSolidWorks(() => document.querySelector("#picker").click());
+    }
+  });
+  dialog.addEventListener("change", ({ target }) => {
+    if (!target.dataset.part) return;
+    if (target.checked) out.delete(target.dataset.part);
+    else out.add(target.dataset.part);
+    list();
+  });
+  dialog.showModal();
+  return ask();
+}
+
+// ---------------------------------------------------------------- the panel
+
+const STEPS = [
+  ["parts", "Parts"], ["ground", "Stands still"], ["joints", "Joints"],
+  ["loose", "Loose parts"], ["materials", "Materials"], ["drive", "Drive"],
+];
+const STATES = { accepted: "Accepted", changed: "Changed", rejected: "Not a joint" };
+
+/**
+ * The steps from a read file to a design that can be tested, in `root`, which may be any pane: the
+ * panel lies over what else is there while it is open. Returns {render}.
+ */
+export function createImport(app, root) {
+  const doc = root.ownerDocument;
+  const el = doc.createElement("section");
+  el.className = "im";
+  el.hidden = true;
+  el.setAttribute("aria-label", "Setting up the assembly");
+  root.prepend(el);
+
+  let ui = fresh();
+  let meshes = {};
+  let read = null; // the files that `meshes` were read from
+  let shown = ""; // what the view was last told to show
+
+  function fresh() {
+    return {
+      step: null, open: null, row: null, hover: null, edit: null, gap: null, candidate: null,
+      part: null, said: null, again: null, ground: null, error: null, waiting: false,
+    };
+  }
+
+  const design = () => app.state.design;
+  const proposals = () => design()?.proposals ?? [];
+  const ground = () => groundOf(design()) ?? ui.ground;
+  const loose = () => looseParts(design(), ground());
+  const bare = () => design().bodies.filter((b) => !materialOf(app.state.loadcase, b));
+  const driven = () => app.state.loadcase?.drive?.joint;
+  const state = (p) => p.state ?? "open";
+
+  const done = () => ({
+    parts: true,
+    ground: Boolean(ground()),
+    joints: Boolean(ground()) && proposals().every((p) => state(p) !== "open"),
+    loose: Boolean(ground()) && !loose().length,
+    materials: !bare().length,
+    drive: Boolean(driven()),
+  });
+  const next = (from = null) => {
+    const is = done();
+    const order = STEPS.map(([id]) => id);
+    return order.slice(from ? order.indexOf(from) + 1 : 1).find((id) => !is[id]) ?? null;
+  };
+
+  // ------------------------------------------------------------ the steps
+
+  const partsStep = () => {
+    const gaps = design().bodies.flatMap((b) => (meshes[b.name]?.gaps ?? []).map((g, i) => ({ part: b.name, i, ...g })));
+    const notes = [...(app.importNotes ?? []), ...(design().imported?.left_out ?? []).map((n) => `${n} was left out`)];
+    return `
+      <p class="im-lead">${esc(count(design().bodies.length, "part"))} read from
+        <strong>${esc(design().imported?.file ?? design().name)}</strong>. Mates are not in a STEP file, so you decide what moves.</p>
+      ${gaps.length ? `<h3>Could not be read</h3><ul class="im-list">${gaps.map((g) => `
+        <li data-key="gap ${esc(g.part)} ${g.i}"><button type="button" class="im-item" data-gap="${esc(g.part)}|${g.i}" aria-pressed="${ui.gap === `${g.part}|${g.i}`}">
+          <span><strong>${esc(g.what)}</strong> of ${esc(nice(g.part))}</span>
+          <span class="small quiet">${esc(cap(g.effect))}. Show</span></button></li>`).join("")}</ul>
+        <p class="small quiet">A part with a face missing has no weight of its own: give its mass under Parts, or
+          drop an STL of it on the window.</p>`
+      : '<p class="quiet">Every face was read.</p>'}
+      ${notes.length ? `<h3>Remarks</h3><ul class="im-notes">${notes.map((n) => `<li>${esc(cap(n))}</li>`).join("")}</ul>` : ""}`;
+  };
+
+  /** Parts that could be the frame, those that touch most others first. */
+  const candidates = () => {
+    const touches = new Map(design().bodies.map((b) => [b.name, 0]));
+    for (const p of proposals()) for (const name of p.parts) touches.set(name, (touches.get(name) ?? 0) + 1);
+    return [...touches].filter(([name]) => design().bodies.some((b) => b.name === name)).sort((a, b) => b[1] - a[1]);
+  };
+
+  const groundStep = () => {
+    const now = ground();
+    const list = candidates();
+    const chosen = ui.candidate ?? now ?? list[0]?.[0];
+    return `
+      <h3>What stands still?</h3>
+      <p class="quiet">Click the part in the view, or pick it here. Everything else is measured from it.</p>
+      <div class="im-list im-radios" role="radiogroup" aria-label="The part that stands still">${list.map(([name, n], i) => `
+        <label class="im-item" data-key="${esc(name)}" data-show="${esc(name)}">
+          <input type="radio" name="im-ground" value="${esc(name)}"${name === chosen ? " checked" : ""}>
+          <span class="grow clip">${esc(cap(nice(name)))}</span>
+          <span class="small quiet">${n ? `${count(n, "contact")}${i === 0 && !now ? ", offered first" : ""}` : "touches nothing"}</span>
+        </label>`).join("")}</div>
+      <button type="button" class="btn primary" data-do="ground" data-part="${esc(chosen ?? "")}">${esc(cap(nice(chosen ?? "")))} stands still</button>`;
+  };
+
+  const rows = () => orderRows(proposals());
+  const current = () => rows().find((p) => p.id === ui.row) ?? rows().find((p) => state(p) === "open") ?? rows()[0];
+
+  const swatch = (i) => `<i class="im-swatch" style="background:${COLOURS[i]}"></i>`;
+
+  const detail = (p) => {
+    const moves = moverOf(design(), ground(), p.parts, p.holder);
+    const other = p.parts.find((q) => q !== moves);
+    const is = state(p);
+    const same = ui.again?.id === p.id ? alike(proposals(), ui.again.was) : [];
+    return `<div class="im-detail">
+      <p class="im-pair"><span>${swatch(1)}${esc(nice(moves))}</span><span>${swatch(0)}${esc(nice(other))}</span></p>
+      <p class="small">${esc(cap(p.why ?? ""))}</p>
+      <p class="small quiet">${esc(TRUST[p.trust] ?? "")}.</p>
+      <div class="im-acts">
+        ${is === "open"
+          ? `<button type="button" class="btn" data-do="accept" data-tip="Accept" data-keys="Enter"${
+              p.kind && ground() ? "" : " disabled"}>Accept</button>
+             <button type="button" class="btn" data-do="change" data-keys="C">Change</button>
+             <button type="button" class="btn plain" data-do="reject" data-keys="N"${ground() ? "" : " disabled"}>Not a joint</button>`
+          : `<button type="button" class="btn" data-do="change" data-keys="C">Change</button>
+             <button type="button" class="btn plain" data-do="reopen">Ask again</button>`}
+      </div>
+      ${same.length ? `<button type="button" class="link small" data-do="same">Do the same for the ${same.length} like it</button>` : ""}
+    </div>`;
+  };
+
+  const editor = () => {
+    const e = ui.edit;
+    const names = design().bodies.map((b) => b.name);
+    const option = (value, text, on) => `<option value="${esc(value)}"${on ? " selected" : ""}>${esc(text)}</option>`;
+    const part = (key, label, i) => `<label class="im-field">${swatch(i)}<span>${label}</span>
+      <select class="select" data-edit="${key}">${names.map((n) => option(n, cap(nice(n)), n === e[key])).join("")}</select></label>`;
+    const round = cylinders(design(), meshes, [e.a, e.b]);
+    const own = e.axis && !round.some((c) => c.at === e.axis.at);
+    return `<form class="im-edit" aria-label="${e.id ? "Change the joint" : "Add a joint"}">
+      <h3>${e.id ? "Change the joint" : "Add a joint"}</h3>
+      <label class="im-field"><span>Kind</span><select class="select" data-edit="kind">
+        ${e.kind ? "" : option("", "choose a kind", true)}${Object.entries(KINDS).map(([k, text]) => option(k, text, k === e.kind)).join("")}</select></label>
+      ${part("b", "Moving part", 1)}${part("a", "Held by", 0)}
+      ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Axis</span><select class="select" data-edit="axis">
+        ${e.axis ? (own ? option("keep", "as proposed", true) : "") : option("", "choose an axis", true)}
+        ${round.map((c, i) => option(String(i), c.text, c.at === e.axis?.at)).join("")}</select></label>
+      <button type="button" class="btn" data-do="pick"${round.length ? "" : " disabled"}>Pick a hole or pin in the view</button>
+      ${round.length ? "" : '<p class="small near">Neither part has a round face.</p>'}`}
+      <label class="im-field"><span>Pin held by</span><select class="select" data-edit="holder">
+        ${[e.a, e.b].map((n) => option(n, cap(nice(n)), n === e.holder)).join("")}</select></label>
+      <div class="im-acts">
+        <button type="button" class="btn primary" data-do="save"${
+          e.kind && e.a !== e.b && (e.kind === "fixed" || e.axis) && ground() ? "" : " disabled"}>Use this joint</button>
+        <button type="button" class="btn plain" data-do="cancel">Cancel</button></div>
+      ${e.a === e.b ? '<p class="small near">A joint needs two parts.</p>' : ""}
+    </form>`;
+  };
+
+  const jointsStep = () => {
+    if (ui.edit) return editor();
+    const list = rows();
+    const add = '<button type="button" class="btn plain" data-do="add">Add a joint</button>';
+    const first = ground() ? "" : `<p class="near">Say <button type="button" class="link near" data-step="ground">what stands still</button> first.</p>`;
+    if (!list.length) {
+      return `<div class="im-none"><h3>No joints found</h3>
+        <p>No pin sits in a hole and no part is held by a bolt, as the parts are placed in this file.</p>
+        <p class="quiet">Check in SolidWorks that the pins are drawn and mated into their holes, then save the STEP
+          file again. Or say yourself what moves.</p>${first}${add}</div>`;
+    }
+    const open = list.filter((p) => state(p) === "open");
+    const sure = likelyOpen(list);
+    const n = (trust) => open.filter((p) => p.trust === trust).length;
+    const now = current();
+    const summary = open.length
+      ? ["ask", "check", "likely"].filter(n).map((t) => `${n(t)} ${t === "ask" ? "to ask" : t === "check" ? "to check" : "likely"}`).join(", ")
+      : "All decided";
+    return `${first}
+      <div class="im-sum"><p><strong>${esc(summary)}</strong><span class="quiet small">, ${list.length - open.length} of ${list.length} decided</span></p>
+        ${sure.length ? `<button type="button" class="btn" data-do="likely"${ground() ? "" : " disabled"}>Accept the ${
+          count(sure.length, "likely one")}</button>` : ""}</div>
+      <ul class="im-rows" role="listbox" aria-label="Proposed joints" aria-activedescendant="">${list.map((p) => {
+        const on = p.id === now?.id;
+        return `<li data-key="${esc(p.id)}" class="im-row${on ? " on" : ""} ${state(p)}">
+          <button type="button" role="option" class="im-head" data-row="${esc(p.id)}" aria-selected="${on}" tabindex="${on ? 0 : -1}">
+            <span class="im-trust t-${esc(p.trust)}">${esc(p.trust)}</span>
+            <span class="im-words"><span>${esc(sentence(p, design(), ground()))}</span>
+              <span class="small quiet">${esc(KINDS[p.kind] ?? "Kind not known")}${STATES[p.state] ? ` · <strong>${STATES[p.state]}</strong>` : ""}</span></span>
+          </button>${on ? detail(p) : ""}</li>`;
+      }).join("")}</ul>
+      <div class="im-after">${add}<span class="quiet small">↑ ↓ step · Enter accept · C change · N not a joint</span></div>`;
+  };
+
+  const looseStep = () => {
+    if (ui.edit) return editor();
+    if (!ground()) return `<p class="near">Say <button type="button" class="link near" data-step="ground">what stands still</button> first.</p>`;
+    const list = loose();
+    if (!list.length) return `<h3>Every part is held</h3><p class="quiet">Each part is joined to ${esc(nice(ground()))}, directly or through others.</p>`;
+    return `<h3>${esc(count(list.length, "part"))} ${list.length === 1 ? "is" : "are"} not held</h3>
+      <p class="quiet">Nothing accepted ties ${list.length === 1 ? "it" : "them"} to ${esc(nice(ground()))}. The test stays shut until
+        each is joined or left out. Accepting more joints may hold them.</p>
+      <ul class="im-list">${list.map((name) => `<li class="im-item im-loose" data-key="${esc(name)}" data-show="${esc(name)}">
+        <span class="grow clip">${esc(cap(nice(name)))}</span>
+        <button type="button" class="btn" data-do="join" data-part="${esc(name)}">Join</button>
+        <button type="button" class="btn plain" data-do="leave" data-part="${esc(name)}">Leave out</button></li>`).join("")}</ul>`;
+  };
+
+  const materialSelect = (label, value, attribute) => `<select class="select" aria-label="${esc(label)}" ${attribute}>
+    ${value ? "" : '<option value="">no material</option>'}${(app.state.schema?.materials ?? []).map(({ name }) =>
+      `<option value="${esc(name)}"${name === value ? " selected" : ""}>${esc(nice(name))}</option>`).join("")}</select>`;
+
+  const materialsStep = () => {
+    const none = bare();
+    return `<h3>Materials</h3>
+      <p class="quiet">A STEP file has none, and nothing is guessed from a colour or a name.</p>
+      ${none.length > 1 ? `<label class="im-field im-all"><span>The other ${none.length}</span>${
+        materialSelect("Material for every part without one", "", "data-all-material")}</label>` : ""}
+      <div class="im-mats">${design().bodies.map((b) => `<label class="im-field" data-key="${esc(b.name)}" data-show="${esc(b.name)}">
+        <span class="clip">${esc(cap(nice(b.name)))}</span>${materialSelect(`Material of ${nice(b.name)}`, materialOf(app.state.loadcase, b), `data-material="${esc(b.name)}"`)}</label>`).join("")}</div>`;
+  };
+
+  const jointWords = (j) => `${cap(nice(j.child))} ${VERBS[j.kind] ?? "moves on"} ${nice(j.parent)}`;
+
+  const driveStep = () => {
+    const moving = design().joints.filter((j) => j.kind !== "fixed" && j.parent !== "world");
+    return `<h3>What does the motor move?</h3>
+      ${moving.length ? `<p class="quiet">One joint is driven. Speed, loads and life are set in the setup.</p>
+        <select class="select" aria-label="Driven joint" data-drive>${driven() ? "" : '<option value="">choose a joint</option>'}
+          ${moving.map((j) => `<option value="${esc(j.name)}"${j.name === driven() ? " selected" : ""}>${esc(jointWords(j))}</option>`).join("")}</select>
+        <button type="button" class="btn" data-do="setup"${driven() ? "" : " disabled"}>Open the setup</button>`
+      : `<p class="near">No joint that moves has been accepted. <button type="button" class="link near" data-step="joints">Look at the joints</button></p>`}`;
+  };
+
+  const VIEWS = { parts: partsStep, ground: groundStep, joints: jointsStep, loose: looseStep, materials: materialsStep, drive: driveStep };
+
+  // ------------------------------------------------------------ drawing the panel and the model
+
+  function summaryLine() {
+    const n = proposals().filter((p) => ["accepted", "changed"].includes(state(p))).length;
+    const open = proposals().filter((p) => state(p) === "open").length;
+    const left = ground() ? loose().length : 0;
+    return [count(n, "joint"), open && `${open} undecided`, left && `${left} not held`, !ground() && "nothing stands still"]
+      .filter(Boolean).join(", ");
+  }
+
+  function render() {
+    const imported = design()?.imported;
+    el.hidden = !imported;
+    if (!imported) return view();
+    if (read !== app.state.files) [meshes, read] = [drawings(app.state.files, app.state.main), app.state.files];
+    ui.step ??= next() ?? "drive";
+    ui.open ??= Boolean(next());
+    el.classList.toggle("open", ui.open);
+    const is = done();
+    if (!ui.open) {
+      morph(el, `<div class="im-bar"><span class="grow"><strong>From STEP</strong><br><span class="small quiet">${esc(summaryLine())}</span></span>
+        <button type="button" class="btn" data-do="review">Review</button></div>`);
+      return view();
+    }
+    const following = next(ui.step);
+    morph(el, `
+      <div class="pane-head"><h2 class="grow clip">From STEP: ${esc(design().name)}</h2>
+        <button type="button" class="btn plain" data-do="close">Close</button></div>
+      <nav class="im-steps" aria-label="Steps">${STEPS.map(([id, label], i) => `<button type="button" data-step="${id}"
+        class="${is[id] ? "is-done" : ""}"${id === ui.step ? ' aria-current="step"' : ""}><i>${is[id] ? "✓" : i + 1}</i><span>${label}</span></button>`).join("")}</nav>
+      ${ui.error ? `<p class="im-error" role="alert">${esc(cap(ui.error))}</p>` : ""}
+      <div class="im-body scroll" data-key="body ${ui.step}"${ui.waiting ? ' aria-busy="true"' : ""}>${VIEWS[ui.step]()}</div>
+      <div class="im-said" role="status">${ui.waiting ? "<span>Putting the joints in</span>"
+        : ui.said ? `<span class="grow">${esc(ui.said)}</span><button type="button" class="link" data-do="undo">Undo</button>` : ""}</div>
+      <div class="im-foot">
+        <span class="grow quiet small">${esc(summaryLine())}</span>
+        <button type="button" class="btn${following && !is[ui.step] ? "" : " primary"}" data-do="next">${
+          following ? `Next: ${STEPS.find(([id]) => id === following)[1].toLowerCase()}` : "Go to the setup"}</button>
+      </div>`);
+    view();
+  }
+
+  /** What the model is to show for the step that is open. */
+  function picture() {
+    if (!design()?.imported || !ui.open) return null;
+    const pair = (moves, other, kind, axis) => ({
+      parts: [other, moves].filter(Boolean),
+      colours: COLOURS,
+      moving: [...tied(design().joints.filter((j) => j.kind === "fixed" && j.parent !== "world"
+        && j.parent !== other && j.child !== other), [moves])].filter((n) => n !== ground()),
+      turn: kind === "revolute" || kind === "cylindrical",
+      slide: kind === "prismatic" || kind === "cylindrical",
+      axis: kind === "fixed" ? null : axis,
+    });
+    if (ui.edit && (ui.step === "joints" || ui.step === "loose")) {
+      return pair(ui.edit.b, ui.edit.a, ui.edit.kind, ui.edit.axis);
+    }
+    if (ui.step === "joints") {
+      const p = rows().find((q) => q.id === ui.hover) ?? current();
+      if (!p) return null;
+      const moves = moverOf(design(), ground(), p.parts, p.holder);
+      const axis = p.at && p.axis ? { at: p.at.map((v) => 1000 * v), axis: p.axis } : null;
+      return pair(moves, p.parts.find((q) => q !== moves), p.kind, axis);
+    }
+    const one = (name, colour = 1) => (name ? { parts: [name], colours: [COLOURS[colour]], moving: [] } : null);
+    if (ui.step === "loose") return one(ui.hover ?? ui.part);
+    if (ui.step === "materials") return one(ui.hover ?? ui.part);
+    if (ui.step === "ground") return one(ui.hover ?? ui.candidate ?? ground() ?? candidates()[0]?.[0], 0);
+    if (ui.step === "parts" && ui.gap) {
+      const [name, i] = ui.gap.split("|");
+      const body = design().bodies.find((b) => b.name === name);
+      const gap = meshes[name]?.gaps[i];
+      const found = one(name);
+      // Where the file says which triangles stand in for the faces, they are hatched.
+      if (gap?.triangles && body?.shape?.v) found.faces = { name, ...unpack(body.shape), ranges: gap.triangles };
+      return found;
+    }
+    return null;
+  }
+
+  function view(look = false) {
+    const spec = app.viewer ? picture() : null;
+    const key = spec ? JSON.stringify([spec.parts, spec.moving, spec.turn, spec.slide, spec.axis, spec.faces?.ranges]) : "";
+    if (key === shown) return;
+    shown = key;
+    app.viewer?.showPair(spec && { ...spec, look: look || Boolean(spec) });
+    if (spec && app.clock.playing) app.clock.set({ playing: false });
+  }
+
+  // ------------------------------------------------------------ deciding
+
+  async function decide(answers, label, more = {}) {
+    if (ui.waiting) return false;
+    ui.waiting = true;
+    ui.error = null;
+    render();
+    const ok = await app.decide(answers, label, { ground: ground(), ...more });
+    ui.waiting = false;
+    if (ok) [ui.said, ui.ground] = [label, more.ground ?? ui.ground];
+    render();
+    return ok;
+  }
+
+  const byId = (id) => proposals().find((p) => p.id === id);
+
+  /** Accept, reject or open again the row in hand, and go on to the next open one. */
+  async function answer(id, what) {
+    const p = byId(id);
+    if (!p || !ground() || (what === "accepted" && !p.kind)) return;
+    const after = rows().filter((q) => q.id !== id && state(q) === "open");
+    const at = rows().findIndex((q) => q.id === id);
+    const then = after.find((q) => rows().indexOf(q) > at) ?? after[0];
+    const words = { accepted: "Accepted", rejected: "Not a joint", open: "To be asked again" }[what];
+    if (!await decide({ [id]: { state: what } }, `${words}: ${sentence(p, design(), ground())}`)) return;
+    const same = what === "open" ? [] : alike(proposals(), p);
+    ui.again = same.length ? { id, was: p, what: { state: what } } : null;
+    ui.row = same.length ? id : then?.id ?? id;
+    render();
+    focusRow();
+  }
+
+  const focusRow = () => el.querySelector(".im-row.on .im-head")?.focus();
+
+  function step(by) {
+    const list = rows();
+    const at = list.indexOf(current());
+    ui.row = list[by === "first" ? 0 : by === "last" ? list.length - 1
+      : Math.min(list.length - 1, Math.max(0, at + by))]?.id;
+    [ui.hover, ui.again] = [null, null];
+    render();
+    focusRow();
+    el.querySelector(".im-row.on")?.scrollIntoView({ block: "nearest" });
+  }
+
+  function edit(p, partName) {
+    const has = p?.at && p?.axis;
+    const b = p ? moverOf(design(), ground(), p.parts, p.holder) : partName ?? design().bodies[1]?.name;
+    const a = p ? p.parts.find((q) => q !== b) : ground() && ground() !== b ? ground() : design().bodies[0]?.name;
+    ui.edit = {
+      id: p?.id ?? null, kind: p?.kind || (p ? "" : "fixed"), a, b, holder: p?.holder ?? a,
+      axis: has ? { at: p.at.map((v) => 1000 * v), axis: p.axis } : null,
+    };
+    render();
+    el.querySelector("[data-edit=kind]")?.focus();
+  }
+
+  async function save() {
+    const e = ui.edit;
+    let id = e.id;
+    for (let i = 1; !id || (!e.id && byId(id)); i++) id = `u${i}`;
+    const answer = { state: "changed", kind: e.kind, holder: e.holder, parts: [e.a, e.b] };
+    const used = e.axis ?? { at: design().bodies.find((b) => b.name === e.b).placement.pos, axis: [0, 0, 1] };
+    Object.assign(answer, { at: used.at.map((v) => v / 1000), axis: used.axis });
+    const p = byId(id);
+    ui.edit = null;
+    if (await decide({ [id]: answer }, `${e.id ? "Changed" : "Added"}: ${sentence({ parts: [e.a, e.b], kind: e.kind }, design(), ground())}`)) {
+      const same = p ? alike(proposals(), p) : [];
+      ui.again = same.length ? { id, was: p, what: { state: "changed", kind: e.kind } } : null;
+      ui.row = id;
+      render();
+      focusRow();
+    } else {
+      ui.edit = e;
+      render();
+    }
+  }
+
+  function same() {
+    const { was, what } = ui.again;
+    const answers = Object.fromEntries(alike(proposals(), was).map((q) => [q.id, what]));
+    const n = Object.keys(answers).length;
+    ui.again = null;
+    return decide(answers, `The same for ${count(n, "joint")}`);
+  }
+
+  function pickAxis() {
+    const e = ui.edit;
+    app.emit("pick", {
+      want: "body",
+      words: "Click the hole or pin that the joint turns or slides on",
+      done(ref) {
+        if (!ref || ui.edit !== e) return;
+        const round = cylinders(design(), meshes, [e.a, e.b]).filter((c) => c.part === ref.name);
+        const hit = app.viewer.lastHit;
+        const found = hit ? round[nearest(round, [hit.x, hit.y, hit.z])] : null;
+        if (found) e.axis = { at: found.at, axis: found.axis };
+        render();
+      },
+    });
+  }
+
+  function choose(to) {
+    [ui.step, ui.edit, ui.hover, ui.gap, ui.again, ui.open] = [to, null, null, null, null, true];
+    render();
+  }
+
+  const ACTS = {
+    close: () => ((ui.open = false), render()),
+    review: () => ((ui.open = true), render()),
+    next() {
+      const to = next(ui.step);
+      if (to) return choose(to);
+      ui.open = false;
+      render();
+      app.emit("ask", { path: "drive.speed" });
+    },
+    undo: () => ((ui.said = null), app.undo()),
+    async ground(button) {
+      const name = button.dataset.part;
+      ui.candidate = null;
+      if (await decide({}, `${cap(nice(name))} stands still`, { ground: name })) choose(next("ground") ?? "joints");
+    },
+    likely() {
+      const ids = likelyOpen(proposals());
+      ui.again = null;
+      decide(Object.fromEntries(ids.map((id) => [id, { state: "accepted" }])), `Accepted ${count(ids.length, "likely joint")}`);
+    },
+    accept: () => answer(current().id, "accepted"),
+    reject: () => answer(current().id, "rejected"),
+    reopen: () => answer(current().id, "open"),
+    change: () => edit(current()),
+    add: () => edit(null),
+    join: (button) => edit(null, button.dataset.part),
+    leave: (button) => decide({}, `Left out ${nice(button.dataset.part)}`, { leave_out: [button.dataset.part] }),
+    cancel: () => ((ui.edit = null), render(), focusRow()),
+    save,
+    same,
+    pick: pickAxis,
+    setup: () => ((ui.open = false), render(), app.emit("ask", { path: "drive.speed" })),
+  };
+
+  el.addEventListener("click", ({ target }) => {
+    const button = target.closest("button");
+    if (!button) return;
+    if (button.dataset.step) return choose(button.dataset.step);
+    if (button.dataset.row) {
+      [ui.row, ui.hover, ui.again] = [button.dataset.row, null, null];
+      return render();
+    }
+    if (button.dataset.gap) {
+      ui.gap = ui.gap === button.dataset.gap ? null : button.dataset.gap;
+      return render();
+    }
+    ACTS[button.dataset.do]?.(button);
+  });
+
+  el.addEventListener("change", ({ target }) => {
+    const { edit: key, material, allMaterial } = target.dataset;
+    if (target.name === "im-ground") ui.candidate = target.value;
+    if (material !== undefined && target.value) {
+      const { edits, label } = materialEdits(design(), app.state.loadcase, material, target.value);
+      app.change(edits, label);
+    }
+    if (allMaterial !== undefined && target.value) {
+      const edits = bare().flatMap((b) => materialEdits(design(), app.state.loadcase, b.name, target.value).edits);
+      app.change(edits, `${count(bare().length, "part")} in ${nice(target.value)}`);
+    }
+    if (target.dataset.drive !== undefined && target.value) app.setLoadcase("drive.joint", target.value);
+    if (key) {
+      const e = ui.edit;
+      if (key === "axis") {
+        const found = cylinders(design(), meshes, [e.a, e.b])[target.value];
+        e.axis = found ? { at: found.at, axis: found.axis } : e.axis;
+      } else {
+        e[key] = target.value;
+        if ((key === "a" || key === "b") && ![e.a, e.b].includes(e.holder)) e.holder = e.a;
+        if (key === "a" || key === "b") e.axis = null;
+      }
+    }
+    render();
+  });
+  el.addEventListener("submit", (e) => e.preventDefault());
+
+  // Pointing at a row or a part shows it, and leaving it goes back to the one in hand.
+  const hovered = (target) => target.closest?.("[data-row], [data-show]");
+  el.addEventListener("pointerover", ({ target }) => {
+    const at = hovered(target);
+    const name = at?.dataset.row ?? at?.dataset.show ?? null;
+    if (name === ui.hover) return;
+    ui.hover = name;
+    view();
+  });
+  el.addEventListener("pointerleave", () => ((ui.hover = null), view()));
+  el.addEventListener("focusin", ({ target }) => {
+    const name = hovered(target)?.dataset.show;
+    if (name) [ui.part, ui.hover] = [name, null];
+    view();
+  });
+
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ui.edit) {
+      e.stopPropagation();
+      return ACTS.cancel();
+    }
+    if (!e.target.matches?.(".im-head") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const by = { ArrowUp: -1, ArrowDown: 1, Home: "first", End: "last" }[e.key];
+    const act = { Enter: "accept", c: "change", n: "reject", Delete: "reject" }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (by === undefined && !act) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (by !== undefined) return step(by);
+    ui.row = e.target.dataset.row;
+    if (act === "change") return edit(current());
+    if (state(current()) === "open" && !e.repeat) ACTS[act]();
+  });
+
+  // ------------------------------------------------------------ what happens elsewhere
+
+  app.importStep = (name, text) => readStep(app, name, text);
+  app.blocked = () => {
+    if (!design()?.imported) return null;
+    const left = loose();
+    if (ground() && !left.length) return null;
+    choose(ground() ? "loose" : "ground");
+    return ground()
+      ? `Join or leave out ${left.length === 1 ? nice(left[0]) : `${left.length} parts that nothing holds`} first`
+      : "Say what stands still first";
+  };
+
+  app.on("design", ({ fresh: opened } = {}) => {
+    if (opened) {
+      ui = fresh();
+      [read, shown] = [null, ""];
+      if (design()?.imported) doc.querySelector("#app")?.classList.remove("no-right");
+      else app.importNotes = [];
+    }
+    ui.edit = null;
+    render();
+  });
+  app.on("solids", () => {
+    shown = ""; // the model was drawn anew, without what was shown
+    view();
+  });
+  app.on("loadcase", () => design()?.imported && render());
+  app.on("history", () => {
+    if (ui.said && !app.canUndo()) ui.said = null;
+  });
+  app.on("error", (error) => {
+    if (!design()?.imported) return;
+    ui.error = error.message;
+    render();
+  });
+  app.on("result", (what) => {
+    if (!what?.ran || !design()?.imported) return;
+    ui.open = false;
+    render();
+  });
+  // A click on a part in the view goes to what the step is about.
+  app.on("select", (ref) => {
+    if (!design()?.imported || !ui.open || ref?.kind !== "body" || ui.edit) return;
+    if (ui.step === "ground") ui.candidate = ref.name;
+    else if (ui.step === "joints") {
+      const found = rows().find((p) => p.parts.includes(ref.name) && p.id !== ui.row);
+      if (!found || current()?.parts.includes(ref.name)) return;
+      ui.row = found.id;
+    } else if (ui.step === "loose" || ui.step === "materials") ui.part = ref.name;
+    else return;
+    render();
+  });
+  return { render };
+}

@@ -188,7 +188,7 @@ export function mountStage({ strip, view: root }, app, start) {
     picking = ask;
     viewer.setOptions({ joints: true });
     tools.update();
-    messages.pick(ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
+    messages.pick(ask.words ? ask.words : ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
       () => picked(null));
   });
   app.on("design", ({ fresh }) => fresh && picked(null));

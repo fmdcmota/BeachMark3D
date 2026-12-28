@@ -1,0 +1,84 @@
+/* An assembly from a STEP file: the steps in whatever pane holds them, and the two dialogs. */
+.im { display: flex; flex-direction: column; flex: none; min-width: 0; min-height: 0; }
+/* Open, it has the pane to itself. */
+.im.open { flex: 1; }
+.im.open ~ * { display: none; }
+.im-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--hair); }
+
+.im-steps { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; padding: 6px 8px; border-bottom: 1px solid var(--hair); }
+.im-steps button { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text-2); font-size: 12px; white-space: nowrap; text-align: left; }
+.im-steps button:hover { background: var(--hover); color: var(--text); }
+.im-steps button[aria-current] { background: var(--selected); color: var(--text); font-weight: 600; }
+.im-steps i { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge-2); font-style: normal; font-size: 10px; font-weight: 600; }
+.im-steps .is-done i { background: var(--ink); color: var(--ink-text); box-shadow: none; }
+
+.im-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; }
+.im-body > * { flex: none; }
+.im-body[aria-busy="true"] { opacity: 0.55; pointer-events: none; }
+.im-body > .btn { align-self: start; }
+.im-lead strong { overflow-wrap: anywhere; }
+.im-error { flex: none; padding: 8px 16px; color: var(--bad); font-weight: 500; border-bottom: 1px solid var(--hair); }
+.im-said { flex: none; display: flex; align-items: center; gap: 8px; min-height: 0; padding: 0 16px; font-size: 12px; line-height: 16px; }
+.im-said:not(:empty) { padding-block: 7px; border-top: 1px solid var(--hair); }
+.im-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; background: var(--bar); box-shadow: inset 0 1px 0 var(--hair); }
+
+.im-list { display: flex; flex-direction: column; margin: 0 -8px; padding: 0; list-style: none; }
+.im-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 3px 8px; border: 0; border-radius: 5px; background: none; text-align: left; cursor: pointer; }
+.im-item:hover { background: var(--hover); }
+button.im-item { display: grid; gap: 1px; }
+.im-item[aria-pressed="true"] { background: var(--selected); }
+.im-radios input { accent-color: var(--ink); margin: 0; }
+.im-radios label:has(:checked) { background: var(--selected); }
+.im-loose { cursor: default; }
+.im-notes { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
+
+.im-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.im-rows { margin: 0 -16px; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
+.im-row { border-bottom: 1px solid var(--hair); }
+.im-row.on { background: var(--raised); box-shadow: inset 3px 0 0 var(--ink); }
+.im-head { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 7px 16px 7px 12px; border: 0; background: none; text-align: left; }
+.im-head:hover { background: var(--hover); }
+.im-head:focus-visible { outline-offset: -3px; }
+.im-words { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.im-trust { flex: none; width: 46px; height: 18px; margin-top: 0; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; box-shadow: inset 0 0 0 1px var(--edge); color: var(--text-2); }
+.im-trust.t-check { color: var(--warn); box-shadow: inset 0 0 0 1px currentColor; }
+.im-trust.t-ask { background: var(--warn); color: var(--panel); box-shadow: none; }
+.im-row:is(.accepted, .changed, .rejected) .im-trust { background: none; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--hair); }
+.im-row.rejected .im-words > span:first-child { text-decoration: line-through; color: var(--text-2); }
+.im-detail { display: grid; gap: 6px; padding: 0 16px 10px 66px; overflow-wrap: anywhere; }
+.im-pair { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; font-weight: 500; }
+.im-swatch { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
+.im-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.im-acts .btn.primary { height: 28px; padding: 0 12px; }
+.im-detail > .link { justify-self: start; }
+.im-after { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.im-none { display: grid; gap: 8px; justify-items: start; padding-top: 8px; }
+
+.im-edit { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.im-field { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--text-2); }
+.im-field .select { color: var(--text); }
+.im-field:has(> .im-swatch) { grid-template-columns: 9px 71px minmax(0, 1fr); }
+.im-field:has(> .im-swatch) .im-swatch { margin: 0; }
+.im-mats { display: grid; gap: 4px; }
+.im-mats .im-field { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); color: var(--text); }
+.im-field.im-all { padding-bottom: 8px; border-bottom: 1px solid var(--hair); font-weight: 600; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); color: var(--text); }
+
+.save-dialog.im-read { width: 520px; }
+.save-dialog.im-help { width: 560px; }
+.im-table { max-height: min(320px, 40vh); overflow: auto; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--hair); background: var(--field); }
+.im-table table { width: 100%; border-collapse: collapse; }
+.im-table th { position: sticky; top: 0; background: var(--bar); color: var(--text-2); font-size: 12px; font-weight: 500; text-align: right; }
+.im-table th:first-child { text-align: left; }
+.im-table :is(th, td) { padding: 2px 10px; }
+.im-table td { border-top: 1px solid var(--hair); }
+.im-table td.num { text-align: right; }
+.im-table .check { min-height: 26px; }
+.im-read progress { width: 100%; height: 6px; accent-color: var(--ink); }
+.im-how { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
+.im-cross { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.im-cross ul { display: grid; gap: 3px; margin: 6px 0 0; padding-left: 16px; }
+
+@media (max-width: 860px) {
+  .im.open { flex: none; }
+  .im-steps button { height: 40px; }
+}
