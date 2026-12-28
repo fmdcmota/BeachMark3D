@@ -48,6 +48,35 @@ A small gap (no clearance given for a joint, a part whose shape cannot be tested
 
 **Weights.** A mass written in the design stays when a size or the material of its part is changed, unless it is written from other values that change with them. The result says so. `mass = "shape"` under `[part.<name>]` weighs the drawn shape instead, which needs the app, or the `[measured]` table that it saves.
 
+## Found by experiment
+
+Friction and wear of a dry pair can be found at home and put into the setup as a `[[pair]]`
+table (`experiments.py`). The range is 5 to 95%, as for every input, and replaces the built-in
+one for every joint of that pair; the scatter between joints in the wear checks stays. A value
+typed for one joint is kept there.
+
+**Friction, by tilting.** `mu = tan(angle)`, or from the height `h` of the raised end of a strip
+of length `L`, `angle = asin(h/L)`. With `n >= 3` readings of mean `m` and standard deviation
+`s`, `s` not less than one step of the instrument (1 degree, or 1 mm) divided by sqrt(12):
+
+    scatter = t s sqrt(1 + 1/n)     t: one-sided 95% Student value, n - 1 degrees of freedom
+    carry   = 0.15 m                a flat strip is not a round pin (judgement)
+    range   = m +- sqrt(scatter^2 + carry^2), not under 0.02
+
+Sliding after a tap gives the running friction. Readings of the start of sliding give the factor
+of friction at rest (`[drive].static_friction`, unless typed there): the ratio of the two means,
+with t times their joint standard error, not under 1.
+
+**Wear, by running one pin.** A short bush on the real pin with a weight `W` kg hung from it,
+`F = 9.81 W`, run `s = pi d rpm 60 hours`. The play grows by `depth`:
+
+    k      = depth pi d L / (4 F s)
+    error  = 0.03 mm, or t times the standard error of repeated readings if that is more
+    factor = 1 + sqrt((error/depth)^2 + 0.4^2)        0.4: running-in, one bush only (judgement)
+    range  = k / factor .. k factor
+
+No number is taken if `depth` is under 0.06 mm, or if PV of the test is above the material's.
+
 ## Symbols and common rules
 
 - F force, T torque, M bending moment, SI units throughout.

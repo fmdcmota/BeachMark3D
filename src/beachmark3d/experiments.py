@@ -492,11 +492,35 @@ def use(mech, library) -> list[str]:
 # The report
 
 
+_ROWS = {"friction": ("Friction", 0), "wear": ("Wear rate", 2)}
+
+
+def _row(pair, kind, value, found, unit="", scale=1, span="1.25, assumed", readings=None) -> dict:
+    name, order = _ROWS.get(kind, (kind, 1))
+    how = "wear" if kind == "wear" else "friction"
+    if readings is None:
+        readings = found["readings"].get(f"{how}_readings")
+    return {
+        "order": order,
+        "pair": pair,
+        "what": name,
+        "value": shown(value.nominal * scale, how),
+        "range": " to ".join(shown(x * scale, how) for x in (value.low, value.high)),
+        "unit": unit,
+        "table": span,
+        "source": value.source,
+        "readings": told(how, readings),
+    }
+
+
 def report(pairs: list[dict], library) -> list[dict]:
     """What was found by experiment, for the report: value, table's value and readings."""
     out = []
+    rest = static_of(pairs)
     for found in pairs:
         pair = found["pair"]
+        if found["static"] and found["static"] is rest:
+            out.append(_row(pair.key, "Friction at rest, times moving", found["static"], found))
         for what, kind, unit, scale in (
             ("mu", "friction", "", 1),
             ("wear_rate", "wear", "mm3/N/m", _WEAR_PER_SI),
@@ -511,18 +535,8 @@ def report(pairs: list[dict], library) -> list[dict]:
                 if table and table.low is not None and table.high is not None
                 else (table and shown(table.nominal * scale, kind)) or "nothing"
             )
-            out.append(
-                {
-                    "pair": pair.key,
-                    "what": "Friction" if kind == "friction" else "Wear rate",
-                    "value": shown(value.nominal * scale, kind),
-                    "range": " to ".join(shown(x * scale, kind) for x in (value.low, value.high)),
-                    "unit": unit,
-                    "table": span,
-                    "source": value.source,
-                    "readings": told(kind, readings),
-                }
-            )
+            out.append(_row(pair.key, kind, value, found, unit, scale, span, readings))
+    out.sort(key=lambda r: r.pop("order"))
     return out
 
 

@@ -40,11 +40,13 @@
 
 .experiment .outcome { display: grid; gap: 6px; padding: 12px 0 0; border-top: 1px solid var(--hair); }
 .experiment .outcome:empty { display: none; }
+.on-paper .hint { display: none; }
 .experiment .found { font-size: 16px; line-height: 22px; font-weight: 600; }
 .experiment .refused { color: var(--warn); font-weight: 500; }
 .experiment .outside { color: var(--warn); }
 .experiment .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .experiment .actions p { flex-basis: 100%; }
+.experiment .use[aria-disabled="true"] { opacity: 0.4; }
 
 /* Ranges on one scale: grey as it was, ink as it is. */
 .xp-bars { display: grid; gap: 4px; }
@@ -78,7 +80,9 @@
     color-scheme: light; font-size: 10.5pt;
   }
   .on-paper .page { max-width: none; padding: 0; gap: 10px; }
-  .on-paper :is(.tools, .actions, .more-rows, .outcome) { display: none !important; }
+  .on-paper :is(.tools, .actions, .more-rows) { display: none !important; }
+  .on-paper .outcome { break-inside: avoid; }
+  @page { margin: 14mm; }
   .on-paper .drawing { max-width: 80mm; }
   .on-paper :is(.input) { border: 0; border-bottom: 1px solid #555; border-radius: 0; box-shadow: none; background: none; color: #000; height: 20pt; }
   .on-paper form { break-inside: avoid; }

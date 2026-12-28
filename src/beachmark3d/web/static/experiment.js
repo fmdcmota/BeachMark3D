@@ -208,7 +208,7 @@ const PROSE = {
     steps: [
       "Run the pin in the bush for a minute, then measure the play with the calliper and note it.",
       "Weigh the weight on the kitchen scales, with its bag and string.",
-      "Chuck the pin in the drill, fix the drill level, hang the weight from the bush. Stop the bush from turning with a finger of card or a string.",
+      "Chuck the pin in the drill, fix the drill level, hang the weight from the bush. Stop the bush from turning with a strip of card or a string.",
       "Run it for some hours. Feel the bush now and then: warm is too fast or too heavy.",
       "Let it cool, clean out the dust, and measure the play again at the same place.",
     ],
@@ -346,7 +346,7 @@ export function openExperiment(app, root, report, key) {
     const given = Object.entries(readings).some(([n, v]) => !["date", "temperature", "read"].includes(n) && v.length);
     if (!given) {
       answer = null;
-      outcome.innerHTML = `<p class="quiet">The result shows here as you type.</p>`;
+      outcome.innerHTML = `<p class="quiet hint">The result shows here as you type.</p>`;
     } else {
       let got;
       try {
