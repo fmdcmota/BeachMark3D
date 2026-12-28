@@ -297,7 +297,7 @@ export function spots(design, result, size, hours) {
     const place = result.places[row.mode];
     // Both parts of a clash are painted where they meet.
     for (const [body, at] of place?.meet ?? []) {
-      out.push({ at, bodies: [body], axis: [0, 0, 1], half: 0, core: 0, reach: size * 0.05, value: 1 });
+      out.push({ at, bodies: [body], axis: [0, 0, 1], half: 0, core: 0, reach: size * 0.1, value: 1 });
     }
     if (!place || place.meet || place.kind === "drive") continue; // a stall says nothing of the joint that turns
     const value = hours == null ? risk(row.reserve.median) : PAINTED * Math.min(1.05, damageAt(row, hours, wanted));
