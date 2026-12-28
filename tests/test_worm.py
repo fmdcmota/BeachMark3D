@@ -7,6 +7,7 @@ from beachmark3d import loadcase
 from beachmark3d.checks.base import Context
 from beachmark3d.checks.run import run_checks
 from beachmark3d.checks.worm import WORM
+from beachmark3d.dynamics import CannotRun, Machine, Setting
 from beachmark3d.sampling import Sampler
 from beachmark3d.solver import solve
 
@@ -85,3 +86,9 @@ def test_a_worm_from_a_load_case():
     # Friction 0.2 over cos(20) x tan(lead 0.2): 1.06.
     held = next(m for m in modes if m.id == "m.holds")
     assert held.reserve[0] == pytest.approx(1.064, rel=2e-3)
+
+
+def test_a_run_up_says_that_it_does_not_follow_a_worm():
+    mech, _, _ = pair()
+    with pytest.raises(CannotRun, match="m: bevel and worm gears cannot be followed"):
+        Machine(mech, Library(steel()), Setting("runup"))
