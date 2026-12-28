@@ -2,11 +2,11 @@
 partdown 3
 part "Deck" {
   material "maple plywood"
-  mass 614 g
+  mass 1175 g
   com [0 mm, 0 mm, 89 mm]
   color "#c08a4a"
   sketch s_board on xz { outline = polygon([[-395 mm, 113 mm], [-376.25 mm, 108 mm], [-357.5 mm, 103 mm], [-338.75 mm, 98 mm], [-320 mm, 93 mm], [-301.25 mm, 88.031 mm], [-282.5 mm, 84.125 mm], [-263.75 mm, 81.781 mm], [-245 mm, 81 mm], [245 mm, 81 mm], [263.75 mm, 81.781 mm], [282.5 mm, 84.125 mm], [301.25 mm, 88.031 mm], [320 mm, 93 mm], [338.75 mm, 98 mm], [357.5 mm, 103 mm], [376.25 mm, 108 mm], [395 mm, 113 mm], [395 mm, 124 mm], [376.25 mm, 119 mm], [357.5 mm, 114 mm], [338.75 mm, 109 mm], [320 mm, 104 mm], [301.25 mm, 99.031 mm], [282.5 mm, 95.125 mm], [263.75 mm, 92.781 mm], [245 mm, 92 mm], [-245 mm, 92 mm], [-263.75 mm, 92.781 mm], [-282.5 mm, 95.125 mm], [-301.25 mm, 99.031 mm], [-320 mm, 104 mm], [-338.75 mm, 109 mm], [-357.5 mm, 114 mm], [-376.25 mm, 119 mm], [-395 mm, 124 mm]]) }
-  board = extrude(s_board, 102.5 mm, both: true)
+  board = extrude(s_board, 205 mm, both: true)
   sketch s_outline on xy(61 mm) { outline = rect(1000 mm, 400 mm) - slot(from: [-292.5 mm, 0], to: [292.5 mm, 0], width: 205 mm) }
   outline = cut(s_outline)
   sketch s_bolts on xy(79 mm) { outline = circle(d: 5.4 mm, center: [153 mm, -20.5 mm]) + circle(d: 5.4 mm, center: [153 mm, 20.5 mm]) + circle(d: 5.4 mm, center: [-153 mm, -20.5 mm]) + circle(d: 5.4 mm, center: [-153 mm, 20.5 mm]) + circle(d: 5.4 mm, center: [207 mm, -20.5 mm]) + circle(d: 5.4 mm, center: [207 mm, 20.5 mm]) + circle(d: 5.4 mm, center: [-207 mm, -20.5 mm]) + circle(d: 5.4 mm, center: [-207 mm, 20.5 mm]) }
