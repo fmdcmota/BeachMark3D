@@ -2,6 +2,7 @@
 
 Newest first. One line for each thing that a person using the program would notice.
 
+- Balloons (View, or Report): each kind of part is numbered on the model as in the parts list, assembled or exploded.
 - Belts, helical gears and bearings judge more carefully: a V belt grips by its maker's figure, a belt close to breaking is not passed, a planet needs one hand, and a bearing tilted by a thrust is not passed.
 - The exploded view comes apart one step after another, the last part assembled first, and can be saved as a film (Report, Coming apart).
 - Results has "Stress": the stresses of one part under the loads the mechanism puts on it, in colour on the part, with the worst place, the bent shape and a second, finer pass to show how sure the peak is.

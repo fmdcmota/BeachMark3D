@@ -336,6 +336,8 @@ not look at there. It never says which input it was.
 many hours, with a chart through the cycle and what each joint adds.
 Targets are typed in one small box (the Targets command) and answered at the top of the results, under the verdict: met, not met or can't say, with one line for each. No tick and no colour for met.
 
+Balloons are numbered as the parts list numbers its lines, one for each kind of part, on the copy where it shows. They stand on a ring outside the model, placed so that no two leaders cross, and a part that cannot be seen from here is named at the foot of the view instead.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

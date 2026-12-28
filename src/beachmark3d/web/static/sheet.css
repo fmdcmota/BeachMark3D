@@ -1,0 +1,6 @@
+/* Balloons over the view, and the drawing sheet */
+.balloons { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.balloons line { stroke: var(--text); stroke-width: 1; }
+.balloons .dot { fill: var(--text); stroke: none; }
+.balloons circle { fill: var(--panel); stroke: var(--text); stroke-width: 1.2; }
+.balloons text { fill: var(--text); }

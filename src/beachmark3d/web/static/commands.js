@@ -141,6 +141,7 @@ export const COMMANDS = [
   ["labels", "Callouts", "Numbers of the failures on the model", "callout", { key: "B", needs: "labels drawn fresh" }],
   ["section", "Section", "Cut the model open", "section", { key: "S", needs: "drawn", tip: "Across X, Y or Z" }],
   ["exploded", "Exploded", "Exploded view", "explode", { key: "E", needs: "drawn" }],
+  ["balloons", "Balloons", "Numbered balloons, as in the parts list", "balloon", { needs: "drawn", tip: "On the model, pointing at each kind of part" }],
   ["measure", "Measure", "Measure between two places", "measure", { key: "M", needs: "measure drawn", tip: "Distance, angle or diameter. Click a face, an edge or a hole" }],
   ["grid", "Grid", "Grid on the floor", "grid", {}],
   ["fit", "Fit", "Fit the model in the view", "fit", { key: "F", needs: "drawn" }],
@@ -211,7 +212,7 @@ export const BAR = {
   ],
   report: [
     ["Report", 1, "+html contents notes reportagainst"],
-    ["Pictures", 2, "+picture +film apart"],
+    ["Pictures", 2, "+picture +film apart balloons"],
     ["Files", 3, "+print save savedparts json"],
     ["Mark up", 2, "saveview pinnote viewsnotes"],
   ],
@@ -220,7 +221,7 @@ export const BAR = {
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
   file: "newproject openproject saveproject saveprojectas - newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
-  view: "saveview pinnote viewsnotes - solid reserve clear stress wire - forces joints paths labels grid - section exploded measure - fit zoomarea home views: look axis - left right bottom slim usual - theme:",
+  view: "saveview pinnote viewsnotes - solid reserve clear stress wire - forces joints paths labels grid - section exploded balloons measure - fit zoomarea home views: look axis - left right bottom slim usual - theme:",
   views: "viewfront viewback viewleft viewright viewtop viewbottom viewisometric",
   help: "help tour keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",
