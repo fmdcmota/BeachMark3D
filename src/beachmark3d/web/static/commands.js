@@ -52,6 +52,7 @@ export const COMMANDS = [
   ["material", "Material", "Material of the part", "material", { needs: "part", tip: "Joints and gears that had the old material go with it" }],
   ["library", "Library", "Materials library", "library", { needs: "library", tip: "Strength, friction, wear and heat of each material, with its source" }],
   ["parts", "Parts list", "Parts list: what to print and what to buy", "table", { tip: "Each part with how many, its material, mass and longest side, and the cost from your price per kg" }],
+  ["weigh", "Weigh it", "Weigh it against SolidWorks", "mass", { needs: "solidworks", why: "Only for a design from SolidWorks", tip: "Its mass of each part beside what was read here" }],
   ["mass", "Mass and centre", "Mass and centre of mass", "mass", { needs: "mass part", tip: "Worked out from the drawing, or as you weighed it" }],
   ["move", "Move by hand", "Move a joint by hand", "turn", { needs: "move joint", tip: "Drag the mechanism through its travel without a test" }],
   ["clashes", "Clashes", "Find parts that run into each other", "clash", { needs: "clashes", tip: "Over the whole cycle. Every test does this too" }],
@@ -161,7 +162,7 @@ export const BAR = {
   design: [
     ["Files", 2, "+open +newmech +solidworks ~example ~addfile changehere savedparts"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
-    ["Look into", 3, "+measure mass clashes move"],
+    ["Look into", 3, "+measure mass weigh clashes move"],
     ["Data", 4, "+library stdparts parts filter resetall rename units"],
     ["Beside another", 4, "+designs"],
     ["Take out", 4, "+export"],
@@ -194,7 +195,7 @@ export const BAR = {
 
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
-  file: "newmech changehere - open solidworks readjoints changesheet - recent: - example: - kept save saveas savedparts export - html print picture film json",
+  file: "newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
   view: "solid reserve clear - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
   help: "keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",

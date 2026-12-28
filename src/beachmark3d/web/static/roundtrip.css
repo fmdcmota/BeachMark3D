@@ -5,3 +5,4 @@
 .rt-table table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
 .rt-table th, .rt-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
 .rt-table .rt-done td { color: var(--text-2); }
+.rt-table input { width: 90px; }

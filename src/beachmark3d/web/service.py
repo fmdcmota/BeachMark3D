@@ -913,7 +913,9 @@ def _mates(payload: dict) -> tuple[str, str] | None:
 
 def _macro(payload: dict) -> dict:
     path = Path(__file__).resolve().parents[1] / "solidworks" / "beachmark3d-mates.swb"
-    return {"name": path.name, "text": path.read_text(encoding="ascii")}
+    # SolidWorks' editor expects the line ends of Windows, however this copy was installed.
+    text = path.read_text(encoding="ascii")
+    return {"name": path.name, "text": text.replace("\n", "\r\n")}
 
 
 def _import_list(payload: dict) -> dict:
