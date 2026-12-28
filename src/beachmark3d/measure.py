@@ -1533,6 +1533,35 @@ def thrust_faces(mech: Mechanism, joints: list[str]) -> dict[str, list]:
     return out
 
 
+def tooth_overlap(mech: Mechanism) -> dict[str, tuple[float, float]]:
+    """For each gear mesh whose teeth are drawn, the length along the shafts that both
+    gears cover with teeth, and the distance between the two sets where that is none."""
+    out, seen = {}, {}
+    for name, mesh in mech.gears.items():
+        joints = [mech.joints.get(mesh.joint_a), mech.joints.get(mesh.joint_b)]
+        if None in joints:
+            continue
+        z = _axis(mech, joints[0]).rot[:, 2]
+        rows = []
+        for side, joint in zip("ab", joints, strict=True):
+            part = getattr(mesh, f"part_{side}") or joint.child
+            teeth, module = mesh.dims.get(f"teeth_{side}"), mesh.dims.get("module")
+            if part not in mech.bodies or teeth is None or module is None:
+                break
+            # Levels are kept from the world's origin, as in `_Builder.teeth_of`.
+            centre = _axis(mech, joint).origin
+            centre = centre - z * float(centre @ z)
+            radius = teeth.nominal * module.nominal / 2
+            key = (part, *np.round([*z, *centre, radius], 6))
+            if key not in seen:
+                seen[key] = _toothed(mech.bodies[part], centre, z, radius)
+            rows.append(seen[key])
+        if len(rows) == 2 and all(rows):
+            apart = min(max(b0 - a1, a0 - b1) for a0, a1 in rows[0] for b0, b1 in rows[1])
+            out[name] = (_shared(*rows), max(apart, 0.0))
+    return out
+
+
 def suggest(mech: Mechanism) -> Draft:
     """The load case as far as the design settles it, and what is left to ask."""
     builder = _Builder(mech)

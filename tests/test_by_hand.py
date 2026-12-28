@@ -254,3 +254,87 @@ def test_without_a_drawn_face_thrust_is_taken_at_the_pin_and_it_is_said(tmp_path
     assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(0.45 * 60 * 0.0025, rel=0.005)
     said = " ".join(g.reason for g in ranking.not_assessed)
     assert "taken at the pin's radius, 2.5 mm" in said
+
+
+def pair(level: int, centres: str = "24 mm") -> dict:
+    wheel_of = (
+        "param teeth: count = {0}\n  sketch s on xy({1} mm) {{ outline = gear(teeth, module: 1 mm, "
+        "pressure_angle: 20 deg) - circle(d: 4 mm) }}\n  body = extrude(s, 6 mm)"
+    )
+    base = "sketch b on xy(-10 mm) { outline = rect(70 mm, 40 mm, center: [13 mm, 0]) }\n"
+    return {
+        "frame": block("PLA", base + "  plate = extrude(b, 4 mm)",
+                       {"a": "0, 0, 0", "b": f"{centres}, 0, 0"}),
+        "pinion": block("PLA", wheel_of.format(12, -3), {"bore": "0, 0, 0"}),
+        "wheel": block("PLA", wheel_of.format(36, level), {"bore": "0, 0, 0"}),
+    }  # fmt: skip
+
+
+GEARS = [
+    "  joint motor = revolute(frame.a, pinion.bore, same_way: true, at: 0 deg, free: true)",
+    "  joint output = revolute(frame.b, wheel.bore, same_way: true, at: 0 deg, free: true)",
+]
+PIN = 'type = "plain_pin"\nd = "4 mm"\nlength = "8 mm"\npin = "hardened steel"\nbush = "PLA"'
+GEAR_LOAD = f"""
+[gravity]
+direction = [0, 0, -1]
+[drive]
+joint = "motor"
+speed = "60 rpm"
+motor_torque = "0.2 N*m"
+[duty]
+life = "10 h"
+[[load]]
+name = "drum"
+body = "wheel"
+moment = "0.1 N*m"
+direction = "against_motion"
+[gear.pair]
+joint_a = "motor"
+joint_b = "output"
+teeth_a = 12
+teeth_b = 36
+module = "1 mm"
+pressure_angle = "20 deg"
+face_width = "6 mm"
+a = "PLA"
+b = "PLA"
+[joint.motor]
+{PIN}
+[joint.output]
+{PIN}
+"""
+
+
+def mode(ctx_ranking, ident):
+    ctx, ranking = ctx_ranking
+    return next(c.mode for c in ranking.works.checks if c.mode.id == ident)
+
+
+def test_gears_that_are_not_side_by_side_do_not_mesh(tmp_path):
+    ctx, ranking = analyse(tmp_path, pair(level=30), GEARS, GEAR_LOAD)
+    assert ranking.works.state == "no"
+    assert "27 mm apart along the shafts" in ranking.works.verdict
+
+
+def test_teeth_that_overlap_in_part_carry_on_that_width(tmp_path):
+    ctx, ranking = analyse(tmp_path, pair(level=1), GEARS, GEAR_LOAD)
+    bending = next(s.mode for s in ranking.standings if s.mode.id == "pair.a_tooth_bending")
+    assert mode((ctx, ranking), "pair.mesh").reserve[0] > 1
+    assert any("only 2 mm of the two sets of teeth" in x for x in bending.limits)
+
+
+@pytest.mark.parametrize("sun, planet, fits", [(30, 15, True), (28, 16, False)])
+def test_planets_that_cannot_be_put_in_are_not_passed(tmp_path, sun, planet, fits):
+    example = Path(__file__).parents[1] / "examples/planetary_gearbox"
+    for file in example.iterdir():
+        text = file.read_text()
+        for name, teeth, now in (("sun", sun, 30), ("planet", planet, 15)):
+            if file.name == f"{name}.part.txt":
+                text = text.replace(f"count = {now} ", f"count = {teeth} ")
+        # the pins stand at (sun + planet) x module / 2
+        text = text.replace("radius = 36 mm", f"radius = {(sun + planet) * 0.8:.4g} mm")
+        (tmp_path / file.name).write_text(text)
+    ctx, ranking = api.analyse(tmp_path / "main.asm.txt", tmp_path / "loadcase.toml", samples=20)
+    assert ("cannot be put in" in ranking.works.verdict) is not fits
+    assert (ranking.works.state == "no") is not fits

@@ -235,7 +235,7 @@ def analyse_mechanism(
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
     if shapes:
-        _drawn_clearances(mech, shapes)
+        _from_drawing(mech, shapes)
     tell = tell or (lambda share, words: None)
     library = Library.load()
     kept_typed = experiments.use(mech, library)
@@ -405,7 +405,7 @@ def _other_down(ctx: Context, steps: int, tell: Callable[[float], None]) -> str:
     )
 
 
-def _drawn_clearances(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
+def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
     """Note the clearance of each pin that the load case gives none for, where it is drawn,
     and the faces that could take a thrust along a pin.
 
@@ -420,9 +420,13 @@ def _drawn_clearances(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
     }
     bare = {name: item for name, item in pins.items() if "clearance" not in item.dims}
     faceless = [name for name, item in pins.items() if "thrust_od" not in item.dims]
-    if not bare and not faceless:
+    if not bare and not faceless and not mech.gears:
         return
     drawn = shapes()
+    if mech.gears:
+        # The shapes are of the design; the gears are from the load case.
+        for name, found in measure.tooth_overlap(replace(drawn, gears=mech.gears)).items():
+            mech.gears[name].drawn_overlap = found
     for name, gap in measure.clearances(drawn, list(bare)).items():
         bare[name].drawn_clearance = Value(gap, "mm", Origin.DESIGN, "the drawing")
     for name, faces in measure.thrust_faces(drawn, faceless).items():

@@ -64,6 +64,10 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
     m = ctx.dim(mesh, "module", "the module")
     alpha = ctx.dim(mesh, "pressure_angle", "the pressure angle")
     width = ctx.dim(mesh, "face_width", "the face width")
+    covered = None
+    if mesh.drawn_overlap and 0 < mesh.drawn_overlap[0] < 0.99 * width[0]:
+        covered = mesh.drawn_overlap[0]
+        width = np.minimum(width, covered)
     joint = {"a": mesh.joint_a, "b": mesh.joint_b}
     other = "b" if side == "a" else "a"
     ring = None  # the side of the ring gear, which has the more teeth
@@ -95,6 +99,11 @@ def _setup(ctx: Context, mesh: GearMesh, side: str) -> SimpleNamespace:
         driven = np.concatenate([driven, ends.mesh_force[mesh.name]], axis=1)
 
     limits = []
+    if covered:
+        limits.append(
+            f"As drawn, only {covered * 1000:.3g} mm of the two sets of teeth are side by "
+            "side, so that is taken as the face width."
+        )
     if ring == "a":
         ratios = _contact_ratios(zb, za, m, alpha, True)[::-1]
     else:
@@ -415,6 +424,74 @@ def _loss_factor(g, e1, e2):
     return np.pi * np.abs(1 / za + 1 / zb) * (1 - e1 - e2 + e1**2 + e2**2)
 
 
+def _cannot_go_in(ctx: Context, mesh: GearMesh) -> str | None:
+    """Why the planet of this ring mesh cannot be put in beside the others, if it cannot.
+
+    Planets of one sun and ring fit only where the angle between two of them, times the teeth
+    of sun and ring together, is a whole number of turns.
+    """
+    if not mesh.internal:
+        return None
+    pos, rot = ctx.motion.joint_pos, ctx.motion.joint_rot
+
+    def teeth(m, side):
+        value = m.dims.get(f"teeth_{side}")
+        return None if value is None else value.nominal
+
+    def on_line(joint, other):
+        axis, between = rot[other][0][:, 2], pos[joint][0] - pos[other][0]
+        return np.linalg.norm(between - axis * (axis @ between)) < 1e-4
+
+    def planet_and_ring(m):
+        ring = "a" if (teeth(m, "a") or 0) > (teeth(m, "b") or 0) else "b"
+        return "b" if ring == "a" else "a", ring
+
+    def sun_of(planet, planet_teeth, ring_joint):
+        for m in ctx.mech.gears.values():
+            for side, other in ("ab", "ba"):
+                if m.internal or _wheel(ctx, m, side)[0] != planet:
+                    continue
+                joint = getattr(m, f"joint_{other}")
+                if teeth(m, side) == planet_teeth and on_line(joint, ring_joint):
+                    return m, teeth(m, other)
+        return None
+
+    planet, ring = planet_and_ring(mesh)
+    ring_joint, ring_teeth = getattr(mesh, f"joint_{ring}"), teeth(mesh, ring)
+    found = []  # (planet, sun teeth, sun mesh, where it stands)
+    for m in ctx.mech.gears.values():
+        if not m.internal:
+            continue
+        p, r = planet_and_ring(m)
+        if getattr(m, f"joint_{r}") != ring_joint or teeth(m, r) != ring_teeth:
+            continue
+        part = _wheel(ctx, m, p)[0]
+        sun = sun_of(part, teeth(m, p), ring_joint)
+        if sun and sun[1] is not None:
+            at = rot[ring_joint][0].T @ (pos[getattr(m, f"joint_{p}")][0] - pos[ring_joint][0])
+            found.append((part, sun[1], sun[0], float(np.arctan2(at[1], at[0]))))
+    mine = [f for f in found if f[0] == _wheel(ctx, mesh, planet)[0]]
+    if not mine or ring_teeth is None:
+        return None
+    part, sun_teeth, sun_mesh, angle = mine[0]
+    first = next(f for f in found if f[1] == sun_teeth)
+    between = (angle - first[3]) % (2 * np.pi)
+    steps = between * (sun_teeth + ring_teeth) / (2 * np.pi)
+    # Play lets a planet in that is this much of a tooth out.
+    play = sum(x.dims["backlash"].nominal for x in (mesh, sun_mesh) if "backlash" in x.dims)
+    module = mesh.dims.get("module")
+    allowed = 0.02 + (play / (np.pi * module.nominal) if module else 0)
+    if abs(steps - round(steps)) <= allowed:
+        return None
+    step = 360 / (sun_teeth + ring_teeth)
+    return (
+        f"{part.replace('_', ' ')} cannot be put in: with {sun_teeth:.0f} and {ring_teeth:.0f} "
+        f"teeth on sun and ring, planets fit only at multiples of {step:.3g} deg from one "
+        f"another, and it stands at {np.degrees(between):.4g} deg from "
+        f"{first[0].replace('_', ' ')}"
+    )
+
+
 def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     """Whether the teeth mesh."""
     za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
@@ -448,16 +525,33 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     wedged = squeeze > backlash + 0.02 * m
     reserve = np.where(clear | wedged, 0.0, ratio)
 
+    past = mesh.drawn_overlap is not None and mesh.drawn_overlap[0] <= 0
+    reserve = np.where(past, 0.0, reserve)
+    out_of_step = _cannot_go_in(ctx, mesh)
+    if out_of_step:
+        reserve = np.zeros_like(reserve)
+
     names = " and ".join(_wheel(ctx, mesh, side)[0].replace("_", " ") for side in "ab")
     distance = f"the shafts are {apart * 1000:.4g} mm apart, for {made_for[0] * 1000:.4g}"
-    if clear[0]:
+    if past:
+        gap = mesh.drawn_overlap[1] * 1000
+        say = f"the teeth of {names} do not touch: they are {gap:.3g} mm apart along the shafts"
+    elif clear[0]:
         say = f"the teeth of {names} do not touch: {distance}"
     elif wedged[0]:
         say = f"the teeth of {names} wedge: {distance}"
     else:
         say = f"the teeth of {names} have a contact ratio of {ratio[0]:.2f}"
 
+    if out_of_step and not (past or clear[0]):
+        say = out_of_step
+
     limits, fixes = [], []
+    if mesh.drawn_overlap is None:
+        limits.append(
+            "Where the teeth sit along the shafts could not be seen in the drawing, so it is "
+            "not checked that they are side by side."
+        )
     off = abs(apart - made_for[0]) > 0.001 * m[0]
     if not off and backlash[0] == 0:
         limits.append(

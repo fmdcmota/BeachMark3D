@@ -153,6 +153,9 @@ class GearMesh:
     source: str = ""
     part_a: str = ""
     part_b: str = ""
+    # As drawn, along the shafts: the length over which both gears have teeth, and the
+    # distance between their teeth where there is none. None where it cannot be seen.
+    drawn_overlap: tuple[float, float] | None = None
 
 
 @dataclass
