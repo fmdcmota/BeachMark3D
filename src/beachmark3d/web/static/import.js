@@ -229,7 +229,7 @@ function readStep(app, name, text) {
     const chosen = parts.filter((p) => !out.has(p.name));
     const faces = chosen.reduce((sum, p) => sum + p.faces * p.count, 0);
     frame(`
-      <p class="quiet">${esc([writer && `Saved by ${writer}`, count(parts.length, "part")].filter(Boolean).join(". "))}.
+      <p class="quiet">${esc([writer && !/^(none|unknown)$/i.test(writer) && `Saved by ${writer}`, count(parts.length, "part")].filter(Boolean).join(". "))}.
         Untick what has no work to do, such as labels or cables.</p>
       <div class="im-table" role="group" aria-label="Parts to read"><table>
         <thead><tr><th scope="col">Part</th><th scope="col">How many</th><th scope="col">Faces</th></tr></thead>
