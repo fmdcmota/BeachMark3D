@@ -10,7 +10,7 @@ const WANTED = `wire open save undo redo run stop report picture settings theme 
   solid heat glass forces joints paths explode section grid fit home
   wear overheat crack break bend buckle crush stall pitting loosen slip strip phone-none
   import export film print data text copy history list table keyboard dock-bottom dock-right dock-top library mass caliper
-  measure clash compare output gravity noload callout axis changes life plot sweep map optimise balloon`.split(/\s+/);
+  measure clash compare output gravity noload callout axis changes life plot sweep map optimise balloon drawing`.split(/\s+/);
 
 test("every name draws its own icon", () => {
   assert.deepEqual([...names].sort(), [...WANTED].sort());

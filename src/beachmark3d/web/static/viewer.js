@@ -791,6 +791,13 @@ export class Viewer {
     return group.matrixWorld;
   }
 
+  /** How far a part goes from where it stands when the design is wholly apart, [x, y, z]. */
+  awayOf(name) {
+    if (!this.apart) this.layout = null;
+    this.#layOut();
+    return shiftAt(this.stages, name, 1);
+  }
+
   /** What the pointer meets at a place in px of the view: {name, point, distance, triangle}. */
   hit(x, y) {
     const { width, height } = this.view;

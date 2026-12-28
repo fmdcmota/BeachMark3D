@@ -4,3 +4,18 @@
 .balloons .dot { fill: var(--text); stroke: none; }
 .balloons circle { fill: var(--panel); stroke: var(--text); stroke-width: 1.2; }
 .balloons text { fill: var(--text); }
+
+
+.save-dialog.drawing-sheet { width: 1100px; max-height: calc(100vh - 32px); }
+.drawing-sheet .sheet-set { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; }
+.drawing-sheet .sheet-title { display: grid; flex: 1; min-width: 200px; gap: 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.drawing-sheet .sheet-title .input { color: var(--text); font-size: 13px; }
+.drawing-sheet .sheet-page { display: grid; place-items: center; min-height: 240px; }
+.drawing-sheet .sheet-page svg { width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 250px); box-shadow: 0 0 0 1px var(--hair-2); }
+.sheet-print { display: none; }
+@media print {
+  body.printing-sheet { display: block; width: auto; height: auto; margin: 0; overflow: visible; background: #fff; }
+  body.printing-sheet > :not(.sheet-print) { display: none !important; }
+  body.printing-sheet > .sheet-print { display: block; }
+  .sheet-print svg { display: block; }
+}

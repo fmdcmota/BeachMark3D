@@ -2,6 +2,7 @@
 
 Newest first. One line for each thing that a person using the program would notice.
 
+- A drawing sheet (Report, Drawing): front, top, side and isometric views to scale with hidden lines left out, overall and hole sizes, balloons and the parts list, saved as SVG or printed to PDF.
 - Balloons (View, or Report): each kind of part is numbered on the model as in the parts list, assembled or exploded.
 - Belts, helical gears and bearings judge more carefully: a V belt grips by its maker's figure, a belt close to breaking is not passed, a planet needs one hand, and a bearing tilted by a thrust is not passed.
 - The exploded view comes apart one step after another, the last part assembled first, and can be saved as a film (Report, Coming apart).

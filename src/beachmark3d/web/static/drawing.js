@@ -180,17 +180,20 @@ export function anchors({ part, width, height }, groups) {
   // Steps to the nearest pixel of something else, in two passes over the picture.
   const deep = new Int32Array(width * height);
   const pass = (from, to, step) => {
+    const back = -step;
     for (let i = from; i !== to; i += step) {
-      if (group[i] < 0) continue;
-      const [x, y] = [i % width, (i / width) | 0];
-      const near = [-step, -step * width, -step * (width + 1), -step * (width - 1)].map((d, k) => {
-        const j = i + d;
-        const jx = x + [-step, 0, -step, step][k];
-        const jy = y + [0, -step, -step, -step][k];
-        return jx < 0 || jy < 0 || jx >= width || jy >= height || group[j] !== group[i] ? 0 : deep[j];
-      });
-      const found = 1 + Math.min(...near);
-      deep[i] = step > 0 ? found : Math.min(deep[i], found);
+      const g = group[i];
+      if (g < 0) continue;
+      const x = i % width;
+      const y = (i / width) | 0;
+      const inX = x + back >= 0 && x + back < width;
+      const inY = y + back >= 0 && y + back < height;
+      const up = i + back * width;
+      let near = inX && group[i + back] === g ? deep[i + back] : 0;
+      near = Math.min(near, inY && group[up] === g ? deep[up] : 0);
+      near = Math.min(near, inY && inX && group[up + back] === g ? deep[up + back] : 0);
+      near = Math.min(near, inY && x - back >= 0 && x - back < width && group[up - back] === g ? deep[up - back] : 0);
+      deep[i] = step > 0 ? near + 1 : Math.min(deep[i], near + 1);
     }
   };
   pass(0, part.length, 1);

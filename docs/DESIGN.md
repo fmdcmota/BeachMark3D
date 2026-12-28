@@ -340,6 +340,8 @@ Targets are typed in one small box (the Targets command) and answered at the top
 
 Balloons are numbered as the parts list numbers its lines, one for each kind of part, on the copy where it shows. They stand on a ring outside the model, placed so that no two leaders cross, and a part that cannot be seen from here is named at the foot of the view instead.
 
+The drawing sheet (Report, Drawing) is one SVG in mm, A4 or A3, in first or third angle. Its lines are the drawn solids’ sharp edges and the outlines of their round sides; what lies behind something is found on a picture of depths at 8 pixels to a mm of paper and left out, so a line may end up to 0.2 mm early or late. Overall sizes are those of the solids in the position shown. Diameters are of the circles of edges that share a joint’s axis. No tolerances are given.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

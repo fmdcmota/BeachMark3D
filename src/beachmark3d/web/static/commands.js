@@ -126,6 +126,7 @@ export const COMMANDS = [
   ["reportagainst", "Compare with", "Put an earlier test beside it in the report", "compare", { needs: "sheet two-tests fresh" }],
   ["print", "Print", "Print, or save as PDF", "print", { key: "Ctrl+P", needs: "sheet fresh" }],
   ["json", "Results as data", "Save the results as data", "data", { needs: "fresh", tip: "JSON, as the command line writes it" }],
+  ["drawing", "Drawing", "Drawing sheet", "drawing", { needs: "drawn", tip: "Views to scale with sizes, balloons and the parts list, to print or save" }],
   ["picture", "Picture", "Save a picture", "picture", { needs: "drawn", tip: "As on screen, square, wide or 4K. The background can go" }],
   ["film", "Film", "Save a film", "film", { needs: "film drawn quiet", tip: "8 seconds, once round the mechanism while it moves" }],
   ["apart", "Coming apart", "Film of it coming apart", "explode", { needs: "filmapart film drawn quiet", tip: "The exploded view as a moving picture" }],
@@ -214,7 +215,7 @@ export const BAR = {
   ],
   report: [
     ["Report", 1, "+html contents notes reportagainst"],
-    ["Pictures", 2, "+picture +film apart balloons"],
+    ["Pictures", 2, "drawing +picture +film apart balloons"],
     ["Files", 3, "+print save savedparts json"],
     ["Mark up", 2, "saveview pinnote viewsnotes"],
   ],
@@ -222,7 +223,7 @@ export const BAR = {
 
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
-  file: "newproject openproject saveproject saveprojectas - newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
+  file: "newproject openproject saveproject saveprojectas - newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print drawing picture film json",
   view: "saveview pinnote viewsnotes - solid reserve clear stress wire - forces joints paths labels grid - section exploded balloons measure - fit zoomarea home views: look axis - left right bottom slim usual - theme:",
   views: "viewfront viewback viewleft viewright viewtop viewbottom viewisometric",
   help: "help tour keys checksdoc about",
