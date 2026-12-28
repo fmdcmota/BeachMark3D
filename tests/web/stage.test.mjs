@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
-const { inWords, outlined, placeLabels, spots } = await import("../../src/beachmark3d/web/static/stage.js");
+const { outlined, placeLabels, spots } = await import("../../src/beachmark3d/web/static/stage.js");
+const { inWords } = await import("../../src/beachmark3d/web/static/status.js");
 
 const design = {
   bodies: [

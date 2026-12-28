@@ -17,6 +17,7 @@ import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
 import * as setup from "./setup.js";
+import { mountStatus } from "./status.js";
 import * as timeline from "./timeline.js";
 import { andList } from "./notices.js";
 import { esc, nice } from "./text.js";
@@ -380,7 +381,8 @@ provideCommands(app, {
 mountButtons(app);
 mountRibbon(app);
 mountSearch(app);
-mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
+mountStage({ strip: $(".strip"), view: $(".view") }, app, start());
+mountStatus($(".status"), app);
 tree.mount($(".tree-pane"), app);
 setup.mount($(".setup-pane"), app);
 results.mount($(".right-in"), app);

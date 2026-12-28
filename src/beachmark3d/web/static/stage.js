@@ -1,17 +1,15 @@
-// The model and what belongs to it: the tools that float over it, labels, the key, messages and
-// the status bar below.
+// The model and what belongs to it: the tools that float over it, labels, the key and messages.
 
 import { fillRange } from "./controls.js";
 import { failureIcon, icon } from "./icons.js";
 import { rampCss, risk, stateClass } from "./theme.js";
-import { cap, esc, fmt, nice, quantity, times } from "./text.js";
+import { cap, esc, fmt, nice, times } from "./text.js";
 import { modeName } from "./results.js";
 import { plannedLoads } from "./planned.js";
 import { damageAt, stateText } from "./timeline.js";
 import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, arrowKey, legend } from "./legend.js";
-import { massOf, materialOf } from "./words.js";
 import { Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
 
@@ -20,7 +18,7 @@ const NO_WEBGL = "The 3D view cannot start because WebGL is off. Results still w
   "Turn on hardware acceleration to see the model.";
 const BROKEN = "A part breaks here: an illustration from the median estimate";
 
-export function mountStage({ strip, view: root, status }, app, start) {
+export function mountStage({ strip, view: root }, app, start) {
   root.append(start);
   let viewer;
   try {
@@ -29,7 +27,6 @@ export function mountStage({ strip, view: root, status }, app, start) {
     viewer = null;
   }
   const messages = messageBars(root, app, () => viewer?.invalidate());
-  const bar = statusBar(status, app, () => viewer);
   app.on("design", () => (start.hidden = true));
   if (!viewer) {
     strip.hidden = true;
@@ -75,7 +72,6 @@ export function mountStage({ strip, view: root, status }, app, start) {
     viewer.setGlow(Object.fromEntries(places.filter((p) => p.joint).map((p) => [p.joint, { value: p.value, css: rampCss(p.value) }])));
     figureTags(root, result, whole ? app.clock.life : null);
     explain();
-    bar.update();
   };
 
   /** Outline what is chosen, both gears of a pair, and what is pointed at. */
@@ -116,7 +112,6 @@ export function mountStage({ strip, view: root, status }, app, start) {
   app.on("motion", (motion) => {
     viewer.setMotion(motion);
     plan();
-    bar.update();
   });
   /** The motion, loads and labels of the result. */
   const showResult = () => {
@@ -171,7 +166,6 @@ export function mountStage({ strip, view: root, status }, app, start) {
   });
   app.on("view", () => {
     viewer.setOptions({ grid: app.state.view.grid !== false });
-    bar.update();
   });
   app.on("fit", () => viewer.fit());
   app.on("picture", (options) => picture(viewer, app, options));
@@ -240,7 +234,7 @@ export function outlined(design, result, ref) {
 }
 
 /** The two gears of a mesh, each as [its joint, its part]. */
-function gearsOf(design, mesh) {
+export function gearsOf(design, mesh) {
   const child = (name) => design.joints.find((j) => j.name === name)?.child;
   return [[mesh.joint_a, mesh.part_a || child(mesh.joint_a)], [mesh.joint_b, mesh.part_b || child(mesh.joint_b)]];
 }
@@ -756,90 +750,4 @@ function messageBars(root, app, moved) {
       say("pick", text);
     },
   };
-}
-
-// ------------------------------------------------------------------ the status bar
-
-const JOINTS = {
-  revolute: "turning joint",
-  prismatic: "sliding joint",
-  cylindrical: "turning and sliding joint",
-  pin_slot: "pin in a slot",
-  ball: "ball joint",
-  fixed: "fixed joint",
-};
-
-/** What is selected or under the pointer, in words and figures. */
-export function inWords(app, ref) {
-  const { design, result, stale } = app.state;
-  if (!ref || !design) return "";
-  if (ref.kind === "body") {
-    const body = design.bodies.find((b) => b.name === ref.name);
-    if (!body) return "";
-    const mass = massOf(app, body);
-    return [cap(nice(body.name)), body.material && nice(materialOf(app.state.loadcase, body)), mass != null && quantity(Number(mass.toPrecision(3)), "g")]
-      .filter(Boolean).join(", ");
-  }
-  if (ref.kind === "joint") {
-    const joint = design.joints.find((j) => j.name === ref.name);
-    if (!joint) return "";
-    const kind = JOINTS[joint.kind] ?? "joint";
-    const ends = joint.parent === "world" ? `${nice(joint.child)} to the ground` : `${nice(joint.parent)} and ${nice(joint.child)}`;
-    const forces = stale ? null : result?.loads?.joints?.[joint.name]?.force;
-    const peak = forces && Math.max(...forces.map((f) => Math.hypot(...f)));
-    return `${cap(nice(joint.name))}, ${kind} ${joint.parent === "world" ? "of" : "between"} ${ends}` +
-      (peak == null ? "" : `, peak force ${quantity(Number(peak.toPrecision(3)), "N")}`);
-  }
-  if (ref.kind === "mesh") {
-    const mesh = design.meshes.find((m) => m.name === ref.name);
-    return mesh ? `${cap(nice(mesh.name))}, gear pair of ${gearsOf(design, mesh).map(([, part]) => nice(part)).join(" and ")}` : "";
-  }
-  if (ref.kind !== "mode" || !result) return "";
-  const row = result.report.ranking.find((r) => r.mode === ref.name);
-  if (row) return `${row.rank}. ${modeName(row)}`;
-  return result.report.works.checks.find((c) => c.id === ref.name)?.title ?? "";
-}
-
-function statusBar(root, app, viewer) {
-  root.innerHTML = `<span class="st-picked clip"></span><span class="st-said" role="status"></span>
-    <span class="st-notes clip"></span><span class="grow"></span>
-    <span>mm</span><span class="st-grid num"></span><span class="st-samples num"></span>`;
-  const $ = (s) => root.querySelector(s);
-
-  const update = () => {
-    const { hovered, selected, stale, result, design, view } = app.state;
-    $(".st-picked").textContent = inWords(app, hovered) || inWords(app, selected);
-    $(".st-picked").title = $(".st-picked").textContent;
-    $(".st-samples").textContent = result && !stale ? `${fmt(result.report.samples)} samples` : "";
-    const step = view.grid !== false && design ? viewer()?.step : null;
-    $(".st-grid").textContent = step ? `Grid ${fmt(step)} mm` : "";
-  };
-
-  let quiet;
-  app.on("said", (text) => {
-    $(".st-said").textContent = text;
-    clearTimeout(quiet);
-    quiet = setTimeout(() => ($(".st-said").textContent = ""), 5000);
-  });
-
-  app.on("overlaps", (found) => {
-    const notes = $(".st-notes");
-    notes.replaceChildren();
-    if (!found.length) return;
-    const pair = ({ a, b }) => `${nice(a)} and ${nice(b)}`;
-    const more = found.length > 1 ? `, and ${found.length - 1} more ${found.length > 2 ? "pairs" : "pair"}` : "";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "link";
-    button.textContent = `${cap(pair(found[0]))} run into each other${more} (a test says where)`;
-    button.title = `Parts run into each other: ${found.map(pair).join("; ")}.`;
-    button.addEventListener("click", () => app.select({ kind: "body", name: found[0].a }));
-    notes.append(button);
-  });
-  app.on("design", ({ fresh }) => fresh && $(".st-notes").replaceChildren());
-  for (const event of ["design", "solids", "result", "hover", "select", "view", "loadcase"]) {
-    app.on(event, update);
-  }
-  update();
-  return { update };
 }
