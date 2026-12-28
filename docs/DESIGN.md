@@ -346,3 +346,7 @@ next start. Double click on a `.beach` file does not open it yet: that needs a f
 
 Views and notes (`notes.js`) are in the lower pane. A note's place is kept in its part's own frame, so
 it moves with the part. Views and notes marked "In the report" are drawn at its end.
+
+## Inch units
+
+Only what is shown and typed changes (`web/static/inch.js`); the calculation and every file stay in SI. 1 in = 25.4 mm, 1 lbf = 4.4482216152605 N, 1 lb = 453.59237 g, 1 psi = 6894.757293168 Pa. A bare number typed in a field is of the unit shown beside it and is stored with that unit written out (`2 in`). Data exports (JSON, study CSV), the measure-it-yourself sheet, the screen for drawing a mechanism and Run-up and impact stay metric.

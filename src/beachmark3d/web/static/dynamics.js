@@ -70,6 +70,7 @@ export function findings(found, width = 640) {
 }
 
 export function mount(root, app) {
+  root.dataset.metric = ""; // entered and shown in metric units (inch.js)
   const s = kept.get(app) ?? { kind: "runup", form: {}, found: null, said: "", job: null, share: 0, of: "" };
   kept.set(app, s);
   root.classList.add("dyn");

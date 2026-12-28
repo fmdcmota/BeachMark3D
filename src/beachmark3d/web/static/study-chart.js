@@ -8,7 +8,9 @@ import { ramp, risk } from "./theme.js";
 
 const UNITS = { degC: "°C", "N*m": "N·m" };
 
+import { shown as inchShown, typedUnit } from "./inch.js";
 export function valueText(x, unit) {
+  [x, unit] = [inchShown(x, unit), typedUnit(unit)];
   const shown = Number(x.toPrecision(Math.abs(x) >= 1000 ? 6 : 3)).toLocaleString("en-GB", { maximumFractionDigits: 4 });
   return `${shown} ${UNITS[unit] ?? unit}`.trim();
 }
@@ -129,7 +131,7 @@ export function sweepDrawing(done, width, height) {
   }
 
   const ticks = axis(low, high, Math.floor((inner.x1 - inner.x0) / 70));
-  ticks.forEach((t) => (out += text(X(t), inner.y1 + 14, valueText(t, ""), "", "middle")));
+  ticks.forEach((t) => (out += text(X(t), inner.y1 + 14, valueText(inchShown(t, done.variable.unit), ""), "", "middle")));
   const unit = UNITS[variable.unit] ?? variable.unit;
   out += text(inner.x1, height - 4, `${variable.label}, ${unit}`, "", "end");
 
@@ -429,9 +431,9 @@ export function mapDrawing(done, width, height) {
   }
   // The values, under each column and beside each row.
   const every = Math.ceil(44 / cw);
-  xs.forEach((v, i) => i % every === 0 && (out += text(X(i) + cw / 2, height - bottom + 14, valueText(v, ""), v === across.now ? "st-strong" : "", "middle")));
+  xs.forEach((v, i) => i % every === 0 && (out += text(X(i) + cw / 2, height - bottom + 14, valueText(inchShown(v, across.unit), ""), v === across.now ? "st-strong" : "", "middle")));
   const skip = Math.ceil(14 / ch);
-  ys.forEach((v, j) => j % skip === 0 && (out += text(left - 7, Y(j) + ch / 2 + 4, valueText(v, ""), v === up.now ? "st-strong" : "", "end")));
+  ys.forEach((v, j) => j % skip === 0 && (out += text(left - 7, Y(j) + ch / 2 + 4, valueText(inchShown(v, up.unit), ""), v === up.now ? "st-strong" : "", "end")));
   out += text(width - right, height - 4, `${across.label}, ${UNITS[across.unit] ?? across.unit}`, "", "end");
   out += `<text transform="translate(12 ${top}) rotate(-90)" text-anchor="end">${esc(`${up.label}, ${UNITS[up.unit] ?? up.unit}`)}</text>`;
 

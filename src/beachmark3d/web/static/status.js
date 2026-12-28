@@ -1,6 +1,7 @@
 // The status bar: what is under the pointer or chosen, what the program has to say, the last answer,
 // units and grid, and the buttons that fold the panes.
 
+import { typedUnit } from "./inch.js";
 import { button } from "./buttons.js";
 import { keyOf } from "./commands.js";
 import { modeName, offers } from "./results.js";
@@ -96,7 +97,7 @@ export function mountStatus(root, app) {
       .dataset.tip = told ? `${told.title}. From ${fmt(result.report.samples)} samples. Click for the results` : "The last answer";
     const lines = app.viewer?.step;
     write(".st-grid", view.grid === false ? "Grid off" : lines ? `Grid ${fmt(lines)} mm` : "Grid");
-    if (app.has("units") && !$(".st-units button")) $(".st-units").innerHTML = button(app, "units", "small", "mm");
+    if (app.has("units") && !$(".st-units button")) $(".st-units").innerHTML = button(app, "units", "small", typedUnit("mm"));
     else if (!app.has("units")) write(".st-units", "mm");
   };
 

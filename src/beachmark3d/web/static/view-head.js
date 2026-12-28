@@ -6,6 +6,7 @@ import { fillRange } from "./controls.js";
 import { arrowKey } from "./legend.js";
 import { numberFields } from "./number-field.js";
 import { parseQuantity } from "./setup-fields.js";
+import { shown, typedUnit } from "./inch.js";
 
 const BAR = ["fit look", "solid reserve clear", "forces joints paths", "section exploded measure hide"];
 
@@ -57,7 +58,8 @@ export function viewHead(strip, root, app, viewer, placesOf) {
     set.hidden = viewer.canvas.hidden || !(o.explode || o.section);
     for (const input of [at, apart]) fillRange(input);
     if (viewer.box && document.activeElement !== place) {
-      place.value = place.dataset.full = Number(cutPlace(viewer.box, cut.axis, Number(at.value)).toFixed(1)).toString();
+      place.value = place.dataset.full = Number(shown(cutPlace(viewer.box, cut.axis, Number(at.value)), "mm").toFixed(typedUnit("mm") === "mm" ? 1 : 3)).toString();
+      place.nextElementSibling.textContent = typedUnit("mm");
       place.setAttribute("value", place.value);
     }
     viewer.invalidate(); // labels keep clear of the bars
@@ -74,7 +76,7 @@ export function viewHead(strip, root, app, viewer, placesOf) {
     const read = parseQuantity(el.value, "mm");
     if (read.kind !== "number" || !viewer.box) return;
     at.value = cutShare(viewer.box, cut.axis, read.number);
-    el.dataset.full = String(read.number);
+    el.dataset.full = String(Number(shown(read.number, "mm").toPrecision(5)));
     show({ section: section() });
   }, update);
 

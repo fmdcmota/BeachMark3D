@@ -132,6 +132,7 @@ export function copy(plan, sel, step) {
 export function openBuilder(app, { plan = null, name = "Mechanism", changing = false } = {}) {
   const box = document.createElement("dialog");
   box.className = "build";
+  box.dataset.metric = ""; // drawn and typed in millimetres (inch.js)
   box.setAttribute("aria-label", "Draw a mechanism");
   const state = {
     plan: plan ?? empty(), name, tool: "select", sel: null, from: null, grow: null, step: 5,

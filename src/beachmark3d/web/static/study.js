@@ -12,6 +12,7 @@ import { post } from "./api.js";
 import { driveOf, plan } from "./clash.js";
 import { copyText } from "./clipboard.js";
 import { csvBlob, csvOf } from "./csv.js";
+import { shownNumber, siText, typedUnit } from "./inch.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
@@ -720,7 +721,7 @@ export function mount(root, app, { chart }) {
   };
   const field = (name, label, unit = "", more = "") =>
     `<label class="st-row"><span>${label}</span><span class="field st-num"><input name="${name}" inputmode="decimal" autocomplete="off"
-      value="${esc(s.form[name])}"${more}><i>${esc({ degC: "°C", "N*m": "N·m" }[unit] ?? unit)}</i></span></label>`;
+      value="${esc(shownNumber(s.form[name], unit))}"${more}><i>${esc({ degC: "°C", "N*m": "N·m" }[typedUnit(unit)] ?? typedUnit(unit))}</i></span></label>`;
   const select = (name, label, html) =>
     `<label class="st-row"><span>${label}</span><select class="select" name="${name}">${html}</select></label>`;
 
@@ -979,20 +980,22 @@ export function mount(root, app, { chart }) {
     else if ("copy" in button.dataset) await copyTable(done);
     else if ("csv" in button.dataset) saveCsv(done);
   }
-  const typed = ({ target }) => target.name && target.tagName === "INPUT" && (s.form[target.name] = target.value);
+  // A range typed in inch units is kept in the units of the design.
+  const kept = (name, value) => (/^(from|to)2?$/.test(name) ? siText(value, variable(/2$/.test(name) ? s.form.up : s.form.key)?.unit) : value);
+  const typed = ({ target }) => target.name && target.tagName === "INPUT" && (s.form[target.name] = kept(target.name, target.value));
   function set({ target }) {
     const { name, value } = target;
     if (!name) return;
     if (name === "key") choose(value);
     else if (name === "up") chooseUp(value);
     else if (name === "part") s.part = value;
-    else s.form[name] = value;
+    else s.form[name] = kept(name, value);
     s.problem = "";
     render();
   }
   const enter = (e) => {
     if (e.key === "Enter" && e.target.tagName === "INPUT") {
-      s.form[e.target.name] = e.target.value;
+      s.form[e.target.name] = kept(e.target.name, e.target.value);
       start();
     }
   };

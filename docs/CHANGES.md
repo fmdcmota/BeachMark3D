@@ -7,6 +7,7 @@ Newest first. One line for each thing that a person using the program would noti
 - Results has "Stress": the stresses of one part under the loads the mechanism puts on it, in colour on the part, with the worst place, the bent shape and a second, finer pass to show how sure the peak is.
 - Springs: a [spring.NAME] table adds a push, pull or twist spring. Its force is in every load, and the spring is checked for set, fatigue, closed coils and folding.
 - Fixed: the eyes of a link are now weakened by their hole, not by the pin in it. A clearance hole made them read stronger than they are.
+- Inch units (Units in the Design tab): lengths, forces, masses and stresses on screen, in the parts list, charts, entry and the saved report are in inches and pounds; °C, power and time stay, and files are left as written.
 - Save a view (camera, cut, hidden parts) and pin a note to a place on a part; chosen ones go at the end of the report.
 - A project file, `name.beach`, holds the design, setup, the last ten tests, views and notes; New, Open project, Save (Ctrl+S) and Save as, a mark in the title while unsaved, and a copy kept in case the program stops.
 - Run-up and impact (Results): how fast it gets going, whether it stalls, and what a landing or an end stop does to each joint.

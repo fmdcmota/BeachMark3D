@@ -7,6 +7,7 @@ import { button } from "./buttons.js";
 import { icon } from "./icons.js";
 import { numberFields } from "./number-field.js";
 import { getPath, joinPath, parseQuantity, resolveRef, shownText, storedText } from "./setup-fields.js";
+import { shown as converted } from "./inch.js";
 import { cap, esc, fmt, nice, unit as shownUnit } from "./text.js";
 import { overlap, within } from "./picture.js";
 import { modeName } from "./results.js";
@@ -350,7 +351,7 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
       const el = document.createElement("label");
       el.className = "tag dim";
       const text = dim.typed() ?? String(Number(dim.value.toPrecision(6)));
-      const shown = shownText(text, dim.unit).text || fmt(dim.value);
+      const shown = shownText(text, dim.unit).text || fmt(converted(dim.value, dim.unit));
       const id = `beside-${i}`;
       el.dataset.tip = dim.words;
       el.innerHTML = `<span class="or" aria-hidden="true">${dim.sign}</span>` + (dim.store

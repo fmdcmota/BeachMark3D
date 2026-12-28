@@ -1,5 +1,7 @@
 // Words and numbers as they are shown, the same in every panel.
 
+import { say } from "./inch.js";
+
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
@@ -65,7 +67,7 @@ export const prose = (text) =>
 /** A number with its unit: 30 N, 0.3 N·m, 20°. */
 export function quantity(x, u = "") {
   const shown = unit(u);
-  return `${fmt(x)}${shown && shown !== "°" ? " " : ""}${shown}`;
+  return say(`${fmt(x)}${shown && shown !== "°" ? " " : ""}${shown}`);
 }
 
 /** A reserve to the two figures that an estimate earns. */

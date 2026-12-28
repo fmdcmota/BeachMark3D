@@ -3,6 +3,7 @@
 import { fileName, nameWithTest } from "./file-names.js";
 import { post } from "./api.js";
 import * as recent from "./recent.js";
+import { htmlPage } from "./inch.js";
 import { fieldName, getPath, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
 import { cap, nice, percent, times } from "./text.js";
@@ -843,7 +844,7 @@ export function createApp() {
           app.state.remark = notes;
           keepRecent(app.state.files, { remark: notes, sample: app.state.sample });
         }
-        const saved = await save(`${nameWithTest(app.state, title || designName)} report.html`, page, "text/html");
+        const saved = await save(`${nameWithTest(app.state, title || designName)} report.html`, htmlPage(page), "text/html");
         if (saved) app.say(`Saved ${saved.name}`);
       } catch (error) {
         fail(error);

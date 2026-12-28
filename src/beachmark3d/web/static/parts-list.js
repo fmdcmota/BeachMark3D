@@ -5,6 +5,7 @@ import { csvBlob, csvOf } from "./csv.js";
 import { fileName } from "./file-names.js";
 import { lasting } from "./lasting.js";
 import { parseQuantity } from "./setup-fields.js";
+import { isInch, label, say } from "./inch.js";
 import { esc, fmt, nice } from "./text.js";
 import { massOf, materialOf } from "./words.js";
 
@@ -132,7 +133,21 @@ export function cells({ rows, total, priced, without }) {
   for (const row of rows) out.push(columns.map(([, of]) => plainNumber(of(row))));
   out.push(columns.map(([, , of], i) => (i === 1 ? "Total" : of ? plainNumber(of(total)) : "")));
   for (const note of without) out.push([note]);
-  return out;
+  return inUnits(out, columns.length);
+}
+
+/** The head and the numbers under it in the chosen units. */
+function inUnits(rows, width) {
+  if (!isInch()) return rows;
+  for (let c = 0; c < width; c++) {
+    const found = label(rows[0][c]);
+    if (!found) continue;
+    rows[0][c] = found[0];
+    for (const row of rows.slice(1)) {
+      if (row.length === width && row[c] !== "-" && row[c] !== "" && Number.isFinite(Number(row[c]))) row[c] = plainNumber(Number((row[c] * found[1]).toPrecision(3)));
+    }
+  }
+  return rows.map((row) => (row.length === 1 ? [say(row[0])] : row));
 }
 
 export const asText = (table) => cells(table).map((row) => row.join("\t")).join("\n");
@@ -178,6 +193,9 @@ function html({ rows, total, priced, without }) {
     ${without.map((line) => `<p class="quiet">${esc(line)}</p>`).join("")}`;
 }
 
+/** A price kept per kg, as the field shows it. */
+const perShown = (kept) => (isInch() && kept && price(kept) !== null ? String(Number((price(kept) * 0.45359237).toFixed(2))) : kept ?? "");
+
 function show(app) {
   const design = app.state.design.name;
   const lines = partLines(app);
@@ -190,7 +208,7 @@ function show(app) {
   box.innerHTML = `<form method="dialog"><h2>Parts list</h2><div class="parts-table" tabindex="0"></div>
     <fieldset class="parts-prices"${materials.length ? "" : " hidden"}><legend>Price</legend>${materials.map((m) =>
       `<label><span>${esc(nice(m))}</span><input class="input num" inputmode="decimal" autocomplete="off" data-material="${esc(m)}" value="${
-        esc(choices.prices[m] ?? "")}"><span class="quiet">per kg</span></label>`).join("")}</fieldset>
+        esc(perShown(choices.prices[m]))}"><span class="quiet">per ${isInch() ? "lb" : "kg"}</span></label>`).join("")}</fieldset>
     <div class="actions"><button type="button" class="btn plain" data-copy>Copy as text</button>
       <button type="button" class="btn plain" data-csv>Save as CSV</button><button class="btn primary">Close</button></div></form>`;
   const out = box.querySelector(".parts-table");
@@ -200,7 +218,7 @@ function show(app) {
     if (!material) return;
     const bad = target.value.trim() !== "" && price(target.value) === null;
     target.setAttribute("aria-invalid", String(bad));
-    if (target.value.trim()) choices.prices[material] = target.value.trim();
+    if (target.value.trim()) choices.prices[material] = isInch() && !bad ? String(Number((price(target.value) / 0.45359237).toPrecision(6))) : target.value.trim();
     else delete choices.prices[material];
     keep(choices);
     draw();

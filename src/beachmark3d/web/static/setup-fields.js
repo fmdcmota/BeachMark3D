@@ -3,6 +3,7 @@
 
 import { cap, nice, unit as shownUnit } from "./text.js";
 import { plain } from "./typed.js";
+import { say, shown as converted, typedUnit } from "./inch.js";
 
 // ---- Paths ----
 
@@ -185,11 +186,24 @@ const SINGLE = new RegExp(`^(${NUMBER})\\s*(s(?:ec)?\\s*/\\s*60\\s*(?:deg|°)|${
  * Returns {kind: "empty"|"number"|"ref"|"bad", number, unit, ref, message}, the number in `unit`.
  */
 export function parseQuantity(text, unit = "") {
+  // In inch units a bare number is of the unit shown beside the field. What comes back is in `unit`.
+  const other = typedUnit(unit);
+  if (other === unit) return parseSi(text, unit);
+  const typed = plain(String(text ?? "").trim());
+  if (new RegExp(`^${NUMBER}\\s*(?:${WORDS})$`).test(typed)) return parseSi(text, unit);
+  const read = parseSi(text, other);
+  if (read.kind !== "number") return read;
+  const back = (x) => (x === undefined ? x : round(x / converted(1, unit)));
+  return { ...read, number: back(read.number), unit,
+    ...(read.low === undefined ? {} : { low: back(read.low), high: back(read.high) }) };
+}
+
+function parseSi(text, unit) {
   const raw = plain(String(text ?? "").trim());
   if (!raw) return { kind: "empty" };
   const range = raw.match(RANGE);
   if (range) {
-    const [value, low, high] = range.slice(1).map((s) => parseQuantity(s, unit));
+    const [value, low, high] = range.slice(1).map((s) => parseSi(s, unit));
     const bad = [value, low, high].find((read) => read.kind === "bad");
     return bad ?? { ...value, low: low.number, high: high.number };
   }
@@ -237,8 +251,9 @@ export function storedText(text, unit = "") {
   }
   const [main, spread] = raw.split(/\s*(?:\+\/-|±)\s*/);
   const bare = new RegExp(`^${NUMBER}$`);
+  const beside = typedUnit(unit);
   let value = main;
-  if (bare.test(main)) value = unit ? `${main} ${unit}` : main;
+  if (bare.test(main)) value = unit ? `${main} ${beside}` : main;
   else {
     const [, number, given] = main.match(SINGLE) ?? [];
     // One number with its unit stays as written; a sum is worked out. A servo's speed and the
@@ -251,7 +266,7 @@ export function storedText(text, unit = "") {
     }
   }
   if (spread === undefined) return value;
-  return `${value} +/- ${bare.test(spread) && unit ? `${spread} ${unit}` : spread}`;
+  return `${value} +/- ${bare.test(spread) && unit ? `${spread} ${beside}` : spread}`;
 }
 
 const decimals = (text) => (/\.(\d+)/.exec(text)?.[1].length ?? 0);
@@ -262,7 +277,7 @@ export function stepped(text, unit, by, step) {
   // Only the number itself moves; a range or a spread behind it stays.
   let [, lead, tail = ""] = new RegExp(`^(${NUMBER})(\\s*(?:\\(.*|±.*|\\+\\/-.*|[A-Za-zµ%].*))?$`).exec(raw) ?? [];
   if (lead === undefined) {
-    const read = parseQuantity(raw, unit);
+    const read = parseQuantity(raw, typedUnit(unit));
     if (read.kind !== "number") return text;
     lead = String(read.number);
   }
@@ -275,6 +290,17 @@ export function stepped(text, unit, by, step) {
 
 /** How a stored value is shown: the number alone when it is in the field's own unit. */
 export function shownText(stored, unit = "") {
+  const out = writtenText(stored, unit);
+  const other = typedUnit(unit);
+  if (other === unit) return out;
+  const suffix = out.suffix === unit ? other : out.suffix;
+  if (stored == null || !out.text || out.text.startsWith("=")) return { ...out, suffix };
+  const read = parseSi(out.text, unit);
+  if (read.kind !== "number") return { ...out, suffix };
+  return { text: String(Number(converted(read.number, unit).toPrecision(4))), suffix: other };
+}
+
+function writtenText(stored, unit) {
   if (stored == null) return { text: "", suffix: unit };
   const value = typeof stored === "object" ? stored.value : stored;
   const raw = String(value ?? "");
@@ -312,7 +338,8 @@ export function display(stored, unit = "", design = null) {
   const found = resolveRef(design, shown.text.slice(1).trim());
   if (!found) return out;
   const own = !found.unit || found.unit === unit;
-  return { ...out, rest: `${found.value}${own ? "" : ` ${found.unit}`}`, unit: own ? unit : "", ref: shown.text.slice(1).trim() };
+  const rest = own ? shownText(String(found.value), unit).text : say(`${found.value} ${found.unit}`);
+  return { ...out, rest, unit: own ? typedUnit(unit) : "", ref: shown.text.slice(1).trim() };
 }
 
 /** Whether a value comes with a range or a spread, where only one number may be taken. */

@@ -2,6 +2,7 @@
 // should move, a load, the running time and the room each have a page. With nothing chosen it is the
 // design and the few values that hold for all of it. The fields themselves are made in setup.js.
 
+import { shown as converted } from "./inch.js";
 import { MENUS } from "./commands.js";
 import { fillRange } from "./controls.js";
 import { morph, reveal } from "./dom.js";
@@ -225,7 +226,7 @@ export function mount(root, app) {
       if (typed === "shape") under = `<span class="pf-line quiet">The design gives ${fmt(b.mass_g)} g. ${weigh("", "Use that")}</span>`;
       else if (stays) under = `<span class="pf-line quiet">This is from the design and stays. ${weigh("shape", "Weigh the new shape")}</span>`;
     }
-    return form.quantity(path, "Mass", "g", { found, stored: own_ ? typed : null, used: known == null ? "" : String(Number(known.toPrecision(3))),
+    return form.quantity(path, "Mass", "g", { found, stored: own_ ? typed : null, used: known == null ? "" : String(Number(converted(known, "g").toPrecision(3))),
       fallback: "not known", under, full: "Mass of the part" });
   }
 

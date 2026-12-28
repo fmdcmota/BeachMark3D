@@ -3,6 +3,7 @@
 // colour comes from a CSS class.
 
 import { esc, fmt, percent, unit as printed } from "./text.js";
+import { shown, typedUnit } from "./inch.js";
 import { rampCss, risk } from "./theme.js";
 
 /** Where `x` sits between `lo` and `hi` on a log scale, 0 to 1, held inside the ends. */
@@ -221,7 +222,10 @@ function shapes(values, ramp, y) {
  * its own and is what fails. `says` are the words after the limit, and `head(value)` gives what
  * stands above the plot in place of the label, with the value at the playhead in it. The playhead, the crosshair and their values are set later by `moveStrip`.
  */
-export function lineStrip({ values, limit: given, average = null, says = "available", unit, label, period, ramp = 0, peak = true, head }) {
+export function lineStrip({ values: siValues, limit: siLimit, average: siAverage = null, says = "available", unit: metric, label, period, ramp = 0, peak = true, head }) {
+  // Drawn in the chosen units (inch.js).
+  const values = Array.from(siValues, (v) => shown(v, metric));
+  const [given, average, unit] = [shown(siLimit, metric), shown(siAverage, metric), typedUnit(metric)];
   const far = offScale(values, given);
   const limit = far ? NaN : given;
   const range = stripRange(values, limit);
@@ -288,7 +292,7 @@ export function lineStrip({ values, limit: given, average = null, says = "availa
     `<div class="tm-plot" data-lo="${lo}" data-hi="${hi}" data-ramp="${ramp}" data-decimals="${decimals}">` +
     `<span class="tm-unit tiny">${esc(u)}</span>` +
     `<div class="tm-head">${(head ?? ((value) => `<span class="tm-what clip">${esc(label)}</span>${value}`))(
-      `<span class="num tm-value" data-unit="${esc(u)}"></span>`)}</div>` +
+      `<span class="num tm-value" data-unit="${esc(u)}" data-si="${esc(metric)}"></span>`)}</div>` +
     `<div class="tm-y tiny num" aria-hidden="true">` +
     up.ticks.map((v) => `<span style="top:${y(v).toFixed(2)}%">${fmt(v)}</span>`).join("") +
     `</div>` +
@@ -326,7 +330,7 @@ const reading = (plot, v) => {
 
 /** The crosshair at cycle fraction `t`, with the time and the value there. Null takes it away. */
 export function crossStrip(plot, values, t, period) {
-  const v = t === null ? null : sampleCycle(values, t, Number(plot.dataset.ramp));
+  const v = t === null ? null : shown(sampleCycle(values, t, Number(plot.dataset.ramp)), plot.querySelector(".tm-value").dataset.si);
   placeCross(plot, t, () => `${(t * period).toFixed(2)} s, ${reading(plot, v)}`);
   placeDot(plot, plot.querySelector(".tm-there"), t, v);
 }

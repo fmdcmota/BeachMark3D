@@ -22,6 +22,7 @@ STORAGE = {
     "keys": "beachmark-keys",
     "quick": "beachmark-quick",
     "tour": "beachmark-tour",
+    "units": "beachmark-units",
 }
 MOST_SMALL = 64 * 1024  # characters; the layout and the commands used are far smaller
 

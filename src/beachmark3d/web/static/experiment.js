@@ -321,6 +321,7 @@ export function openExperiment(app, root, report, key) {
   const came = document.activeElement;
   const sheet = document.createElement("section");
   sheet.className = "experiment";
+  sheet.dataset.metric = ""; // you measure it in millimetres and kilograms (inch.js)
   sheet.tabIndex = -1;
   sheet.setAttribute("aria-labelledby", "experiment-title");
   sheet.innerHTML = `<div class="page">${sheetHtml(offer, key, input, rank, entryOf(app.state.loadcase, offer))}</div>`;
