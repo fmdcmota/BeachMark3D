@@ -410,4 +410,13 @@ def _unchecked(mech, missed: list[NotAssessed]) -> None:
     for gap in mech.gaps:
         if gap.where in mech.joints or gap.where in mech.bodies:
             reason = f"{gap.reason}; {gap.effect}" if gap.effect else gap.reason
-            missed.append(NotAssessed(gap.where, "part of the design not used", reason))
+            found = NotAssessed(gap.where, "part of the design not used", reason)
+            if gap.reason.startswith("the option 'limit'"):
+                # A limit that was not read cannot be passed.
+                said = gap.reason.partition(": ")[2]
+                reason = (
+                    f"the limit at {gap.where} could not be read, so whether the motion goes past "
+                    f"it is not known. Give it as low..high: {said}"
+                )
+                found = NotAssessed(gap.where, "the stop at its limit", reason, works=True)
+            missed.append(found)

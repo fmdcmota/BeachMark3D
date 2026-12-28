@@ -176,3 +176,67 @@ direction = [0, -1, 0]
 def test_a_cam_is_not_called_broken(tmp_path):
     works = verdict(tmp_path, CAM, CAM_CASE)
     assert works.verdict.startswith("Can't say whether it works: cam contact is not worked out")
+
+
+def arm(limit="", material='"mild steel"', length=200):
+    """A flat bar on a hinge along z, swung out from level by a small motor."""
+    made = f"  material {material}\n" if material else ""
+    return {
+        "base.part.txt": """partdown 3
+part "Base" {
+  sketch s on xy(-30 mm) { outline = rect(20 mm, 20 mm) }
+  body = extrude(s, 10 mm)
+  frame axis = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}
+""",
+        "arm.part.txt": f"""partdown 3
+part "Arm" {{
+{made}  sketch s on xy(-10 mm) {{ outline = rect({length} mm, 30 mm, center: [{length / 2} mm, 0]) }}
+  body = extrude(s, 20 mm)
+  frame hub = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame tip = place(origin: [{length} mm, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}}
+""",
+        "main.asm.txt": f"""partdown 3
+assembly "arm" {{
+  use base = part("base.part")
+  use arm = part("arm.part")
+  joint hinge = revolute(base.axis, arm.hub, same_way: true, at: 0 deg, free: true{limit})
+}}
+""",
+    }
+
+
+ARM_CASE = """
+[gravity]
+direction = [0, -1, 0]
+[drive]
+joint = "hinge"
+sweep = ["0 deg", "90 deg"]
+stroke_time = "2 s"
+motor_torque = "0.2 N*m"
+motor_speed = "60 rpm"
+[duty]
+life = "10 h"
+[[load]]
+name = "touch"
+body = "arm"
+at = "tip"
+force = "0.1 N"
+direction = [0, -1, 0]
+[joint.hinge]
+type = "plain_pin"
+d = "8 mm"
+length = "20 mm"
+clearance = "0.5 mm"
+pin = "hardened steel"
+bush = "SAE 841 bronze"
+"""
+
+
+def test_a_limit_that_could_not_be_read_is_not_passed(tmp_path):
+    files = arm(limit=", limit: [0, 25 deg]")
+    works = verdict(tmp_path, files, ARM_CASE + '[part.arm]\nmass = "1 g"\ncom = ["0 mm", "0 mm", "0 mm"]\n')
+    assert works.verdict.startswith(
+        "Can't say whether it works: the limit at hinge could not be read"
+    )
