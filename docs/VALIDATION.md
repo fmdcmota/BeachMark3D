@@ -2,6 +2,10 @@
 
 Two questions, kept apart: does the program compute what it claims, and does what it computes match real mechanisms? Tests answer the first. Only a physical test answers the second, and none has been done yet.
 
+## Against published answers
+
+[PROOF.md](PROOF.md) puts textbook and published answers beside the program's, case by case, with those that differ.
+
 ## Benchmarks
 
 Each has an answer that does not come from this program. They run with `pytest`.

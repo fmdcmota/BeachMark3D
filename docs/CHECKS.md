@@ -48,6 +48,8 @@ A small gap (no clearance given for a joint, a part whose shape cannot be tested
 
 **Weights.** A mass written in the design stays when a size or the material of its part is changed, unless it is written from other values that change with them. The result says so. `mass = "shape"` under `[part.<name>]` weighs the drawn shape instead, which needs the app, or the `[measured]` table that it saves.
 
+Answers printed by others, beside what these formulas give here, are in [PROOF.md](PROOF.md).
+
 ## Found by experiment
 
 Friction and wear of a dry pair can be found at home and put into the setup as a `[[pair]]`
