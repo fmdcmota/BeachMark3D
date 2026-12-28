@@ -18,6 +18,7 @@ from .motor import check_motor
 def _tables() -> dict:
     """Check functions by interface kind, member kind, "gear" and "contact"."""
     from .bearing import ROLLING_BEARING
+    from .belt import BELT
     from .contact import CONTACT
     from .fastener import POWER_SCREW, PRESS_FIT, SCREW
     from .gear import GEAR
@@ -35,6 +36,7 @@ def _tables() -> dict:
         "shaft": SHAFT,
         "shape": SHAPE,
         "gear": GEAR,
+        "belt": BELT,
         "contact": CONTACT,
     }
 
@@ -72,6 +74,7 @@ def run_checks(
         if getattr(mech.joints.get(i.joint), "kind", "") != "rides"
     ]
     items += [(g.name, "gear", g) for g in mech.gears.values()]
+    items += [(b.name, "belt", b) for b in mech.belts.values()]
     items += [(c.name, "contact", c) for c in mech.contacts.values()]
     items += [(m.body, m.kind, m) for m in mech.members.values()]
     for i, (where, kind, item) in enumerate(items):
@@ -204,7 +207,8 @@ def _pulls(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
                 f"the force of the {what}",
                 f"{pull.follower} follows {pull.leader}, as over a {what}, and the force that "
                 "carries the drive between them is not in the loads. It cannot be worked out "
-                "without the sizes, so results here that pass are left out",
+                "without the sizes, so results here that pass are left out. A [belt.NAME] "
+                "table gives them for a belt or chain",
                 (
                     f"a [[load]] with that force on {side.bodies[0]}, "
                     f'with pull_of = "{pull.follower}"',
@@ -236,7 +240,12 @@ def _unsure(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     for where, (title, reason) in ctx.motion.unsure.items():
         gap = NotAssessed(where, title, reason, loads_missing=True, works=where == "drive")
         # A joint with nothing to check at it is listed already, if a link ends there or not.
-        if where in mech.interfaces or where in mech.gears or where == "drive":
+        if (
+            where in mech.interfaces
+            or where in mech.gears
+            or where in mech.belts
+            or where == "drive"
+        ):
             missed.append(gap)
         for mode in modes:
             member = mech.members.get(mode.where)

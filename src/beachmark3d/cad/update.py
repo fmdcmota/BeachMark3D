@@ -421,7 +421,7 @@ def _rename_setup(
         loads.append(load)
     if "load" in case:
         case["load"] = loads
-    for gear in case.get("gear", {}).values():
+    for gear in [*case.get("gear", {}).values(), *case.get("belt", {}).values()]:
         for key in ("joint_a", "joint_b"):
             if key in gear:
                 gear[key] = joint_of(gear[key]) or gear[key]

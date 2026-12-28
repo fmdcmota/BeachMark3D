@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from . import experiments, units
+from .checks import belt
 from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
 from .model import (
@@ -1132,6 +1133,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "gravity",
         "joint",
         "gear",
+        "belt",
         "contact",
         "pair",
     )
@@ -1158,6 +1160,9 @@ def apply(mech: Mechanism, source) -> Mechanism:
     interfaces = {n: r.interface(n, t) for n, t in tables("joint")}
     gears = {n: r.gear(n, t) for n, t in tables("gear")}
     contacts = {n: r.contact(n, t) for n, t in tables("contact")}
+    belts = {n: belt.read(r, n, t) for n, t in tables("belt")}
+    for n in belts.keys() & gears.keys():
+        r.error(f"[belt.{n}]", "has the name of a gear pair; give it another")
     parts = {n: r.part(n, t) for n, t in tables("part")}
     pairs, wrong = experiments.read_pairs(data.get("pair", []), Library.load())
     r.errors.extend(wrong)
@@ -1182,6 +1187,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     mech.interfaces.update({n: i for n, i in interfaces.items() if i})
     mech.open_joints, mech.open_parts = r.open_joints, r.open_parts
     mech.gears.update(gears)
+    mech.belts.update(belts)
     mech.contacts.update(contacts)
     for name, (change, member) in parts.items():
         body = mech.bodies[name]
@@ -1275,7 +1281,7 @@ def to_toml(data: dict) -> str:
         elif not isinstance(value, dict):
             plain.append(f"{name} = {_literal(value)}")
         elif (
-            key in ("joint", "gear", "contact", "part", "size", "measured", "case")
+            key in ("joint", "gear", "belt", "contact", "part", "size", "measured", "case")
             and value
             and all(isinstance(v, dict) for v in value.values())
         ):
@@ -1325,6 +1331,11 @@ LABELS = {
     "face_width": "Width of the teeth",
     "helix_angle": "Helix angle (right hand +, left -)",
     "fillet_factor": "Stress factor at the tooth root",
+    "diameter_a": "Pulley diameter at joint A",
+    "tension": "Tension in each run at rest",
+    "groove_angle": "Angle of the V groove",
+    "strength": "Breaking load",
+    "tooth_force": "Force the belt teeth take",
     "force": "Force on the cam",
     "r1": "Radius of the cam at the contact",
     "r2": "Radius of the follower",
@@ -1358,6 +1369,7 @@ _REQUIRED = {
     "link": ("width", "thickness"),
     "shaft": ("d",),
     "gear": ("teeth_a", "teeth_b", "module", "pressure_angle", "face_width"),
+    "belt": ("diameter_a", "strength"),
     "cam": ("force", "r1", "r2", "width"),
 }
 # What is taken when a value is left out, where that is one fixed thing.
@@ -1449,6 +1461,11 @@ def schema() -> dict:
             for kind, spec in MEMBERS.items()
         },
         "gears": {"label": "Pair of meshing gears", **_form("gear", GEAR_SIZES, {})},
+        "belts": {
+            "label": "Belt or chain",
+            "types": list(belt.KINDS),
+            **_form("belt", belt.SIZES, {}),
+        },
         "contacts": {"label": "Cam and follower", **_form("cam", CONTACT_SIZES, {})},
         "drive": {
             "joint": _field("Driven joint", required=True),

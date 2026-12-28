@@ -318,6 +318,7 @@ class Mechanism:
     joints: dict[str, Joint] = field(default_factory=dict)
     interfaces: dict[str, Interface] = field(default_factory=dict)  # by joint name
     gears: dict[str, GearMesh] = field(default_factory=dict)
+    belts: dict = field(default_factory=dict)  # checks.belt.Belt
     contacts: dict[str, Contact] = field(default_factory=dict)
     members: dict[str, Member] = field(default_factory=dict)  # by body name
     drive: Drive | None = None

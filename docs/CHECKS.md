@@ -1177,11 +1177,30 @@ A power screw's Fz here is the thread force, one term for each nut. Here λ = at
 
 **Loads that equilibrium does not fix.** Where the split between joints depends on stiffness, each joint's stiffness is varied from 1/3 to 3 times in 16 draws, besides the nominal draw with all alike. The solver reports for each joint the largest change as a share of the joint's peak load, capped at 100%. Above 2% the result carries a note.
 
-## Belts, chains and racks
+## Belt and chain drives (`[belt.<name>]`)
+
+For two turning joints on parallel shafts where one `follows` the other and they turn the same way (an open drive). Sizes: `type` (flat, v, toothed or chain), `joint_a`, `joint_b`, `diameter_a` (pitch diameter at joint a; the `follows` ratio gives the other), `tension` Ti in each run at rest, `friction` mu, `groove_angle`, `strength` (breaking load) and `tooth_force`.
+
+```
+sin b = (ra - rb) / C                    lean of the straight runs
+T1 - T2 = driving force Fe               solved with the joint loads
+T1 + T2 = 2 max(Ti, |Fe| / 2)            a run cannot push
+slip, flat:  T1/T2 = exp(mu (pi - 2 |b|))
+slip, V:     T1/T2 = exp(mu (pi - 2 |b|) / sin(groove / 2))
+reserve (slip)  = 2 Ti (ratio - 1) / ((ratio + 1) Fe)
+reserve (break) = strength / T1
+reserve (teeth) = tooth_force / Fe
+```
+
+Both runs pull on both shafts along their own lines, so the forces and moments close and follow the shafts if they move. Assumed where not given: mu 0.3 (0.25 to 0.5), a 38 degree groove, and no tension for a chain. A flat, V or toothed belt without `tension` is not assessed. A chain whose breaking load is under 7 times the tight pull is not passed: fatigue may decide there, and it is not worked out. Left out: the belt's weight at speed, its stretch, wear and flex cracking, chain wear, and the unevenness of a chain on few teeth. Idlers and tensioners are not modelled, so a drive with one has a different wrap.
+
+Sources: Shigley ch. 17; capstan rule and V grooves, https://mechanicsmap.psu.edu/websites/7_friction/7-7_belt_friction/beltfriction.html ; factor 7 for chains, https://www.iwis.com/en-en/expertise-technology/testing-analysis/drive-systems-testing/tensile-strength .
+
+## Belts, chains and racks without their sizes
 
 A `follows` between two turning joints, or between a turning joint and a slide that runs across its axis, passes a torque on but says nothing of pulleys or a pinion. The force that carries it, and the pre-tension of a belt, load the bearings on both sides and cannot be worked out. On each side the bearing or guide in line with the tied joint, and a shaft or link there, is listed as not assessed. A result there that fails in more than 5% of samples all the same is kept, with a note. So is the motor's stall check where those bearings add friction. The confidence is then never "clear". Joints in line that turn alike (ratio 1) count as one shaft, and need no force.
 
-To have a side assessed, give the force as a `[[load]]` on the part with `pull_of = "<the joint that follows>"`. Two slides tied to each other are not looked at.
+To have a side of a belt or chain assessed, give the drive a `[belt.<name>]` table. For a rack or a drum, give the force as a `[[load]]` on the part with `pull_of = "<the joint that follows>"`. Two slides tied to each other are not looked at.
 
 A load `against_motion` at a point that never moves, or a moment on a part that never turns, has no direction. It stops the run with a message, so that it is never left out of the results.
 

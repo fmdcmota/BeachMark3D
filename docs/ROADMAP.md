@@ -14,9 +14,8 @@ The smallest release that another developer would find useful: point it at an as
 | Wear and backlash that change the motion | The picture of the whole life is an illustration of the median estimate |
 | FEA | 3D Builds already tests single parts. The missing piece is the loads |
 | Impact, backlash, and motion that slows with the motor | The motion is prescribed, so they need a different solver. A motor too slow for it is reported |
-| A cord, belt or chain | Its force stays put while the drum turns. Give the force at the drum's axis and the torque, as in `examples/geared_winch` |
+| A cord on a drum | Its force stays put while the drum turns. Give the force at the drum's axis and the torque, as in `examples/geared_winch`. Belts and chains between two shafts are worked out |
 | Motion driven by a cam | Needs the cam's outline. The contact check works if you give the force |
-| Helical, bevel and worm gears | Each needs its own checks and test cases |
 | Mates from SolidWorks | STEP does not hold them. The joints are proposed from the shapes, and nothing counts until it is accepted |
 
 ## Milestones

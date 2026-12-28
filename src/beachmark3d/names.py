@@ -75,7 +75,7 @@ def of_input(key: str) -> str:
     where, _, what = key.rpartition(".")
     if where in ("", "load"):
         return cap(plain(what))
-    if where.startswith(("joint.", "gear.", "part.", "contact.")):
+    if where.startswith(("joint.", "gear.", "belt.", "part.", "contact.")):
         where = where.partition(".")[2]
     return cap(f"{plain(where)}, {_quantity(what)}")
 

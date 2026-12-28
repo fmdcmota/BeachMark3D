@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .checks import helical
+from .checks import belt, helical
 from .model import GROUND, Drive, Frame, Mechanism, Origin, Value
 
 _EYE = np.eye(3)
@@ -535,7 +535,8 @@ class Linkage:
             gear["centre"] = self._centre(self.start, gear)[1]
             gear["ref"] = np.zeros(3)  # turn of a, turn of b, turn of the line of centres
             out.append(gear)
-        return out
+        belts = (belt.coupling(self, b) for b in self.mech.belts.values())
+        return out + [found for found in belts if found]
 
     def _level(self, mesh, a, b):
         """How far along its axis from joint a the teeth meet."""
@@ -647,7 +648,7 @@ class Linkage:
                 continue
             turns = follower @ leader / (leader @ leader)
             teeth = "the teeth"
-            if len(meshes) == 1:
+            if len(meshes) == 1 and meshes[0] in self.mech.gears:
                 dims = self.mech.gears[meshes[0]].dims
                 teeth = f"{dims['teeth_a'].nominal:g} and {dims['teeth_b'].nominal:g} teeth"
             raise SolveError(
@@ -716,6 +717,8 @@ class Linkage:
                 ca, u = self._centre(x, gear)
                 tangent = _cross(frames[gear["a"]][0][:, 2], u)
                 jac[k] = self._between(x, gear["ga"], gear["gb"], tangent, ca + gear["ra"] * u)
+                if gear.get("kind") == "belt":
+                    jac[k] = belt.row(self, x, gear)
                 a, b, line = self._angles(x, gear)
                 r[k] = gear["ra"] * (a - line) + gear["sign"] * gear["rb"] * (b - line)
                 continue

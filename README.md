@@ -134,7 +134,7 @@ Formulas, limits and sources are in [docs/CHECKS.md](docs/CHECKS.md).
 ## What it cannot do
 
 - It does not cover impact, backlash, or motion driven by a cam. The motion is as you give it: a motor too weak for it is reported, not slowed.
-- It does not check helical, bevel or worm gears, cords, belts or chains.
+- It does not check cords on drums. Belts and chains are worked out between two shafts that turn the same way, without idlers.
 - It does not read SolidWorks' own files (`.sldasm`, `.sldprt`), only STEP. An STL can stand in for the shape of one part.
 - It is not a stress analysis. The colours show the reserve of a whole part or joint, not stress from point to point.
 - It is not a certification, and nothing in it has yet been compared with a part broken on the bench. See [Validation](docs/VALIDATION.md).

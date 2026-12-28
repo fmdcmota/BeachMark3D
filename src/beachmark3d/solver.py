@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .checks import helical
+from .checks import belt, helical
 from .checks.base import SLIDING, drawn_face, end_forces, face_radius
 from .checks.base import friction as friction_of
 from .kinematics import (
@@ -1780,6 +1780,17 @@ def _dynamics(
         return cache[pattern]
 
     sigma = np.ones((n, steps, ng))
+    # The pull that the two runs of a belt share loads its shafts, and grows with what it drives.
+    belts = {
+        i: belt.solver_tension(sampler, link.mech.belts[g["name"]])
+        for i, g in enumerate(link.gears)
+        if g.get("kind") == "belt"
+    }
+    given = b
+    squeeze = sum(
+        belt.together(link.gears[i], cycle["radial"][:, i], np.zeros((n, steps)), tension)
+        for i, tension in belts.items()
+    )
     share = 0.5 if ng else 1.0  # teeth mostly take a second round, once their sides are known
     for attempt in range(4):
         done = min(attempt * share, 1 - share / 4)
@@ -1788,6 +1799,7 @@ def _dynamics(
             tell(min(done + share * part, 1.0))
 
         within(0)
+        b = given + squeeze
         flat = sigma.reshape(n * steps, ng)
         patterns, which = np.unique(flat, axis=0, return_inverse=True)
         which = which.reshape(n, steps)
@@ -1824,11 +1836,32 @@ def _dynamics(
         tooth = lam[:, :, gear_rows]
         push = np.array([g["push"] for g in link.gears])
         wanted = np.where(np.abs(tooth) > 1e-12, push * np.sign(tooth), sigma)
-        if attempt == 3 or np.array_equal(wanted, sigma):
+        settled = True
+        if belts:
+            found = sum(
+                belt.together(link.gears[i], cycle["radial"][:, i], tooth[:, :, i], tension)
+                for i, tension in belts.items()
+            )
+            settled = np.allclose(found, squeeze, rtol=1e-6, atol=1e-9)
+            squeeze = found
+        if attempt == 3 or (settled and np.array_equal(wanted, sigma)):
             break
         sigma = wanted
 
     for i, gear in enumerate(link.gears):
+        if i in belts:
+            across, towards = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
+            found = belt.forces(
+                gear, cycle["pitch"][:, i], across, towards, lam[:, :, gear_rows[i]], belts[i]
+            )
+            for point, force in found:
+                for part, joint, way in (("part_a", "a", force), ("part_b", "b", -force)):
+                    shaft = link.joints[gear[joint]].child
+                    pressed = link.group[gear[part]] != link.group[shaft]
+                    applied.setdefault(gear[part] if pressed else shaft, []).append(
+                        Applied(gear["name"], (), point, way, np.zeros_like(way))
+                    )
+            continue
         along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
         shaft = cycle["joint_rot"][:, gear["a"], :, 2]
         normal = helical.column(gear, sigma[:, :, i, None], along, centres, shaft)
