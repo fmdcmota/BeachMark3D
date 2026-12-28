@@ -274,6 +274,8 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 
 **Sizes.** Tabs 30, command bar 88 or 34 in one row, status bar 24, seams 1. Left 300, right 392, lower pane 188; from 1900 px wide 360 and 480, from 1200 high 240; below 1240 wide 280 and 340. Below 820 px of height the command bar is one row and Properties takes the place of the tree. Below 1100 px of width the right pane becomes a tab of the left one. Rows of a list 24, small rows and tables 12/16, body and tree 13/18, heads of columns 11/14. Corners 3 for controls, 4 for menus and what floats, 0 for panes. Only menus and tips have a shadow.
 
+**Where a value comes from.** `inputs.js` lists every value that a test will use as typed, from the design, assumed or missing, and says what will be left out of the test and what would let it in. Properties and Before the test both draw from it, so a mark in a field and a number on the right never differ. A value that stands in for a blank is written there once, as docs/CHECKS.md has it, and a test compares the two. The fields are in `setup.js`, one function for each page; `properties.js` picks the page (`pageOf(state, path)`). A size or choice that the schema of the load case gains shows up under More without a change here.
+
 **What each pane shows.** The frame joins two drawings. A is the classic one: command bar, one tree, scale beside the model, fixed answer over tabs. B is the one of workspaces: properties under the tree, sizes typed in the model, tests with the change that led to each.
 
 | Pane | From A | From B |
