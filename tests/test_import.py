@@ -283,3 +283,12 @@ def test_a_joint_drawn_by_hand_and_a_part_left_out(reader):
     ask("open", {"files": done["files"], "main": "gripper.json"})
     bad = {**mine, "parts": ["base", "base"]}
     assert "two different" in refused("decide", {**payload, "answers": {"u1": bad}})
+
+
+def test_copies_are_counted_as_every_assembly_here_counts_them(reader):
+    from mesh_parts import slide
+
+    reader(slide())
+    mech = json.loads(imported()["files"]["gripper.json"])
+    # The reader's rod[1] and rod[2] are shown as "rod 1" and "rod 2".
+    assert {"rod[0]", "rod[1]"} <= set(mech["bodies"])

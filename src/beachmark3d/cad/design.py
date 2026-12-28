@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -82,6 +83,12 @@ def _file_name(name: str, taken: set) -> str:
     return out
 
 
+def _counted(name: str) -> str:
+    """The reader counts copies from 1; a design counts them from 0, as every assembly here
+    does, and shows `rod[0]` as "rod 1"."""
+    return re.sub(r"\[([1-9]\d*)\]", lambda m: f"[{int(m[1]) - 1}]", name)
+
+
 def read_step(
     name: str, text: str, leave_out=(), tell: Callable[[float, str], None] | None = None
 ) -> tuple[Mechanism, dict[str, str], list[dict]]:
@@ -104,9 +111,12 @@ def read_step(
         path = f"parts/{_file_name(key, taken)}.mesh"
         files[path] = meshfile.write(part)
         drawings[key] = path
-    renamed = {GROUND: f"{GROUND} part"}
+    uses = [SimpleNamespace(name=_counted(u.name), part=u.part, frame=u.frame) for u in uses]
     for use in uses:
-        part = renamed.get(use.name, use.name)
+        if use.name == GROUND:  # the name of what nothing moves
+            use.name = f"{GROUND} part"
+    for use in uses:
+        part = use.name
         frame = Frame(np.asarray(use.frame.origin, float), np.asarray(use.frame.rot, float))
         mech.bodies[part] = Body(
             part, placement=frame, drawing=drawings.get(use.part, ""), source=mech.source
@@ -115,9 +125,7 @@ def read_step(
             why = "no solid was found for it"
             mech.gaps.append(Gap(part, why, "it is not drawn, weighed or joined"))
     tell(0.82, "Looking for joints")
-    found, remarks, ground = find.find(
-        [u for u in uses if u.part in drawings and u.name not in renamed], parts
-    )
+    found, remarks, ground = find.find([u for u in uses if u.part in drawings], parts)
     mech.proposals = found
     listed = []
     for key in dict.fromkeys(u.part for u in uses):
