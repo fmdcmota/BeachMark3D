@@ -42,7 +42,7 @@
 
 /* The strip */
 .tests-pane.along { flex-direction: row; background: var(--panel); }
-.along .label { flex: none; display: flex; align-items: center; gap: 2px; width: calc(var(--left) + 1px); padding: 0 6px 0 12px; background: var(--bar); border-right: 1px solid var(--line); }
+.along .label { flex: none; display: flex; align-items: center; gap: 2px; width: max(calc(var(--left) + 1px), 120px); padding: 0 6px 0 12px; background: var(--bar); border-right: 1px solid var(--line); }
 .along .label .num { font-weight: 400; }
 .along .label .btn.square { width: 26px; height: 26px; }
 .along .cells { display: flex; flex: 1; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
