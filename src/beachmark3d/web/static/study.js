@@ -455,7 +455,7 @@ export function mount(root, app, { chart }) {
     const all = [...done.looks.values()].filter((l) => !l.failed);
     if (!all.length) return NOBODY;
     const sizes = [done.variable, done.up].filter((v) => v?.group === SIZES);
-    if (!sizes.length) return "Whether parts run into each other was looked at for the parts as they are now.";
+    if (!sizes.length) return `Looked whether parts run into each other as they are now: ${all.some((l) => l.pairs.length) ? "they do" : "they do not"}.`;
     const words = (list) => [...new Set(list.flatMap((l) => sizes.filter((v) => v.key in l.values).map((v) => l.values[v.key])))]
       .sort((a, b) => a - b).map((x) => valueText(x, sizes[0].unit)).join(", ");
     const hit = all.filter((l) => l.pairs.length);

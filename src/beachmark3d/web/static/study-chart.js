@@ -407,6 +407,13 @@ export function mapDrawing(done, width, height) {
   // The name of each region, once, in its largest block of cells.
   const unplaced = [];
   const names = [...new Set([...cells.values()].map((c) => c.name))];
+  // A cross on each cell where parts collide, under the names; none where all do, which the names say.
+  if ([...cells.values()].some((c) => !c.hit)) {
+    for (const c of cells.values()) {
+      if (c.hit) out += `<path class="st-hit" d="M${n1(X(c.i) + cw - 11)} ${n1(Y(c.j) + 3)}l8 8m0 -8l-8 8"/>`;
+    }
+  }
+
   // A name stands within one row of cells, above the numbers there, so that it covers none.
   const lines = Math.floor((ch - 17) / 13);
   const marked = `${xs.indexOf(across.now)} ${ys.indexOf(up.now)}`; // says "now" where the name would go
@@ -420,10 +427,6 @@ export function mapDrawing(done, width, height) {
     const x = X(spot.i) + (spot.w * cw) / 2;
     wrap(name, spot.w * cw, lines).forEach((row, k) => (out += text(x, Y(spot.j) + 12 + k * 13, row, "st-label st-strong", "middle")));
   }
-  for (const c of cells.values()) {
-    if (c.hit) out += `<path class="st-hit" d="M${n1(X(c.i) + cw - 11)} ${n1(Y(c.j) + 3)}l8 8m0 -8l-8 8"/>`;
-  }
-
   // The values, under each column and beside each row.
   const every = Math.ceil(44 / cw);
   xs.forEach((v, i) => i % every === 0 && (out += text(X(i) + cw / 2, height - bottom + 14, valueText(v, ""), v === across.now ? "st-strong" : "", "middle")));

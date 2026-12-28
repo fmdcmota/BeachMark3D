@@ -82,5 +82,7 @@ test("a map does not say that all holds where parts run into each other", () => 
   const map = mapDrawing({ variable: side("a"), up: side("b"), points, xs, ys, hit: [{}] }, 700, 400);
   assert.doesNotMatch(map.svg, new RegExp(HOLDS));
   assert.match(map.svg, />parts run into each other</);
-  assert.equal(map.svg.match(/class="st-hit"/g).length, 4);
+  assert.doesNotMatch(map.svg, /class="st-hit"/); // every cell: the name says it
+  const some = mapDrawing({ variable: side("a"), up: side("b"), points, xs, ys, hit: [{ a: 1 }] }, 700, 400);
+  assert.equal(some.svg.match(/class="st-hit"/g).length, 2);
 });
