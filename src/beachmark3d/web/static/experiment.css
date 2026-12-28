@@ -24,8 +24,8 @@
 .experiment .drawing text { fill: var(--text-2); stroke: none; font-size: 11px; }
 
 .experiment form { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--hair); }
-.experiment .field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 144px) 28px; align-items: center; gap: 8px; }
-.experiment .field .input { width: 100%; min-width: 0; height: 24px; text-align: right; }
+.experiment .xp-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 144px) 28px; align-items: center; gap: 8px; }
+.experiment .xp-field .input { width: 100%; min-width: 0; height: 24px; text-align: right; }
 .experiment .unit { color: var(--text-2); }
 .experiment [hidden] { display: none; }
 .experiment .seg { justify-self: start; max-width: 100%; }
@@ -47,25 +47,25 @@
 .experiment .actions p { flex-basis: 100%; }
 
 /* Ranges on one scale: grey as it was, ink as it is. */
-.bars { display: grid; gap: 4px; }
-.bars .bar { display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(88px, max-content); align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
-.bars .of { color: var(--text-2); }
-.bars .num { text-align: right; }
-.bars svg { width: 100%; height: 12px; fill: var(--edge-2); }
-.bars line { vector-effect: non-scaling-stroke; }
-.bars .axis { stroke: var(--hair); stroke-width: 1; }
-.bars .one { stroke: var(--bad); stroke-width: 1.5; }
-.bars .mid { stroke: var(--panel); stroke-width: 2; }
-.bars .now { font-weight: 600; }
-.bars .now svg { fill: var(--text); }
-.bars .now .of { color: var(--text); }
+.xp-bars { display: grid; gap: 4px; }
+.xp-bars .xp-bar { display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(88px, max-content); align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+.xp-bars .of { color: var(--text-2); }
+.xp-bars .num { text-align: right; }
+.xp-bars svg { width: 100%; height: 12px; fill: var(--edge-2); }
+.xp-bars line { vector-effect: non-scaling-stroke; }
+.xp-bars .axis { stroke: var(--hair); stroke-width: 1; }
+.xp-bars .one { stroke: var(--bad); stroke-width: 1.5; }
+.xp-bars .mid { stroke: var(--text); stroke-width: 1.5; fill: none; }
+.xp-bars .now { font-weight: 600; }
+.xp-bars .now svg { fill: var(--text); }
+.xp-bars .now .of { color: var(--text); }
 
-.results .experiment-change .moved { display: grid; gap: 4px; }
+.results .experiment-change .xp-moved { display: grid; gap: 4px; }
 .results .find { justify-self: start; height: 24px; margin-top: 4px; }
 .results .from-you { font-weight: 500; }
 @container (max-width: 340px) {
-  .bars .bar { grid-template-columns: minmax(0, 1fr) max-content; }
-  .bars svg { grid-column: 1 / -1; grid-row: 2; }
+  .xp-bars .xp-bar { grid-template-columns: minmax(0, 1fr) max-content; }
+  .xp-bars svg { grid-column: 1 / -1; grid-row: 2; }
 }
 
 .experiment.on-paper { display: none; }

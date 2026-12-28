@@ -64,13 +64,15 @@ export function beforeAfter(tests = [], result) {
     ]),
   );
   const rests = new Set((b.modes ?? []).filter((m) => m.inputs.some((k) => used.has(k))).map((m) => m.mode));
-  const rows = b.ranking
+  const all = b.ranking
     .filter((r) => rests.has(r.mode))
-    .slice(0, 3)
     .flatMap((r) => {
       const old = a.ranking.find((o) => o.mode === r.mode);
       return old ? [{ mode: r.mode, name: r.name, was: old.reserve, is: r.reserve }] : [];
     });
+  // What moved; if nothing did, the nearest failure that rests on the readings says so.
+  const moved = all.filter((r) => JSON.stringify(span(r.was)) !== JSON.stringify(span(r.is)));
+  const rows = moved.length ? moved.slice(0, 3) : all.slice(0, 1);
   return {
     test: was.n,
     rows,
@@ -92,16 +94,16 @@ export function rangeBars(bars, { one = false, show = round } = {}) {
   const line = (b) => {
     const [from, to] = [x(b.low), x(b.high)];
     return (
-      `<div class="bar${b.now ? " now" : ""}" data-key="${esc(b.label)}"><span class="of">${esc(b.label)}</span>` +
+      `<div class="xp-bar${b.now ? " now" : ""}" data-key="${esc(b.label)}"><span class="of">${esc(b.label)}</span>` +
       `<svg viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true">` +
       `<line class="axis" x1="0" x2="100" y1="6" y2="6"/>` +
       (one ? `<line class="one" x1="${x(1)}" x2="${x(1)}" y1="0" y2="12"/>` : "") +
       `<rect x="${from}" y="3" width="${Math.max(0.8, to - from).toFixed(2)}" height="6"/>` +
-      (b.nominal ? `<line class="mid" x1="${x(b.nominal)}" x2="${x(b.nominal)}" y1="1" y2="11"/>` : "") +
+      (b.nominal ? `<path class="mid" d="M${x(b.nominal)} 0V3M${x(b.nominal)} 9V12"/>` : "") +
       `</svg><span class="num">${esc(show(b.low))} to ${esc(show(b.high))}</span></div>`
     );
   };
-  return `<div class="bars">${bars.map(line).join("")}</div>`;
+  return `<div class="xp-bars">${bars.map(line).join("")}</div>`;
 }
 
 export function beforeAfterHtml(change) {
@@ -116,7 +118,7 @@ export function beforeAfterHtml(change) {
   const rows = change.rows.map((r) => {
     const [a, b] = [span(r.was), span(r.is)];
     return (
-      `<div class="moved" data-key="${esc(r.mode)}"><p class="name">${esc(r.name)}, reserve</p>` +
+      `<div class="xp-moved" data-key="${esc(r.mode)}"><p class="name">${esc(r.name)}, reserve</p>` +
       rangeBars(
         [{ label: "As it was", low: a[0], high: a[1] }, { label: "As it is", low: b[0], high: b[1], now: true }],
         { one: true },
@@ -134,11 +136,12 @@ export function beforeAfterHtml(change) {
 
 // ---- The drawings, in the program's own line style ----
 
-const draw = (label, body) =>
-  `<svg class="drawing" viewBox="0 0 320 150" role="img" aria-label="${label}">${body}</svg>`;
+const draw = (box, label, body) =>
+  `<svg class="drawing" viewBox="${box}" role="img" aria-label="${label}">${body}</svg>`;
 
 const DRAWINGS = {
   friction: draw(
+    "0 54 320 100",
     "A printed block on a strip, one end of the strip raised",
     `<path class="floor" d="M12 128H308"/>` +
     `<path d="M40 128 264 70 267 81 53 137 40 128Z" class="solid"/>` +
@@ -147,11 +150,12 @@ const DRAWINGS = {
     `<path class="thin" d="M104 128A64 64 0 0 0 102 112"/>` +
     `<path class="thin dash" d="M264 70V128"/><path class="thin" d="M260 76 264 70 268 76M260 122 264 128 268 122"/>` +
     `<path class="thin" d="M200 78 162 88M169 80 162 88 172 90"/>` +
-    `<text x="110" y="123">angle</text><text x="272" y="103">height</text>` +
-    `<text x="92" y="66">flat print</text><text x="204" y="140">strip of the other material</text>` +
+    `<text x="82" y="145">angle</text><text x="272" y="103">height</text>` +
+    `<text x="92" y="66">flat print</text><text x="150" y="144">strip of the other material</text>` +
     `<text x="22" y="145">pivot</text>`,
   ),
   wear: draw(
+    "0 18 320 118",
     "A short bush on a pin that a drill turns, a weight hung from the bush",
     `<path class="solid" d="M14 42H70L82 50H104V74H82L70 82H46L40 104H24L30 82H14Z"/>` +
     `<path class="solid" d="M104 56H262V68H104Z"/>` +
@@ -170,7 +174,7 @@ const DRAWINGS = {
 const list = (tag, items) => `<${tag}>${items.map((i) => `<li>${i}</li>`).join("")}</${tag}>`;
 
 const field = (name, label, unit, value = "", more = `inputmode="decimal"`) =>
-  `<label class="field"><span>${label}</span>` +
+  `<label class="xp-field"><span>${label}</span>` +
   `<input class="input" name="${name}" value="${esc(value)}" autocomplete="off" ${more}>` +
   `<span class="unit">${unit}</span></label>`;
 
@@ -287,11 +291,11 @@ export function readingsOf(kind, entries) {
 
 export function outcomeHtml(kind, answer) {
   if (!answer.ok) return `<p class="refused">${esc(answer.error)}</p>`;
-  const show = kind === "friction" ? (x) => x.toFixed(2) : (x) => Number(x.toPrecision(2)).toString();
-  const table = answer.was.match(/said ([\d.e+-]+)(?: to ([\d.e+-]+))?/);
+  const show = kind === "friction" ? (x) => x.toFixed(2) : (x) => x.toExponential(1).replace(".0e", "e");
+  const { table } = answer;
   const bars = rangeBars(
     [
-      { label: "Table", low: Number(table?.[1]), high: Number(table?.[2]?.replace(/\.$/, "") ?? table?.[1]) },
+      { label: "Table", low: table.low ?? table.nominal, high: table.high ?? table.nominal },
       { label: "Yours", low: answer.low, high: answer.high, nominal: answer.nominal, now: true },
     ],
     { show },

@@ -48,6 +48,14 @@ def student(df: int) -> float:
     return _T[max(k for k in _T if k <= df)]
 
 
+def shown(x: float, kind: str) -> str:
+    """A value as the page says it. Wear rates are small, so they are written as 3.1e-4."""
+    if kind == "friction":
+        return f"{x:.2f}"
+    mantissa, _, power = f"{x:.1e}".partition("e")
+    return f"{mantissa.removesuffix('.0')}e{int(power)}"
+
+
 # Readings
 
 
@@ -351,15 +359,18 @@ def evaluate(kind: str, a: str, b: str, data: dict, library) -> dict:
         values["friction_readings"] = result["kept"]
         if result["static"]:
             values["static_friction"] = written(result["static"], result["source"])
-        said = f"Friction {nominal:.2f}, between {low:.2f} and {high:.2f}."
-        unit, show = "", (lambda x: f"{x:.2f}")
+        said, unit = "Friction {}, between {} and {}.", ""
     else:
         result = wear(data, found["pv_limit"])
         low, nominal, high = (x * _WEAR_PER_SI for x in result["wear_rate"])
         values = {"wear_rate": written((low, nominal, high), result["source"], "mm3/N/m")}
         values["wear_readings"] = result["kept"]
-        said = f"Wear rate {_sig(nominal)}, between {_sig(low)} and {_sig(high)} mm³/(N·m)."
-        unit, show = " mm³/(N·m)", _sig
+        said, unit = "Wear rate {}, between {} and {} mm³/(N·m).", " mm³/(N·m)"
+
+    def show(x: float) -> str:
+        return shown(x, kind)
+
+    said = said.format(show(nominal), show(low), show(high))
     if table["low"] is not None and table["high"] is not None:
         was = f"The table said {show(table['low'])} to {show(table['high'])}{unit}."
     else:
@@ -378,6 +389,7 @@ def evaluate(kind: str, a: str, b: str, data: dict, library) -> dict:
         "n": result["n"],
         "said": said,
         "was": was,
+        "table": table,
         "outside": outside,
         "remarks": result["remarks"],
         "static": static
@@ -495,16 +507,16 @@ def report(pairs: list[dict], library) -> list[dict]:
                 continue
             table = getattr(library.pair(pair.a, pair.b, pair.lubrication), what)
             span = (
-                f"{_sig(table.low * scale)} to {_sig(table.high * scale)}"
+                f"{shown(table.low * scale, kind)} to {shown(table.high * scale, kind)}"
                 if table and table.low is not None and table.high is not None
-                else (table and _sig(table.nominal * scale)) or "nothing"
+                else (table and shown(table.nominal * scale, kind)) or "nothing"
             )
             out.append(
                 {
                     "pair": pair.key,
                     "what": "Friction" if kind == "friction" else "Wear rate",
-                    "value": _sig(value.nominal * scale),
-                    "range": f"{_sig(value.low * scale)} to {_sig(value.high * scale)}",
+                    "value": shown(value.nominal * scale, kind),
+                    "range": f"{shown(value.low * scale, kind)} to {shown(value.high * scale, kind)}",
                     "unit": unit,
                     "table": span,
                     "source": value.source,
