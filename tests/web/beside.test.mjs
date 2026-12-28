@@ -23,8 +23,22 @@ test("a size is pointed at where the part shows it", async () => {
   const sizes = await found(BAR, [mm("pin_d", 5), mm("shaft_d", 8), mm("centres", 34), mm("thickness", 6), mm("length", 60)]);
   assert.deepEqual([...sizes].map(([name, { kind }]) => [name, kind]),
     [["pin_d", "round"], ["shaft_d", "round"], ["centres", "centres"], ["thickness", "span"], ["length", "span"]]);
-  const { from, to } = sizes.get("centres");
-  assert.ok(Math.abs(Math.hypot(...from.map((x, i) => x - to[i])) - 34) < 1e-6);
+  // Between the axes on either side of the part, and up each axis to where it leaves the part.
+  const { sides } = sizes.get("centres");
+  assert.deepEqual(sides.map((s) => s.from[2]).map(Math.round).sort(), [0, 6]);
+  for (const { from, to, axes } of sides) {
+    assert.ok(Math.abs(Math.hypot(...from.map((x, i) => x - to[i])) - 34) < 1e-6);
+    assert.deepEqual(axes.map(([start]) => start), [from, to]);
+  }
+});
+
+test("the axis of a raised boss is drawn on to its end", async () => {
+  const raised = { op: "union", of: [extrude(rect(-10, -10, 50, 10), 6), extrude(circle(8), 20)] };
+  const boss = { op: "cut", of: [raised, extrude(circle(2.5), 30, at(0, 0, -5)), bore(4, [34, 0])] };
+  const spot = (await found(boss, [mm("centres", 34)])).get("centres");
+  const top = spot.sides.find((s) => Math.abs(s.from[2] - 6) < 1e-6);
+  const beyond = top.axes.map(([a, b]) => Math.round(Math.abs(b[2] - a[2]))).sort((a, b) => a - b);
+  assert.deepEqual(beyond, [0, 14]);
 });
 
 test("a size that is not on the part, or could be two things, is left to the list", async () => {

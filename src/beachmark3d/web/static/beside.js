@@ -73,10 +73,15 @@ function ofCentres(round, value) {
     const by = add(b.at, a.at, -1);
     const across = add(by, a.axis, -dot(by, a.axis));
     if (!close(Math.hypot(...across), value)) continue;
-    // At the top of the shorter of the two, where both can be seen.
-    const top = (f) => Math.max(...[f.from, f.to].map((along) => dot(add(add(f.at, f.axis, along), a.at, -1), a.axis)));
-    const level = Math.min(top(a), top(b));
-    return { kind: "centres", from: add(a.at, a.axis, level), to: add(add(a.at, across), a.axis, level) };
+    // At the end of the shorter of the two, where both can be seen, with their axes from there to the
+    // end of the longer one. There is such a place on either side of the part.
+    const [ofA, ofB] = [a, b].map((f) => [f.from, f.to]
+      .map((along) => dot(add(add(f.at, f.axis, along), a.at, -1), a.axis)).sort((x, y) => x - y));
+    const at = (foot, level) => add(foot, a.axis, level);
+    const foot = add(a.at, across);
+    const sides = [[Math.max(ofA[0], ofB[0]), 0], [Math.min(ofA[1], ofB[1]), 1]].map(([level, k]) =>
+      ({ from: at(a.at, level), to: at(foot, level), axes: [[at(a.at, level), at(a.at, ofA[k])], [at(foot, level), at(foot, ofB[k])]] }));
+    return { kind: "centres", ...sides[1], sides };
   }
   return null;
 }
@@ -239,10 +244,8 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
     return [add(middle, unit, -r), add(middle, unit, r)];
   }
 
-  const nearer = (list) => {
-    const eye = viewer.camera.position;
-    return list.reduce((a, b) => (point.set(...a).distanceTo(eye) <= point.set(...b).distanceTo(eye) ? a : b));
-  };
+  const toEye = (p) => point.set(...p).distanceTo(viewer.camera.position);
+  const nearer = (list) => list.reduce((a, b) => (toEye(a) <= toEye(b) ? a : b));
 
   /** Store a size of a part as the model list does: in its own unit, and nothing for an empty field. */
   const setSize = (part, param, unit, drawn) => (text) => {
@@ -262,7 +265,14 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
     const found = sizesOn(features, params);
     return params.filter((p) => found.has(p.name)).slice(0, MOST).map((p) => {
       const spot = found.get(p.name);
+      // The side that is seen: its ends of the two axes, taken together, are nearer.
+      const far = (side) => side.axes.reduce((sum, [, end]) => sum + toEye(world(end, name)), 0);
+      const near = () => spot.sides.reduce((a, b) => (far(a) <= far(b) ? a : b));
       const ends = () => {
+        if (spot.sides) {
+          const { from, to } = near();
+          return [world(from, name), world(to, name)];
+        }
         if (spot.kind !== "round") return [world(spot.from, name), world(spot.to, name)];
         const [face] = spot.faces;
         const tips = spot.faces.flatMap((f) => [f.from, f.to].map((along) => world(add(f.at, f.axis, along), name)));
@@ -273,6 +283,7 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
       };
       return {
         key: `${name} ${p.name}`, words: called(name, p.label && p.label !== p.name ? p.label : nice(p.name).replace(/\./g, " ")),
+        axes: () => (spot.sides ? near().axes.map((line) => line.map((q) => world(q, name))) : []),
         sign: spot.kind === "round" ? (spot.radius ? "R" : "⌀") : "↔", ends, unit: p.unit, value: p.value,
         refused: () => (state.refused?.part === name && state.refused.param === p.name ? state.refused.message : ""),
         typed: () => { const own = state.params?.[name]; return own && Object.hasOwn(own, p.name) ? own[p.name] : undefined; },
@@ -414,6 +425,7 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
       for (const dim of dims) {
         const ends = dim.ends().map(screen);
         dim.line = ends.every(Boolean) ? ends : null;
+        dim.beyond = (dim.axes?.() ?? []).map((line) => line.map(screen)).filter((line) => line.every(Boolean));
         dim.el.hidden = !dim.line || ends.every(([x, y]) => x < 0 || y < 0 || x > size.width || y > size.height);
         if (dim.el.hidden) continue;
         const [p, q] = ends;
@@ -465,10 +477,13 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
     const { pen } = viewer;
     const { ctx } = pen;
     pen.ink = viewer.colours.accent;
-    for (const { el, line, from, box, sign } of dims) {
+    for (const { el, line, from, box, sign, beyond } of dims) {
       if (el.hidden || !line || !box) continue;
       const [p, q] = line;
       const far = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      ctx.setLineDash([6, 3]);
+      for (const axis of beyond) if (Math.hypot(axis[1][0] - axis[0][0], axis[1][1] - axis[0][1]) > 3) pen.line(axis, 1);
+      ctx.setLineDash([]);
       pen.line([from, reaches(from, box)], 1);
       pen.line([p, q], 1.25);
       if (far > 12) {

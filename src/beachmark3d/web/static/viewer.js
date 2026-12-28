@@ -1938,9 +1938,14 @@ export class Viewer {
     const size = renderer.getDrawingBufferSize(new T.Vector2());
     // Only the piece of the screen that the parts take is looked at.
     const ratio = renderer.getPixelRatio();
-    const { x: x0, y: y0, w, h } = this.#spanOf(refs, width + 3);
+    // The shape is cleared and drawn a little wider than its rim is, which would else find what was
+    // left outside from the last time.
+    const { x: x0, y: y0, w, h } = this.#spanOf(refs, 2 * width + 4);
     if (!(w > 0 && h > 0)) return;
-    const tall = this.view.height;
+    const { width: wide, height: tall } = this.view;
+    const less = width + 1;
+    const [left, top] = [x0 && x0 + less, y0 && y0 + less];
+    const [right, foot] = [x0 + w < wide ? x0 + w - less : wide, y0 + h < tall ? y0 + h - less : tall];
     outline.mask.setSize(size.x, size.y);
     outline.mask.scissor.set(x0 * ratio, (tall - y0 - h) * ratio, w * ratio, h * ratio);
     outline.mask.scissorTest = true;
@@ -1962,7 +1967,7 @@ export class Viewer {
     for (const mesh of meshes) mesh.layers.disable(1);
 
     renderer.autoClear = false;
-    renderer.setScissor(x0, tall - y0 - h, w, h);
+    renderer.setScissor(left, tall - foot, Math.max(0, right - left), Math.max(0, foot - top));
     renderer.setScissorTest(true);
     renderer.render(outline.scene, outline.camera);
     renderer.setScissorTest(false);
