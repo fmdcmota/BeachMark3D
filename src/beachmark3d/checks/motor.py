@@ -32,6 +32,7 @@ def check_motor(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> N
         modes.append(_too_slow(ctx))
     if drive:
         _travel(ctx, modes, missed)
+        _not_given(ctx, missed)
     _Torque(ctx).check(modes, missed)
     _jam(ctx, modes, missed)
 
@@ -156,20 +157,37 @@ def _too_slow(ctx: Context) -> Mode:
     )
 
 
+def _unknown(title: str, reason: str, need: str, cond: str = "") -> NotAssessed:
+    """Something about the motor that was not looked at, though the rest can be said."""
+    needs = (need,) if need else ()
+    return NotAssessed("drive", title, reason, needs, works=True, minor=True, cond=cond)
+
+
+def _not_given(ctx: Context, missed: list[NotAssessed]) -> None:
+    """What the motor's speed would have said: whether it is fast enough and stays cool."""
+    drive, linear = ctx.mech.drive, _linear(ctx)
+    fast, cool = "whether the motor is fast enough", "whether it overheats"
+    speed = "drive.motor_speed"
+    why = "the speed of the motor with no load is not given"
+    if not drive.no_load:
+        missed.append(_unknown(fast, why, speed, "is fast enough"))
+    if linear:
+        why = "the heating of a linear actuator is not worked out: see its maker's duty cycle"
+        missed.append(_unknown(cool, why, "", "does not overheat" if not drive.no_load else ""))
+    elif drive.effort and not drive.rated:
+        why += ", so its torque may be a rated or a stall torque"
+        missed.append(_unknown(cool, why, speed, "does not overheat"))
+
+
 def _travel(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     drive = ctx.mech.drive
     if drive.travel is None:
-        if drive.servo:
-            missed.append(
-                NotAssessed(
-                    "drive",
-                    "whether the servo can turn far enough",
-                    "its travel is not given, so it is assumed to reach the whole motion",
-                    ("drive.motor_travel",),
-                    works=True,
-                    minor=True,
-                )
-            )
+        # A motor that turns can go any way round; a servo and a linear actuator cannot.
+        if drive.servo or (_linear(ctx) and drive.mode != "continuous"):
+            what = "the travel of the servo" if drive.servo else "the stroke of the actuator"
+            why = f"{what} is not given, so it is assumed to reach the whole motion"
+            gap = _unknown("how far it reaches", why, "drive.motor_travel", "reaches far enough")
+            missed.append(gap)
         return
     unit = _units(ctx)[0]
     forever = drive.mode == "continuous"

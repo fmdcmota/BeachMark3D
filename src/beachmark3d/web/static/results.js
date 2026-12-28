@@ -209,7 +209,10 @@ export function headline(report) {
   const out = {
     state: works.state, tone: found.tone, title: found.lead, reason: "", change: "", or: "", fix: null, ask: null,
     then: ranked ? found.title : "", disclaimer: found.disclaimer, down: found.down,
-    unseen: works.unseen ? `Only if no parts run into each other, which ${works.unseen}.` : "",
+    unseen: [
+      works.takes?.length ? `Only if the motor ${works.takes.join(" and ")}, which was not checked.` : "",
+      works.unseen ? `Only if no parts run into each other, which ${works.unseen}.` : "",
+    ].filter(Boolean).join(" "),
   };
   if (works.state === "yes") {
     if (!ranked) return { ...out, tone: "neutral", title: "Works, by this estimate", reason: report.ranking_note };

@@ -128,6 +128,8 @@ def test_everything_unchecked_is_listed(monkeypatch):
         ("base / arm", "pressed fit"),
         ("bodies", "strength of the parts themselves"),
         ("moving joints", "whether they can turn or slide freely"),
+        ("drive", "whether the motor is fast enough"),
+        ("drive", "whether it overheats"),
     }
     fixed = next(m for m in missed if m.where == "fixed joints")
     assert fixed.reason.endswith("weld3, weld4 and 2 more") and len(fixed.names) == 7

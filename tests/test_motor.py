@@ -149,7 +149,7 @@ def test_friction_at_rest():
     fix = next(f for f in start.fixes if f.parameter == "A.friction")
     assert "friction at A takes 100%" in fix.why
     heat = modes["drive.heat"]
-    assert heat.reserve[0] == pytest.approx(0.35 * 0.06 / running, rel=1e-3)
+    assert heat.reserve[0] == pytest.approx(0.25 * 0.06 / running, rel=1e-3)
 
 
 def test_a_typed_start_factor_checks_a_motor_without_a_speed():
@@ -170,11 +170,11 @@ def test_holding_an_arm_out_overheats_the_motor():
     assert figure(heat, "mean demand") == pytest.approx(0.6022, rel=1e-3)
     assert figure(heat, "holding at an end") == pytest.approx(1.0, rel=1e-3)
     assert figure(heat, "held at") == 0
-    assert heat.reserve[0] == pytest.approx(0.35 * 2.0, rel=1e-3)
-    assert heat.fixes[0].to == 4.3  # 1.5 * 1.0 / 0.35 = 4.29 N m
+    assert heat.reserve[0] == pytest.approx(0.25 * 2.0, rel=1e-3)
+    assert heat.fixes[0].to == 6.0  # 1.5 * 1.0 / 0.25 N m
     assert heat.title == "motor overheats"
-    # Heat goes with torque squared: the limit is reached at -300 s ln(1 - 0.7^2), 202 s.
-    assert heat.cycles[0] * 200 == pytest.approx(-300 * math.log(1 - 0.7**2), rel=1e-3)
+    # Heat goes with torque squared: the limit is reached at -300 s ln(1 - 0.5^2), 86 s.
+    assert heat.cycles[0] * 200 == pytest.approx(-300 * math.log(1 - 0.5**2), rel=1e-3)
 
 
 def test_the_load_case_reads_a_servo():
@@ -404,3 +404,31 @@ def test_the_load_case_reads_where_a_slide_is_pushed():
     drive = loadcase.drive_from(carriage(0.02), table | {"at": ["40 mm", "0 mm", "0 mm"]})
     np.testing.assert_allclose(drive.at, [0.04, 0, 0])
     assert loadcase.drive_from(carriage(0.02), table).at is None
+
+
+def test_a_motor_with_no_speed_has_its_speed_and_heat_listed_as_not_checked():
+    mech = rig(swing(90, 0.02, **motor(20.0)), moment=0.5)
+    _, missed = checked(mech)
+    gaps = {g.title: g for g in missed if g.cond}
+    assert set(gaps) == {"whether the motor is fast enough", "whether it overheats"}
+    assert all(g.works and g.minor for g in gaps.values())
+    verdict = judged(mech).verdict
+    assert verdict.startswith(
+        "It works, by this estimate, if the motor is fast enough and does not overheat, "
+        "which was not checked"
+    )
+
+
+def test_an_actuator_with_no_stroke_is_not_known_to_reach():
+    drive = Drive("A", mode="sweep", stop=0.016, stroke_time=0.5, **motor(100.0))
+    mech = rig(drive)
+    mech.joints["A"] = Joint("A", "prismatic", "world", "arm")
+    _, missed = checked(mech)
+    titles = [g.title for g in missed if g.cond]
+    assert titles == ["how far it reaches", "whether the motor is fast enough", "whether it overheats"]
+
+
+def judged(mech):
+    library, sampler = Library(), Sampler(0)
+    ctx = Context(mech, solve(mech, sampler, library), sampler, library)
+    return works.judge(ctx, *run_checks(ctx))

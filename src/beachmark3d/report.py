@@ -481,6 +481,10 @@ def _works(works: Works) -> dict:
         "unseen": next((g.unseen for g in works.gaps if g.unseen), "")
         if works.state in ("yes", "barely")
         else "",
+        # The same for the motor: what was not given about it.
+        "takes": list(dict.fromkeys(g.cond for g in works.gaps if g.cond))
+        if works.state in ("yes", "barely")
+        else [],
         "lead": works.lead.mode.id if works.lead else None,
         "at": _moment(works.lead.mode.at) if works.lead else None,
         "checks": [_check(c) for c in works.checks],

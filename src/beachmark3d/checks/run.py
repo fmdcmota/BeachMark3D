@@ -225,7 +225,7 @@ def _merge(entries: list[NotAssessed]) -> list[NotAssessed]:
     out: dict[tuple, NotAssessed] = {}
     for e in entries:
         # Entries that need nothing are different gaps even at one place.
-        key = (e.where, e.needs or (e.title, e.reason))
+        key = (e.where, e.needs or (e.title, e.reason), e.cond)
         old = out.get(key)
         if old is None:
             out[key] = e

@@ -198,6 +198,13 @@ def _first(check: Check) -> tuple:
 def _sentence(state: str, share: float, lead: Check | None, checks: list[Check], gaps: list) -> str:
     """Whether it works and why, what to try first, and how much was not looked at."""
     open_ = len(gaps)
+    takes = []  # what a verdict that says it works takes for granted
+    if state in ("yes", "barely"):
+        given = list(dict.fromkeys(g.cond for g in gaps if g.cond))
+        if given:
+            open_ -= sum(bool(g.cond) for g in gaps)
+            said = " and ".join(filter(None, [", ".join(given[:-1]), given[-1]]))
+            takes.append(f"if the motor {said}, which was not checked")
     # Parts that nobody tried against each other can stop anything, so a verdict that says it
     # works, or only just, says so in its first sentence and not in the count at the end.
     unseen = next((g.unseen for g in gaps if g.unseen), "") if state in ("yes", "barely") else ""
@@ -207,7 +214,8 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
         partly = ", with clashes not checked"
     if unseen:
         open_ -= 1
-        unseen = f"if no parts run into each other, which {unseen}"
+        takes.append(f"if no parts run into each other, which {unseen}")
+    takes = ", and ".join(takes)
     if state == "unknown":
         major = [g for g in gaps if not g.minor]
         if not major:
@@ -216,20 +224,20 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
         open_ -= 1
     elif state == "yes":
         text = "It works, by this estimate"
-        if unseen:
-            text += f", {unseen}." + (f" {names.cap(lead.said)}." if lead else "")
+        if takes:
+            text += f", {takes}." + (f" {names.cap(lead.said)}." if lead else "")
         else:
             text += f": {lead.said}." if lead else "."
     elif state == "barely" and lead.mode.reserve[0] >= 1:
         text = "It works, by this estimate, but only just"
-        text += f", {unseen}. {names.cap(lead.said)}." if unseen else f": {lead.said}."
+        text += f", {takes}. {names.cap(lead.said)}." if takes else f": {lead.said}."
     else:
         verb = "move" if _kind(lead.mode) in STILL else "work"
         sure = {"barely": "It may not"}.get(state) or (
             "It won't" if share >= SURE else "It probably won't"
         )
-        even = f", even {unseen}" if unseen else ""
-        text = f"{sure} {verb}{partly}{even}: {lead.said}"
+        even = f", even if no parts run into each other, which {unseen}" if unseen else ""
+        text = f"{sure} {verb}{even}: {lead.said}"
         if state == "barely" and _kind(lead.mode) == "drive.start" and lead.mode.guessed:
             text += ", if friction at rest is as assumed"
         text += "."
@@ -237,7 +245,7 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
     if state in ("yes", "barely") and tries:
         text += f" To try first: {tries[0].said}."
     if open_:
-        other = "other " if state == "unknown" or unseen else ""
+        other = "other " if state == "unknown" or takes else ""
         things = f"{open_} {other}thing{'s' if open_ > 1 else ''}"
         text += f" {things} about whether it works {'were' if open_ > 1 else 'was'} not checked."
     return text

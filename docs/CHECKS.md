@@ -158,12 +158,14 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 | Key | What it is | If left out |
 |---|---|---|
 | `motor_torque` or `motor_force` | Stall torque or force; `kg*cm` and `oz*in` are read as weights on an arm | Stall not assessed |
-| `motor_speed` | Speed with no load, `"300 rpm"` or `"0.16 s/60 deg"`, spread ±10% | Same torque taken at every speed, which flatters the motor |
+| `motor_speed` | Speed with no load, `"300 rpm"` or `"0.16 s/60 deg"`, spread ±10% | Same torque taken at every speed, which flatters the motor; listed as not checked: whether the motor is fast enough, and, unless it is a servo, whether it overheats |
 | `at` | Where on the part a sliding drive pushes: a frame name or `[x, y, z]` | On the joint's axis, listed as assumed |
-| `motor_travel` | How far a servo can turn or push | Not checked; listed as not assessed for a servo |
+| `motor_travel` | How far a servo can turn or push | Not checked; for a servo or a linear actuator, listed as not checked: how far it reaches |
 | `static_friction` | Friction at rest over friction in motion | 1.25 (1.0 to 1.6) |
-| `continuous_share` | Share of the stall torque allowed all the time | 0.35 (0.2 to 0.5) |
+| `continuous_share` | Share of the stall torque allowed all the time | 0.25 (0.15 to 0.4), after Pololu's advice to keep a steady load near 25% of stall torque (https://www.pololu.com/category/115) |
 | `warm_up` | Time constant with which the motor warms | 5 min (1 to 20 min) |
+
+**What was not given.** Where the motor's speed, or the stroke or travel of a servo or actuator, is missing, a verdict that says it works says in its first sentence that this was taken for granted. A linear actuator's heating is not worked out at all.
 
 **Torque and speed.** Torque falls in a straight line, `T = T_stall (1 - w / w_no_load)`, and is compared with the need at each step at the speed there. Where the motor holds a load back, it is taken to have its stall torque. Steps faster than `w_no_load` are left to the speed check. A real servo under a heavy load slows down; the motion here does not.
 

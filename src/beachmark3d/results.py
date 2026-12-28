@@ -280,7 +280,9 @@ class NotAssessed:
     # Set where nobody looked at whether parts run into each other: who does or could not,
     # for the first sentence of a verdict to say.
     unseen: str = ""
-    lacks: str = ""  # the file of a part that the design lacks
+    # Set where something about the motor was not given: what a verdict that says it works
+    # has to take for granted, "is fast enough".
+    cond: str = ""
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile

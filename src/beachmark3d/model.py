@@ -179,7 +179,7 @@ STATIC_FRICTION = Value(
     1.25, "", Origin.DEFAULT, "friction at rest over friction in motion", 1.0, 1.6
 )
 CONTINUOUS_SHARE = Value(
-    0.35, "", Origin.DEFAULT, "share of the stall torque a motor can give all the time", 0.2, 0.5
+    0.25, "", Origin.DEFAULT, "share of the stall torque a motor can give all the time", 0.15, 0.4
 )
 WARM_UP = Value(
     300.0, "min", Origin.DEFAULT, "warm-up time constant of a small motor", 60.0, 1200.0

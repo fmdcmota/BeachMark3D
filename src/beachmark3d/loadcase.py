@@ -1364,7 +1364,7 @@ def schema() -> dict:
             "motor_speed": _field("Speed with no load", "rpm"),
             "motor_travel": _field("Servo travel", "deg or mm"),
             "static_friction": _field("Friction at rest, times moving", default="1.25"),
-            "continuous_share": _field("Share of stall it can hold", default="0.35"),
+            "continuous_share": _field("Share of stall it can hold", default="0.25"),
             "warm_up": _field("Warm-up time", "min", default="5 min"),
         },
         "output": {
