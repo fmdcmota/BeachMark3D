@@ -7,6 +7,7 @@ import { numberFields } from "./number-field.js";
 import { joinPath, parseQuantity, spoken, storedText } from "./setup-fields.js";
 import { cap, esc, fmt, nice, prose, quantity, times, unit as printed } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
+import { massOf, materialEdits, materialOf } from "./words.js";
 
 const KINDS = {
   revolute: ["turn", "Turns"],
@@ -155,7 +156,7 @@ const partName = (name) => (name === "world" ? "Ground" : nice(name));
 const dashed = (words) => `<span class="unknown">${words}</span>`;
 
 export function mount(root, app) {
-  const hidden = new Set();
+  const hidden = app.state.hidden;
   const designed = new Map(); // "use size" -> its value without any change made here
   const reverted = new Set(); // changes taken back that the parts have not been read for
   const colours = new Map(); // part -> the colour it has in the model
@@ -226,8 +227,7 @@ export function mount(root, app) {
   /** Mass and volume, as far as the file or the drawn solid can say. */
   function measured(body) {
     const volume = app.measure(body.name)?.volume_mm3;
-    const whole = body.shape_complete !== false;
-    const mass = body.mass_g ?? (volume && whole && body.density ? (volume * body.density) / 1e6 : null);
+    const mass = massOf(app, body);
     const facts = [
       mass != null && `Mass ${fmt(mass)} g`,
       volume && `Volume ${fmt(volume / 1000)} cm³`,
@@ -236,12 +236,47 @@ export function mount(root, app) {
       ? `<p class="tree-facts quiet small num" data-key="measured">${facts.join(" · ")}</p>` : "";
   }
 
+  /** What the part is made of, the design's own marked; one choice takes its joints along. */
+  function material(body) {
+    const table = app.state.schema?.materials;
+    if (!table) return "";
+    const present = materialOf(app.state.loadcase, body);
+    const families = {};
+    for (const m of table) (families[m.family] ??= []).push(m.name);
+    const option = (value, text) => `<option value="${esc(value)}" ${value === present ? "selected" : ""}>${esc(text)}</option>`;
+    const words = (name) => `${nice(name)}${name === body.material ? " (design)" : ""}`;
+    const strange = present && !table.some((m) => m.name === present)
+      ? option(present, `${words(present)} (not in the table)`) : "";
+    const none = present ? "" : option("", "no material");
+    const own = present !== body.material;
+    const back = `Back to ${nice(body.material ?? "none")}`;
+    const undo = own && body.material ? `<button type="button" class="btn square tree-undo" data-key="reset"
+      data-material="${esc(body.name)}" data-tip="${esc(back)}" aria-label="${esc(`${back}, the design's material`)}">${icon("undo")}</button>` : "";
+    const { also } = materialEdits(design(), app.state.loadcase, body.name, present);
+    const id = `tree-${body.name}-material`;
+    return `<div class="tree-size tree-made" data-key="material">
+      <label for="${esc(id)}">Material</label>
+      <select class="select ${flash.has(`${body.name} material`) ? "tree-flash" : ""}" id="${esc(id)}" data-made="${esc(body.name)}">
+        ${none}${strange}${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
+          ${names.map((n) => option(n, words(n))).join("")}</optgroup>`).join("")}</select>
+      <span class="tree-after" data-key="after">${undo}</span></div>
+      ${own ? `<p class="tree-facts quiet small" data-key="was">${esc(`${nice(present)}, was ${nice(body.material ?? "none")}`)}</p>` : ""}
+      ${also.length ? `<p class="tree-facts quiet small" data-key="also">Also changes: ${esc(also.join(", "))}</p>` : ""}`;
+  }
+
+  function chooseMaterial(part, name) {
+    const { edits, label } = materialEdits(design(), app.state.loadcase, part, name);
+    if (edits.length) app.change(edits, label);
+    render();
+  }
+
   function sizes(body) {
-    const all = changed(body).length > 1
+    const made = materialOf(app.state.loadcase, body) !== body.material;
+    const all = changed(body).length + made > 1
       ? `<div class="tree-all" data-key="all"><button type="button" class="link small" data-undo-all="${esc(body.name)}">Undo all</button></div>`
       : "";
     return `<div class="tree-detail" role="group" aria-label="Sizes of ${esc(nice(body.name))}" data-key="detail">
-      ${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${body.editable === false && body.params?.length
+      ${material(body)}${(body.params ?? []).map((p) => size(body, p)).join("")}${all}${body.editable === false && body.params?.length
   ? `<p class="tree-facts quiet small" data-key="fixed">Fixed here: change these in the files of the sub-assembly ${
     esc(nice(body.name.slice(0, body.name.lastIndexOf("."))))}.</p>` : ""}${measured(body)}</div>`;
   }
@@ -308,13 +343,14 @@ export function mount(root, app) {
 
   function partRow(body, worst, reserves) {
     const off = hidden.has(body.name);
+    const made = materialOf(app.state.loadcase, body);
     const label = `${off ? "Show" : "Hide"} ${nice(body.name)}`;
     const head = row({
       kind: "body",
       name: body.name,
       mark: `<span class="tree-mark part" style="--part:${colours.get(body.name)}">${icon("part")}</span>`,
       shown: cap(nice(body.name)),
-      second: nice(body.material ?? "no material"),
+      second: nice(made ?? "no material"),
       cell: worst ? reserveCell(body.name, reserves, worst.gaps, app.state.stale) : "",
       cls: `${off ? "off" : ""} ${!current("body", body.name)
         && (body.params ?? []).some((p) => flash.has(`${useName(body.name)} ${p.name}`)) ? "tree-flash" : ""}`,
@@ -391,7 +427,7 @@ export function mount(root, app) {
     const many = bodies.length + joints.length + meshes.length > MANY;
     const needle = many ? filter.trim().toLowerCase() : "";
     const found = (...words) => !needle || nice(words.join(" ")).toLowerCase().includes(needle);
-    const partRows = bodies.filter((b) => found(b.name, b.material ?? ""))
+    const partRows = bodies.filter((b) => found(b.name, materialOf(app.state.loadcase, b) ?? ""))
       .map((b) => partRow(b, worst, reserves));
     const jointRows = [
       ...joints.filter((j) => found(j.name, between(j))).map((j) => jointRow("joint", j, between(j), worst)),
@@ -452,15 +488,22 @@ export function mount(root, app) {
     render();
   }
 
-  function show(body, visible) {
-    if (visible) hidden.delete(body);
-    else hidden.add(body);
-  }
-
   function choose(ref) {
     own = true;
     app.select(ref);
     own = false;
+  }
+
+  /** Sizes and material back to the design's, as one step. */
+  function undoEverything(body) {
+    const edits = changed(body).flatMap((p) => [...new Set([useName(body.name), body.name])]
+      .filter((at) => held(app.state.params, at)?.[p.name] !== undefined)
+      .map((part) => ({ part, param: p.name, value: undefined })));
+    if (body.material && materialOf(app.state.loadcase, body) !== body.material) {
+      edits.push(...materialEdits(design(), app.state.loadcase, body.name, body.material).edits);
+    }
+    app.change(edits, `${cap(nice(body.name))}, as in the design`);
+    render();
   }
 
   /** Put sizes back as drawn, and leave the keyboard on the first of them. */
@@ -483,23 +526,17 @@ export function mount(root, app) {
   root.addEventListener("click", (event) => {
     const el = event.target.closest("button");
     if (!el) return;
-    const { eye, reset, undoAll, branch: key, go, setup } = el.dataset;
+    const { eye, reset, undoAll, branch: key, go, setup, material: made } = el.dataset;
     if (eye !== undefined) {
-      const visible = hidden.has(eye);
-      show(eye, visible);
-      app.emit("visibility", { body: eye, visible });
-      render();
+      app.show([eye], hidden.has(eye));
     } else if (el.hasAttribute("data-all")) {
-      const visible = hidden.size > 0;
-      for (const body of design().bodies) {
-        show(body.name, visible);
-        app.emit("visibility", { body: body.name, visible });
-      }
-      render();
+      app.show(design().bodies.map((b) => b.name), hidden.size > 0);
     } else if (reset !== undefined) {
       undo(el.dataset.body, [reset]);
+    } else if (made !== undefined) {
+      chooseMaterial(made, design().bodies.find((b) => b.name === made).material);
     } else if (undoAll !== undefined) {
-      undo(undoAll, changed(design().bodies.find((b) => b.name === undoAll)).map((p) => p.name));
+      undoEverything(design().bodies.find((b) => b.name === undoAll));
     } else if (key) {
       fold(key, !open[key]);
     } else if (go !== undefined) {
@@ -539,7 +576,8 @@ export function mount(root, app) {
   });
   root.addEventListener("change", (event) => {
     const el = event.target;
-    if (el.dataset.param && el.dataset.number === undefined && el.type !== "range") setSize(el);
+    if (el.dataset.made !== undefined) chooseMaterial(el.dataset.made, el.value);
+    else if (el.dataset.param && el.dataset.number === undefined && el.type !== "range") setSize(el);
   });
   let hovered = null;
   const hover = (ref) => {
@@ -547,6 +585,13 @@ export function mount(root, app) {
     hovered = ref;
     app.hover(ref);
   };
+  root.addEventListener("contextmenu", (event) => {
+    const ref = refOf(event.target);
+    if (!ref) return;
+    event.preventDefault();
+    choose(ref);
+    app.menu(ref, event.clientX, event.clientY);
+  });
   root.addEventListener("pointerover", (e) => hover(refOf(e.target)));
   root.addEventListener("pointerleave", () => hover(null));
   root.addEventListener("focusin", (e) => hover(refOf(e.target)));
@@ -586,14 +631,9 @@ export function mount(root, app) {
     if (!own || (inside && inside.scrollHeight > inside.clientHeight)) bringUp();
   });
   app.on("hover", (ref) => mark(ref, "lit"));
-  app.on("visibility", ({ body, visible }) => {
-    if (visible === !hidden.has(body)) return;
-    show(body, visible);
-    render();
-  });
+  app.on("visibility", render);
   app.on("design", ({ fresh } = {}) => {
     if (fresh) {
-      hidden.clear(); // the view shows every part of a design just opened
       seen = app.state.params;
       flash.clear();
       numbers.clear();

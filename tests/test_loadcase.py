@@ -382,7 +382,7 @@ def test_the_form_covers_the_reader():
         "required": True,
         "default": None,
     }
-    assert {"name": "PLA", "family": "polymer"} in form["materials"]
+    assert {"name": "PLA", "family": "polymer", "density": 1240} in form["materials"]
 
 
 @pytest.mark.parametrize("value", ['"0.8"', '"3 +/- 2.5"'])

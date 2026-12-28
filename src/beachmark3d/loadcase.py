@@ -1251,6 +1251,12 @@ _KIND_LABELS = {
 }
 
 
+def _density(material) -> float | None:
+    """kg/m3, nominal, for the mass of a part before any test."""
+    found = material.props.get("density")
+    return found.nominal if found else None
+
+
 def schema() -> dict:
     """What a load case may hold, for building a form."""
     library = Library.load()
@@ -1300,7 +1306,10 @@ def schema() -> dict:
             "direction": _field("Which way is down", default="-z"),
             "strength": _field("Strength of gravity", "m/s2", default="9.81 m/s2"),
         },
-        "materials": [{"name": n, "family": library.get(n).kind} for n in library.names()],
+        "materials": [
+            {"name": n, "family": library.get(n).kind, "density": _density(library.get(n))}
+            for n in library.names()
+        ],
     }
 
 
