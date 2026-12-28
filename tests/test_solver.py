@@ -12,8 +12,8 @@ from fakes import Library, exact
 
 from beachmark3d.api import InputError, analyse
 from beachmark3d.checks.base import Context
-from beachmark3d.kinematics import Linkage
 from beachmark3d.checks.run import run_checks
+from beachmark3d.kinematics import Linkage
 from beachmark3d.model import (
     Body,
     Drive,
