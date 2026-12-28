@@ -446,3 +446,13 @@ def test_the_draft_says_which_part_pull_is_about():
     assert "# Fixed joints: drum_key, wheel_key." in draft
     assert "# The screws of drum_key are stretched when drum is pulled from shaft:" in draft
     assert "+z of the first frame in the joint" in draft
+
+
+def test_gravity_takes_a_strength_with_its_direction():
+    crank = {"joint": "main_bearing", "speed": "1 rpm"}
+    case = {"drive": crank, "duty": {"life": "1 h"}, "no_external_load": True}
+    moon = {"direction": [0, -2, 0], "strength": "1.62 m/s2"}
+    mech = loadcase.apply(slider_crank(), {**case, "gravity": moon})
+    assert mech.gravity.tolist() == [0, -1.62, 0] and mech.down_given
+    with pytest.raises(loadcase.LoadCaseError, match="no direction"):
+        loadcase.apply(slider_crank(), {**case, "gravity": {"strength": "1.62 m/s2"}})

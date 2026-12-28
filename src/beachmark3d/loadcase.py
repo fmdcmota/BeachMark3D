@@ -59,6 +59,7 @@ _WEAR_RATE = units.parse_unit("mm3/N/m")[1]
 _H = units.parse_unit("W/m2/K")[1]
 _INERTIA = units.parse_unit("kg*m2")[1]
 _SPEEDS = {True: units.SPIN, False: units.SPEED}  # keyed by "the drive turns"
+_ACCELERATION = (1, 0, -2, 0, 0)
 
 # A size is name: (dimensions, sign, meaning). Sign is "+", "0+" (zero allowed), "1+" (1 or more)
 # or "any".
@@ -925,11 +926,18 @@ class _Reader:
         if raw is False:
             return np.zeros(3)
         t = self.table(raw, "[gravity]")
-        self.keys(t, ["direction"], "[gravity]")
+        self.keys(t, ["direction", "strength"], "[gravity]")
         if "direction" not in t:
+            if "strength" in t:
+                why = "has a strength but no direction: add direction = [0, 0, -1] or another"
+                self.error("[gravity]", why)
             return None
         v = self.unit_vector(t["direction"], "[gravity].direction")
-        return None if v is None else v * 9.80665
+        size = 9.80665
+        if "strength" in t:
+            strength = self.value(t["strength"], "[gravity].strength", _ACCELERATION)
+            size = strength.nominal if strength else size
+        return None if v is None else v * size
 
 
 def read(path) -> dict:
@@ -1267,13 +1275,13 @@ def schema() -> dict:
             "speed": _field("Speed", "rpm"),
             "sweep": _field("Swings or slides from and to", "deg or mm"),
             "stroke_time": _field("Time for one stroke", "s"),
-            "motor_torque": _field("Torque the motor can give", "N*m"),
-            "motor_force": _field("Force the motor can give", "N"),
-            "motor_speed": _field("Motor speed with no load", "rpm"),
+            "motor_torque": _field("Stall torque", "N*m"),
+            "motor_force": _field("Stall force", "N"),
+            "motor_speed": _field("Speed with no load", "rpm"),
             "motor_travel": _field("Servo travel", "deg or mm"),
-            "static_friction": _field("Starting friction factor", default="1.25"),
-            "continuous_share": _field("Continuous torque share", default="0.35"),
-            "warm_up": _field("Motor warm-up time", "min", default="5 min"),
+            "static_friction": _field("Friction at rest, times moving", default="1.25"),
+            "continuous_share": _field("Share of stall it can hold", default="0.35"),
+            "warm_up": _field("Warm-up time", "min", default="5 min"),
         },
         "duty": {
             "life": _field("How long it should last", "h", True),
@@ -1287,6 +1295,10 @@ def schema() -> dict:
             "moment": _field("Twisting moment", "N*m"),
             "direction": _field("Direction", required=True, default="against_motion"),
             "schedule": _field("How it changes through the cycle"),
+        },
+        "gravity": {
+            "direction": _field("Which way is down", default="-z"),
+            "strength": _field("Strength of gravity", "m/s2", default="9.81 m/s2"),
         },
         "materials": [{"name": n, "family": library.get(n).kind} for n in library.names()],
     }
@@ -1432,6 +1444,7 @@ def template(mech: Mechanism, draft=None) -> str:
         "# Which way is down, in the design's axes. Without it weight acts along -z.",
         "[gravity]",
         "# direction = [0, 0, -1]",
+        '# strength = "9.81 m/s2"',
         "",
         "[drive]",
         f'# joint = "{guess}"  # a guess: the joint the motor turns or pushes',

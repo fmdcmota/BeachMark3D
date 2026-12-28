@@ -90,7 +90,7 @@ function either(a, b) {
   return `${first} or ${shared ? second.slice(place.length) : lower(second)}`;
 }
 
-const DOWN = "Which way is down was not given, and it changes this answer. Set [gravity] in the setup file.";
+const DOWN = "Which way is down was not given, and it changes this answer.";
 
 /**
  * The answer in plain words. Follows the branches of the ranking, and claims no more.
@@ -280,7 +280,7 @@ function answerHtml(report, testing) {
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
     `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
     `<div><h2>${tied(h.lead)}</h2>${second(then, testing)}</div></div>` +
-    (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)}</span></p>` : "") +
+    (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)} ${link("ask", "gravity.direction", "Set which way is down")}</span></p>` : "") +
     (h.detail ? `<p>${esc(h.detail)}</p>` : "") +
     (h.facts.length ? `<ul class="facts num">${h.facts.map(fact).join("")}</ul>` : "") +
     `<p class="quiet small">${esc(h.disclaimer)}</p></section>`

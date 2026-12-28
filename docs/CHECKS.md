@@ -921,7 +921,7 @@ The solver finds the friction forces by iteration (see The loads behind the chec
 | spread of a cam `force` with none given | the value given | ±20% |
 | `[duty] ambient` | 25 degC | 15 to 35 degC |
 | rolling bearing friction | 0.002 | 0.0015 to 0.003 |
-| gravity | 9.80665 m/s2 along −z. Said in every report, and at the top where another axis would change the answer at typical values | exact |
+| gravity | 9.80665 m/s2 along −z, or as `[gravity]` gives `direction` and `strength`. Said in every report, and at the top where another axis would change the answer at typical values | exact |
 | stiffness of each joint, where equilibrium does not fix the load | equal (engaged length 10 mm if none) | each varied 1/3 to 3 times |
 
 Where a joint load depends on stiffness, the result carries a note saying so.
