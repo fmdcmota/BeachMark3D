@@ -52,13 +52,17 @@ export function mountSprings(app, viewer) {
     if (held.parent !== viewer.marks) viewer.marks.add(held); // another design empties the marks
     held.visible = !viewer.apart;
     for (const s of drawn) {
+      // The parts may not be in the view yet when the spring is read.
       if (s.joint) {
         const mark = viewer.joints.get(s.joint)?.mark;
+        s.mesh.visible = !!mark;
         if (!mark) continue;
         s.mesh.position.copy(mark.position);
         s.mesh.quaternion.copy(mark.quaternion);
         continue;
       }
+      s.mesh.visible = s.ends.every((e) => e.part === "world" || viewer.bodies.has(e.part));
+      if (!s.mesh.visible) continue;
       const [a, b] = s.ends.map((e) => worldOf(e.part, e.point));
       const along = b.clone().sub(a);
       const length = along.length();
@@ -83,7 +87,6 @@ export function mountSprings(app, viewer) {
       const wire = millimetres(spring.wire_d, radius * 0.25);
       const turns = Math.min(Math.max(Number(spring.coils) || 8, 2), 30);
       if (spring.kind === "twist") {
-        if (!viewer.joints.has(spring.joint)) continue;
         const high = Math.max(turns, 3) * wire;
         const points = coilLine(high, radius, Math.min(turns, 8), 0).map(([x, y, z]) => [x, y, z - high / 2]);
         const mesh = new T.Mesh(tube(points, wire), steel);
@@ -92,7 +95,7 @@ export function mountSprings(app, viewer) {
         continue;
       }
       const ends = ["a", "b"].map((side) => ({ part: spring[side], point: endPlace(design, spring[side], spring[`${side}_at`]) }));
-      if (ends.some((e) => !e.point || (e.part !== "world" && !viewer.bodies.has(e.part)))) continue;
+      if (ends.some((e) => !e.point)) continue;
       const mesh = new T.Mesh(new T.BufferGeometry(), steel);
       held.add(mesh);
       drawn.push({ mesh, ends, radius, wire, turns });
