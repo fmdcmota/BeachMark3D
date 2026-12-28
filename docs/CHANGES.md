@@ -21,3 +21,12 @@ Newest first. One line for each thing that a person using the program would noti
 - "If it jams" says how hard the motor pushes when something blocks the output, and what that breaks.
 - An STL that doesn't look like the part it is named after is asked about before it takes the part's place.
 - With a joint of an imported assembly undecided, the answer is "Can't say", and it names that joint first.
+- Clicking the end of a pin to place a load takes its axis, and offers the parts that turn on it.
+- A turned or extruded STEP surface over a curve trimmed the other way round is read and weighed.
+- F6 after a test goes to the results; every motor torque is in N·m; a message names the Thrust face field.
+- The study says beside its answer what a test reads for the design as it is, where the two differ, and "now" follows a value you take over.
+- A click that places a load no longer chooses which way it pushes.
+- A page opened without its key asks for the whole address instead of reporting a crash.
+- A refused STL is no longer mentioned after a good one is added; the steps of a STEP import are under a tab called Import.
+- The saved report lists alike changes once, as the app does.
+- The steps of an import, and what comes before a test, are under tabs named for them; notes name Gravity as the app does.
