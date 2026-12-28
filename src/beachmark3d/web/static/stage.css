@@ -20,6 +20,9 @@
 .substrip .seg > button { width: 28px; padding: 0; }
 .substrip .sep { margin: 0; }
 .substrip .btn { height: 28px; padding: 0 8px; }
+/* The bars are raised already, so the usual hover would be darker than they are in the dark. */
+.strip .tool:not(:disabled):hover, .substrip .btn:hover { background: color-mix(in srgb, var(--raised) 90%, var(--text)); }
+.strip .tool:is([aria-pressed="true"], [aria-expanded="true"]):hover, .substrip .btn[aria-pressed="true"]:hover { background: var(--selected); }
 
 .view canvas { display: block; }
 .view canvas:focus-visible { outline-offset: -2px; }
@@ -88,7 +91,7 @@ button.tag { pointer-events: auto; }
 /* Short of room beside the view cube: the bars move left of it, then lose what they can. */
 @container stage (max-width: 800px) {
   .strip, .substrip { margin-right: 122px; }
-  .substrip { max-width: calc(100% - 134px); }
+  .substrip { left: 12px; right: 122px; margin-inline: auto; max-width: calc(100% - 134px); }
 }
 @container stage (max-width: 660px) {
   .strip { justify-self: start; max-width: calc(100% - 134px); }
@@ -109,7 +112,7 @@ button.tag { pointer-events: auto; }
   /* No room beside the view cube either: it goes under the tools. */
   @container stage (max-width: 328px) {
     .strip, .substrip { margin-right: 12px; }
-    .substrip { max-width: calc(100% - 24px); }
+    .substrip { right: 12px; max-width: calc(100% - 24px); }
     .viewcube { --cube-top: 96px; }
     .view:has(> .substrip:not([hidden])) > .viewcube { --cube-top: 188px; }
   }
@@ -125,7 +128,7 @@ button.tag { pointer-events: auto; }
   .strip .seg > * { flex: 1 1 auto; }
   .strip .seg > button { height: 36px; }
   .strip .sep { display: none; }
-  .substrip { top: auto; bottom: 8px; flex-wrap: wrap; height: auto; margin: 0 auto; }
+  .substrip { top: auto; bottom: 8px; left: 0; right: 0; flex-wrap: wrap; height: auto; margin: 0 auto; }
   .substrip .sep { display: none; }
   .substrip .btn { height: 36px; }
   .view:has(> .substrip:not([hidden])) > .legend { display: none; }
