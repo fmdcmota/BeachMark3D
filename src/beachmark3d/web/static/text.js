@@ -71,5 +71,7 @@ export function quantity(x, u = "") {
 /** A reserve to the two figures that an estimate earns. */
 export function times(reserve) {
   if (reserve === null || reserve === undefined) return "-";
-  return reserve >= 10 ? ">10×" : `${reserve.toPrecision(2)}×`;
+  if (reserve >= 10) return ">10×";
+  if (reserve === 0) return "0×";
+  return `${reserve.toPrecision(reserve < 0.1 ? 1 : 2)}×`;
 }
