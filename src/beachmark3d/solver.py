@@ -138,7 +138,8 @@ def solve(
         if mech.output and mech.output.joint in loose_joints(path):
             raise Undriven(f"nothing drives {mech.output.joint}")
         part = 0.35 / (2 if path.ends else 1)  # the rest of the work is at rest, locks and steps
-        motion = _solve(mech, sampler, library, path, tell=lambda done: tell(0.45 + part * done))
+        loads = lambda done: tell(0.45 + part * done)  # noqa: E731
+        motion = _solve(mech, sampler, library, path, tell=loads, whole=True)
         if path.ends:
             ends = lambda done: tell(0.45 + part * (1 + done))  # noqa: E731
             motion.ends = _solve(mech, sampler, library, path.ends, tell=ends)
@@ -172,7 +173,7 @@ def _at_rest(motion: Motion, path: Path, mech: Mechanism, sampler: Sampler, libr
             starts = _worst_places(mech, sampler.seed, library, starts)
         factor = sampler.draw("drive.static_friction", drive.static)
         start = lambda done: tell(done / 2)  # noqa: E731
-        motion.start = _solve(mech, sampler, library, path.starts, factor, start)
+        motion.start = _solve(mech, sampler, library, starts, factor, start)
     if drive.rated and drive.mode != "continuous":
         path.holds = path.holds or _holds(path)
         if path.holds:
@@ -252,8 +253,12 @@ def _solve(
     path: Path,
     rougher: np.ndarray | float = 1.0,
     tell=None,
+    whole: bool = False,
 ) -> Motion:
-    """The loads along `path`, with every friction coefficient `rougher` times as large."""
+    """The loads along `path`, with every friction coefficient `rougher` times as large.
+
+    `whole` also says which loads statics fixes, which is only asked of the motion itself.
+    """
     tell = tell or (lambda done: path.link.alive())
     here = path.of(mech)
     link, cycle, svd, rank = here.link, here.cycle, here.svd, here.rank
@@ -269,7 +274,9 @@ def _solve(
     friction = _frictions(link, cycle, sampler, library, notes)
     friction = [entry | {"mu": entry["mu"] * rougher} for entry in friction]
     tell(0)
-    motion = _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes, tell)
+    motion = _dynamics(
+        link, cycle, sampler, b, friction, svd, rank, applied, named, notes, tell, whole
+    )
     motion.frictionless = _frictionless(link, motion, friction)
     motion.path, motion.load = path, b[0]
     return motion
@@ -1604,7 +1611,9 @@ def _determinacy(link, s_map, u, rank, p, b):
     }
 
 
-def _dynamics(link, cycle, sampler, b, friction, svd, rank, applied, named, notes, tell) -> Motion:
+def _dynamics(
+    link, cycle, sampler, b, friction, svd, rank, applied, named, notes, tell, whole
+) -> Motion:
     n, steps = sampler.n, len(cycle["time"])
     nj, nr, ng, nf = len(link.joints), len(link.rows), len(link.gears), len(friction)
     draws = DRAWS + 1 if whole else min(DRAWS + 1, n)  # else only those that samples have

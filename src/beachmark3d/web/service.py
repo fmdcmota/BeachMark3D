@@ -1,4 +1,4 @@
-"""Everything the app asks for, as one function with no state.
+"""Everything the app asks for, as one function. Only the tests under way are kept (see jobs.py).
 
 The files of a design come in as text, are written to a temporary folder and read by the
 same readers as the command line uses. Every answer is a JSON-ready dict.
@@ -35,7 +35,7 @@ from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
 from ..sampling import NameClash
-from . import scene
+from . import jobs, scene
 from .edits import edits, place
 
 SAMPLES = Path(__file__).parent / "samples"
@@ -87,6 +87,8 @@ def handle(action: str, payload: dict) -> dict:
         if not isinstance(payload, dict):
             raise InputError("the request must be an object {...}")
         return {"ok": True, **todo(payload)}
+    except jobs.Stopped:
+        return {**_refusal("the test was stopped"), "stopped": True}
     except loadcases.LoadCaseError as error:
         return _refusal(str(error).split(":\n")[0], error.errors)
     except SizeError as error:
@@ -368,6 +370,7 @@ def _open(payload: dict) -> dict:
         motion = _preview(mech, draft)
         design = scene.design(mech, main, mains, Library.load())
         design["motion"] = motion
+        design["missing"] = _missing(mech, main)
         sizes = loadcases.joint_sizes(mech, draft)
         for joint in design["joints"]:
             joint["measured"] = sizes.get(joint["name"])
@@ -387,6 +390,21 @@ def _open(payload: dict) -> dict:
             **asked,
         }
     )
+
+
+def _missing(mech: Mechanism, main: str) -> list[dict]:
+    """The files the design asks for and was not given, with what cannot be had without each."""
+    ending = ".txt" if main.lower().endswith(".txt") else ""
+    out = []
+    for name, bodies in mech.missing.items():
+        joints = [
+            n
+            for n, joint in mech.joints.items()
+            if joint.kind != "fixed" and not {joint.parent, joint.child}.isdisjoint(bodies)
+        ]
+        file = name if name.lower().endswith(".txt") else name + ending
+        out.append({"file": file, "parts": bodies, "joints": joints})
+    return out
 
 
 def _move(payload: dict) -> dict:
@@ -411,7 +429,7 @@ def _move(payload: dict) -> dict:
     return scene.clean({"motion": motion})
 
 
-def _analysed(payload: dict):
+def _analysed(payload: dict, job: jobs.Job | None = None):
     loadcase = payload.get("loadcase")
     if not isinstance(loadcase, dict):
         raise InputError("there is no load case to test with; fill in the form first")
@@ -421,6 +439,8 @@ def _analysed(payload: dict):
     masses = payload.get("masses") or {}
     if not isinstance(masses, dict):
         raise InputError("masses must be an object {part: {...}}")
+    if job:
+        job.tell(0, "Reading the design")
     with _design(payload) as (mech, folder, main, _):
         return analyse_mechanism(
             mech,
@@ -430,12 +450,50 @@ def _analysed(payload: dict):
             folder=folder,
             masses=masses,
             shapes=lambda: _read(folder, main, _params(payload), True),
-            clashes=payload.get("clashes"),
+            clashes=job.clashes if job and payload.get("clashes_later") else payload.get("clashes"),
+            tell=job.tell if job else None,
         )
 
 
+def _named(payload: dict) -> str | None:
+    """The page's word for a test."""
+    name = payload.get("job")
+    return name if isinstance(name, str) and 0 < len(name) <= 64 else None
+
+
 def _run(payload: dict) -> dict:
-    ctx, ranking = _analysed(payload)
+    name = _named(payload)
+    if name is None:
+        return _tested(payload, None)
+    try:
+        return _tested(payload, jobs.job(name))
+    finally:
+        jobs.done(name)
+
+
+def _progress(payload: dict) -> dict:
+    job = jobs.known(_named(payload) or "")
+    return job.ask() if job else {"share": None, "words": ""}
+
+
+def _stop(payload: dict) -> dict:
+    name = _named(payload)
+    if name:
+        jobs.job(name).stopped = True  # kept for a test that has not arrived yet
+    return {}
+
+
+def _found(payload: dict) -> dict:
+    name = _named(payload)
+    if name:
+        jobs.job(name).found(payload.get("clashes"))
+    return {}
+
+
+def _tested(payload: dict, job: jobs.Job | None) -> dict:
+    ctx, ranking = _analysed(payload, job)
+    if job:
+        job.tell(1.0, "Writing the report")
     mech, motion = ctx.mech, ctx.motion
     turns = max(1, round(motion.period / mech.drive.period))
     modes = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
@@ -623,6 +681,9 @@ _ACTIONS = {
     "open": _open,
     "move": _move,
     "run": _run,
+    "progress": _progress,
+    "stop": _stop,
+    "clashes": _found,
     "toml": _toml,
     "changed_parts": _changed_parts,
 }

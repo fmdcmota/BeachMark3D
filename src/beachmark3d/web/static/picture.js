@@ -209,13 +209,13 @@ async function due(at) {
 
 /** Record frames, given as image Blobs, at an even `fps`. They are ready before the recording
  *  starts, so that each is shown at its time. */
-export async function playInto(frames, { width, height, fps, progress }) {
+export async function playInto(frames, { width, height, fps, progress, signal }) {
   // The first recording stutters while the video encoder is made ready, so one is thrown away.
-  await recordOnce(Array(12).fill(frames[0]), { width, height, fps });
-  return recordOnce(frames, { width, height, fps, progress });
+  await recordOnce(Array(12).fill(frames[0]), { width, height, fps, signal });
+  return recordOnce(frames, { width, height, fps, progress, signal });
 }
 
-async function recordOnce(frames, { width, height, fps, progress }) {
+async function recordOnce(frames, { width, height, fps, progress, signal }) {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [width, height];
   const ctx = canvas.getContext("2d", { alpha: false });
@@ -234,6 +234,11 @@ async function recordOnce(frames, { width, height, fps, progress }) {
   const ahead = frames.slice(0, 4).map((f) => createImageBitmap(f)); // decoded before they are due
   let began = 0;
   for (let i = 0; i < frames.length; i++) {
+    if (signal?.aborted) {
+      if (i) recorder.stop();
+      track.stop();
+      signal.throwIfAborted();
+    }
     const bitmap = await ahead.shift();
     if (i + 4 < frames.length) ahead.push(createImageBitmap(frames[i + 4]));
     if (i === 0) {

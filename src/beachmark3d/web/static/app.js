@@ -13,7 +13,8 @@ import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
 import * as setup from "./setup.js";
 import * as timeline from "./timeline.js";
-import { esc } from "./text.js";
+import { andList } from "./notices.js";
+import { esc, nice } from "./text.js";
 import * as tree from "./tree.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -203,6 +204,28 @@ const MENUS = {
 };
 
 // ---------------------------------------------------------------- typed values
+
+app.on("add", () => picker.click());
+
+/** Whether to test although files are missing; "Add the file" opens the file box instead. */
+app.askMissing = (missing) => new Promise((done) => {
+  const parts = [...new Set(missing.flatMap((m) => m.parts))].map(nice);
+  const box = document.createElement("dialog");
+  box.className = "save-dialog";
+  box.setAttribute("aria-label", "Test without the missing parts?");
+  box.innerHTML = `<form method="dialog"><h2></h2>
+    <div class="actions"><button class="btn plain" value="">Cancel</button>
+      <button class="btn plain" value="add">Add the file${missing.length > 1 ? "s" : ""}</button>
+      <button class="btn primary" value="test">Test anyway</button></div></form>`;
+  $("h2", box).textContent = `Test without ${andList(parts)}?`;
+  box.addEventListener("close", () => {
+    box.remove();
+    if (box.returnValue === "add") picker.click();
+    done(box.returnValue === "test");
+  });
+  document.body.append(box);
+  box.showModal();
+});
 
 app.askUnsaved = () => new Promise((done) => {
   const box = document.createElement("dialog");

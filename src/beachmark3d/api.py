@@ -240,19 +240,19 @@ def analyse_mechanism(
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
-    ranking = rank(ctx, modes, missed)
+    ranking = answer(ctx, modes, missed)
     other = _stage(tell, "Lying another way", 0.57, 0.75)
     down = "" if motion.blocked else _other_down(ctx, steps, other)
-    try_changes(ctx, ranking.standings, steps, _stage(tell, "Trying changes", 0.75, 1))
+    stops = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
+    try_changes(ctx, ranking.standings, steps, stops, _stage(tell, "Trying changes", 0.75, 1))
     if callable(clashes):
         clashes = clashes()
-    hits, ranking = _with_clashes(ctx, ranking, modes, missed, clashes)
+    ranking = _with_clashes(ctx, ranking, modes, missed, clashes)
     ranking.down = down
     if down:
         ranking.verdict += f" {down}"
         if ranking.confidence == "clear":
             ranking.confidence = "leaning"
-    clashing.put_first(ranking, hits)
     return ctx, ranking
 
 
@@ -261,19 +261,18 @@ def _stage(tell, words: str, start: float, end: float) -> Callable[[float], None
     return lambda done: tell(start + (end - start) * done, words)
 
 
-def _with_clashes(ctx: Context, ranking: Ranking, modes, missed, clashes):
-    """Add what the search for parts that hit each other found, which may come last: the
-    hits, and the ranking, made again if some parts were not tested."""
-    from .ranking import rank
+def _with_clashes(ctx: Context, ranking: Ranking, modes, missed, clashes) -> Ranking:
+    """The answer with what the search for parts that hit each other found, which may come last."""
+    from .ranking import answer
 
     try:
-        hits, untested, remarks = clashing.judge(ctx.mech, clashes)
+        hits, untested, remarks = clashing.judge(ctx.mech, clashes, ctx.sampler.n)
         ctx.motion.notes.extend(remarks)
-        if untested:
-            ranking = rank(ctx, modes, [*missed, *untested])
+        if hits or untested:
+            ranking = answer(ctx, [*modes, *hits], [*missed, *untested])
     except ValueError as error:
         raise InputError(str(error)) from error
-    return hits, ranking
+    return ranking
 
 
 _OTHER_WAYS = {

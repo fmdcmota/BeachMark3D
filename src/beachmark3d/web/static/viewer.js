@@ -1604,9 +1604,9 @@ export class Viewer {
    *  WebM). The frames are drawn one by one at even steps and only then recorded, so that a
    *  slow computer makes the same film. Whole cycles, and a whole turn when the turntable is on
    *  and the film is 8 s or longer, so that it runs round without a jump.
-   *  `progress` is told how far it has come, from 0 to 1. */
+   *  `progress` is told how far it has come, from 0 to 1. `signal` gives the film up. */
   async record({ seconds = 8, width = 1280, height = 720, fps = 30, speed = 1, labels = false,
-    turn = this.spinning, progress } = {}) {
+    turn = this.spinning, progress, signal } = {}) {
     if (this.filming || !this.design) throw new Error("A film is already being made");
     [width, height] = [width, height].map((x) => 2 * Math.round(x / 2)); // video needs even sizes
     const count = Math.max(2, Math.round(seconds * fps));
@@ -1634,6 +1634,7 @@ export class Viewer {
       }
       const round = turn ? (seconds >= 8 ? 2 * Math.PI : SPIN * seconds) : 0;
       for (let i = 0; i < count; i++) {
+        signal?.throwIfAborted();
         if (seat) this.#sit({ ...seat, round: seat.round + (round * i) / count });
         this.#pose((start + (cycles * i) / count) % 1);
         shot.draw();
@@ -1642,7 +1643,7 @@ export class Viewer {
         await new Promise((done) => setTimeout(done)); // and the page stays awake
         progress?.((0.5 * (i + 1)) / count);
       }
-      return await playInto(await Promise.all(frames), { width, height, fps, progress });
+      return await playInto(await Promise.all(frames), { width, height, fps, progress, signal });
     } finally {
       screen.remove();
       this.filming = false;

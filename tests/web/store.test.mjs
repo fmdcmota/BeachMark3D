@@ -515,3 +515,39 @@ test("a film is made with the clock paused and the app told to hold still", asyn
   assert.deepEqual(told, [true, false]);
   assert.equal(app.clock.playing, true);
 });
+
+test("a test begins without waiting for the search for clashes, and is sent what it finds", async () => {
+  const app = await start();
+  const search = later();
+  const slow = later();
+  app.clashes = () => search.promise;
+  server.run = () => slow.promise;
+  server.clashes = () => ({});
+  const run = app.run();
+  await wait(20);
+  assert.equal(sent("run")[0].clashes_later, true);
+  search.done({ found: [], untested: [], meshed: 0 });
+  await wait();
+  assert.deepEqual(sent("clashes")[0], { job: sent("run")[0].job, clashes: { found: [], untested: [], meshed: 0 } });
+  slow.done(answer());
+  await run;
+});
+
+test("a design with files missing asks once before it is tested without them", async () => {
+  server.open = (p) => {
+    const out = opened(p);
+    out.design.missing = [{ file: "rod.part.txt", parts: ["rod"], joints: ["pin"] }];
+    return out;
+  };
+  const app = createApp();
+  await app.openDesign({ "main.asm.txt": "x" }, { main: "main.asm.txt" });
+  let asked = 0;
+  let go = false;
+  app.askMissing = async () => ((asked += 1), go);
+  await app.run();
+  assert.equal(sent("run").length, 0);
+  go = true;
+  await app.run();
+  await app.run();
+  assert.deepEqual([asked, sent("run").length], [2, 2]);
+});

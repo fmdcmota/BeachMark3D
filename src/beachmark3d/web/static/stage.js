@@ -176,7 +176,7 @@ export function mountStage({ strip, view: root, status }, app, start) {
   app.on("fit", () => viewer.fit());
   app.on("picture", (options) => picture(viewer, app, options));
   app.canFilm = "MediaRecorder" in window && "captureStream" in viewer.canvas;
-  app.on("film", (options) => app.exportFilm((progress) => viewer.record({ ...options, progress })));
+  app.on("film", (options) => app.exportFilm((progress, signal) => viewer.record({ ...options, progress, signal })));
   app.on("shown", paint);
 
   let picking = null;
@@ -801,7 +801,8 @@ export function inWords(app, ref) {
 }
 
 function statusBar(root, app, viewer) {
-  root.innerHTML = `<span class="st-picked clip"></span><span class="st-notes clip"></span><span class="grow"></span>
+  root.innerHTML = `<span class="st-picked clip"></span><span class="st-said" role="status"></span>
+    <span class="st-notes clip"></span><span class="grow"></span>
     <span>mm</span><span class="st-grid num"></span><span class="st-samples num"></span>`;
   const $ = (s) => root.querySelector(s);
 
@@ -813,6 +814,13 @@ function statusBar(root, app, viewer) {
     const step = view.grid !== false && design ? viewer()?.step : null;
     $(".st-grid").textContent = step ? `Grid ${fmt(step)} mm` : "";
   };
+
+  let quiet;
+  app.on("said", (text) => {
+    $(".st-said").textContent = text;
+    clearTimeout(quiet);
+    quiet = setTimeout(() => ($(".st-said").textContent = ""), 5000);
+  });
 
   app.on("overlaps", (found) => {
     const notes = $(".st-notes");

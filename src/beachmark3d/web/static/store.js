@@ -47,6 +47,7 @@ export function createApp() {
   let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
   let reading = null; // the read of the design that is under way
   let testing = null; // the job of the test that is under way
+  let agreed = ""; // the missing files that a test has been let go ahead without
   let filming = null; // stops the film that is being made
   const designed = new Map(); // "part.size" -> what the design says
   const jobs = new Set(); // what the app is busy with, the newest last
@@ -281,6 +282,7 @@ export function createApp() {
         }
       }
       app.state.hidden.clear();
+      agreed = "";
       if (!keep) {
         handle = null;
         Object.assign(app.state, { sample: null, kept: null, remark: "" });
@@ -349,6 +351,12 @@ export function createApp() {
     async run() {
       const { state } = app;
       if (testing || !state.design) return;
+      const lacking = JSON.stringify(state.design.missing ?? []);
+      if (lacking !== "[]" && lacking !== agreed && app.askMissing) {
+        if (!(await app.askMissing(state.design.missing))) return;
+        agreed = lacking; // asked once
+      }
+      if (testing) return;
       const turn = ++ran;
       const job = (testing = begin("Testing"));
       job.id = crypto.randomUUID();
@@ -362,10 +370,15 @@ export function createApp() {
         state.problems = [];
         const { loadcase, params, view: { samples } } = state;
         const tested = { loadcase, params, typed: new Set(state.typed), samples };
-        const clashes = await app.clashes?.(); // see clash.js
-        if (turn !== ran) return;
+        if (job.stopped) return app.say("Test stopped");
+        // The test begins at once, and takes what the search for clashes finds when that is done.
+        const search = app.clashes?.(); // see clash.js
         follows(job);
-        const answer = await call("run", { ...design(), loadcase, samples, masses: masses(), clashes, job: job.id });
+        const running = call("run", {
+          ...design(), loadcase, samples, masses: masses(), clashes_later: Boolean(search), job: job.id,
+        });
+        search?.then((clashes) => testing === job && call("clashes", { job: job.id, clashes }).catch(() => {}));
+        const answer = await running;
         if (turn !== ran) return;
         if (job.stopped) return app.say("Test stopped");
         state.before = state.result;
@@ -629,8 +642,15 @@ export function createApp() {
     app.emit("busy", app.state.busy);
   }
 
+  /** The line under the header says how much of the drawing is done, unless it is in use. */
+  function drawingAt(share) {
+    if (testing || filming) return;
+    if (share !== null) tell({ share, words: "Drawing the parts", left: null });
+    else if (app.progress) tell(null);
+  }
+
   function tell(progress) {
-    app.progress = progress;
+    app.progress = app.state.progress = progress;
     app.emit("progress", progress);
   }
 
@@ -643,8 +663,12 @@ export function createApp() {
       await new Promise((done) => setTimeout(done, 400));
       if (testing !== job) return;
       const answer = await call("progress", { job: job.id }).catch(() => null);
-      if (testing !== job || !Number.isFinite(answer?.share)) continue;
+      if (testing !== job || !answer?.words) continue;
       const { share, words } = answer;
+      if (!Number.isFinite(share)) {
+        tell({ share: null, words, left: null }); // waiting for something that has no measure
+        continue;
+      }
       const now = performance.now();
       // A guess that would jump up only creeps up, by no more than it would have fallen.
       if (now - from >= 3000 && share >= 0.1) {
@@ -892,7 +916,7 @@ export function createApp() {
   /** Build every part whose shape is new. */
   async function draw(design, changed) {
     await ready();
-    for (const body of design.bodies) {
+    for (const [at, body] of design.bodies.entries()) {
       if (app.state.design !== design) return; // a newer read draws the parts
       const mesh = meshOf(body);
       const key = mesh ? mesh.key : JSON.stringify(body.shape);
@@ -909,8 +933,12 @@ export function createApp() {
         solids.delete(body.name);
         body.shape_gaps = [...(body.shape_gaps ?? []), { what: error.message, effect: "the part is not drawn" }];
       }
-      if (!changed) await new Promise(requestAnimationFrame); // so that the page stays alive
+      if (!changed) {
+        drawingAt((at + 1) / design.bodies.length);
+        await new Promise(requestAnimationFrame); // so that the page stays alive
+      }
     }
+    drawingAt(null);
     app.emit("solids", { changed });
     fit();
   }

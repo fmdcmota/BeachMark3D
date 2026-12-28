@@ -354,7 +354,7 @@ async function inWorkers({ parts, pairs, drive }, stop) {
   }
 }
 
-/** Test a design after it is drawn and whenever its sizes or drive change, and go to the
+/** Search a design after it is drawn and whenever its sizes or drive change, and go to the
  *  moment of a clash that is picked in the results. `app.clashes()` gives what the test takes. */
 export function watchClashes(app) {
   let job = null; // {key, done, stop}
@@ -381,6 +381,7 @@ export function watchClashes(app) {
         finish(null);
       },
     };
+    done.then(() => (mine.over = true));
     const mine = job;
     (async () => {
       const drive = driveOf(design, loadcase);
@@ -395,12 +396,24 @@ export function watchClashes(app) {
     return done;
   }
 
+  /** Give up a search that is of other sizes, unless a test is waiting for it. */
+  const drop = () => {
+    if (!job || job.wanted || job.key === keyNow()) return;
+    job.stop();
+    job = null;
+  };
   const soon = () => {
+    drop();
     clearTimeout(timer);
-    timer = setTimeout(() => app.state.design && app.solids.size && start(), 300);
+    timer = setTimeout(() => {
+      if (!app.state.design || !app.solids.size) return;
+      // A test under way gets its answer first.
+      if (job?.wanted && !job.over) job.done.then(soon);
+      else start();
+    }, 300);
   };
   app.on("design", ({ fresh }) => {
-    if (!fresh) return;
+    if (!fresh) return drop(); // a size was changed
     clearTimeout(timer);
     job?.stop();
     job = null;
@@ -414,11 +427,11 @@ export function watchClashes(app) {
     const place = ref?.kind === "mode" ? app.state.result?.places[ref.name] : null;
     if (place?.kind === "clash") app.clock.set({ mode: "cycle", playing: false, t: place.t });
   });
-  app.clashes = async () => {
-    for (;;) {
-      const answer = await start();
-      if (answer && job.key === keyNow()) return answer;
-    }
+  /** What the search finds for the parts as they are now, for a test that begins. */
+  app.clashes = () => {
+    start();
+    job.wanted = true;
+    return job.done.then((answer) => answer ?? { failed: true });
   };
 }
 

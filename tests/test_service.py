@@ -385,3 +385,12 @@ def test_a_change_that_moves_other_parts_is_left_to_the_files():
     assert "travel" in edits(change, given, mech)["manual"]
     mech.joints["nut"].lead = None
     assert edits(change, given, mech)["edits"][0]["value"] == "4 mm"
+
+
+def test_a_file_that_is_missing_is_named_with_what_it_would_answer():
+    files, main = service.folder_files(service.SAMPLES / "slider_crank" / "main.asm.txt")
+    del files["rod.part.txt"]
+    got = ask("open", {"files": files, "main": main})
+    assert got["design"]["missing"] == [
+        {"file": "rod.part.txt", "parts": ["rod"], "joints": ["crank_pin", "wrist_pin"]}
+    ]

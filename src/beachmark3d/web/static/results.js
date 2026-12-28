@@ -6,6 +6,7 @@ import { compare } from "./compare.js";
 import { morph, reveal } from "./dom.js";
 import { gaugeHtml } from "./gauge.js";
 import { failureIcon, icon } from "./icons.js";
+import { missingAlert, testWords, withoutMissing } from "./notices.js";
 import * as setup from "./setup.js";
 import * as tree from "./tree.js";
 import { cap, duration, esc, fmt, nice, percent, prose, quantity, times } from "./text.js";
@@ -958,7 +959,7 @@ function notesHtml(report, open) {
 }
 
 const testingText = (state) =>
-  state.busy === "Testing" ? `Testing, ${state.view.samples} samples` : "";
+  state.busy === "Testing" ? testWords(state.progress, state.view.samples) : "";
 
 /** The values the test cannot run without, then those it would check more with. */
 function wantedHtml(state) {
@@ -981,7 +982,7 @@ function idleHtml(app, width) {
   if (!design || !schema) return "";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const joints = design.joints.filter((j) => j.kind !== "fixed");
-  const { open } = setup.progress(asks, loadcase, schema, undefined, design);
+  const open = withoutMissing(setup.progress(asks, loadcase, schema, undefined, design).open, design);
   const checks = [
     ["wear", "Wear of bushes, slides and teeth"],
     ["overheat", "Heating from friction"],
@@ -1052,7 +1053,7 @@ function bannerHtml(app, clashes, applying) {
   const { state } = app;
   const told = state.errorIn === "test" || state.problems.length;
   const failed = (told ? state.error : null) ?? (state.result?.ok === false ? state.result : null);
-  let out = "";
+  let out = missingAlert(state.design);
   if (clashes.length) {
     const [{ a, b }] = clashes;
     const more = clashes.length > 1 ? `, and ${clashes.length - 1} more pair${clashes.length > 2 ? "s" : ""},` : "";
@@ -1212,6 +1213,8 @@ export function mount(root, app) {
       app.select({ kind: "mode", name: at("button[data-mode]").dataset.mode });
     } else if (at("[data-ask]")) {
       app.emit("ask", { path: at("[data-ask]").dataset.ask });
+    } else if (at("[data-add]")) {
+      app.emit("add");
     } else if (at("[data-run]")) {
       root.firstElementChild.focus({ preventScroll: true });
       runFrom(() => app.run());
@@ -1278,6 +1281,7 @@ export function mount(root, app) {
     refocus = false;
   });
   app.on("overlaps", draw);
+  app.on("progress", () => app.state.busy === "Testing" && draw());
   app.on("busy", (busy) => {
     if (!busy) applying = false;
     else if (busy === "Testing") said.textContent = `Testing, ${app.state.view.samples} samples`;
