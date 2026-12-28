@@ -3,7 +3,7 @@ partdown 3
 part "Planet gear" {
   material "PLA"
   made by print
-  mass 9 g
+  mass 3.8 g
   com [0, 0, 0]
   color "#e9e3d5"
   param teeth: count = 15 "Teeth"

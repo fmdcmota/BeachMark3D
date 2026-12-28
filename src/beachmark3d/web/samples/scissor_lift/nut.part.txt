@@ -4,7 +4,7 @@ part "Nut crosshead" {
   material "PLA"
   made by print
   color "#e8702a"
-  mass 24 g
+  mass 14 g
   com [0, 0, 0]
   param bore = 8.4 mm "Thread bore"
   param length = 18 mm "Engaged length"

@@ -3,7 +3,7 @@ part "Connecting rod" {
   material "PLA"
   made by print
   color "#e3b23c"
-  mass 9 g
+  mass 7.3 g
   com [30 mm, 0, 0]
   param span = 60 mm in 40..90 mm "Between pin centres"
   param width = 10 mm "Width"

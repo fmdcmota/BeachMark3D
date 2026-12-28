@@ -4,7 +4,7 @@ part "Frame" {
   material "PLA"
   made by print
   color "#5d6875"
-  mass 80 g
+  mass 66 g
   com [0, 16 mm, 0]
   param bore = 8.3 mm "Crank bearing bore"
   sketch plate_s on xz(-19 mm) {

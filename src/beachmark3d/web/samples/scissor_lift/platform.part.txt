@@ -4,7 +4,7 @@ part "Platform" {
   material "PLA"
   made by print
   color "#93a4b5"
-  mass 70 g
+  mass 133 g
   com [60 mm, 0, 15 mm]
   param slot_h = 6.4 mm "Slot for the cross bar"
   sketch cheek_back_s on xz(-22 mm) {

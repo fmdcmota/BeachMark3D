@@ -108,7 +108,7 @@ def test_open(sample, opened):
     assert design["name"] == "Slider crank press" and design["mains"] == ["main.asm.txt"]
     assert [b["name"] for b in design["bodies"]] == ["base", "crank", "rod", "ram"]
     rod = design["bodies"][2]
-    assert rod["mass_g"] == 9 and rod["com"] == [30, 0, 0] and rod["editable"]
+    assert rod["mass_g"] == 7.3 and rod["com"] == [30, 0, 0] and rod["editable"]
     assert rod["params"][0] == {
         "name": "span", "label": "Between pin centres", "value": 60, "unit": "mm",
         "low": 40, "high": 90,
@@ -187,10 +187,10 @@ def test_measured_mass_fills_only_what_the_design_lacks(sample):
         ),
     )
     inputs = {i["key"]: i for i in got["report"]["inputs"]}
-    # 1000 mm3 of PLA at 1240 kg/m3 is 1.24 g; the rod keeps its stated 9 g.
+    # 1000 mm3 of PLA at 1240 kg/m3 is 1.24 g; the rod keeps its stated 7.3 g.
     assert inputs["crank.mass"]["value"] == pytest.approx(1.24, rel=0.02)
     assert inputs["crank.mass"]["origin"] == "geometry"
-    assert inputs["rod.mass"]["value"] == 9
+    assert inputs["rod.mass"]["value"] == 7.3
 
 
 def test_a_parameter_change_moves_the_ram(sample):

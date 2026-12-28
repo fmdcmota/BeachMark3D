@@ -3,7 +3,7 @@ partdown 3
 part "Rocker" {
   material "PLA"
   made by print
-  mass 3.3 g
+  mass 3.1 g
   com [24.5 mm, -7 mm, 0]
   color "#e9e3d5"
   param span = 49 mm in 39.2 mm..58.8 mm "Between pin centres"

@@ -3,7 +3,7 @@ partdown 3
 part "Carrier" {
   material "PLA"
   made by print
-  mass 18 g
+  mass 12 g
   com [0, -10 mm, 0]
   color "#e8702a"
   param radius = 36 mm "Planet pins from the axis"

@@ -11,7 +11,7 @@ part "Lid" {
   param bore = 3.2 mm "Hinge bore"
   param handle_x = 60 mm "Handle, from the middle"
   // Weighed, with the handle on. The centre is half way out.
-  mass 130 g
+  mass 116 g
   com [0, 60 mm, 0]
 
   sketch plan on xy(-thick / 2) {

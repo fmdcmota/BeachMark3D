@@ -3,7 +3,7 @@ partdown 3
 part "Upper triangle" {
   material "PLA"
   made by print
-  mass 8.8 g
+  mass 11 g
   com [14.5 mm, 0 mm, 15.8 mm]
   color "#e9e3d5"
   param base = 47.2 mm "First side"

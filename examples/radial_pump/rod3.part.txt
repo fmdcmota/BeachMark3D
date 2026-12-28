@@ -4,7 +4,7 @@ part "Rod 3" {
   material "PLA"
   made by print
   color "#93a4b5"
-  mass 5 g
+  mass 1.8 g
   com [24 mm, -4 mm, 0]
   param big = 8.2 mm "Crank pin bore"
   param small = 5.2 mm "Wrist pin bore"

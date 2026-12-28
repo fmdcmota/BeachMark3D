@@ -4,7 +4,7 @@ part "Crank" {
   material "mild steel"
   bought
   color "#93a4b5"
-  mass 45 g
+  mass 52 g
   com [0, 10 mm, -2 mm]
   param pin = 8 mm "Crank pin diameter"
   param shaft_d = 8 mm "Shaft diameter"

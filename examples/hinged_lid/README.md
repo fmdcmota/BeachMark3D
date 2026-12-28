@@ -1,6 +1,6 @@
 # Hinged lid
 
-A printed 200 x 120 mm lid (130 g) on a box, on two 3 mm steel pins 140 mm apart.
+A printed 200 x 120 mm lid (116 g) on a box, on two 3 mm steel pins 140 mm apart.
 A motor at the left pin swings it from shut to 100 degrees and back, 2 s each way.
 A cord on the handle, right of the middle, drags with 4 N and pulls 3 N sideways.
 

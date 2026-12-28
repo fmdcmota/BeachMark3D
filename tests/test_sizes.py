@@ -243,7 +243,7 @@ def test_a_weight_is_not_used_once_the_part_has_changed(design, tmp_path, capsys
 
 
 LID = FOLDER.parent / "hinged_lid"
-STAYS = "the design gives lid a mass of 130 g, which stays although its {} changed"
+STAYS = "the design gives lid a mass of 116 g, which stays although its {} changed"
 # What a lid drawn twice as thick could measure, as the app sends it.
 MEASURED = {
     "volume_mm3": 200000,
@@ -296,4 +296,4 @@ def test_the_app_is_told_which_parts_were_resized():
     for params, resized in (({}, False), ({"lid": {"thick": "8 mm"}}, True)):
         got = ask("open", {"files": files, "main": main_file, "params": params})
         (body,) = [b for b in got["design"]["bodies"] if b["name"] == "lid"]
-        assert (body["mass_g"], body["resized"]) == (pytest.approx(130), resized)
+        assert (body["mass_g"], body["resized"]) == (pytest.approx(116), resized)

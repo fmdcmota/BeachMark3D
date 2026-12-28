@@ -3,7 +3,7 @@ partdown 3
 part "Shin link" {
   material "PLA"
   made by print
-  mass 3.8 g
+  mass 3.5 g
   com [30.6 mm, -7 mm, 0]
   color "#93a4b5"
   param span = 61.1 mm in 48.88 mm..73.32 mm "Between pin centres"

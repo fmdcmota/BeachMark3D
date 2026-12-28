@@ -4,7 +4,7 @@ part "Block" {
   material "PLA"
   made by print
   color "#e8702a"
-  mass 6 g
+  mass 1.7 g
   com [0, 0, 0]
   param bore = 8.2 mm "Crank pin bore"
   sketch body_s on xz(-5 mm) { outline = rect(14 mm, 14 mm, corner: 2.5 mm) - circle(d: bore) }

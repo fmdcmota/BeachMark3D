@@ -4,7 +4,7 @@ part "Lead screw" {
   material "mild steel"
   bought
   color "#c3ccd6"
-  mass 75 g
+  mass 116 g
   com [70 mm, 0, 0]
   param d = 8 mm "Thread diameter"
   sketch shaft_s on yz(-22 mm) { outline = circle(d: d) }

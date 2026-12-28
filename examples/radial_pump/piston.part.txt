@@ -4,7 +4,7 @@ part "Piston" {
   material "PLA"
   made by print
   color "#e9e3d5"
-  mass 14 g
+  mass 7.0 g
   com [6 mm, 0, 0]
   param wrist = 5 mm "Wrist pin diameter"
   sketch crown_s on xz(-9 mm) { outline = rect(10 mm, 24 mm, center: [14 mm, 0], corner: 2 mm) - rect(2.2 mm, 3 mm, center: [15 mm, 12 mm]) - rect(2.2 mm, 3 mm, center: [15 mm, -12 mm]) }

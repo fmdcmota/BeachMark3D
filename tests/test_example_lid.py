@@ -25,11 +25,11 @@ EXAMPLE = Path(__file__).parents[1] / "examples" / "hinged_lid"
 JOINTS = ("hinge_left", "hinge_right")
 
 A, L, D_PIN = 0.070, 0.012, 0.003  # half the hinge spacing, bush length, pin
-MASS, COM = 0.130, 0.060  # kg, m from the hinge line
+MASS, COM = 0.116, 0.060  # kg, m from the hinge line
 HANDLE_X, HANDLE_Y = 0.060, 0.120
 PULL, SIDE = 4.0, 3.0  # N, against the motion and along the hinge line
 MU = 0.4  # PLA on steel, the table's nominal value
-I_XX = 1.56e-4  # kg m2
+I_XX = MASS * 0.120**2 / 12  # kg m2, a slab 120 mm deep
 STEPS, STROKE = 72, 2.0
 
 

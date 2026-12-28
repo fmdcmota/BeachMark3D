@@ -3,7 +3,7 @@ partdown 3
 part "Sun gear" {
   material "PLA"
   made by print
-  mass 13 g
+  mass 22 g
   com [0, 0, 0]
   color "#e8702a"
   param teeth: count = 30 "Teeth"

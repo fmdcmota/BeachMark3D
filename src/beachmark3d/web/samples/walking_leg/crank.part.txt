@@ -3,7 +3,7 @@ partdown 3
 part "Crank" {
   material "PLA"
   made by print
-  mass 7 g
+  mass 4.9 g
   com [0, 0, 0]
   color "#e8702a"
   param throw = 15.6 mm "Crank throw"

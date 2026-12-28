@@ -4,7 +4,7 @@ part "Outer arm" {
   material "PLA"
   made by print
   color "#e9e3d5"
-  mass 30 g
+  mass 28 g
   com [65 mm, 0, 0]
   param length = 130 mm "Between end pivots"
   param bore = 5.2 mm "Pin bores"

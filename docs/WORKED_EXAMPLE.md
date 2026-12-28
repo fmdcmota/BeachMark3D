@@ -26,7 +26,7 @@ A motor turns a crank. The crank pushes a ram against a 30 N press force through
 | cooling by still air | h | 10 W/(m²K) (5 to 25) | assumed by the program |
 | wear rate, PLA on steel, dry | k | 7e-5 mm³/(N·m) = 7e-14 m²/N (1e-5 to 1e-3 mm³/(N·m)) | material table, a judgement near a published median |
 
-Left out here: weight and inertia. The ram has a mass of 24 g. Its largest acceleration is about r ω² (1 + r/L) = 0.74 m/s², which needs 0.018 N. That is nothing beside 30 N. The program includes both.
+Left out here: weight and inertia. The ram has a mass of 5.4 g. Its largest acceleration is about r ω² (1 + r/L) = 0.74 m/s², which needs 0.004 N. That is nothing beside 30 N. The program includes both.
 
 ## 2. Geometry
 

@@ -4,7 +4,7 @@ part "Cylinder" {
   material "PLA"
   made by print
   color "#e8702a"
-  mass 30 g
+  mass 21 g
   com [66 mm, 6 mm, 0]
   sketch back_s on xz(-14 mm) { outline = rect(52 mm, 33 mm, center: [66 mm, 0], corner: 4 mm) - slot(from: [52 mm, 0], to: [74 mm, 0], width: 12 mm) }
   back = extrude(back_s, 4.6 mm)

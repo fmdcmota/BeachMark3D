@@ -3,7 +3,7 @@ part "Ram" {
   material "PLA"
   made by print
   color "#c9ccc6"
-  mass 24 g
+  mass 5.4 g
   com [0, 0, 0]
   param length = 30 mm "Guided length"
   param width = 16 mm "Guided width"

@@ -3,7 +3,7 @@ partdown 3
 part "Ring gear" {
   material "PLA"
   made by print
-  mass 46 g
+  mass 49 g
   com [0, 0, 0]
   color "#93a4b5"
   param teeth: count = 60 "Teeth"

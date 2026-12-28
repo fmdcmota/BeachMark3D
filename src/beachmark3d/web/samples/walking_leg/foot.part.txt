@@ -3,7 +3,7 @@ partdown 3
 part "Foot" {
   material "PLA"
   made by print
-  mass 9 g
+  mass 14 g
   com [24.5 mm, 0 mm, 25.9 mm]
   color "#e8702a"
   param base = 43.2 mm "First side"

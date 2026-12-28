@@ -32,7 +32,7 @@ def test_slider_crank():
     assert mech.gaps == [] and mech.joints["base.ground"].source.startswith("assumed")
     rod = mech.bodies["rod"]
     assert rod.material == "PLA" and rod.made_by == "print"
-    assert rod.mass.nominal == pytest.approx(0.009)
+    assert rod.mass.nominal == pytest.approx(0.0073)
     assert rod.params["span"].nominal == pytest.approx(0.060)
 
 

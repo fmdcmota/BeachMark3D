@@ -4,7 +4,7 @@ part "Cross bar" {
   material "PLA"
   made by print
   color "#e8702a"
-  mass 5 g
+  mass 2.1 g
   com [0, 0, 0]
   param bar = 6 mm "Bar diameter"
   sketch bar_s on xz(-22.8 mm) { outline = circle(d: bar) }

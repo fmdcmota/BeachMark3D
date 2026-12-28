@@ -4,7 +4,7 @@ part "Yoke" {
   material "PLA"
   made by print
   color "#c3ccd6"
-  mass 38 g
+  mass 23 g
   com [0, 0, 0]
   param slot = 14.3 mm "Slot for the block"
   sketch cage_s on xz(-4 mm) { outline = rect(30 mm, 66 mm, corner: 9 mm) - rect(slot, 50.4 mm, corner: 1.5 mm) }

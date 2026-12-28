@@ -4,7 +4,7 @@ part "Piston" {
   material "PLA"
   made by print
   color "#e9e3d5"
-  mass 9 g
+  mass 6.3 g
   com [0, 0, 0]
   sketch body_s on yz(-6 mm) { outline = circle(d: 24 mm) - circle(d: 6 mm) }
   body = extrude(body_s, 12 mm)

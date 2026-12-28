@@ -3,7 +3,7 @@ partdown 3
 part "Upper crank link" {
   material "PLA"
   made by print
-  mass 4.0 g
+  mass 3.8 g
   com [32.5 mm, -7 mm, 0]
   color "#93a4b5"
   param span = 65 mm in 52 mm..78 mm "Between pin centres"
