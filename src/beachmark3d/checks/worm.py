@@ -197,7 +197,7 @@ def _name(g) -> str:
     return g.part.replace("_", " ")
 
 
-def _mode(g, ident, kind, title, reserve, cycles, method, figures, inputs=(), fixes=()) -> Mode:
+def _made(g, ident, kind, title, reserve, cycles, method, figures, inputs=(), fixes=()) -> Mode:
     return Mode(
         f"{g.mesh.name}.{ident}",
         g.mesh.name,
@@ -249,7 +249,7 @@ def wheel_bending(ctx: Context, mesh):
     )
     with np.errstate(divide="ignore"):
         reserve = strength / stress
-    return _mode(
+    return _made(
         g,
         "wheel_tooth_bending",
         "overload",
@@ -309,7 +309,7 @@ def wheel_wear(ctx: Context, mesh):
     g.limits.append("The wear is spread evenly over the wheel's flanks; the worm's is left out.")
     with np.errstate(divide="ignore"):
         cycles = limit / depth
-    return _mode(
+    return _made(
         g,
         "wheel_tooth_wear",
         "wear",
@@ -349,7 +349,7 @@ def overheating(ctx: Context, mesh):
         "All of the friction loss is taken to leave through the wheel and the worm in open air. "
         "A housing with more surface runs cooler."
     )
-    return _mode(
+    return _made(
         g,
         "mesh_overheating",
         "heat",
@@ -373,7 +373,7 @@ def holds(ctx: Context, mesh):
     g = _setup(ctx, mesh)
     reserve = g.mu / (np.cos(g.alpha) * np.tan(g.lead))
     g.limits.append("Shaking and vibration can make a worm that holds at rest creep.")
-    return _mode(
+    return _made(
         g,
         "holds",
         "function",
