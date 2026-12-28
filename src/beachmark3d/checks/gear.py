@@ -547,11 +547,6 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
         say = out_of_step
 
     limits, fixes = [], []
-    if mesh.drawn_overlap is None:
-        limits.append(
-            "Where the teeth sit along the shafts could not be seen in the drawing, so it is "
-            "not checked that they are side by side."
-        )
     off = abs(apart - made_for[0]) > 0.001 * m[0]
     if not off and backlash[0] == 0:
         limits.append(
@@ -585,8 +580,15 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     )
 
 
-def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
-    """Power lost between the teeth at each step, (n, T) in W, and the key of the friction."""
+def tooth_friction(
+    ctx: Context, mesh: GearMesh, signed: bool = True
+) -> tuple[np.ndarray, str]:
+    """Power lost between the teeth at each step, (n, T) in W, and the key of the friction.
+
+    `signed` gives what it adds to the drive's demand instead. Where the motor pushes, it has
+    to make the loss up. Where the load drives the motor, the teeth take some of the load off
+    it, so the figure is below zero.
+    """
     g = _setup(ctx, mesh, "a")
     a, b = (g.mat, g.mate)
     if "friction" in mesh.dims:
@@ -600,7 +602,17 @@ def tooth_friction(ctx: Context, mesh: GearMesh) -> tuple[np.ndarray, str]:
         key, value = f"{pair.key}.friction", pair.mu
     mu = ctx.sampler.draw(key, value)
     lost = mu * _loss_factor(g, *g.ratios)
-    return lost[:, None] * g.force * np.cos(g.alpha)[:, None] * g.speed, key
+    lost = lost[:, None] * g.force * np.cos(g.alpha)[:, None] * g.speed
+    drive = ctx.mech.drive
+    if not signed or drive is None:
+        return lost, key
+    motion = ctx.motion
+    linear = ctx.mech.joints[drive.joint].kind == "prismatic"
+    speed = (motion.slip if linear else motion.spin)[drive.joint]
+    given = np.where(motion.jammed, 0.0, motion.effort) * speed
+    # Each mesh holds back its share at most, so that holding never comes out below nothing.
+    held = np.minimum(lost, -given / len(ctx.mech.gears))
+    return np.where(given < 0, -held, lost), key
 
 
 def flank_contact(ctx: Context, mesh: GearMesh, side: str):
@@ -746,7 +758,7 @@ def tooth_overheating(ctx: Context, mesh: GearMesh, side: str):
     if not np.any(g.speed):
         return None
     # Every mesh of the gear heats it, whichever flank it loads.
-    meshes, gap = _all_meshes(ctx, g, "heat", lambda m: tooth_friction(ctx, m.mesh))
+    meshes, gap = _all_meshes(ctx, g, "heat", lambda m: tooth_friction(ctx, m.mesh, signed=False))
     power = sum(found[0] for _, found in meshes)
     friction = [found[1] for _, found in meshes]
     loss = power.mean(axis=1)

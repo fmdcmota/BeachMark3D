@@ -64,7 +64,9 @@ def fit(ctx: Context, item) -> Mode:
 
     part = ctx.mech.joints[name].child
     how = "slide on its guide" if slides else "turn on its pin"
-    say = f"{part.replace('_', ' ')} may not {how}: {gap[0] * 1000:.3g} mm of play is "
+    # The words of a failure are only for one.
+    can = "may not" if reserve[0] < 1 else "can"
+    say = f"{part.replace('_', ' ')} {can} {how}: {gap[0] * 1000:.3g} mm of play is "
     say += "measured" if measured else "drawn"
     if loss[0] > 0:
         say += f", and printing takes about {loss[0] * 1000:.3g} mm"

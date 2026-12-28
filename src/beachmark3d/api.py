@@ -234,8 +234,7 @@ def analyse_mechanism(
         mech = loadcases.apply(mech, loadcase)
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
-    if shapes:
-        _from_drawing(mech, shapes)
+    unseen = _from_drawing(mech, shapes) if shapes else []
     tell = tell or (lambda share, words: None)
     library = Library.load()
     kept_typed = experiments.use(mech, library)
@@ -252,7 +251,7 @@ def analyse_mechanism(
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
         kept = _kept_masses(mech, designed)
-        motion.notes.extend([*(notes or []), *kept_typed, *weighed, *kept, *warnings])
+        motion.notes.extend([*(notes or []), *weighed, *kept, *warnings, *unseen])
         ctx = Context(mech, motion, sampler, library)
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)
@@ -405,7 +404,7 @@ def _other_down(ctx: Context, steps: int, tell: Callable[[float], None]) -> str:
     )
 
 
-def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
+def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> list[str]:
     """Note the clearance of each pin that the load case gives none for, where it is drawn,
     and the faces that could take a thrust along a pin.
 
@@ -421,7 +420,7 @@ def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
     bare = {name: item for name, item in pins.items() if "clearance" not in item.dims}
     faceless = [name for name, item in pins.items() if "thrust_od" not in item.dims]
     if not bare and not faceless and not mech.gears:
-        return
+        return []
     drawn = shapes()
     if mech.gears:
         # The shapes are of the design; the gears are from the load case.
@@ -431,6 +430,13 @@ def _from_drawing(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
         bare[name].drawn_clearance = Value(gap, "mm", Origin.DESIGN, "the drawing")
     for name, faces in measure.thrust_faces(drawn, faceless).items():
         pins[name].drawn_faces = faces
+    hidden = [name for name, mesh in mech.gears.items() if mesh.drawn_overlap is None]
+    if not hidden:
+        return []
+    return [
+        f"where the teeth of {', '.join(hidden)} sit along the shafts could not be seen in "
+        "the drawing, so it is not checked that they are side by side"
+    ]
 
 
 def _refuse_loose(mech: Mechanism) -> None:

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from beachmark3d import api
+from beachmark3d.checks.gear import _contact_ratios, tooth_friction
 
 
 def write(folder: Path, parts: dict[str, str], joints: list[str], load: str) -> tuple[Path, Path]:
@@ -338,3 +339,35 @@ def test_planets_that_cannot_be_put_in_are_not_passed(tmp_path, sun, planet, fit
     ctx, ranking = api.analyse(tmp_path / "main.asm.txt", tmp_path / "loadcase.toml", samples=20)
     assert ("cannot be put in" in ranking.works.verdict) is not fits
     assert (ranking.works.state == "no") is not fits
+
+
+def test_a_load_that_drives_the_motor_is_helped_by_the_tooth_friction(tmp_path):
+    # the lift of the geared winch, lowered: 0.15 - 0.0063 at the pins - 0.0125 at the teeth
+    example = Path(__file__).parents[1] / "examples/geared_winch"
+    for file in example.iterdir():
+        text = file.read_text()
+        (tmp_path / file.name).write_text(text.replace('speed = "60 rpm"', 'speed = "-60 rpm"\nmotor_speed = "300 rpm"'))
+    args = tmp_path / "main.asm.txt", tmp_path / "loadcase.toml"
+    ctx, ranking = api.analyse(*args, samples=20)
+    heat = next(s.mode for s in ranking.standings if s.mode.id == "drive.heat")
+    lost, _ = tooth_friction(ctx, ctx.mech.gears["reduction"], signed=False)
+    held, _ = tooth_friction(ctx, ctx.mech.gears["reduction"])
+    assert (lost[0] > 0).all() and held[0] == pytest.approx(-lost[0])
+    mean = np.abs(ctx.motion.effort[0]).mean() - (lost[0] / (2 * np.pi)).mean()
+    assert heat.figures["mean demand"][0] == pytest.approx(mean, rel=1e-3)
+    assert heat.figures["mean demand"][0] < 0.14
+
+
+def test_tooth_contact_is_cut_off_where_the_involute_ends():
+    # 12 and 36 teeth: the wheel's tips reach past the pinion's base circle
+    first, second = _contact_ratios(12, 36, 0.001, np.radians(20), False)
+    assert first + second == pytest.approx(1.405, abs=0.001)
+
+
+@pytest.mark.parametrize("gap, words", [("0.5 mm", "can turn"), ("0 mm", "may not turn")])
+def test_a_check_that_passes_has_no_words_of_failure(tmp_path, gap, words):
+    load = TABLE_LOAD.replace('clearance = "0.5 mm"', f'clearance = "{gap}"')
+    load += 'clearance_of = "parts"\n'
+    ctx, ranking = analyse(tmp_path, table(20), POST, load)
+    (fit,) = [c.mode for c in ranking.works.checks if c.mode.id == "post.fit"]
+    assert words in fit.say
