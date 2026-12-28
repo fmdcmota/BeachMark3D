@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .checks.base import SLIDING, end_forces
+from .checks.base import SLIDING, drawn_face, end_forces, face_radius
 from .checks.base import friction as friction_of
 from .kinematics import (
     Linkage,
@@ -1319,6 +1319,8 @@ def _frictions(link, cycle, sampler, library, notes):
             notes.append(f"joint {name}: no {missing}, so no friction there")
             continue
         entry |= sizes
+        if iface.kind == "plain_pin":
+            entry["thrust"] = _thrust_radii(sampler, iface, sizes["d"])
         if iface.kind in ("plain_pin", "slider"):
             entry["length"] = dim("length")
             if entry["length"] is None:
@@ -1339,6 +1341,25 @@ def _frictions(link, cycle, sampler, library, notes):
         entry["row"] = "slip" if iface.kind == "slider" else "spin"
         out.append(entry)
     return out
+
+
+def _thrust_radii(sampler, iface, d):
+    """Where a thrust along the pin rubs, (n,) each for a push along -z and along +z.
+
+    It is the face that the load case gives, or else a wider one that is drawn, or else
+    the pin's own radius.
+    """
+    outer = iface.dims.get("thrust_od")
+    if outer is not None:
+        inner = iface.dims.get("thrust_id")
+        inner = d if inner is None else sampler.draw(f"{iface.joint}.thrust_id", inner)
+        r = face_radius(inner, sampler.draw(f"{iface.joint}.thrust_od", outer))
+        return r, r
+    out = []
+    for way in (-1, 1):
+        face = drawn_face(iface, iface.dims["d"].nominal, way)
+        out.append(d / 2 if face is None else face_radius(np.maximum(d, face[0]), face[1]))
+    return tuple(out)
 
 
 def _screws(mech):
@@ -1503,7 +1524,9 @@ def _magnitude(f, wrench, sample, step):
             radial = radial / np.sqrt(1 + (mu * turn) ** 2)
         return mu * radial * (turn * r if f["part"] == "turn" else slide)
     r = f["d"][sample] / 2  # friction circle of a loose pin
-    return r * mu / np.sqrt(1 + mu**2) * radial + mu * np.abs(wrench[:, 2]) * r
+    down, up = f["thrust"]
+    out = np.where(wrench[:, 2] > 0, up[sample], down[sample])
+    return r * mu / np.sqrt(1 + mu**2) * radial + mu * np.abs(wrench[:, 2]) * out
 
 
 def _friction_forces(friction, w0, a, key, tell=lambda done: None):

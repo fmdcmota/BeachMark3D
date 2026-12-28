@@ -80,6 +80,8 @@ INTERFACES = {
         "sizes": {
             "d": (_L, "+", "pin diameter"),
             "length": (_L, "+", "length of the bush that the pin bears on"),
+            "thrust_od": (_L, "+", "outside diameter of the face that takes the thrust"),
+            "thrust_id": (_L, "0+", "inside diameter of that face"),
             "clearance": (_L, "0+", "diametral clearance"),
             "print_loss": _PRINT_LOSS,
             "side": (_L, "+", "width of each side of a double support"),
@@ -856,14 +858,26 @@ class _Reader:
         if isinstance(fixed_to, str) and fixed_to in ends:  # a part's name is easier to get right
             t = t | {"pin_fixed_to": ends[fixed_to]}
         options = self.options(t, spec["options"], where)
+        sizes = self.sizes(t, spec["sizes"], where)
+        self.thrust_face(sizes, where)
         return Interface(
             joint,
             kind,
-            self.sizes(t, spec["sizes"], where),
+            sizes,
             self.materials(t, spec["roles"], where),
             {_STORED_AS.get(k, k): v for k, v in options.items()},
             f"load case {where}",
         )
+
+    def thrust_face(self, sizes: dict, where: str) -> None:
+        outer = sizes.get("thrust_od")
+        if "thrust_id" in sizes and outer is None:
+            self.error(f"{where}.thrust_id", "give thrust_od as well")
+        if outer is None:
+            return
+        for key in ("thrust_id", "d"):
+            if key in sizes and sizes[key].nominal >= outer.nominal:
+                self.error(f"{where}.thrust_od", f"must be larger than {key}")
 
     def fits(self, joint: str, kind: str, where: str) -> None:
         has = self.mech.joints[joint].kind
@@ -1260,6 +1274,8 @@ LABELS = {
     "thread_friction": "Friction in the threads",
     "clamp_friction": "Friction between the clamped parts",
     "hub_od": "Outside diameter of the hub",
+    "thrust_od": "Thrust face, outside diameter",
+    "thrust_id": "Thrust face, inside diameter",
     "interference": "Interference (how much too big)",
     "relaxation": "Share of the grip kept over time",
     "friction": "Friction coefficient",

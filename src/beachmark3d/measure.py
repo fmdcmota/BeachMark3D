@@ -80,6 +80,9 @@ class Draft:
         self.asks.append({"path": path, "question": question})
 
 
+_FACE_GAP = 0.6e-3  # m: faces further apart than this along a pin do not rest on each other
+
+
 def _mm(value: float) -> str:
     return f"{value / _MM:.4g} mm"
 
@@ -1487,6 +1490,46 @@ def clearances(mech: Mechanism, joints: list[str]) -> dict[str, float]:
         pairs = _best(_surfaces(mech, mech.joints[name]))
         if len(pairs) == 1 and pairs[0].drawn:
             out[name] = max(0.0, round(pairs[0].bush.d - pairs[0].holder.d, 6))
+    return out
+
+
+def thrust_faces(mech: Mechanism, joints: list[str]) -> dict[str, list]:
+    """The flat rings by which a part of one side of a joint rests on the other, round
+    its axis: {joint: [(way, inside diameter, outside diameter)]}, in m.
+
+    `way` is 1 where the child lies beyond the parent along +z, so that the parent pushes
+    it that way. A ring is seen where round walls of the two end level, or nearly.
+    """
+    out = {}
+    for name in joints:
+        surfaces = _surfaces(mech, mech.joints[name])
+        walls = {
+            side: [s for s in surfaces if s.side == side and not s.hole]
+            for side in ("parent", "child")
+        }
+        holes = [s for s in surfaces if s.hole]
+        faces = []
+        for p in walls["parent"]:
+            for c in walls["child"]:
+                for way, low, high in (
+                    *((1, b, a) for _, b in p.spans for a, _ in c.spans),
+                    *((-1, b, a) for a, _ in p.spans for _, b in c.spans),
+                ):
+                    # low and high are the two faces, in the order they have where way is 1
+                    gap = way * (high - low)
+                    if not -0.05 * _MM <= gap <= _FACE_GAP:
+                        continue
+                    inner = [
+                        h.radius
+                        for h in holes
+                        if any(min(abs(low - x), abs(high - x)) <= _FACE_GAP
+                               for span in h.spans for x in span)
+                    ]  # fmt: skip
+                    r, big = max(inner, default=0.0), min(p.radius, c.radius)
+                    if big > r:
+                        faces.append((way, round(2 * r, 6), round(2 * big, 6)))
+        if faces:
+            out[name] = sorted(set(faces))
     return out
 
 

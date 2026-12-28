@@ -14,6 +14,7 @@ from .base import (
     WARM_UP,
     Context,
     default,
+    drawn_face,
     end_forces,
     goodman,
     heating,
@@ -247,8 +248,28 @@ def pin_thrust(ctx: Context, item) -> NotAssessed | None:
     return NotAssessed(
         item.joint,
         "the faces that take the thrust",
-        f"Up to {thrust:.3g} N of thrust acts along the pin. The pressure, wear and heat "
-        "on the faces that take it are not worked out",
+        f"Up to {thrust:.3g} N of thrust acts along the pin. {_thrust_taken(item, reaction)}. "
+        "The pressure, wear and heat on those faces are not worked out",
+    )
+
+
+def _thrust_taken(item, reaction) -> str:
+    """Where the friction of a thrust is taken to act, to be said with it."""
+    if "thrust_od" in item.dims:
+        return "Its friction is taken on the face that thrust_od gives"
+    if "d" not in item.dims:
+        return "Its friction is not worked out without the pin's diameter"
+    d = item.dims["d"].nominal
+    way = 1 if reaction[np.argmax(np.abs(reaction[:, 2])), 2] > 0 else -1
+    face = drawn_face(item, d, way)
+    if face:
+        return (
+            f"Its friction is taken on the drawn face, from {face[0] * 1000:.3g} to "
+            f"{face[1] * 1000:.3g} mm across"
+        )
+    return (
+        f"Its friction is taken at the pin's radius, {d * 500:.3g} mm; give thrust_od if a "
+        "wider face takes it, as that rubs harder"
     )
 
 

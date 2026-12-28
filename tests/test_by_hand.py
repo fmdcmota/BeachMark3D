@@ -195,3 +195,62 @@ def test_a_guide_of_unknown_length_is_not_passed(tmp_path):
     assert gap.key == "length" and gap.locks == pytest.approx(0.048, rel=0.005)
     assert ranking.works.state == "unknown"
     assert "under 48 mm it locks" in ranking.works.verdict
+
+
+def table(post: int) -> dict:
+    post_s = f"sketch p on xy(-20 mm) {{ outline = circle(d: {post} mm) }}\n  a = extrude(p, 20 mm)"
+    top = "sketch t on xy { outline = circle(d: 200 mm) }\n  top = extrude(t, 6 mm)"
+    return {"base": block("PLA", post_s, {"axis": "0, 0, 0"}),
+            "table": block("PLA", top, {"hub": "0, 0, 0"})}  # fmt: skip
+
+
+POST = ["  joint post = revolute(base.axis, table.hub, same_way: true, at: 0 deg, free: true)"]
+TABLE_LOAD = """
+[gravity]
+direction = [0, 0, -1]
+[drive]
+joint = "post"
+sweep = ["0 deg", "90 deg"]
+stroke_time = "1 s"
+motor_torque = "0.18 N*m"
+[duty]
+life = "20 h"
+[[load]]
+name = "camera and table"
+body = "table"
+at = "hub"
+force = "60 N"
+direction = [0, 0, -1]
+[joint.post]
+type = "plain_pin"
+d = "5 mm"
+length = "20 mm"
+pin_fixed_to = "base"
+pin = "hardened steel"
+bush = "PLA"
+friction = 0.45
+clearance = "0.5 mm"
+"""
+
+
+@pytest.mark.parametrize("post, torque", [(20, 0.189), (30, 0.276)])
+def test_thrust_rubs_on_the_face_that_is_drawn(tmp_path, post, torque):
+    # mu F 2/3 (R^3 - r^3) / (R^2 - r^2) on the post, round a 5 mm pin
+    ctx, _ = analyse(tmp_path, table(post), POST, TABLE_LOAD)
+    assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(torque, rel=0.005)
+
+
+def test_a_thrust_face_that_is_given_wins_over_the_drawing(tmp_path):
+    load = TABLE_LOAD + 'thrust_od = "12 mm"\nthrust_id = "8 mm"\n'
+    ctx, _ = analyse(tmp_path, table(30), POST, load)
+    mean = 2 / 3 * (6**3 - 4**3) / (6**2 - 4**2) / 1000
+    assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(0.45 * 60 * mean, rel=0.005)
+
+
+def test_without_a_drawn_face_thrust_is_taken_at_the_pin_and_it_is_said(tmp_path):
+    parts = table(20)
+    parts["base"] = parts["base"].replace("circle(d: 20 mm)", "rect(20 mm, 20 mm)")
+    ctx, ranking = analyse(tmp_path, parts, POST, TABLE_LOAD)
+    assert np.abs(ctx.motion.effort[0]).max() == pytest.approx(0.45 * 60 * 0.0025, rel=0.005)
+    said = " ".join(g.reason for g in ranking.not_assessed)
+    assert "taken at the pin's radius, 2.5 mm" in said

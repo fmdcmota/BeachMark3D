@@ -112,6 +112,25 @@ def friction(sampler: Sampler, library, iface: Interface, a: str, b: str):
     return sampler.draw(f"{found.key}.friction", found.mu), f"{found.key}.friction"
 
 
+def face_radius(inside, outside):
+    """The radius at which friction on a flat ring acts, under even pressure."""
+    r, big = np.asarray(inside, float) / 2, np.asarray(outside, float) / 2
+    # 2/3 (R^3 - r^3) / (R^2 - r^2), which holds for a ring of no width too.
+    return 2 / 3 * (big**2 + big * r + r**2) / (big + r)
+
+
+def drawn_face(iface: Interface, d: float, way: int) -> tuple[float, float] | None:
+    """(inside, outside) diameter of the drawn face that takes a thrust `way`, where it
+    acts further out than the pin of diameter `d`."""
+    found = None
+    for side, inside, outside in iface.drawn_faces:
+        inside = max(inside, d)
+        if side == way and outside > inside:
+            if found is None or face_radius(inside, outside) > face_radius(*found):
+                found = inside, outside
+    return found
+
+
 def default(nominal, unit, why, low=None, high=None) -> Value:
     """A value this tool assumes. `why` is shown to the user."""
     return Value(nominal, unit, Origin.DEFAULT, why, low, high)

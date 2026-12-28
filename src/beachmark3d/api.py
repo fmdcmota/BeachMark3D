@@ -406,21 +406,27 @@ def _other_down(ctx: Context, steps: int, tell: Callable[[float], None]) -> str:
 
 
 def _drawn_clearances(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
-    """Note the clearance of each pin that the load case gives none for, where it is drawn.
+    """Note the clearance of each pin that the load case gives none for, where it is drawn,
+    and the faces that could take a thrust along a pin.
 
     `shapes` reads the design with what its parts look like.
     """
     from . import measure
 
-    bare = {
+    pins = {
         name: item
         for name, item in mech.interfaces.items()
-        if item.kind == "plain_pin" and "clearance" not in item.dims and name in mech.joints
+        if item.kind == "plain_pin" and name in mech.joints
     }
-    if not bare:
+    bare = {name: item for name, item in pins.items() if "clearance" not in item.dims}
+    faceless = [name for name, item in pins.items() if "thrust_od" not in item.dims]
+    if not bare and not faceless:
         return
-    for name, gap in measure.clearances(shapes(), list(bare)).items():
+    drawn = shapes()
+    for name, gap in measure.clearances(drawn, list(bare)).items():
         bare[name].drawn_clearance = Value(gap, "mm", Origin.DESIGN, "the drawing")
+    for name, faces in measure.thrust_faces(drawn, faceless).items():
+        pins[name].drawn_faces = faces
 
 
 def _refuse_loose(mech: Mechanism) -> None:

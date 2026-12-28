@@ -132,6 +132,9 @@ class Interface:
     source: str = ""
     # The clearance in the drawing, where the load case gives none. Only the fit uses it.
     drawn_clearance: Value | None = None
+    # The faces in the drawing that can take a thrust along a pin, as (way, inside diameter,
+    # outside diameter). `way` is 1 where the parent pushes the child along +z of the joint.
+    drawn_faces: list[tuple[float, float, float]] = field(default_factory=list)
 
 
 @dataclass
