@@ -113,7 +113,7 @@ type = "plain_pin"
 d = "=sun.pilot_d"
 length = "6.8 mm"
 pin_fixed_to = "parent"
-pin = "mild steel"
+pin = "PLA"  # printed with the base
 bush = "PLA"
 wear_limit = "0.3 mm"
 
