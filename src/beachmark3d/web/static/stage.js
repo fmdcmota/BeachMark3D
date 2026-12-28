@@ -1,5 +1,6 @@
 // The model and what belongs to it: the tools that float over it, labels, the key and messages.
 
+import { nameWithTest } from "./file-names.js";
 import { failureIcon, icon } from "./icons.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 import { cap, esc, fmt, nice, times } from "./text.js";
@@ -9,7 +10,6 @@ import { damageAt, stateText } from "./timeline.js";
 import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
 import { PAINTED, legend } from "./legend.js";
-import { massOf, materialOf } from "./words.js";
 import { mountBeside } from "./beside.js";
 import { mountMeasure } from "./measure.js";
 import { mountPush } from "./push.js";
@@ -221,8 +221,13 @@ export function mountStage({ strip, view: root }, app, start) {
       if (again) return; // asked again: the button was pressed to stop
     }
     picking = ask;
-    viewer.wanted = ask.want; // a joint does not stand in the way of a part that is asked for
-    tools.show({ joints: true });
+    if (ask.tool) {
+      viewer.tool = ask.tool; // it takes the clicks itself, and says when it has what it wants
+      ask.end = picked;
+    } else {
+      viewer.wanted = ask.want; // a joint does not stand in the way of a part that is asked for
+      tools.show({ joints: true });
+    }
     messages.pick(ask.words ? ask.words : ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
       () => picked(null));
   });
@@ -636,7 +641,7 @@ function lifeShow(app, viewer, say) {
 function picture(viewer, app, options) {
   const link = document.createElement("a");
   link.href = viewer.picture(options);
-  link.download = `${app.state.design.name}.png`;
+  link.download = `${nameWithTest(app.state)}.png`;
   link.click();
 }
 

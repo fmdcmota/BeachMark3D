@@ -38,6 +38,7 @@ from .results import (
     Pull,
     Side,
     Unsized,
+    first_peak,
 )
 from .sampling import Sampler
 

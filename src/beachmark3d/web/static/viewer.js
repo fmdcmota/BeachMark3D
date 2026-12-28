@@ -756,7 +756,7 @@ export class Viewer {
   }
 
   #cast() {
-    const entries = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible);
+    const entries = [...this.bodies.values()].filter((b) => b.mesh && b.group.visible && !b.faded);
     const found = RAY.intersectObjects(entries.flatMap((b) => this.#meshes(b)), false)
       .find((h) => !this.options.section || this.clip.distanceToPoint(h.point) >= 0);
     if (!found) return null;

@@ -19,7 +19,8 @@ def first_peak(values) -> int:
     top = np.max(values)
     if not np.isfinite(top):
         return int(np.argmax(values))
-    return int(np.argmax(values >= top - 1e-6 * abs(top)))
+    size = np.max(np.abs(np.where(np.isfinite(values), values, 0.0)))
+    return int(np.argmax(values >= top - 1e-9 * size))
 
 
 class MissingInput(Exception):
@@ -295,6 +296,7 @@ class NotAssessed:
     # Set where nobody looked at whether parts run into each other: who does or could not,
     # for the first sentence of a verdict to say.
     unseen: str = ""
+    lacks: str = ""  # the file of a part that the design lacks
     # Set where something about the motor was not given: what a verdict that says it works
     # has to take for granted, "is fast enough".
     cond: str = ""

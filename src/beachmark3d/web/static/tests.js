@@ -5,40 +5,43 @@
 import { logPosition, RESERVE_MAX, RESERVE_MIN } from "./charts.js";
 import { clock, sameChecks, testName, unassessed } from "./compare.js";
 import { morph } from "./dom.js";
-import { HOLLOW, reserveText } from "./gauge.js";
+import { failures, HOLLOW, reserveText } from "./gauge.js";
 import { icon } from "./icons.js";
 import { openMenu } from "./menus.js";
 import { headline, settle } from "./results.js";
 import { duration, esc, nice, percent, prose } from "./text.js";
-import { rampCss, risk, riskLevel } from "./theme.js";
+import { rampCss, risk, stateClass } from "./theme.js";
 
 const LONGEST = 40; // letters in a name
 
 const reportOf = (test) => settle(test.result.report);
 
 /**
- * What a test said, in one line: {answer, tone, reserve}. Where it does not work, the reserve is
- * that of the check that stops it, and there is none where nothing can be said.
+ * What a test said, in one line: {answer, tone, reserve}. The reserve is the one that the results
+ * show large for the same test, of what fails first. So there is none where it does not work, which
+ * a high reserve would hide, nor where nothing can be said.
  */
 export function reading(report) {
   const h = headline(report);
   const tone = { bad: "fails", warn: "near" }[h.tone] ?? "";
   if (h.state === "unknown") return { answer: h.title, tone: "", reserve: null };
-  const check = report.works.checks.find((c) => c.id === report.works.lead);
-  const row = h.state === "yes" ? report.ranking[0] : check;
-  const limited = row && row.kind !== "clash" && !/\.clash$/.test(row.id ?? row.mode ?? "");
+  const [row] = h.state === "no" ? [] : failures(report);
   return {
     answer: h.state === "yes" && report.ranking.length && report.survive_share <= 0.5 ? nice(report.ranking[0].name) : h.title,
     tone,
-    reserve: !limited ? null : row.reserve.unlimited?.median ? Infinity : row.reserve.median,
+    reserve: !row ? null : row.reserve.unlimited?.median ? Infinity : row.reserve.median,
   };
 }
 
-/** The change that led to a test, in words: the first one, and how many more there were. */
+/**
+ * The change that led to a test, in words: the first one, and how many more there were. The unit
+ * tells a force from a moment, so the name of a load goes without the word.
+ */
 export function changeWords(changed) {
   const [first, ...more] = changed ?? [];
   if (!first) return "";
-  return `${prose(first)}${more.length ? ` and ${more.length} more` : ""}`;
+  const words = prose(first).replace(/, (?:force|moment|torque) (?=\S+ → \S+ N)/, " ");
+  return `${words}${more.length ? ` and ${more.length} more` : ""}`;
 }
 
 /** Go back to test `n`: its setup, sizes and result. Undo returns. */
@@ -87,6 +90,7 @@ export function mount(root, app) {
     return app.changesBetween(now, state).map(prose);
   }
 
+  const level = (r) => (Number.isFinite(r.reserve) ? stateClass(r.reserve) : "");
   const figure = (r) => (r.reserve === null ? "" : reserveText(r.reserve));
   const HELP = "Double click or Enter goes back to it, right click for more";
 
@@ -133,7 +137,7 @@ export function mount(root, app) {
         state.busy === "Testing" ? "Testing" : `${esc(changeWords(changed))}<span class="quiet">, not tested</span>`}</td></tr>`
       : "";
     return (
-      `<div class="scroll" data-key="list"><table class="tests-table num"><thead><tr><th scope="col">Test</th>` +
+      `<div class="scroll" data-key="list"><table class="tests-table num${all.some((r) => r.name) || naming !== null ? " named" : ""}"><thead><tr><th scope="col">Test</th>` +
       `<th scope="col">What was changed</th><th scope="col">Answer</th><th scope="col" class="figure">Reserve</th>` +
       `<th scope="col" class="figure">Fail in ${lives.size > 1 ? "the time asked" : esc(duration([...lives][0]))}</th>` +
       `<th scope="col" class="figure">Not assessed</th><th scope="col" class="figure">Time</th></tr></thead>` +
@@ -151,8 +155,7 @@ export function mount(root, app) {
     const stop = stopAt(all);
     const cell = (r) => {
       const at = r.reserve === null ? null : logPosition(r.reserve, RESERVE_MIN, RESERVE_MAX);
-      const level = r.reserve === null ? "" : { bad: "fails", warn: "near" }[riskLevel(r.reserve)] ?? "";
-      const first = `<span class="l1">${ordinal(r)}${r.reserve === null ? `<span class="clip quiet">${esc(r.answer)}</span>` : `<span class="reserve ${level}">${esc(figure(r))}</span>`}` +
+      const first = `<span class="l1">${ordinal(r)}${r.reserve === null ? `<span class="clip ${r.tone || "quiet"}">${esc(r.answer)}</span>` : `<span class="reserve ${level(r)}">${esc(figure(r))}</span>`}` +
         `${was(r)}${r.other ? '<span class="other">other checks</span>' : ""}<span class="grow"></span><span class="when quiet num">${clock(r.test.at)}</span></span>`;
       const second = `<span class="l2 clip${r.name ? " named" : ""}">${esc(r.name || r.change)}</span>`;
       const scale = `<span class="scale">${at === null ? "" : `<i style="left:${(100 * at).toFixed(1)}%;background:${rampCss(risk(Number.isFinite(r.reserve) ? r.reserve : null))}"></i>`}</span>`;
@@ -185,7 +188,11 @@ export function mount(root, app) {
   const lower = (text) => (/^Test \d/.test(text) ? text.replace("T", "t") : text);
 
   function draw() {
-    root.dataset.count = state.tests.length || "";
+    // The frame watches the number and answers with "layout", so it is only written when it is new.
+    const count = String(state.tests.length || "");
+    if (root.dataset.count !== count) root.dataset.count = count;
+    const along = strip();
+    root.classList.toggle("along", along);
     if (!state.design) {
       if (root.childElementCount) root.replaceChildren();
       return;
@@ -193,8 +200,6 @@ export function mount(root, app) {
     if (!state.tests.some((t) => t.n === picked)) picked = null;
     if (!state.tests.some((t) => t.n === naming)) naming = null;
     const all = rows();
-    const along = strip();
-    root.classList.toggle("along", along);
     const how = `${along} ${all.length}`;
     morph(root, along ? stripHtml(all) : HEAD + (all.length ? tableHtml(all) : `<p class="none quiet" data-key="none">${EMPTY}</p>`));
     if (how === layoutNow) return;

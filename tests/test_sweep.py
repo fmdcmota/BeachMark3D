@@ -54,8 +54,8 @@ def test_the_sentence_of_the_rod(press, thick):
     rod = sweep.find(press[1], "rod.thick")
     assert sweep.sentence(thick, rod) == (
         "From 11.5 mm every failure that was checked stays above 1×. "
-        "From 13 mm the crank pin is no longer the weakest and "
-        "more gains nothing: the main bearing overheats at 1.1×."
+        "From 13 mm the crank pin is no longer the weakest and more gains nothing: "
+        "the main bearing overheats at 1.1×."
     )
 
 

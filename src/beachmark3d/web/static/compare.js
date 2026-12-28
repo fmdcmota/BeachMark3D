@@ -39,8 +39,28 @@ function verdict(was, now) {
   return now > was ? { word: "worse", tone: "fails" } : { word: "better", tone: "" };
 }
 
-/** The rows of the table: {label, was, now, word, tone}. */
-function rows(was, now) {
+/** The figures that a person found by experiment, each as "PLA on steel, mu". */
+const found = (test) => (test.loadcase?.pair ?? []).flatMap((e) =>
+  ["mu", "static_friction", "wear_rate"].filter((k) => e[k]).map((k) => `${e.a} on ${e.b}, ${k}`));
+
+/**
+ * What a person's own readings did between two tests, {word, note}, or null where they are the same
+ * in both. The machine is no better and no worse for them: it is only known better. `changed` is
+ * all that differs, as words, where the readings are one.
+ */
+export function readings(was, now, changed = []) {
+  if (JSON.stringify(was.loadcase?.pair ?? []) === JSON.stringify(now.loadcase?.pair ?? [])) return null;
+  if (changed.length > 1) {
+    return { word: "", note: "Your own readings differ between the two as well, so what moved is not of the change alone" };
+  }
+  const [a, b] = [new Set(found(was)), new Set(found(now))];
+  const less = [...a].some((f) => !b.has(f));
+  const word = less ? ([...b].some((f) => !a.has(f)) ? "other readings" : "known less") : a.size === b.size ? "other readings" : "known better";
+  return { word, note: "The machine is the same in both. Only what is known of it differs" };
+}
+
+/** The rows of the table: {label, was, now, word, tone}. `known` is what readings() says. */
+function rows(was, now, known) {
   const out = [];
   const add = (label, a, b, more = {}) => out.push({ label, was: a, now: b, word: "", tone: "", ...more });
   const [a, b] = [was.works?.state, now.works?.state];
@@ -69,6 +89,7 @@ function rows(was, now) {
   }
   const [m, n] = [was, now].map((r) => unassessed(r).length);
   if (m !== n) add("Not assessed", String(m), String(n));
+  if (known) for (const row of out) if (row.tone === "fails" || row.word === "better") Object.assign(row, { word: known.word, tone: "quiet" });
   // A check that dropped out is not an improvement.
   if (!sameChecks(was, now)) {
     for (const row of out) if (row.word && row.word !== "worse") Object.assign(row, { word: "not the same checks", tone: "quiet" });
@@ -107,14 +128,14 @@ function moved(was, now) {
   return out.sort((x, y) => y.size - x.size).slice(0, 3);
 }
 
-/** `note` says where the two were not asked the same question. */
-export function compare(was, now, label) {
-  const notes = [];
+/** `note` says where the two were not asked the same question, and `known` is what readings() says. */
+export function compare(was, now, label, known = null) {
+  const notes = known ? [known.note] : [];
   if (was.life_wanted.value !== now.life_wanted.value) {
     notes.push(`${label} asked for ${duration(was.life_wanted.value)}, this one for ${duration(now.life_wanted.value)}`);
   }
   if (was.samples !== now.samples) {
     notes.push(`${label} took ${was.samples} samples, this one ${now.samples}`);
   }
-  return { rows: rows(was, now), moved: moved(was, now), note: notes.map(cap).join(". ") };
+  return { rows: rows(was, now, known), moved: moved(was, now), note: notes.map(cap).join(". ") };
 }

@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  lineStrip, logPosition, logValue, reserveAt, reserveBar, sampleCycle, stripRange, timeTicks,
+  lineStrip, logPosition, logValue, offScale, reserveAt, reserveBar, sampleCycle, spansOver, stripRange, timeTicks, whenOver,
 } from "../../src/beachmark3d/web/static/charts.js";
 import { duration, fmt, percent, prose, quantity, times, unit } from "../../src/beachmark3d/web/static/text.js";
 import {
@@ -21,7 +21,7 @@ import { messagesOf } from "../../src/beachmark3d/web/static/messages.js";
 import { treeLines } from "../../src/beachmark3d/web/static/tree.js";
 import { compare, readings, sameChecks } from "../../src/beachmark3d/web/static/compare.js";
 import {
-  damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, selectedLoad, stateText,
+  damageAt, defaultSpeed, lifeBar, lifeMarks, lifeRows, motionSeries, plots, selectedHeat, selectedLoad, stateText,
 } from "../../src/beachmark3d/web/static/timeline.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -266,11 +266,16 @@ test("failures expected on the axis are those that are likely and come before it
 });
 
 test("the life view shows the first of the list of failures, and the selected one", () => {
-  const ranking = [1, 2, 3, 4, 5, 6, 7].map((rank) => row(`w${rank}.bush_wear`, { rank }));
-  const ranks = (selected) => lifeRows(made(ranking, 0.2), selected).map((r) => r.rank);
+  const ranking = [..."abcdefg"].map((where, i) => row(`${where}.bush_wear`, { rank: i + 1, where, part: where }));
+  const ranks = (selected, rows = ranking) => lifeRows(made(rows, 0.2), selected).map((r) => r.rank);
   assert.deepEqual(ranks(null), [1, 2, 3, 4, 5]);
-  assert.deepEqual(ranks({ kind: "mode", name: "w7.bush_wear" }), [1, 2, 3, 4, 5, 7]);
-  assert.deepEqual(ranks({ kind: "mode", name: "w2.bush_wear" }), [1, 2, 3, 4, 5]);
+  assert.deepEqual(ranks({ kind: "mode", name: "g.bush_wear" }), [1, 2, 3, 4, 5, 7]);
+  assert.deepEqual(ranks({ kind: "mode", name: "b.bush_wear" }), [1, 2, 3, 4, 5]);
+  // Alike ones share a line, as in the list, and one of them that is selected has its own as well.
+  const pins = [1, 2, 3].map((n) => row(`pin[${n}].bush_wear`, { rank: n, where: `pin[${n}]`, part: `planet[${n}]` }));
+  const rest = ranking.slice(3);
+  assert.deepEqual(ranks(null, [...pins, ...rest]), [1, 4, 5, 6, 7]);
+  assert.deepEqual(ranks({ kind: "mode", name: "pin[3].bush_wear" }, [...pins, ...rest]), [1, 4, 5, 6, 7, 3]);
 });
 
 test("a life bar runs from the 5 to the 95 percent life, and is left out when nothing comes", () => {
@@ -313,6 +318,58 @@ test("cycle series, chart range and the selected load", () => {
   };
   assert.deepEqual(selectedLoad(result, { kind: "mode", name: "pin.bush_wear" }).values, [5]);
   assert.equal(selectedLoad(result, { kind: "body", name: "rod" }), null);
+});
+
+test("where a curve is over its limit is said by the clock of the cycle", () => {
+  // Steps of 0.25 around 0.125: it crosses 2 halfway from 0 to 4, at 0.25 and at 0.75.
+  const spans = spansOver([0, 4, 4, 0], 2);
+  assert.equal(spans.length, 1);
+  near(spans[0][0], 0.25);
+  near(spans[0][1], 0.75);
+  assert.equal(whenOver(spans, 2), "from 0.5 to 1.5 s");
+  assert.equal(whenOver(spansOver([4, 0, 4, 0], 2), 2), "for 50% of the cycle");
+  assert.equal(whenOver(spansOver([4, -4, 4], 2), 1), "for 67% of the cycle"); // it is under where it changes sign
+  assert.equal(whenOver(spansOver([4, 4], 2), 1), "all the time");
+  assert.deepEqual([spansOver([1, 1], 2), whenOver([], 1)], [[], ""]);
+  assert.match(lineStrip({ values: [0, 4, 4, 0], limit: 2, unit: "N", label: "Motor force", period: 2 }), />peak 4, too much from 0\.5 to 1\.5 s</);
+});
+
+test("a limit far over the curve is told in words and does not press the curve flat", () => {
+  assert.deepEqual([offScale([1, 2], 7), offScale([1, 2], 9), offScale([1, 2], undefined)], [false, true, false]);
+  const html = lineStrip({ values: [1, 2], limit: 200, unit: "N", label: "Force at pin", says: "is its limit", period: 1 });
+  assert.match(html, />200 N is its limit, off the scale</);
+  assert.doesNotMatch(html, /class="tm-limit"/);
+  assert.ok(Number(/data-hi="([\d.]+)"/.exec(html)[1]) < 4);
+});
+
+test("friction heat has the course of force times speed, the average of the test, and its limit", () => {
+  const value = (v, unit) => ({ value: v, unit });
+  const figures = {
+    "friction power": value(0.2, "W"), "temperature rise": value(40, "degC"),
+    "temperature reached": value(65, "degC"), "highest service temperature": value(50, "degC"),
+  };
+  const result = {
+    report: { modes: [{ mode: "pin.overheating", figures }], ranking: [] },
+    loads: { effort: [1], available: 2, unit: "N*m", joints: { pin: { force: [[1, 0, 0], [3, 0, 0]], radial: [1, 3] } }, meshes: {} },
+    motion: { joints: { pin: { rate: [-10, 10] } } },
+    places: { "pin.overheating": { kind: "joint", name: "pin" }, "pin.bush_wear": { kind: "joint", name: "pin" }, "drive.stall": { kind: "drive", name: "pin" } },
+  };
+  const heat = selectedHeat(result, { kind: "joint", name: "pin" });
+  near(heat.values[0], 0.1);
+  near(heat.values[1], 0.3);
+  near(heat.average, 0.2);
+  near(heat.limit, 0.125); // 25 of the 40 degrees are to spare
+  assert.equal(heat.says, "brings it to 50 °C");
+  const names = (name) => plots(result, name && { kind: "mode", name }).map(([n]) => n);
+  assert.deepEqual(names("pin.overheating"), ["heat", "load", "motor"]);
+  assert.deepEqual(names("pin.bush_wear"), ["load", "heat", "motor"]);
+  assert.deepEqual([names("drive.stall"), names(null)], [["motor"], ["motor"]]);
+  // Nothing is made up where the test found no temperature, or nothing turns.
+  assert.equal(selectedHeat({ ...result, report: { modes: [], ranking: [] } }, { kind: "joint", name: "pin" }), null);
+  assert.equal(selectedHeat({ ...result, motion: { joints: { pin: { rate: [0, 0] } } } }, { kind: "joint", name: "pin" }), null);
+  const html = lineStrip({ ...heat, period: 1 });
+  assert.match(html, /0\.2 W on average, brings it to 50 °C 0\.125 W, more than it can take/);
+  assert.match(html, /class="tm-mean fails"/);
 });
 
 test("what changed since the last run", () => {
@@ -542,6 +599,64 @@ test("a check that dropped out is not called an improvement", () => {
     assert.deepEqual([...new Set(words)], ["not the same checks"]);
   }
   assert.equal(compare(tested([wears], 0.98, [], "yes"), was, "Test 1").rows[0].word, "worse");
+  assert.deepEqual([sameChecks(was, was), sameChecks(was, tested([wears], 0.98))], [true, false]);
+});
+
+test("readings of one's own make a machine better known, not better or worse", () => {
+  const mu = { nominal: "0.2" };
+  const pair = (more) => ({ loadcase: { pair: [{ a: "PLA", b: "steel", ...more }] } });
+  const [none, one, two] = [{ loadcase: {} }, pair({ mu }), pair({ mu, wear_rate: mu })];
+  assert.equal(readings(one, pair({ mu }), []), null);
+  assert.equal(readings(none, one, ["found"]).word, "known better");
+  assert.equal(readings(two, one, ["found"]).word, "known less");
+  assert.equal(readings(one, pair({ mu: { nominal: "0.3" } }), ["found"]).word, "other readings");
+  const was = tested([row("a.bush_wear", { fail_share: 0.72 })], 0.28, [], "yes");
+  const now = tested([row("a.bush_wear", { fail_share: 1 })], 0, [], "no");
+  assert.ok(compare(was, now, "Test 1").rows.some((r) => r.word === "worse" && r.tone === "fails"));
+  for (const [a, b] of [[was, now], [now, was]]) {
+    const { rows, note } = compare(a, b, "Test 1", readings(none, one, ["found"]));
+    assert.deepEqual([...new Set(rows.map((r) => r.word).filter(Boolean))], ["known better"]);
+    assert.ok(rows.every((r) => r.tone !== "fails"));
+    assert.match(note, /The machine is the same in both/);
+  }
+  // With something else changed as well, neither word can be said of the change.
+  const both = compare(was, now, "Test 1", readings(none, one, ["found", "Speed 60 → 90 rpm"]));
+  assert.ok(both.rows.every((r) => !r.word));
+  assert.match(both.note, /Your own readings differ/);
+});
+
+test("the same failure at numbered copies is one line, unless their reserves lie apart", () => {
+  const at = (n, reserve, over = {}) => row(`pin[${n}].overheating`, {
+    where: `pin[${n}]`, part: `planet[${n}]`, reserve: { median: reserve, unlimited: { median: reserve === null } }, ...over });
+  const wear = row("pin[0].bush_wear", { where: "pin[0]", part: "planet[0]" });
+  const hub = row("hub.overheating", { where: "hub", part: "carrier" });
+  const names = (rows) => alikeGroups(rows).map((g) => g.map((r) => r.mode));
+  assert.deepEqual(names([at(2, 0.89), wear, at(1, 0.93), hub, at(0, 0.94)]), [
+    ["pin[2].overheating", "pin[1].overheating", "pin[0].overheating"], ["pin[0].bush_wear"], ["hub.overheating"],
+  ]);
+  assert.equal(names([at(2, 0.89), at(1, 1.4)]).length, 2);
+  assert.equal(names([at(2, null), at(1, null)]).length, 1);
+  // Nothing is lost: every failure is in one group.
+  for (const report of Object.values(reports)) {
+    assert.deepEqual(alikeGroups(report.ranking).flat().map((r) => r.mode).sort(), report.ranking.map((r) => r.mode).sort());
+  }
+});
+
+test("a failure that is opened offers its own changes, and none that cannot be applied has the button", () => {
+  const { ranking, changes } = reports.slider_crank;
+  const change = changes.find((c) => c.to !== null && ranking.some((r) => r.mode === c.mode));
+  // The page adds to a change what it sets, where it can be set.
+  const report = { ...reports.slider_crank, changes: changes.map((c) => (c === change ? { ...c, edits: [{ path: ["duty", "life"], value: "1 h" }] } : c)) };
+  const failure = ranking.find((r) => r.mode === change.mode);
+  const state = { loadcase: {}, busy: null, stale: false };
+  const html = detailHtml({ state }, report, failure, null, new Set());
+  assert.match(html, /What to change/);
+  assert.equal((html.match(/data-fix=/g) ?? []).length, offers(report).filter((g) => g.apply.edits && g.all.some((c) => c.mode === failure.mode)).length);
+  assert.doesNotMatch(html, /aria-disabled/);
+  // Of an earlier setup, or while a test runs, nothing can be applied.
+  for (const more of [{ stale: true }, { busy: "Testing" }]) {
+    assert.match(detailHtml({ state: { ...state, ...more } }, report, failure, null, new Set()), /data-fix="\d+"[^>]*aria-disabled="true"/);
+  }
 });
 
 test("both counts of what was not assessed leave out what is listed as not checked", () => {

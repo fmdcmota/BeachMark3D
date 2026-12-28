@@ -94,12 +94,9 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
         state = "no"
     # A default nobody confirmed can only speak where it fails at its typical value. Short of
     # that it is one thing to try, not the answer.
-    elif share >= SOME or any(m.reserve[0] < 1 for m in found):
-        # With something that matters not given, only a failure at typical values is worth
-        # saying ahead of it.
-        short = any(m.reserve[0] < 1 for m in found) or all(g.minor for g in gaps)
-        state = "barely" if short else "unknown"
-    elif any(not g.minor for g in gaps):
+    elif any(m.reserve[0] < 1 for m in found) or (share >= SOME and not blind):
+        state = "barely"
+    elif blind:
         state = "unknown"
     elif any(m.reserve[0] < CLOSE for m in known):
         state = "barely"
@@ -282,7 +279,7 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
             "It won't" if share >= SURE else "It probably won't"
         )
         even = f", even if no parts run into each other, which {unseen}" if unseen else ""
-        text = f"{sure} {verb}{even}: {lead.said}"
+        text = f"{sure} {verb}{partly}{even}: {lead.said}"
         if state == "barely" and lead.mode.guessed and lead.mode.doubt:
             text += f", {lead.mode.doubt}"
         text += "."

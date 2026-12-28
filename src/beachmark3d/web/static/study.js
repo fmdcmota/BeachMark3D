@@ -9,6 +9,7 @@
 // size there where it can, and "Use this value" puts it into the design.
 
 import { post } from "./api.js";
+import { driveOf, plan } from "./clash.js";
 import { copyText } from "./clipboard.js";
 import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";

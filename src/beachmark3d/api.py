@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 
 import numpy as np
@@ -225,33 +224,12 @@ def analyse_mechanism(
     from .solver import SolveError
     from .trial import try_changes
 
-    _refuse_loose(mech)
-    designed = {name: body.material for name, body in mech.bodies.items()}
-    try:
-        mech = loadcases.apply(mech, loadcase)
-    except loadcases.LoadCaseError as error:
-        raise InputError(str(error), error.errors) from error
-    if shapes:
-        shapes = functools.cache(shapes)  # the design is read once for both
-        _drawn_clearances(mech, shapes)
-        _drawn_parts(mech, shapes)
     tell = tell or (lambda share, words: None)
     given = {"folder": folder, "masses": masses, "notes": notes, "shapes": shapes}
     try:
-        try:
-            loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
-            motion = _within_play(solve, mech, sampler, library, steps, loads)
-        except (Stuck, Undriven) as error:
-            motion = blocked(mech, sampler, steps, error)
-        kept = _kept_masses(mech, designed)
-        said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
-        motion.notes.extend([*said, *_runs(mech)])
-        ctx = Context(mech, motion, sampler, library)
-        checks = _stage(tell, "Checking each joint", 0.48, 0.57)
-        modes, missed = run_checks(ctx, tell=checks)
-        _say_open(mech, missed)
-        _say_unconfirmed(mech, motion.notes, missed)
-        unweighed(ctx, modes, missed, shapes)
+        ctx, modes, missed = assess(
+            mech, loadcase, Sampler(samples, seed), steps, tell=tell, **given
+        )
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
@@ -295,6 +273,100 @@ def judge_motors(
     if folder:
         partup.fill_mass(mech, folder, library)
     return motors.judge(mech, library, steps)
+
+
+def assess(
+    mech: Mechanism,
+    loadcase: dict | Path,
+    sampler: Sampler,
+    steps: int,
+    *,
+    folder: Path | None = None,
+    masses: dict | None = None,
+    notes: list[str] | None = None,
+    shapes: Callable[[], Mechanism] | None = None,
+    tell: Callable[[float, str], None] | None = None,
+    compare: bool = True,
+) -> tuple[Context, list, list[NotAssessed]]:
+    """The loads and every check, before anything is ranked: what a whole test and each point
+    of a sweep share. The arguments are those of `analyse_mechanism` and `solver.solve`."""
+    from . import experiments, partup
+    from . import loadcase as loadcases
+    from .checks.run import run_checks
+    from .library import Library
+    from .solver import Stuck, Undriven, blocked, solve
+    from .weight import unweighed
+
+    _refuse_loose(mech)
+    designed = {name: body.material for name, body in mech.bodies.items()}
+    try:
+        mech = loadcases.apply(mech, loadcase)
+    except loadcases.LoadCaseError as error:
+        raise InputError(str(error), error.errors) from error
+    unseen = []
+    if shapes:
+        shapes = cache(shapes)  # the design is read once for all that ask
+        unseen = _from_drawing(mech, shapes)
+        _drawn_parts(mech, shapes)
+    tell = tell or (lambda share, words: None)
+    library = Library.load()
+    kept_typed = experiments.use(mech, library)
+    _refuse_layers(mech, library)
+    tell(0.02, "Reading the design")
+    weighed = _fill_measured(mech, masses or {}, library)
+    warnings = partup.fill_mass(mech, folder, library) if folder else []
+    _without_mass(mech, loadcase)
+    loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
+    try:
+        motion = _within_play(partial(solve, compare=compare), mech, sampler, library, steps, loads)
+    except (Stuck, Undriven) as error:
+        motion = blocked(mech, sampler, steps, error)
+    kept = _kept_masses(mech, designed)
+    said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
+    motion.notes.extend([*said, *_runs(mech)])
+    ctx = Context(mech, motion, sampler, library)
+    modes, missed = run_checks(ctx, tell=_stage(tell, "Checking each joint", 0.48, 0.57))
+    _say_open(mech, missed)
+    _say_unconfirmed(mech, motion.notes, missed)
+    unweighed(ctx, modes, missed, shapes)
+    lacking = _lacking(mech, folder)
+    if lacking:
+        modes, missed = _without(lacking, modes, missed)
+    return ctx, modes, missed
+
+
+def _lacking(mech: Mechanism, folder: Path | None) -> list[tuple[str, list[str], set[str]]]:
+    """For each file that the design names and was not given: the file, the parts it would
+    draw, and the joints that hold them."""
+    # A design may name "arm.part" for the file arm.part.txt.
+    ending = ".txt" if folder and any(folder.rglob("*.part.txt")) else ""
+    out = []
+    for name, bodies in mech.missing.items():
+        joints = {
+            n
+            for n, joint in mech.joints.items()
+            if joint.kind != "fixed" and not {joint.parent, joint.child}.isdisjoint(bodies)
+        }
+        out.append((name if name.lower().endswith(".txt") else name + ending, bodies, joints))
+    return out
+
+
+def _without(lacking: list, modes: list, missed: list[NotAssessed]) -> tuple[list, list]:
+    """What can be said with parts missing. Nothing at them or at their joints is ranked, and
+    each file is a gap that keeps the verdict from saying that the machine works."""
+    lost: set[str] = set()
+    gaps = []
+    for file, bodies, joints in lacking:
+        lost.update(bodies, joints)
+        what = " and ".join(names.plain(b) for b in bodies)
+        verb = "are" if len(bodies) > 1 else "is"
+        reason = f"{file} is missing, so {what} {verb} not drawn"
+        where = ", ".join([*bodies, *sorted(joints)])
+        about = (*bodies, *sorted(joints))
+        gap = NotAssessed(where, "a missing part", reason, names=about, works=True, lacks=file)
+        gaps.append(gap)
+    kept = [m for m in modes if m.kind == "works" or not {m.where, m.part} & lost]
+    return kept, [*gaps, *missed]
 
 
 def _within_play(solve, mech: Mechanism, sampler: Sampler, library, steps: int, tell):

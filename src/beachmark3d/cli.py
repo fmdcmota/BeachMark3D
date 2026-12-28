@@ -1,4 +1,4 @@
-"""Command line: init, show, run, sweep, ui and shortcut."""
+"""Command line: import, init, show, run, sweep, ui and shortcut."""
 
 from __future__ import annotations
 

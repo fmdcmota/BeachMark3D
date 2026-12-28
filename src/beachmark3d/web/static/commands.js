@@ -56,6 +56,7 @@ export const COMMANDS = [
 
   // Set up
   ["drive", "Drive", "Drive a joint", "motor", { key: "D", tip: "The joint that moves the rest, its speed, and the motor or servo behind it" }],
+  ["motors", "Motors", "Choose a motor", "motor", { tip: "Real motors and servos with their makers' figures, each judged on this design" }],
   ["output", "Output", "What should move, and how far", "output", { needs: "wanted", tip: "So that the test can say whether it gets there" }],
   ["load", "Load", "Add a load", "load", { key: "L", tip: "A force or a twisting moment on a part: steady, against the motion, or changing through the cycle" }],
   ["noload", "No load", "Nothing pushes on it", "noload", { tip: "Says so on purpose, instead of leaving it open" }],
@@ -157,7 +158,7 @@ export const BAR = {
     ["Take out", 4, "+export"],
   ],
   setup: [
-    ["Motion", 1, "+drive +life ~room output drivethis"],
+    ["Motion", 1, "+drive +motors ~life ~room output drivethis"],
     ["Loads", 2, "+load ~gravity noload"],
     ["Joints and parts", 3, "+joint +gears +check ~fasten uncheck alike"],
     ["Answers", 4, "nextopen resetall kept"],

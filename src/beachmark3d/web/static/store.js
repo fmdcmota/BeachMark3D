@@ -79,6 +79,7 @@ export function createApp() {
       typed: new Set(), // the paths of the load case that were typed or applied
       refused: null, // {part, param, message} of a size that cannot be used
       hidden: new Set(), // names of the parts not shown
+      names: {}, // own names, as {"body rod": "Main rod"}: they change what is shown and nothing else
       // The tests of this design, oldest first, at most MOST_TESTS: {n, at, name, result, loadcase,
       // params, typed, samples, changed: [what differs from the test before]}
       tests: [],
@@ -491,12 +492,13 @@ export function createApp() {
       app.state.loadcase = next;
       app.state.error = null;
       app.state.problems = [];
-      stale();
+      judge();
       app.emit("loadcase", { path: "drive" });
       preview();
     },
 
-    async run() {
+    /** Test what is on screen. `step` is the step of undo of the change that is being tried. */
+    async run(step) {
       const { state } = app;
       if (testing || !state.design) return;
       const held = app.blocked?.(); // an imported design with parts that nothing holds
@@ -1029,8 +1031,8 @@ export function createApp() {
 
   /** What can be set, and the test that belongs to it. The load case is replaced, never changed. */
   function moment() {
-    const { loadcase, params, typed, names, result, before } = app.state;
-    return { loadcase, params, typed: new Set(typed), names, result, before };
+    const { files, loadcase, params, typed, names, result, before } = app.state;
+    return { files, loadcase, params, typed: new Set(typed), names, result, before };
   }
 
   /** Keep how things are before a change of `what`. Quick changes of one thing are one step.
@@ -1086,6 +1088,7 @@ export function createApp() {
     const was = app.state.stale;
     edits += 1;
     Object.assign(app.state, then, { typed: new Set(then.typed), error: null, refused: null, problems: [] });
+    app.state.stale = outdated();
     // The joints of an imported design are in its files.
     if (!same(now.params, then.params) || (then.files && then.files !== now.files)) changed = true;
     app.emit("loadcase");

@@ -8,6 +8,7 @@ import { watchFaults } from "./crash.js";
 import { startControls } from "./controls.js";
 import { mountDone } from "./done.js";
 import { icon } from "./icons.js";
+import { createImport, showFromSolidWorks } from "./import.js";
 import { mountKeys } from "./keys.js";
 import { mountLayout } from "./layout.js";
 import { mountMenus } from "./menus.js";
@@ -15,11 +16,13 @@ import { watchOffers } from "./offers.js";
 import { mountRibbon } from "./ribbon.js";
 import { mountSearch } from "./search.js";
 import { mountStage } from "./stage.js";
+import { open as openMotors } from "./motors.js";
 import * as messages from "./messages.js";
 import * as recent from "./recent.js";
 import { createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
+import * as study from "./study.js";
 import * as before from "./before.js";
 import * as properties from "./properties.js";
 import { mountStatus } from "./status.js";
@@ -34,12 +37,12 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const app = createApp();
 const page = $("#app");
 const picker = $("#picker");
+const fromSolidWorks = () => showFromSolidWorks(() => picker.click());
 
 // What there is to open again, for the menu and the start page.
 let samples = [];
 let opened = [];
 const sampled = app.samples();
-app.provide?.("motors", () => openMotors(app));
 
 // ---------------------------------------------------------------- what can be opened again
 
@@ -52,96 +55,6 @@ async function clearRecent() {
   if (opened.some((entry) => entry.work) && !(await askClear())) return;
   recent.clear();
 }
-
-// ---------------------------------------------------------------- menus
-
-const theme = (name) => ({
-  checked: chosenTheme() === name,
-  run() {
-    setTheme(name);
-    app.emit("theme");
-  },
-});
-
-const side = (name) => ({
-  wide: true,
-  checked: !page.classList.contains(`no-${name}`),
-  run: () => layout.toggle(name),
-});
-
-function setSamples(n) {
-  app.state.view.samples = n;
-  app.emit("view", app.state.view);
-}
-
-const fromSolidWorks = () => showFromSolidWorks(() => picker.click());
-
-const openItems = () => [
-  { icon: "open", text: "Choose files…", note: keyOf("open"), run: () => picker.click() },
-  { icon: "part", text: "From SolidWorks…", note: "STEP", run: fromSolidWorks },
-  ...(opened.length
-    ? [null, { label: "Recent" }, ...opened.map((entry) => ({
-        text: entry.name, note: recent.ago(entry.at), run: () => app.openRecent(entry),
-      }))]
-    : []),
-  ...(samples.length
-    ? [null, { label: "Examples" }, ...samples.map(({ id, title }) => ({ text: title, run: () => app.openSample(id) }))]
-    : []),
-];
-
-const MENUS = {
-  save: () => {
-    const { result, stale, params, busy } = app.state;
-    const sizes = Object.keys(params).length > 0;
-    return [
-      { icon: "settings", text: "Save setup", note: keyOf("save"), run: () => app.exportToml() },
-      { icon: "settings", text: "Save setup as…", note: keyOf("saveAs"), run: () => app.exportToml({ ask: true }) },
-      ...(app.state.design?.imported ? [{ icon: "part", text: "Design folder…", note: ".zip", run: () => app.exportDesign() }] : []),
-      { icon: "part", text: "Changed parts…", note: sizes ? ".zip" : "no sizes changed", disabled: !sizes,
-        run: () => app.exportChanged() },
-      null,
-      { icon: "report", text: "Report…", note: !result ? "run a test first" : stale ? "run the test again" : ".html",
-        disabled: !result || stale, run: reportDialog },
-      { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
-      // A test that ends during the film would change what it shows.
-      { icon: "play", text: "Film…",
-        note: !app.canFilm ? "not in this browser" : busy ? "not while busy" : ".mp4",
-        disabled: !app.canFilm || Boolean(busy), run: filmDialog },
-    ];
-  },
-  view: () => [
-    ...(app.state.design
-      ? [
-          { text: "Parts and setup", note: keyOf("left"), ...side("left") },
-          { text: "Results", note: keyOf("right"), ...side("right") },
-          {
-            text: "Grid",
-            checked: app.state.view.grid !== false,
-            run() {
-              app.state.view.grid = app.state.view.grid === false;
-              app.emit("view", app.state.view);
-            },
-          },
-          { text: "Usual layout", wide: true, run: () => layout.usual() },
-          { label: "Samples", narrow: true },
-          ...DETAIL.map(([n, text]) => ({
-            text, narrow: true, checked: app.state.view.samples === n, run: () => setSamples(n),
-          })),
-          null,
-        ]
-      : []),
-    { label: "Theme" },
-    { text: "Light", ...theme("light") },
-    { text: "Dark", ...theme("dark") },
-    { text: "Same as the system", ...theme("system") },
-  ],
-  help: () => [
-    { text: "From SolidWorks", run: fromSolidWorks },
-    { text: "Keyboard shortcuts", note: keyOf("help"), run: showKeys },
-    { text: "How the checks work", run: () => open(CHECKS, "_blank", "noopener") },
-    { text: "About BeachMark3D", run: showAbout },
-  ],
-};
 
 // ---------------------------------------------------------------- typed values
 
@@ -364,10 +277,7 @@ function start() {
   </div>`;
   $("[data-open]", root).addEventListener("click", () => picker.click());
   $("[data-solidworks]", root).addEventListener("click", fromSolidWorks);
-  $("[data-clear]", root).addEventListener("click", async () => {
-    if (opened.some((entry) => entry.work) && !(await askClear())) return;
-    recent.clear();
-  });
+  $("[data-clear]", root).addEventListener("click", clearRecent);
   const refresh = async () => {
     opened = await recent.list();
     app.recent = opened;
@@ -492,11 +402,13 @@ mountSearch(app);
 mountStage({ strip: $(".strip"), view: $(".view") }, app, start());
 mountStatus($(".status"), app);
 tree.mount($(".tree-pane"), app);
+messages.mount($(".messages-pane"), app);
 properties.mount($(".setup-pane"), app);
 before.mount($(".before-pane"), app);
 results.mount($(".right-in"), app);
 createImport(app, $(".import-pane"));
 app.provide("solidworks", fromSolidWorks);
+app.provide("motors", () => openMotors(app));
 app.provide("export", { run: () => app.exportDesign(), can: () => Boolean(app.state.design?.imported) || "Only for a design from SolidWorks" });
 app.provide("readjoints", { run: () => app.showJoints(), can: () => Boolean(app.state.design?.imported) || "Only for a design from SolidWorks" });
 watchClashes(app);

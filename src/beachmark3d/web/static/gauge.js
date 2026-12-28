@@ -81,7 +81,7 @@ export function reserveText(r) {
 }
 
 /** The failures on the scale. A mechanism whose parts collide has no first failure, and none. */
-function failures(report) {
+export function failures(report) {
   const rows = report?.ranking ?? [];
   return rows[0]?.kind === "clash" ? [] : rows.filter((row) => row.kind !== "clash");
 }

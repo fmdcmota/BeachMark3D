@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy
 
-from .. import __version__, crash, measure, partdown, report, sweep
+from .. import __version__, crash, experiments, measure, motors, partdown, report, sweep
 from .. import loadcase as loadcases
 from ..api import (
     InputError,
@@ -783,6 +783,128 @@ def _unpack(payload: dict) -> dict:
     if not files:
         raise InputError(f"there are no .asm or .part files in {name}")
     return {"files": files}
+
+
+def _text(payload: dict) -> tuple[str, str]:
+    name, text = payload.get("name"), payload.get("text")
+    if not isinstance(name, str) or not name:
+        raise InputError("give the name of the file")
+    if name.lower().endswith(cad.NATIVE):
+        raise InputError(cad.SAVE_AS)
+    if not isinstance(text, str) or not text:
+        raise InputError(f"{name} is empty")
+    return name, text
+
+
+def _import_list(payload: dict) -> dict:
+    return scene.clean(cad.list_step(*_text(payload)))
+
+
+def _import(payload: dict) -> dict:
+    name, text = _text(payload)
+    leave_out = payload.get("leave_out") or []
+    if not isinstance(leave_out, list) or not all(isinstance(n, str) for n in leave_out):
+        raise InputError("leave_out must be a list of the names of parts")
+    job = _named(payload)
+    try:
+        mech, files, parts = cad.read_step(
+            name, text, leave_out, jobs.job(job).tell if job else None
+        )
+    finally:
+        if job:
+            jobs.done(job)
+    if len(files) > _MOST_FILES or sum(map(len, files.values())) > _MOST_TEXT:
+        raise InputError("the assembly is too large; leave out parts that do not matter")
+    return {
+        "files": files,
+        "main": next(iter(files)),
+        "notes": mech.imported["remarks"],
+        "parts": parts,
+    }
+
+
+def _decide(payload: dict) -> dict:
+    files = _files(payload)
+    main, _ = _main(files, payload.get("main"))
+    ground = payload.get("ground") or ""
+    if not isinstance(ground, str):
+        raise InputError("ground must be the name of a part")
+    with _folder(files) as folder:
+        mech = read_design(folder / main)
+    if not mech.imported:
+        raise InputError(f"{main} was not imported from a STEP file")
+    gone = payload.get("leave_out") or []
+    if not isinstance(gone, list) or not all(isinstance(n, str) for n in gone):
+        raise InputError("leave_out must be a list of the names of parts")
+    drawn = {b.drawing for b in mech.bodies.values()}
+    if gone:
+        cad.leave_out(mech, gone)
+        ground = "" if ground in gone else ground
+    cad.settle(mech, ground, payload.get("answers") or {})
+    # The mesh files that only the left-out parts used go with them.
+    unused = drawn - {b.drawing for b in mech.bodies.values()}
+    folder = main.rpartition("/")[0]
+    unused = {f"{folder}/{n}" if folder else n for n in unused if n}
+    files = {n: t for n, t in files.items() if n not in unused}
+    return {"files": {**files, main: cad.to_text(mech)}, "loose": cad.loose(mech)}
+
+
+def _reimport(payload: dict) -> dict:
+    """A newer STEP file over an imported design: what the person did is kept."""
+    name, text = _text(payload)
+    files = _files({"files": payload.get("files")})
+    main, _ = _main(files, payload.get("main"))
+    leave_out = payload.get("leave_out")
+    matches = payload.get("matches") or {}
+    if leave_out is not None and (
+        not isinstance(leave_out, list) or not all(isinstance(n, str) for n in leave_out)
+    ):
+        raise InputError("leave_out must be a list of the names of parts")
+    if not isinstance(matches, dict) or not all(isinstance(v, str) for v in matches.values()):
+        raise InputError("matches must be an object {old name: new name}")
+    case = payload.get("loadcase")
+    job = _named(payload)
+    try:
+        with _folder(files) as folder:
+            saved, _ = _given_loadcase(folder, main)
+            if not isinstance(case, dict):
+                case = loadcases.read(saved) if saved else {}
+            new, made, found = update.update(
+                folder / main, name, text, case, leave_out, matches,
+                jobs.job(job).tell if job else None,
+            )  # fmt: skip
+            saved = saved and saved.relative_to(folder).as_posix()
+    finally:
+        if job:
+            jobs.done(job)
+    beside = main.rpartition("/")[0]
+    made = {f"{beside}/{n}" if beside else n: t for n, t in made.items()}
+    # The setup file that lay with the design says the same under the new names.
+    if saved:
+        made[saved] = loadcases.to_toml(found["loadcase"])
+    if len(made) > _MOST_FILES or sum(map(len, made.values())) > _MOST_TEXT:
+        raise InputError("the assembly is too large; leave out parts that do not matter")
+    return scene.clean(
+        {
+            "files": made,
+            "main": main,
+            **found,
+            "notes": new.imported["remarks"],
+            "loose": cad.loose(new),
+        }
+    )
+
+
+def _design_zip(payload: dict) -> dict:
+    return {"data": _zipped(_files(payload))}
+
+
+def _zipped(files: dict[str, str]) -> str:
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in files.items():
+            archive.writestr(name, text.encode("utf-8"))
+    return base64.b64encode(held.getvalue()).decode("ascii")
 
 
 def _experiment(payload: dict) -> dict:

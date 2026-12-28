@@ -117,6 +117,54 @@ export function sampleCycle(values, t, ramp = 0) {
   return from + (to - from) * (x - i);
 }
 
+const OFF_SCALE = 4; // a limit further over the curve than this would press it flat
+
+/** Whether a limit is so far over the curve that it is told in words, and not drawn to scale. */
+export function offScale(values, limit) {
+  const top = Math.max(0, ...values.filter((v) => Number.isFinite(v)).map(Math.abs));
+  return Number.isFinite(limit) && top > 0 && limit > OFF_SCALE * top;
+}
+
+/** The parts of the cycle in which the curve is beyond the limit, [from, to] each, 0 to 1. */
+export function spansOver(values, limit, ramp = 0) {
+  if (!Number.isFinite(limit)) return [];
+  const n = values.length;
+  const close = sampleCycle(values, 0, ramp);
+  const points = [[0, close], ...values.map((v, i) => [(i + 0.5) / n, v]), [1, close + ramp]];
+  // Over it and under it apart, as between the two the curve passes through what is allowed.
+  const beyond = (sign) => {
+    const spans = [];
+    let from = null;
+    points.forEach(([at, v], i) => {
+      const x = sign * v;
+      const out = Number.isFinite(v) && x > limit;
+      if (out === (from !== null)) return;
+      const [before, last] = points[i - 1] ?? [at, v];
+      const was = sign * last;
+      const crossed = i && Number.isFinite(last) && Number.isFinite(v)
+        ? before + ((at - before) * (limit - was)) / (x - was)
+        : at;
+      if (out) from = crossed;
+      else {
+        spans.push([from, crossed]);
+        from = null;
+      }
+    });
+    return from === null ? spans : [...spans, [from, 1]];
+  };
+  return [...beyond(1), ...beyond(-1)].sort((p, q) => p[0] - q[0]);
+}
+
+/** When in the cycle it is too much, in words: "from 0.12 to 0.31 s", or the share of the cycle. */
+export function whenOver(spans, period) {
+  const total = spans.reduce((sum, [a, b]) => sum + b - a, 0);
+  if (!spans.length) return "";
+  if (total > 0.995) return "all the time";
+  const s = (u) => fmt(Number((u * period).toPrecision(2)));
+  if (spans.length === 1) return `from ${s(spans[0][0])} to ${s(spans[0][1])} s`;
+  return `for ${percent(total)} of the cycle`;
+}
+
 /** Range of a line strip: always holds zero, and the limit when there is one. */
 export function stripRange(values, limit) {
   const all = values.filter((v) => Number.isFinite(v));
@@ -167,31 +215,38 @@ function shapes(values, ramp, y) {
 }
 
 /**
- * A curve over one cycle of `period` seconds, with its axes. `limit` is what the motor can give,
- * and whatever lies beyond it is drawn as a failure. `head` replaces the label above the plot.
- * The playhead and the value are set later by `moveStrip`.
+ * A curve over one cycle of `period` seconds, with its axes. `limit` is what it must stay under,
+ * such as what the motor can give, and whatever lies beyond it is drawn as a failure. `average`
+ * says that the limit is one for the average of the curve, as with heat, which then has a line of
+ * its own and is what fails. `says` are the words after the limit, and `head(value)` gives what
+ * stands above the plot in place of the label, with the value at the playhead in it. The playhead, the crosshair and their values are set later by `moveStrip`.
  */
-export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak = true, head }) {
+export function lineStrip({ values, limit: given, average = null, says = "available", unit, label, period, ramp = 0, peak = true, head }) {
+  const far = offScale(values, given);
+  const limit = far ? NaN : given;
   const range = stripRange(values, limit);
   const { lo } = range;
   const finite = values.filter((v) => Number.isFinite(v));
   const top = finite.length ? Math.max(...finite.map(Math.abs)) : null;
   const limited = Number.isFinite(limit);
   const limits = limited ? (lo < 0 ? [limit, -limit] : [limit]) : [];
-  const over = limited && top > limit;
+  const mean = Number.isFinite(average);
+  const over = limited && (mean ? average > limit : top > limit);
   // A curve that barely moves has no peak to point at: the value over the plot says it.
   const moves = finite.length > 0 && Math.max(...finite) - Math.min(...finite) >= 0.05 * (range.hi - lo);
-  const marked = peak && top > 0 && (moves || over);
+  const marked = peak && top > 0 && (moves || (over && !mean));
   // Room over the curve for the words at its peak, and over the limit for its own.
   let hi = marked ? range.hi + (range.hi - lo) * 0.12 : range.hi;
   if (limited) hi = Math.max(hi, (limit - 0.18 * lo) / 0.82);
+  if (far) hi = Math.max(hi, range.hi + (range.hi - lo) * 0.3); // room for the words on its limit
   const y = (v) => (100 * (hi - v)) / (hi - lo);
   const u = printed(unit);
   const text =
     `${label} through one cycle` +
     (peak ? `, peak ${fmt(top)} ${u}` : "") +
-    (limited ? `, available ${fmt(limit)} ${u}` : "") +
-    (over ? ", more than is available" : "");
+    (mean ? `, ${fmt(average)} ${u} on average` : "") +
+    (Number.isFinite(given) ? `, ${says} ${fmt(given)} ${u}` : "") +
+    (over ? `, more than ${says === "available" ? "is available" : "it can take"}` : "");
   const { line, area } = shapes(values, ramp, y);
   const flat = (v, cls) => `<line class="${cls}" x1="0" x2="1000" y1="${y(v)}" y2="${y(v)}"/>`;
   const up = roundTicks(lo, hi, 4, unit === "deg");
@@ -200,7 +255,7 @@ export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak =
   const decimals = Math.min(4, Math.max(0, 1 - Math.floor(Math.log10(up.step))));
   const beyond = (v, from) =>
     `<rect x="0" width="1000" y="${from}" height="${Math.abs(y(v) - from)}"/>`;
-  const red = over
+  const red = over && !mean
     ? `<clipPath id="tm-over">${beyond(limit, 0)}` +
       (lo < 0 ? `<rect x="0" width="1000" y="${y(-limit)}" height="${100 - y(-limit)}"/>` : "") +
       `</clipPath><g clip-path="url(#tm-over)"><path class="tm-over-fill" d="${area}"/>` +
@@ -210,16 +265,30 @@ export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak =
   if (marked) {
     const i = values.findIndex((v) => Math.abs(v) === top);
     const at = (i + 0.5) / values.length;
-    const side = `${at > 0.7 ? " before" : ""}${values[i] < 0 ? " under" : ""}`;
+    const side = `${at > 0.6 ? " before" : ""}${values[i] < 0 ? " under" : ""}`;
+    const fails = over && !mean;
+    const when = fails ? `, too much ${whenOver(spansOver(values, limit, ramp), period)}` : "";
     mark =
-      `<span class="tm-peak${side}${over ? " fails" : ""}" style="left:${pct(at)};top:${y(values[i]).toFixed(2)}%">` +
-      `<span class="num">peak ${esc(fmt(values[i]))}${over ? ", too much" : ""}</span></span>`;
+      `<span class="tm-peak${side}${fails ? " fails" : ""}" style="left:${pct(at)};top:${y(values[i]).toFixed(2)}%">` +
+      `<span class="num">peak ${esc(fmt(values[i]))}${esc(when)}</span></span>`;
   }
+  // The words on the lines keep clear of each other: the higher line has its own over it. They
+  // stand at the right end, unless the curve runs through there and leaves the left or middle free.
+  const tag = (v, words, cls) => {
+    const [from, to] = cls ? [y(v), y(v) + 20] : [y(v) - 20, y(v)];
+    const free = ([, a, b]) => values.every((x, i) => {
+      const at = (i + 0.5) / values.length;
+      return at < a || at > b || !Number.isFinite(x) || y(x) < from || y(x) > to;
+    });
+    const [side] = [["", 0.78, 1], ["at-start", 0, 0.22], ["at-middle", 0.39, 0.61]].find(free) ?? [""];
+    return `<span class="tm-say num ${cls} ${side}" style="top:${y(v).toFixed(2)}%">${esc(words)}</span>`;
+  };
+  const above = !mean || !limited || average >= limit;
   return (
     `<div class="tm-plot" data-lo="${lo}" data-hi="${hi}" data-ramp="${ramp}" data-decimals="${decimals}">` +
     `<span class="tm-unit tiny">${esc(u)}</span>` +
-    `<div class="tm-head">${head ?? `<span class="tm-what clip">${esc(label)}</span>`}` +
-    `<span class="num tm-value" data-unit="${esc(u)}"></span></div>` +
+    `<div class="tm-head">${(head ?? ((value) => `<span class="tm-what clip">${esc(label)}</span>${value}`))(
+      `<span class="num tm-value" data-unit="${esc(u)}"></span>`)}</div>` +
     `<div class="tm-y tiny num" aria-hidden="true">` +
     up.ticks.map((v) => `<span style="top:${y(v).toFixed(2)}%">${fmt(v)}</span>`).join("") +
     `</div>` +
@@ -230,10 +299,13 @@ export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak =
     up.ticks.map((v) => flat(v, "tm-grid")).join("") +
     flat(0, "tm-zero") +
     limits.map((v) => flat(v, "tm-limit")).join("") +
-    `<path class="tm-line" d="${line}"/>${red}</svg>` +
+    `<path class="tm-line" d="${line}"/>${red}${mean ? flat(average, `tm-mean${over ? " fails" : ""}`) : ""}</svg>` +
     mark +
+    `<span class="tm-cross" hidden><span class="tm-read num"></span></span><span class="tm-dot tm-there" hidden></span>` +
     `<span class="tm-dot"></span><span class="tm-cursor"></span>` +
-    (limited ? `<span class="tm-say num" style="top:${y(limit).toFixed(2)}%">${esc(`${fmt(limit)} ${u} available`)}</span>` : "") +
+    (mean ? tag(average, `${fmt(average)} ${u} on average`, above ? "" : "below") : "") +
+    (limited ? tag(limit, `${fmt(limit)} ${u} ${says}`, mean && above ? "below" : "") : "") +
+    (far ? `<span class="tm-say tm-far num">${esc(`${fmt(given)} ${u} ${says}, off the scale`)}</span>` : "") +
     `</div>` +
     `<div class="tm-x tiny num" aria-hidden="true">` +
     along
@@ -280,12 +352,9 @@ export function moveStrip(plot, values, t) {
   const v = sampleCycle(values, t, Number(plot.dataset.ramp));
   const readout = plot.querySelector(".tm-value");
   plot.querySelector(".tm-cursor").style.left = `${t * 100}%`;
-  const text =
-    v === null ? "no value" : `${v.toFixed(Number(plot.dataset.decimals))}${readout.dataset.unit === "°" ? "" : " "}${readout.dataset.unit}`;
+  const text = reading(plot, v);
   if (readout.textContent !== text) readout.textContent = text;
-  dot.hidden = v === null;
-  dot.style.left = `${t * 100}%`;
-  if (v !== null) dot.style.top = `${(100 * (hi - v)) / (hi - lo)}%`;
+  placeDot(plot, plot.querySelector(".tm-dot:not(.tm-there)"), t, v);
   clearPeak(plot, t);
 }
 

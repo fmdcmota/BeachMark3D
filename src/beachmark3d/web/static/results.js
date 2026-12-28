@@ -3,8 +3,9 @@
 // side by side, and what it all rests on.
 
 import { reserveBar, RESERVE_MAX } from "./charts.js";
-import { clock, compare, testName, unassessed } from "./compare.js";
-import { morph, reveal } from "./dom.js";
+import { compare, readings, testName, unassessed } from "./compare.js";
+import { beforeAfter, beforeAfterHtml, isMeasured, offerButton, openExperiment } from "./experiment.js";
+import { morph } from "./dom.js";
 import { gaugeHtml } from "./gauge.js";
 import { failureIcon, icon } from "./icons.js";
 import { missingAlert, testWords, withoutMissing } from "./notices.js";
@@ -418,21 +419,21 @@ function compareHtml(app, pair, open) {
   const { was, now, shown } = pair;
   const label = testName(was);
   const report = reportOf(now.result);
-  const found = compare(reportOf(was.result), report, label);
+  const changed = app.changesBetween?.(was, now) ?? now.changed ?? [];
+  const found = compare(reportOf(was.result), report, label, readings(was, now, changed));
   const option = (t, picked) =>
     `<option value="${t.n}"${t === picked ? " selected" : ""}>` +
-    `${esc(`${testName(t)}${t === shown ? ", shown" : ""}, ${clock(t.at)}, ${t.changed?.[0] ?? "as opened"}`)}</option>`;
+    `${esc(`${testName(t)}, ${tests.changeWords(t.changed) || "as opened"}`)}</option>`;
   const pick = (id, words, picked, other) =>
     `<div><label for="${id}">${words}</label><select class="select" id="${id}" data-key="${id}">` +
     `${app.state.tests.filter((t) => t !== other).map((t) => option(t, picked)).join("")}</select>` +
     (picked === shown ? `<span class="quiet small">Shown now</span>`
       : `<button type="button" class="link small" data-back="${picked.n}" data-key="back${id}"${app.state.busy ? ' aria-disabled="true"' : ""}>Go back to it</button>`) +
     `</div>`;
-  const changed = app.changesBetween?.(was, now) ?? now.changed ?? [];
   const what = !changed.length
     ? `<p class="quiet">Nothing was changed.</p>`
-    : `<h4>What was changed</h4><ul class="bare changed">${changed.slice(0, 4).map((t) => `<li>${tied(t)}</li>`).join("")}</ul>` +
-      (changed.length > 4 ? fold("changed", open, `and ${changed.length - 4} more`, list(changed.slice(4))) : "");
+    : `<h4>What was changed</h4><ul class="bare changed">${changed.slice(0, 4).map((t) => `<li>${tied(prose(t))}</li>`).join("")}</ul>` +
+      (changed.length > 4 ? fold("changed", open, `and ${changed.length - 4} more`, list(changed.slice(4).map(prose))) : "");
   const cell = (text, cls = "") => `<td class="${cls}">${tied(text)}</td>`;
   const row = (r) =>
     `<tr data-key="${esc(r.label)}"${r.names ? ' class="names"' : ""}><th scope="row">${tied(r.label)}</th>` +
@@ -444,7 +445,8 @@ function compareHtml(app, pair, open) {
   const moved = found.moved.map((m) =>
     `<li data-key="${esc(m.name)}">${known.has(m.mode) ? link("mode", m.mode, m.name) : esc(m.name)}` +
     `<span class="quiet small num">${tied(m.text)}</span></li>`);
-  return page("compare",
+  const yours = app.state.busy || app.state.stale ? "" : beforeAfterHtml(beforeAfter(app.state.tests, now.result));
+  return yours + page("compare",
     `<div class="pair">${pick("against", "Compare", was, now)}${pick("against-now", "with", now, was)}</div>` +
     what +
     `<table class="num"><thead><tr><td></td><th scope="col">${esc(label)}</th>` +
@@ -551,9 +553,9 @@ function inputRows(app, report, used) {
   return (
     `<ul class="inputs">${used
       .map((i) =>
-        `<li><span>${i.assumed ? dot : ""}${nameHtml(app, report, i.key)}</span>` +
+        `<li data-key="${esc(i.key)}"><span>${i.assumed ? dot : ""}${nameHtml(app, report, i.key)}</span>` +
         `<span class="num">${tied(quantity(i.value, i.unit))}</span>` +
-        `<span class="quiet small num">${esc(range(i))}</span></li>`)
+        `<span class="quiet small num">${esc(range(i))}</span>${offerButton(i)}</li>`)
       .join("")}</ul>` +
     (used.some((i) => i.assumed) ? `<p class="quiet small"><i class="assumed"></i>assumed, as nothing was given</p>` : "")
   );
@@ -833,7 +835,7 @@ function failuresHtml(app, report, diff, view) {
     (rows.length
       ? `<div class="columns" data-key="columns"><span class="name">Failure</span>` +
         sort("rank", cap(leads(report)), leads(report) === "first" ? "Share of samples in which it fails first. Sorts by it" : "Share of samples in which nothing fails and it is nearest to failing. Sorts by it") +
-        `<span class="often" data-tip="Share of samples in which it fails within ${life}">Fails</span>` +
+        `<span class="often" data-tip="Share of samples in which it fails within ${life}">In ${life}</span>` +
         `<span class="ends"><span>fails</span><span>1×</span><span>holds</span></span>` +
         sort("reserve", "Reserve", "How many times larger the loads could be. Sorts by it") + `</div>`
       : "") +
@@ -1017,6 +1019,7 @@ function offerHtml(app, report, { apply, all }, only = null) {
     all.map(reason).join("") +
     (sizes ? `<p class="quiet small">${esc(sizes)}</p>` : "") +
     (!apply.edits && apply.manual ? `<p class="small">${esc(apply.manual)}</p>` : "") +
+    (apply.remark ? `<p class="near small">${esc(apply.remark)}</p>` : "") + // the calculation only
     `</li>`
   );
 }
@@ -1254,8 +1257,8 @@ export function mount(root, app) {
     const counts = { failures: r.ranking.length, unassessed: unassessed(r).length, changes: offers(r).length };
     morph(tabs, PAGES.map(([name, words, short]) =>
       `<button type="button" role="tab" data-page="${name}" data-key="${name}" aria-selected="${name === at}" ` +
-      `aria-controls="res-page" tabindex="${name === at ? 0 : -1}">` +
-      (short ? `<span class="full">${words}</span><span class="short" aria-hidden="true">${short}</span>` : `<span>${words}</span>`) +
+      `aria-controls="res-page" aria-label="${words}${counts[name] ? `, ${counts[name]}` : ""}" tabindex="${name === at ? 0 : -1}">` +
+      (short ? `<span class="full">${words}</span><span class="short">${short}</span>` : `<span>${words}</span>`) +
       `${counts[name] ? `<span class="num">${counts[name]}</span>` : ""}</button>`).join(""));
     sheet.setAttribute("aria-label", PAGES.find(([name]) => name === at)[1]);
   }
@@ -1273,7 +1276,8 @@ export function mount(root, app) {
     const r = report();
     drawTabs(r);
     const shown = app.state.tests.find((t) => t.result === app.state.result);
-    which.textContent = r && shown ? `${testName(shown)}, ${r.samples > 1 ? `${r.samples} samples` : "typical values"}` : "";
+    which.innerHTML = r && shown
+      ? `${esc(testName(shown))}<span class="more">, ${r.samples > 1 ? `${r.samples} samples` : "typical values"}</span>` : "";
     if (!r) {
       morph(top, idleHtml(app, Math.max(208, (top.clientWidth || 392) - 32)));
       morph(sheet, waitingHtml(app));
@@ -1401,12 +1405,15 @@ export function mount(root, app) {
 
   root.addEventListener("click", (e) => {
     const on = (selector) => e.target.closest(selector);
+    if (on(".experiment")) return; // the page of an experiment has its own
     if (on("[data-fix]")) {
       if (app.state.busy || app.state.stale) return;
       before = app.state.overlaps;
       const change = report().changes[Number(on("[data-fix]").dataset.fix)];
       applying = true;
       runFrom(() => app.applyChange(change, changeText(report(), change)));
+    } else if (on("[data-experiment]")) {
+      openExperiment(app, root, report(), on("[data-experiment]").dataset.experiment);
     } else if (on("[data-undo]")) {
       panel.focus({ preventScroll: true });
       app.undo();
@@ -1545,6 +1552,9 @@ export function mount(root, app) {
     if (!what?.ran) return;
     for (const name of Object.keys(scrolls)) delete scrolls[name];
     sheet.scrollTop = 0;
+    // What a person's own readings did to the answer is what they ran the test for.
+    const [last, now] = app.state.tests.slice(-2);
+    if (now && readings(last, now, now.changed)) show("compare");
     said.textContent = report() ? `Test finished. ${headline(report()).title}` : "";
     const lost = document.activeElement === document.body || root.contains(document.activeElement);
     if (refocus && lost) top.querySelector(".answer")?.focus({ preventScroll: true });

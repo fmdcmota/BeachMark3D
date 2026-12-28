@@ -2,6 +2,7 @@
 // words for values and problems. None of it needs a page.
 
 import { cap, nice, unit as shownUnit } from "./text.js";
+import { plain } from "./typed.js";
 
 // ---- Paths ----
 
@@ -184,7 +185,7 @@ const SINGLE = new RegExp(`^(${NUMBER})\\s*(s(?:ec)?\\s*/\\s*60\\s*(?:deg|°)|${
  * Returns {kind: "empty"|"number"|"ref"|"bad", number, unit, ref, message}, the number in `unit`.
  */
 export function parseQuantity(text, unit = "") {
-  const raw = String(text ?? "").trim();
+  const raw = plain(String(text ?? "").trim());
   if (!raw) return { kind: "empty" };
   const range = raw.match(RANGE);
   if (range) {
@@ -227,7 +228,7 @@ const KEPT = new Set(["N*m", "kg*cm", "oz*in"]);
 
 /** What to keep in the load case: a bare number gets the unit shown beside the field. */
 export function storedText(text, unit = "") {
-  const raw = String(text ?? "").trim();
+  const raw = plain(String(text ?? "").trim());
   if (!raw) return undefined;
   const range = raw.match(RANGE);
   if (range) {

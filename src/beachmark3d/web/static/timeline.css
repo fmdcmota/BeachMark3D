@@ -1,12 +1,17 @@
 /* The panel under the model: the transport, and one chart that is also the slider. */
 .tm { display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; font-variant-numeric: tabular-nums; }
 .tm-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 28px; padding: 0 5px 0 12px; background: var(--bar); box-shadow: inset 0 -1px 0 var(--hair-2); }
+.tm-title { flex: none; margin-right: auto; font-size: 12px; font-weight: 600; }
+.dock:has(> .tabs:not([hidden])) .tm-title { display: none; }
 .tm-bar .seg { flex: none; }
 .tm-transport { display: flex; }
 .tm-back .icon { transform: scaleX(-1); }
 .tm-time { min-width: 13ch; white-space: nowrap; font-weight: 500; }
+.tm.life .tm-time { min-width: 16ch; }
 .tm-old { white-space: nowrap; }
-.tm-bar .select { width: 72px; flex: none; }
+.tm-bar .select { width: 58px; flex: none; padding-left: 8px; background-color: transparent; box-shadow: none; }
+.tm-bar .select:hover { background-color: var(--hover); }
+.tm-bar .select:focus-visible { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .tm.life .tm-speed { visibility: hidden; }
 .tm-fold .icon { transition: transform 0.15s; }
 .dock .tm-fold[aria-expanded="true"]:not(:hover) { background: none; }
@@ -28,9 +33,11 @@
 .tm-what { font-weight: 500; }
 .tm-value { flex: none; font-weight: 600; }
 .tm-note { margin-left: auto; min-width: 0; }
-.tm-head .seg { min-width: 0; padding: 2px; }
-.tm-head .seg > * { flex: 0 1 auto; min-width: 0; }
-.tm-head .seg > button { width: auto; height: 20px; padding: 0 8px; }
+.tm-choices { display: flex; gap: 16px; min-width: 0; }
+.tm-choice { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tm-choices button { display: flex; min-width: 0; height: 22px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-2); font-size: 12px; line-height: 22px; }
+.tm-choices button:hover { color: var(--ink); }
+.tm-choices [aria-pressed="true"] { color: var(--ink); font-weight: 500; box-shadow: inset 0 -1.5px 0 var(--ink); }
 .tm-y, .tm-x { position: relative; color: var(--text-2); }
 .tm-y { grid-area: y; }
 .tm-y span { position: absolute; right: 0; transform: translateY(-50%); }
@@ -48,14 +55,24 @@
 .tm-area .tm-mean { stroke: var(--text); stroke-width: 1; shape-rendering: crispEdges; }
 .tm-area .tm-mean.fails { stroke: var(--fail); stroke-width: 2; }
 .tm-say { position: absolute; right: 0; z-index: 1; transform: translateY(calc(-100% - 3px)); padding-left: 6px; background: var(--panel); font-size: 11px; line-height: 14px; pointer-events: none; }
+.tm-say.below { transform: translateY(4px); }
+.tm-say.at-start { right: auto; left: 6px; }
+.tm-say.at-middle { right: auto; left: 50%; transform: translate(-50%, calc(-100% - 3px)); }
+.tm-say.below.at-middle { transform: translate(-50%, 4px); }
+.tm-say.tm-far { top: 0; transform: none; color: var(--text-2); }
+/* The crosshair: a thin line under the pointer, and what is read there. */
+.tm-cross { position: absolute; top: 0; bottom: 0; z-index: 2; border-left: 1px solid var(--text-2); pointer-events: none; }
+.tm-read { position: absolute; top: 0; left: 6px; padding: 0 5px; border-radius: 2px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair-2); color: var(--ink); font-size: 11px; line-height: 17px; white-space: nowrap; }
+.tm-cross.before .tm-read { left: auto; right: 6px; }
 .tm-fill { fill: color-mix(in srgb, var(--text) 5%, transparent); }
 .tm-area .tm-line { stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
 .tm-over-fill { fill: color-mix(in srgb, var(--fail) 28%, transparent); }
 .tm-area .tm-over { stroke: var(--fail); stroke-width: 2; stroke-linejoin: round; }
 .tm-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--ink); pointer-events: none; }
+.tm-there { z-index: 2; background: var(--panel); box-shadow: 0 0 0 1.5px var(--ink) inset; }
 .tm-peak { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; box-shadow: 0 0 0 1px var(--text) inset; pointer-events: none; }
-.tm-peak.fails { box-shadow: 0 0 0 1px var(--bad) inset; }
-.tm-peak span { position: absolute; left: 6px; bottom: 2px; padding: 0 2px; background: var(--panel); font-size: 11px; line-height: 13px; white-space: nowrap; }
+.tm-peak.fails { box-shadow: 0 0 0 1px var(--bad) inset; color: var(--bad); font-weight: 500; }
+.tm-peak span { position: absolute; left: 6px; bottom: 4px; text-shadow: 0 0 2px var(--panel), 0 0 2px var(--panel), 0 0 4px var(--panel); font-size: 11px; line-height: 13px; white-space: nowrap; }
 .tm-peak.before span { left: auto; right: 6px; }
 .tm-peak.under span { bottom: auto; top: 3px; }
 
@@ -80,12 +97,16 @@
 .tm-no { position: absolute; left: 8px; top: 50%; margin-top: -7px; white-space: nowrap; }
 .tm-lane:has(.tm-no)::before { display: none; }
 .tm-median { position: absolute; top: 50%; width: 2px; height: 12px; margin: -6px 0 0 -1px; background: var(--text); }
+.tm-when { position: absolute; top: 50%; margin: -7px 0 0 6px; font-size: 11px; line-height: 14px; color: var(--text); white-space: nowrap; }
+.tm-when.before { margin-left: -6px; transform: translateX(-100%); }
+.tm-more { flex: none; }
 .tm-share { align-self: center; justify-self: end; padding-right: 12px; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
 .tm-ticks { position: relative; flex: none; height: 16px; margin: 0 var(--share) 0 var(--name); border-top: 1px solid var(--edge); color: var(--text-2); }
 .tm-tick { position: absolute; top: 1px; transform: translateX(-50%); white-space: nowrap; }
-.tm-over-rows { position: absolute; top: 4px; bottom: 16px; left: var(--name); right: var(--share); pointer-events: none; }
-.tm-wanted { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--text-2); }
-.tm-wanted span { position: absolute; top: -1px; right: 6px; color: var(--text-2); white-space: nowrap; }
+.tm-over-rows { position: absolute; top: 20px; bottom: 16px; left: var(--name); right: var(--share); pointer-events: none; }
+.tm-wanted { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--text); }
+.tm-wanted span { position: absolute; top: -19px; left: 0; transform: translateX(-50%); padding: 0 4px; background: var(--panel); color: var(--text); white-space: nowrap; }
+.tm-over-rows .tm-read { top: auto; bottom: -16px; }
 
 /* A test of an earlier setup claims no state. */
 .old .tm-line { stroke: var(--text-2); }
@@ -93,7 +114,8 @@
 .old .tm-peak.fails { font-weight: 400; box-shadow: 0 0 0 1px var(--text-2) inset; }
 .old .tm-span { background: color-mix(in srgb, var(--text) 18%, transparent); }
 .old .tm-median { background: var(--text-2); }
-.old :is(.tm-share, .tm-value) { color: var(--text-2); }
+.old :is(.tm-share, .tm-value, .tm-when, .tm-peak.fails) { color: var(--text-2); }
+.old .tm-area .tm-mean.fails { stroke: var(--text-2); }
 
 @container (max-width: 599px) {
   .tm-bar { column-gap: 4px; padding: 0 8px; }
@@ -118,6 +140,6 @@
   .tm-row { flex: none; min-height: 40px; }
   .tm-name .clip { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .tm-notice { flex-direction: column; gap: 0; height: auto; white-space: normal; }
-  .tm-head .seg > button { height: 28px; }
+  .tm-choices button { height: 28px; line-height: 28px; }
   .tm-plot { grid-template-rows: 40px minmax(0, 1fr) 16px; }
 }

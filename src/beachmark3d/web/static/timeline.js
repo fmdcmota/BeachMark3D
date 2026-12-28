@@ -6,7 +6,7 @@ import { unassessed } from "./compare.js";
 import { morph } from "./dom.js";
 import { alikeGroups, deciding, modeName, onRow, settle } from "./results.js";
 import { failureIcon, icon } from "./icons.js";
-import { cap, duration, esc, nice, percent } from "./text.js";
+import { cap, duration, esc, nice, percent, quantity } from "./text.js";
 
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
 const SWEEP_MS = 12000;
@@ -59,9 +59,9 @@ const coming = (row) => (row.life.never.median ? Infinity : (row.life.median ?? 
 export const lifeMarks = (report) =>
   report.ranking.filter((r) => r.fail_share >= 0.05 && coming(r) <= lifeEnd(report));
 
-/** The first of the list of failures, in its order, and the selected one. */
-export function lifeRows(report, selected) {
-  const rows = report.ranking.slice(0, ROWS);
+/** The first of the list of failures, in its order, one for all that are alike, and the selected one. */
+export function lifeRows(report, selected, most = ROWS) {
+  const rows = alikeGroups(report.ranking).slice(0, most).map(([first]) => first);
   const picked = selected?.kind === "mode" && report.ranking.find((r) => r.mode === selected.name);
   if (picked && !rows.includes(picked)) rows.push(picked);
   return rows;
@@ -81,7 +81,12 @@ export function lifeBar(row, end) {
   };
 }
 
-/** The load at what is selected, or null where there is none to plot. */
+const figuresOf = (result, mode) => result.report?.modes?.find((m) => m.mode === mode)?.figures ?? null;
+
+/**
+ * The load at what is selected, or null where there is none to plot. Of a failure by load, the
+ * limit is the peak at which all loads together would bring it to its limit.
+ */
 export function selectedLoad(result, selected) {
   if (!result?.loads || !selected) return null;
   const ref = selected.kind === "mode" ? result.places?.[selected.name] : selected;
@@ -89,11 +94,61 @@ export function selectedLoad(result, selected) {
   const joint = ref.kind === "joint" && result.loads.joints?.[ref.name];
   if (joint) {
     const values = joint.force.map((f) => Math.hypot(...f));
-    return { values, unit: "N", label: `Force at ${nice(ref.name)}` };
+    const load = { values, unit: "N", label: `Force at ${nice(ref.name)}` };
+    const row = selected.kind === "mode" && result.report?.ranking?.find((r) => r.mode === selected.name);
+    const pair = row?.kind === "overload" && deciding(figuresOf(result, row.mode) ?? {}, row, 1);
+    if (pair?.value > 0) Object.assign(load, { limit: (Math.max(...values) * pair.limit.value) / pair.value, says: "is its limit" });
+    return load;
   }
   const mesh = ref.kind === "mesh" && result.loads.meshes?.[ref.name];
   if (mesh) return { values: mesh.size, unit: "N", label: `Tooth force at ${nice(ref.name)}` };
   return null;
+}
+
+/**
+ * The heat that friction makes at the selected joint through the cycle, or null where nothing rubs
+ * or no temperature was worked out. Its course is that of force times speed, and its average what
+ * the test found. The limit is the average at which it would reach the highest temperature.
+ */
+export function selectedHeat(result, selected) {
+  if (!result?.loads || !selected) return null;
+  const ref = selected.kind === "mode" ? result.places?.[selected.name] : selected;
+  const load = ref?.kind === "joint" && result.loads.joints?.[ref.name];
+  const rate = ref && result.motion?.joints?.[ref.name]?.rate;
+  const at = figuresOf(result, `${ref?.name}.overheating`);
+  const [power, rise, reached, highest] = [
+    "friction power", "temperature rise", "temperature reached", "highest service temperature"].map((k) => at?.[k]?.value);
+  if (!load?.radial || !rate || !(power > 0)) return null;
+  const course = load.radial.map((f, i) => Math.abs(f * (rate[i] ?? 0)));
+  const mean = course.reduce((a, b) => a + b, 0) / course.length;
+  if (!(mean > 0)) return null;
+  const spare = highest - (reached - rise);
+  return {
+    values: course.map((x) => (x * power) / mean),
+    average: power,
+    limit: rise > 0 && spare > 0 ? (power * spare) / rise : NaN,
+    says: `brings it to ${quantity(highest, "degC")}`,
+    unit: "W",
+    label: `Friction heat at ${nice(ref.name)}`,
+  };
+}
+
+/** What can be plotted for the selected thing: [name, series], the most telling one first. */
+export function plots(result, selected) {
+  const { loads } = result;
+  const motor = ["motor", {
+    values: loads.effort,
+    limit: loads.available,
+    unit: loads.unit,
+    label: loads.unit === "N" ? "Motor force" : "Motor torque",
+  }];
+  const load = selectedLoad(result, selected);
+  const heat = selectedHeat(result, selected);
+  const own = [heat && ["heat", heat], load && ["load", load]].filter(Boolean);
+  if (own.length > 1 && !(selected.kind === "mode" && /overheating$/.test(selected.name))) own.reverse();
+  // Of a failure of the motor, it is the motor that tells.
+  const drive = selected?.kind === "mode" && selected.name.startsWith("drive.");
+  return drive ? [motor, ...own] : [...own, motor];
 }
 
 /** The motion of the driven joint, which is known before any test: its angle or its travel. */
@@ -122,11 +177,12 @@ const view = (value, text) =>
 const FRAME = () => `
 <div class="tm">
   <div class="tm-bar">
+    <h2 class="tm-title">Motion</h2>
+    <span class="tm-old quiet small" data-tip="From the test before the last change" hidden>Out of date</span>
+    <span class="grow"></span>
     <div class="seg" role="radiogroup" aria-label="Timeline view">${view("cycle", "One cycle")}${view("life", "Whole life")}</div>
     <span class="tm-transport">${button("tm-back", "step", "Step back")}${button("tm-play", "play", "Play", "Space")}${button("tm-on", "step", "Step forward")}</span>
     <span class="tm-time num"></span>
-    <span class="tm-old quiet small" data-tip="From the test before the last change" hidden>Out of date</span>
-    <span class="grow"></span>
     <select class="select tm-speed num" aria-label="Playback speed">
       ${SPEEDS.map((s) => `<option value="${s}">${s}×</option>`).join("")}
     </select>
@@ -161,9 +217,16 @@ function laneHtml(row, report) {
     return `<span class="tm-no tiny quiet">${esc(why)}</span>`;
   }
   const { low, high, median } = bar;
+  // The time stands after its range, or before one that runs to the end.
+  const after = high < 0.86;
   return (
     `<span class="tm-span" style="left:${percentAt(low)};width:${percentAt(Math.max(high - low, 0.005))}"></span>` +
-    (median === null ? "" : `<span class="tm-median" style="left:${percentAt(median)}"></span>`)
+    (median === null
+      ? ""
+      : `<span class="tm-median" style="left:${percentAt(median)}"></span>` +
+        (after || low > 0.12
+          ? `<span class="tm-when num${after ? "" : " before"}" style="left:${percentAt(after ? high : low)}">${esc(duration(row.life.median))}</span>`
+          : ""))
   );
 }
 
@@ -177,9 +240,14 @@ function lifeHtml(report, rows) {
       return `<span class="tm-tick${side}" style="left:${percentAt(at)}">${esc(label)}</span>`;
     })
     .join("");
+  const groups = alikeGroups(report.ranking);
+  const alike = (row) => {
+    const more = (groups.find(([first]) => first === row)?.length ?? 1) - 1;
+    return more ? `<span class="quiet num tm-more" data-tip="And ${more} alike">+${more}</span>` : "";
+  };
   const body = rows
     .map((row) => {
-      const name = modeName(row);
+      const name = nice(modeName(row));
       const range = row.life.never.low
         ? "not expected at this load"
         : `between ${duration(row.life.low)} and ${row.life.never.high ? "never" : duration(row.life.high)}`;
@@ -196,14 +264,15 @@ function lifeHtml(report, rows) {
   const said = notice(report);
   return (
     `<div class="tm-life">` +
-    `<div class="tm-columns tiny quiet">${rows.length ? "<span>Limit used</span>" : ""}</div>` +
+    `<div class="tm-columns tiny quiet">${rows.length ? `<span class="tm-key">When it fails, 5 to 95% of samples</span><span>Limit used</span>` : ""}</div>` +
     (said ? `<div class="tm-notice small">${said}</div>` : "") +
     `<div class="tm-rows">${body}</div>` +
     `<div class="tm-ticks tiny num" aria-hidden="true">${ticks}</div>` +
     `<div class="tm-over-rows tm-slider" role="slider" tabindex="0" aria-label="Running time" ` +
     `aria-valuemin="0" aria-valuemax="1000">` +
     `<span class="tm-wanted" style="left:${percentAt(logPosition(wanted, FIRST, end))}">` +
-    `<span class="tiny num">wanted ${esc(duration(wanted))}</span></span>` +
+    `<span class="tiny num">${esc(duration(wanted))} wanted</span></span>` +
+    `<span class="tm-cross" hidden><span class="tm-read num"></span></span>` +
     `<span class="tm-cursor"></span></div></div>`
   );
 }
@@ -275,34 +344,28 @@ export function mount(root, app) {
   const stride = () => (isLife() ? 0.01 : 1 / (motion()?.drive.value.length || 100));
   const step = (by) => seek(position() + by * stride());
 
-  function cycleHtml(load) {
-    const { result, standIn } = app.state;
+  function cycleHtml(choices) {
+    const { standIn } = app.state;
     const m = motion();
     if (!m) {
       return ['<p class="tm-empty quiet">Say which joint the motor moves, and how fast, to see it move</p>'];
     }
-    const loads = result?.loads;
     let series;
     let head;
-    if (loads) {
-      const motor = {
-        values: loads.effort,
-        limit: loads.available,
-        unit: loads.unit,
-        label: loads.unit === "N" ? "Motor force" : "Motor torque",
-      };
-      series = load && atSelection ? load : motor;
-      if (load) {
-        const choice = (on, text) =>
-          `<button type="button" data-plot="${on ? "load" : "motor"}" title="${esc(text)}" ` +
-          `aria-pressed="${on === atSelection}"><span class="clip">${esc(text)}</span></button>`;
-        head = `<div class="seg" role="group" aria-label="What is plotted">${choice(false, motor.label)}${choice(true, load.label)}</div>`;
+    if (choices.length) {
+      const [name] = choices.find(([n]) => n === asked) ?? choices[0];
+      series = choices.find(([n]) => n === name)[1];
+      if (choices.length > 1) {
+        const choice = ([n, { label }], value) =>
+          `<span class="tm-choice" data-key="${n}"><button type="button" data-plot="${n}" aria-pressed="${n === name}">` +
+          `<span class="clip">${esc(label)}</span></button>${n === name ? value : ""}</span>`;
+        head = (value) => `<div class="tm-choices" role="group" aria-label="What is plotted">${choices.map((c) => choice(c, value)).join("")}</div>`;
       }
     } else {
       series = motionSeries(m);
       if (standIn) {
-        head =
-          `<span class="tm-what clip">${esc(series.label)}</span>` +
+        head = (value) =>
+          `<span class="tm-what clip">${esc(series.label)}</span>${value}` +
           `<span class="tm-note quiet small clip">at a stand-in speed until you say how it is driven</span>`;
       }
     }
@@ -328,9 +391,10 @@ export function mount(root, app) {
       if (life) morph(body, lifeHtml(report(), rows));
       else {
         stopSweep();
-        const [html, values] = cycleHtml(load);
+        const [html, values] = cycleHtml(choices);
         morph(body, html);
         if (values) plot = [body.firstElementChild, values];
+        if (hovering !== null) cross(hovering);
       }
       panel.classList.toggle("life", life);
       panel.classList.toggle("old", stale);
@@ -404,8 +468,9 @@ export function mount(root, app) {
     const chosen = e.target.closest("[data-plot]");
     const row = e.target.closest(".tm-name, .tm-share")?.closest("[data-mode]");
     if (chosen) {
-      atSelection = chosen.dataset.plot === "load";
+      asked = chosen.dataset.plot;
       draw();
+      body.querySelector(`[data-plot="${asked}"]`)?.focus({ preventScroll: true });
     } else if (row) app.select({ kind: "mode", name: row.dataset.mode });
     else if (e.target.closest(".tm-play")) toggle();
     else if (e.target.closest(".tm-back")) step(-1);
@@ -424,6 +489,16 @@ export function mount(root, app) {
     });
   }
 
+  // The crosshair follows a mouse or a pen over the chart.
+  body.addEventListener("pointermove", (e) => {
+    const box = $(".tm-slider")?.getBoundingClientRect();
+    if (!box?.width || e.pointerType === "touch") return;
+    const u = (e.clientX - box.left) / box.width;
+    const on = u >= 0 && u <= 1 && e.clientY >= box.top && e.clientY <= box.bottom && !e.buttons;
+    if (on || hovering !== null) cross(on ? u : null);
+  });
+  body.addEventListener("pointerleave", () => cross(null));
+
   // Pressing or dragging anywhere on the chart moves the playhead.
   body.addEventListener("pointerdown", (e) => {
     const slider = $(".tm-slider");
@@ -440,6 +515,7 @@ export function mount(root, app) {
     window.addEventListener("pointercancel", done);
     e.preventDefault();
     slider.focus({ preventScroll: true, focusVisible: false });
+    cross(null);
     move(e);
   });
 
@@ -463,9 +539,9 @@ export function mount(root, app) {
     toggle();
   });
 
-  for (const event of ["result", "design", "motion", "view", "busy"]) app.on(event, draw);
+  for (const event of ["result", "design", "motion", "view", "busy", "layout"]) app.on(event, draw);
   app.on("select", () => {
-    atSelection = true;
+    asked = null;
     draw();
   });
   app.on("hover", mark);

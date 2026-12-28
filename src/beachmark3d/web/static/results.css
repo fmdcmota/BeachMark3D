@@ -3,7 +3,9 @@
 /* The right pane after a test: the answer with its scale stands still, the tabs under it, and one
    page that scrolls. */
 .results-pane > .right-in { position: relative; }
+.results-pane > .pane-head { padding-right: 16px; }
 .results-pane .which { max-width: 60%; }
+#app.narrow .which .more { display: none; }
 .results {
   container: results / size;
   position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -46,6 +48,7 @@
 .change .btn, .entries .btn { flex: none; height: 24px; }
 .down { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 16px; font-weight: 500; }
 /* What fails first, where that is not the headline */
+.results .under { display: block; }
 .under h3 { color: var(--text-2); font-size: 12px; line-height: 16px; font-weight: 400; }
 .under p { font-weight: 600; text-wrap: balance; }
 .under.later p { font-weight: 500; }
@@ -67,8 +70,8 @@
 }
 @container results (max-width: 360px) {
   .res-tabs { padding-left: 2px; }
-  .res-tabs button { padding: 0 5px; }
-  .res-tabs button:not([aria-selected="true"]) .num { display: none; }
+  .res-tabs button { padding: 0 4px; font-size: 11px; }
+  .res-tabs .num { display: none; }
 }
 
 /* A page: its groups under each other */
@@ -165,6 +168,8 @@
 .results .inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(44px, max-content) minmax(0, max-content); gap: 4px 12px; }
 .inputs li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 .inputs li > :not(:first-child) { text-align: right; }
+.results .btn.find { width: auto; height: 24px; margin-right: 0; padding: 0 10px; }
+.inputs li > .find { grid-column: 1 / -1; width: auto; margin: 2px 0 4px; }
 .assumed { display: inline-block; width: 5px; height: 5px; margin-right: 6px; border: 1px solid var(--text-2); border-radius: 50%; vertical-align: 1px; }
 
 /* Whether it works */
@@ -182,9 +187,11 @@ button.aspect.selected { background: var(--selected); }
 .sign.near { color: var(--warn); }
 
 /* Two tests side by side */
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.pair > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: start; }
+.results .nowrap { white-space: nowrap; }
+.pair { display: grid; gap: 6px; }
+.pair > div { display: grid; grid-template-columns: 58px minmax(0, 1fr) 82px; gap: 8px; align-items: center; justify-items: start; }
 .pair label { color: var(--text-2); font-size: 12px; line-height: 16px; }
+.pair .select { appearance: none; display: block; white-space: nowrap; text-overflow: ellipsis; }
 .pair .link[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .results .changed { gap: 2px; }
 .compare table { width: 100%; margin-top: 4px; border-collapse: collapse; font-size: 12px; line-height: 16px; }

@@ -1,5 +1,5 @@
-/* What floats over the model: labels on the parts, the scale of the colours and messages. The status
-   bar below. The bar over the view, what stands beside a chosen part, and measuring have sheets of
+/* What floats over the model: labels on the parts, the scale of the colours and messages. The
+   bar over the view, what stands beside a chosen part, and measuring have sheets of
    their own. */
 @import url("view-head.css");
 @import url("beside.css");
@@ -62,12 +62,6 @@ button.tag { pointer-events: auto; }
 .msg.bad p { padding-right: 0; }
 .middle { position: absolute; inset: 0; display: grid; place-content: center; max-width: 360px; margin: auto; padding: 16px; color: var(--text-2); text-align: center; text-wrap: balance; pointer-events: none; }
 
-.status > span { flex: none; }
-.status > .clip { flex: 0 1 auto; min-width: 0; }
-.status > .st-picked { color: var(--text); }
-.status > .grow { flex: 1; }
-.status > span:empty:not(.grow) { display: none; }
-.status .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 
 @media (max-width: 860px) {
   .tag::after { content: ""; position: absolute; inset: -9px; }

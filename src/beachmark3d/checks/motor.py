@@ -299,8 +299,10 @@ class _Torque:
         if self.rubbed:
             share = float(np.max(self.lost[0]))
             unit = "N" if self.linear else "N*m"
+            # Where a load drives the motor, friction between the teeth helps to hold it.
+            word, how = ("Leaves out", "taken off") if share < 0 else ("Includes", "added")
             self.limits.append(
-                f"Includes {share:.2g} {unit} for friction between dry gear teeth, added after "
+                f"{word} {abs(share):.2g} {unit} for friction between dry gear teeth, {how} after "
                 "the loads were found."
             )
             # For each step and end of `peaks`, and for each step alone.
@@ -418,12 +420,12 @@ class _Torque:
         need = (effort / derate).max(axis=1)
         steps = effort[0] / derate[0]
         # Where its speed takes over half the torque from the motor, speed is what stops it.
-        slow = bool(drive.no_load) and derate[0, int(np.argmax(steps))] < 0.5
+        slow = bool(drive.no_load) and derate[0, first_peak(steps)] < 0.5
         jammed = peaks.jammed.any(axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             # A jam is its own failure, so it is not counted as a stall as well.
             reserve = np.where(jammed | (need == 0), np.inf, self.have / need)
-        t = int(np.argmax(steps))
+        t = first_peak(steps)
         have, demand = self.have[0], effort[0].max()
         if drive.no_load:  # what is left at the speed there, against the need there
             have, demand = self.have[0] * derate[0, t], effort[0, t]
