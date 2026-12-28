@@ -101,6 +101,8 @@
 /* What Apply or undo changed lights up once. */
 .pf-flash { animation: pf-flash 1.5s ease-out; }
 @keyframes pf-flash { 0%, 30% { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
+/* Without motion it is lit, and then it is not. */
+@media (prefers-reduced-motion: reduce) { .pf-flash { box-shadow: inset 0 0 0 1.5px var(--ink); background-color: var(--selected); } }
 
 @media (max-width: 860px) {
   .pf { min-height: 44px; }
