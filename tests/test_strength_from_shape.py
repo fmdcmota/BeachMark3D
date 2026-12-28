@@ -214,7 +214,7 @@ def test_a_hole_through_the_part_raises_the_stress_for_cracking_only():
             assert shape_yield(ctx, member).reserve[0] == pytest.approx(350 / 15, rel=0.01)
 
 
-def test_an_imported_four_bar_is_offered_and_checked(reader):
+def test_an_imported_four_bar_is_offered_and_checked(reader):  # noqa: F811
     """Import, joints accepted with the pins held in the bars, and the coupler tested."""
     reader(four_bar())
     found = ask("import", {"name": "bars.step", "text": "x"})
