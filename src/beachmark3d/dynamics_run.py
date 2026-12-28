@@ -217,6 +217,14 @@ def answer(ctx, machine: dyn.Machine, found: dict, change: float, steady: list) 
         c = failing[0]
         said = c["name"].removeprefix(f"{c['part']} ")
         lines.append(f"At the peak {c['part']} {said}: it holds {c['reserve']:.2g} of that load.")
+    pulled = {load.pull_of for load in mech.loads}
+    for pull in dyn._pulls_of(link, found["lam"][None]):
+        if pull.follower not in pulled:
+            what = "rack or drum" if pull.rack else "belt or chain"
+            lines.append(
+                f"{pull.follower} follows {pull.leader} as over a {what}, whose force is not "
+                "given: it is missing from the joint forces, so they are too small there."
+            )
     out["says"] = lines
     out["step"] = {"seconds": found["h"], "change": None if math.isinf(change) else change}
     out["notes"] = _notes(machine, change, found["from"])

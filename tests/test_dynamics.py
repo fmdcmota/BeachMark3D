@@ -6,7 +6,10 @@ import math
 from pathlib import Path
 
 import numpy as np
-from fakes import Library, exact
+import pytest
+from fakes import Library, exact, steel
+from test_belt import drive as belted
+from test_helical import shigley
 from test_solver import F, against, at, body, mechanism, pin, slider_crank
 
 from beachmark3d import dynamics as dyn
@@ -203,3 +206,43 @@ def test_the_app_gets_an_impact_with_its_factor_and_checks():
     assert found["checks"] and found["notes"]
     refused = service.handle("dynamics", {**payload, "dynamics": {"kind": "impact"}})
     assert not refused["ok"] and "mass" in refused["error"]
+
+
+def through_time(mech):
+    """The same machine held to its speed and followed through time, at its last step."""
+    machine = dyn.Machine(mech, Library(steel()), dyn.Setting("speed", time=0.05))
+    found = dyn.run(machine, 0.005, 0.05)
+    motion = dyn.motion_at(machine, found, np.array([len(found["time"]) - 1]))
+    return machine, found, motion
+
+
+@pytest.mark.parametrize("kind", ["flat", "chain", "spur", "helical"])
+def test_every_shaft_carries_what_the_steady_solver_says(kind):
+    """Belt tension, the separating force of teeth and the thrust of a helix. By hand, for
+    the belt: two runs that keep 800 N between them, leaning at asin(0.1); a chain pulls
+    with the 200 N it drives with; Shigley 13-9 for the helix, 23.3 lbf of thrust."""
+    if kind in ("flat", "chain"):
+        mech, steady, _ = belted(kind, tension=400.0 if kind == "flat" else None)
+    else:
+        mech, steady, _ = shigley(30.0 if kind == "helical" else 0.0)
+    machine, found, motion = through_time(mech)
+    for name in ("ja", "jb"):
+        got = motion.reaction[name][0, 0]
+        np.testing.assert_allclose(got, steady.reaction[name][0, 0], rtol=2e-3, atol=1e-3)
+    force = motion.reaction["ja"][0, 0]
+    if kind == "flat":
+        assert np.linalg.norm(force[:2]) == pytest.approx(math.hypot(800 * 0.99499, 20), rel=2e-3)
+    if kind == "chain":
+        assert np.linalg.norm(force[:2]) == pytest.approx(200, rel=2e-3)
+    if kind == "helical":
+        assert abs(force[2]) == pytest.approx(23.3 * 4.4482216, rel=3e-3)
+    # What the parts are pushed with is what the steady solver pushes them with.
+    for part, acts in steady.applied.items():
+        want = sum(a.force[0, 0] for a in acts)
+        got = sum(a.force[0, 0] for a in motion.applied[part])
+        np.testing.assert_allclose(got, want, rtol=2e-3, atol=1e-3)
+    still = dyn.standing(machine)
+    # At rest nothing drives, and only the belt's own tightness is left.
+    assert np.linalg.norm(still[machine.link.index["ja"], :3]) == pytest.approx(
+        800 * 0.99499 if kind == "flat" else 0, rel=2e-3, abs=1e-6
+    )

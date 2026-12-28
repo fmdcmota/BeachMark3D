@@ -1889,31 +1889,7 @@ def _dynamics(
             break
         sigma = wanted
 
-    for i, gear in enumerate(link.gears):
-        if i in belts:
-            across, towards = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
-            found = belt.forces(
-                gear, cycle["pitch"][:, i], across, towards, lam[:, :, gear_rows[i]], belts[i]
-            )
-            for point, force in found:
-                for part, joint, way in (("part_a", "a", force), ("part_b", "b", -force)):
-                    shaft = link.joints[gear[joint]].child
-                    pressed = link.group[gear[part]] != link.group[shaft]
-                    applied.setdefault(gear[part] if pressed else shaft, []).append(
-                        Applied(gear["name"], (), point, way, np.zeros_like(way))
-                    )
-            continue
-        along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
-        shaft = cycle["joint_rot"][:, gear["a"], :, 2]
-        normal = helical.column(gear, sigma[:, :, i, None], along, centres, shaft)
-        force = lam[:, :, gear_rows[i], None] * normal
-        for joint, part, way in ((gear["a"], "part_a", force), (gear["b"], "part_b", -force)):
-            shaft = link.joints[joint].child
-            pressed = link.group[gear[part]] != link.group[shaft]
-            applied.setdefault(gear[part] if pressed else shaft, []).append(
-                Applied(gear["name"], (), cycle["pitch"][:, i], way, np.zeros_like(way))
-            )
-
+    _mesh_applied(link, cycle, sigma, lam, belts, applied)
     _thrust_on_screws(link, cycle, s_map, lam, applied)
     _push(link, cycle, lam, applied)
 
@@ -1962,12 +1938,49 @@ def _dynamics(
         parts=_effort_parts(link, friction, named, inverse, sigma[0], m[0]),
         mu={f["name"]: f["mu"] for f in friction},
         unheld=link.unheld,
-        pulls=[
-            Pull(follower, leader, rack, tuple(Side(*s) for s in sides))
-            for k, follower, leader, rack, sides in link.pulls()
-            if np.abs(lam[0, :, k]).max() > 1e-9
-        ],
+        pulls=_pulls_of(link, lam),
     )
+
+
+def _mesh_applied(link, cycle, sigma, lam, belts, applied) -> None:
+    """The force of each belt and pair of teeth on the parts it presses, added to `applied`.
+
+    `sigma` (n, T, G) is the flank that carries, `belts` the pull in each belt's runs at rest.
+    """
+    gear_rows = cycle["gear_rows"]
+    for i, gear in enumerate(link.gears):
+        if i in belts:
+            across, towards = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
+            found = belt.forces(
+                gear, cycle["pitch"][:, i], across, towards, lam[:, :, gear_rows[i]], belts[i]
+            )
+            for point, force in found:
+                for part, joint, way in (("part_a", "a", force), ("part_b", "b", -force)):
+                    shaft = link.joints[gear[joint]].child
+                    pressed = link.group[gear[part]] != link.group[shaft]
+                    applied.setdefault(gear[part] if pressed else shaft, []).append(
+                        Applied(gear["name"], (), point, way, np.zeros_like(way))
+                    )
+            continue
+        along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
+        shaft = cycle["joint_rot"][:, gear["a"], :, 2]
+        normal = helical.column(gear, sigma[:, :, i, None], along, centres, shaft)
+        force = lam[:, :, gear_rows[i], None] * normal
+        for joint, part, way in ((gear["a"], "part_a", force), (gear["b"], "part_b", -force)):
+            shaft = link.joints[joint].child
+            pressed = link.group[gear[part]] != link.group[shaft]
+            applied.setdefault(gear[part] if pressed else shaft, []).append(
+                Applied(gear["name"], (), cycle["pitch"][:, i], way, np.zeros_like(way))
+            )
+
+
+def _pulls_of(link, lam) -> list[Pull]:
+    """The belts and racks that carry a drive but whose force is not known."""
+    return [
+        Pull(follower, leader, rack, tuple(Side(*s) for s in sides))
+        for k, follower, leader, rack, sides in link.pulls()
+        if np.abs(lam[0, :, k]).max() > 1e-9
+    ]
 
 
 def _thrust_on_screws(link, cycle, s_map, lam, applied):

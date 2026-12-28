@@ -21,13 +21,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .checks import spring
+from .checks import belt, helical, spring
 from .kinematics import Linkage, SolveError, _cross, move
 from .results import Applied, Motion
 from .sampling import Sampler
 from .solver import (
     _frictions,
     _magnitude,
+    _mesh_applied,
+    _pulls_of,
     _push,
     _seen,
     _thrust_on_screws,
@@ -148,7 +150,7 @@ class Machine:
         self.g = np.asarray(mech.gravity, float)
         self.down = self.g / (np.linalg.norm(self.g) or 1.0)
         self.bodies = []  # name, group, mass, com and inertia in the group's axes
-        weightless = []
+        weightless, turnless = [], []
         for name, body in mech.bodies.items():
             group = link.group[name]
             if group == self.n:
@@ -159,16 +161,28 @@ class Machine:
             frame = link.within[name]
             com = frame.origin + frame.rot @ (np.zeros(3) if body.com is None else body.com)
             inertia = np.zeros((3, 3))
+            if body.inertia is None:
+                turnless.append(name)
             if body.inertia is not None:
                 inertia = frame.rot @ body.inertia @ frame.rot.T
             self.bodies.append((name, group, body.mass.nominal, com, inertia))
         if weightless:
             self.notes.append(f"No mass for {', '.join(weightless)}: taken as weightless.")
+        if turnless:
+            self.notes.append(
+                f"No moment of inertia for {', '.join(turnless)}: the effort of turning them "
+                "faster or slower is left out."
+            )
         self.s_map = _wrench_map(link)
         sampler = Sampler(0)
         self.stiffness = _weights(link, sampler)[0]
         self.friction = self._friction(library, sampler)
         self.sigma = np.ones(len(link.gears))
+        self.belts = {
+            i: belt.solver_tension(sampler, mech.belts[g["name"]])
+            for i, g in enumerate(link.gears)
+            if g.get("kind") == "belt"
+        }
         self.driven = link.driven
         self.drive_at_0 = link.ref[link.driven]
 
@@ -235,6 +249,49 @@ class Machine:
             k = np.array([[0, -r[2], r[1]], [r[2], 0, -r[0]], [-r[1], r[0], 0]])
             rows[:, 6 * g + 3 : 6 * g + 6] = -k
         return x[0][g] + r, rows
+
+    def carried(self, x, jac, bound, need):
+        """The force in every row that holds `need`, as the steady solver works it out.
+
+        Teeth push along the tooth, so also apart and, on a helix, along the shaft; the two
+        runs of a belt keep a pull between them that the shafts hold. Both hang on the force
+        that drives, so it is found, the side and the pull set from it, and found again.
+        """
+        link, size = self.link, 6 * self.n
+        rows = {w[1]: r for r, w in enumerate(link.rows) if w[0] == "gear"}
+        across = {}  # gear -> what unit forces apart and along gear a's shaft do
+        for g, gear in enumerate(link.gears):
+            ca, u = link._centre(x, gear)
+            point = ca + gear["ra"] * u
+            shaft = link._frames(x, gear["a"])[0][:, 2]
+            across[g] = tuple(
+                link._between(x, gear["ga"], gear["gb"], n, point)[:size] for n in (u, shaft)
+            )
+        weighted = self.stiffness[bound]
+        lam = np.zeros(len(link.rows))
+        pull = np.zeros(size)
+        for _ in range(4):
+            full = jac.copy()
+            for g, gear in enumerate(link.gears):
+                if g not in self.belts:  # a belt's row already runs along its two runs
+                    full[rows[g]] = helical.column(gear, self.sigma[g], jac[rows[g]], *across[g])
+            solved = np.linalg.lstsq(full[bound].T * weighted, need + pull, rcond=1e-9)[0]
+            lam[bound] = solved * weighted
+            settled = True
+            for g, gear in enumerate(link.gears):
+                if g not in self.belts and abs(lam[rows[g]]) > 1e-9:
+                    side = gear["push"] * math.copysign(1.0, lam[rows[g]])
+                    settled &= side == self.sigma[g]
+                    self.sigma[g] = side
+            found = np.zeros(size)
+            for g, tension in self.belts.items():
+                one = np.full((1, 1), lam[rows[g]])
+                found += belt.together(link.gears[g], across[g][0][None], one, tension)[0, 0]
+            settled &= np.allclose(found, pull, rtol=1e-6, atol=1e-9)
+            pull = found
+            if settled:
+                break
+        return lam
 
     def takes_hold(self) -> float:
         """The time constant of the motor on what it moves, at the start."""
@@ -336,6 +393,14 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
         "motor_work": np.zeros(steps),
         "lost": np.zeros(steps),
         "drift": np.zeros(steps),
+        "lam": np.zeros((steps, len(link.rows))),
+        "sigma": np.ones((steps, len(link.gears))),
+        "fraction": np.zeros(steps),
+        "against": {
+            load.name: np.zeros((steps, 3))
+            for load in mech.loads
+            if load.direction == "against_motion"
+        },
         "x": [],
         "acc": np.zeros((steps, size)),
         "v": np.zeros((steps, size)),
@@ -385,7 +450,7 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
         for s in _springs(machine, x):
             force += s.force
             potential += s.energy
-        resisting = []  # (row, the most it can push, joint entry or None)
+        resisting = []  # (row, the most it can push, the load's name, the way the row goes)
         for load in mech.loads:
             if link.group[load.body] == n:
                 continue
@@ -407,7 +472,8 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
                     moving = rows @ np.linalg.lstsq(jac, towards, rcond=1e-9)[0]
                 length = np.linalg.norm(moving)
                 if length > 1e-12:
-                    resisting.append(((moving / length) @ rows, abs(most), None))
+                    way = moving / length
+                    resisting.append((way @ rows, abs(most), load.name, way))
                 continue
             direction = load.vector
             if load.direction == "with_body":
@@ -502,7 +568,7 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
                 if abs(float(rub_rows[f][1] @ v)) < STUCK:
                     m[f] *= drive.static.nominal
         limits = [(row, m[f]) for f, (_, row, _) in enumerate(rub_rows)]
-        limits += [(row, most) for row, most, _ in resisting]
+        limits += [(row, most) for row, most, _, _ in resisting]
         impulses = np.zeros(len(limits))
         if limits:
             rows = np.array([row for row, _ in limits])
@@ -534,25 +600,15 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
         # motor's fall in torque within the step, and the rotor's own inertia.
         need = heavy @ acc - force - applied
         motor -= h * slope * float(row_drive @ acc)
-        full = jac.copy()
-        for g, gear in enumerate(link.gears):
-            row = next(r for r, what in enumerate(link.rows) if what[0] == "gear" and what[1] == g)
-            ca, u = link._centre(x, gear)
-            radial = link._between(x, gear["ga"], gear["gb"], u, ca + gear["ra"] * u)[:size]
-            full[row] = (
-                math.cos(gear["alpha"]) * jac[row]
-                + machine.sigma[g] * math.sin(gear["alpha"]) * radial
-            )
-        weighted = full[bound].T * machine.stiffness[bound]
-        lam = np.zeros(len(link.rows))
-        lam[bound] = np.linalg.lstsq(weighted, need, rcond=1e-9)[0] * machine.stiffness[bound]
+        lam = machine.carried(x, jac, bound, need)
         if not machine.held:
             lam[-1] = motor - setting.rotor * float(row_drive @ acc)
-        for g, gear in enumerate(link.gears):
+        for g in range(len(link.gears)):
             row = next(r for r, what in enumerate(link.rows) if what[0] == "gear" and what[1] == g)
             out["mesh"][k, g] = lam[row]
-            if abs(lam[row]) > 1e-9:
-                machine.sigma[g] = gear["push"] * math.copysign(1.0, lam[row])
+        out["lam"][k], out["sigma"][k], out["fraction"][k] = lam, machine.sigma, fraction
+        for (_, _, name, way), p in zip(resisting, impulses[nf:], strict=True):
+            out["against"][name][k] = way * p / h
         wrench = machine.s_map @ lam
         for f, (i, _, column) in enumerate(rub_rows):
             wrench[6 * i + column] += impulses[f] / h
@@ -619,6 +675,7 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
     for key, value in out.items():
         if isinstance(value, np.ndarray):
             out[key] = value[:k]
+    out["against"] = {name: value[:k] for name, value in out["against"].items()}
     out["from"] = jolt  # peaks are looked for after this
     out["off"] = off_from
     out["h"] = coarse
@@ -732,29 +789,38 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
     applied: dict[str, list[Applied]] = {}
     none = np.zeros((1, T, 3))
 
-    def act(body, what, at, force):
-        applied.setdefault(body, []).append(Applied(what, (), at, force[None], none.copy()))
+    def act(body, what, at, force, couple=None):
+        couple = none if couple is None else couple[None]
+        applied.setdefault(body, []).append(Applied(what, (), at, force[None], couple.copy()))
 
-    for name, g, m, com, _ in machine.bodies:
+    for name, g, m, com, inertia in machine.bodies:
         r = np.einsum("tij,j->ti", rot[:, g], com)
         w, alpha = v[:, 6 * g + 3 : 6 * g + 6], acc[:, 6 * g + 3 : 6 * g + 6]
         a = acc[:, 6 * g : 6 * g + 3] + np.cross(alpha, r) + np.cross(w, np.cross(w, r))
-        act(name, "weight and inertia", origin[:, g] + r, m * (machine.g - a))
+        world = rot[:, g] @ inertia @ rot[:, g].transpose(0, 2, 1)
+        spun = np.einsum("tij,tj->ti", world, w)
+        couple = np.einsum("tij,tj->ti", world, alpha) + np.cross(w, spun)
+        act(name, "weight and inertia", origin[:, g] + r, m * (machine.g - a), -couple)
     for load in mech.loads:
         g = link.group[load.body]
-        if g == link.n or load.kind == "moment":
+        if g == link.n:
             continue
         frame = link.within[load.body]
         r = rot[:, g] @ (frame.origin + frame.rot @ load.point)
+        amount = np.full(T, load.size.nominal)
+        if load.schedule:
+            amount = amount * np.interp(found["fraction"][steps], *zip(*load.schedule, strict=True))
         if load.direction == "against_motion":
-            way = v[:, 6 * g : 6 * g + 3] + np.cross(v[:, 6 * g + 3 : 6 * g + 6], r)
-            length = np.linalg.norm(way, axis=1, keepdims=True)
-            way = -way / np.where(length > STUCK, length, np.inf)
-        elif load.direction == "with_body":
-            way = rot[:, g] @ (frame.rot @ load.vector)
+            push = found["against"][load.name][steps]  # what it took, also where it holds still
         else:
             way = np.broadcast_to(load.vector, (T, 3))
-        act(load.body, load.name, origin[:, g] + r, load.size.nominal * way)
+            if load.direction == "with_body":
+                way = rot[:, g] @ (frame.rot @ load.vector)
+            push = amount[:, None] * way
+        if load.kind == "moment":
+            act(load.body, load.name, origin[:, g] + r, np.zeros((T, 3)), push)
+        else:
+            act(load.body, load.name, origin[:, g] + r, push)
     for t, k in enumerate(steps):
         link.accept(found["x"][k])
         for s in _springs(machine, found["x"][k]):
@@ -766,39 +832,31 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
         local = machine.arrival_point()
         at = np.array([machine.point(found["x"][k], arrival.body, local)[0] for k in steps])
         act(arrival.body, "what arrives", at, found["contact"][steps, None] * machine.down)
-    lam_mesh = found["mesh"][steps]
-    for i, gear in enumerate(link.gears):
-        pitch, along, centres = (np.zeros((T, 3)) for _ in range(3))
-        for t, k in enumerate(steps):
-            ca, u = link._centre(found["x"][k], gear)
-            pitch[t] = ca + gear["ra"] * u
-            along[t], centres[t] = np.cross(joint_rot[t, gear["a"]][:, 2], u), u
-        sign = gear["push"] * np.where(lam_mesh[:, i] < 0, -1.0, 1.0)
-        force = lam_mesh[:, i, None] * (
-            math.cos(gear["alpha"]) * along + sign[:, None] * math.sin(gear["alpha"]) * centres
-        )
-        for joint, part, way in ((gear["a"], "part_a", force), (gear["b"], "part_b", -force)):
-            shaft = link.joints[joint].child
-            pressed = link.group[gear[part]] != link.group[shaft]
-            act(gear[part] if pressed else shaft, gear["name"], pitch, way)
 
     cycle = {
         "joint_pos": joint_pos,
         "joint_rot": joint_rot,
         "screw_at": {i: np.zeros((T, 3)) for i in link.threads},
         "push_at": np.zeros((T, 3)),
+        "pitch": np.zeros((T, len(link.gears), 3)),
+        "toward": np.zeros((T, len(link.gears), 2, 3)),
+        "gear_rows": {w[1]: r for r, w in enumerate(link.rows) if w[0] == "gear"},
     }
     for t, k in enumerate(steps):
+        x = found["x"][k]
         for i in link.threads:
-            cycle["screw_at"][i][t] = link.screw_point(found["x"][k], i)
-        cycle["push_at"][t] = link.push_point(found["x"][k])
-    lam = np.zeros((1, T, len(link.rows)))  # for the screws, from the joint's own force
-    for k, row in enumerate(link.rows):
-        if row[0] == "follows" and row[1] in link.threads:
-            lam[0, :, k] = found["wrench"][steps, row[1], 2]
-    _thrust_on_screws(link, cycle, machine.s_map, lam, applied)
+            cycle["screw_at"][i][t] = link.screw_point(x, i)
+        cycle["push_at"][t] = link.push_point(x)
+        for g, gear in enumerate(link.gears):
+            ca, u = link._centre(x, gear)
+            cycle["pitch"][t, g] = ca + gear["ra"] * u
+            cycle["toward"][t, g] = np.cross(joint_rot[t, gear["a"]][:, 2], u), u
+    lam = found["lam"][steps][None].copy()
     lam[0, :, -1] = found["torque"][steps]
+    _mesh_applied(link, cycle, found["sigma"][steps][None], lam, machine.belts, applied)
+    _thrust_on_screws(link, cycle, machine.s_map, lam, applied)
     _push(link, cycle, lam, applied)
+    lam_mesh = found["mesh"][steps]
 
     spin, slip = np.zeros((T, nj)), np.zeros((T, nj))
     for t, k in enumerate(steps):
@@ -828,6 +886,7 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
         parts={"loads": found["torque"][steps]},
         mu={f["name"]: f["mu"] for f in machine.friction},
         unheld=link.unheld,
+        pulls=_pulls_of(link, found["lam"][None]),
         load=np.zeros((T, size)),
     )
 
@@ -923,6 +982,6 @@ def standing(machine: Machine) -> np.ndarray:
     if setting.kind == "impact":
         rows = machine.point(x, setting.arrival.body, machine.arrival_point())[1]
         force += rows.T @ (setting.arrival.mass * machine.g)
-    weighted = jac.T * machine.stiffness
-    lam = np.linalg.lstsq(weighted, -force, rcond=1e-9)[0] * machine.stiffness
+    machine.sigma = np.ones(len(link.gears))
+    lam = machine.carried(x, jac, slice(None), -force)
     return (machine.s_map @ lam).reshape(len(link.joints), 6)
