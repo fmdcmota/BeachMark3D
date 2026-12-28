@@ -120,11 +120,25 @@ export function mountStage({ strip, view: root }, app, start) {
     viewer.setMotion(motion);
     plan();
   });
+  let named = true; // the numbers of the failures stand on the model
+  const callouts = () => {
+    for (const item of viewer.labels.items) if (item.kind === "rank") item.shown = named;
+    viewer.invalidate();
+  };
+  app.provide("labels", {
+    run: () => {
+      named = !named;
+      callouts();
+      app.emit("shown");
+    },
+    on: () => named,
+  });
   /** The motion, loads and labels of the result. */
   const showResult = () => {
     viewer.setMotion(app.state.result.motion);
     viewer.setLoads(app.state.result.loads);
     viewer.setTags(tags(app));
+    callouts();
     markTags(root, viewer, app.state.selected, "selected");
   };
   let tested = false; // only the first test of a design chooses how it is drawn
