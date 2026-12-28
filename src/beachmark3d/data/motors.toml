@@ -129,19 +129,6 @@ source = "https://www.pololu.com/category/116/37d-metal-gearmotors"
 read = 2026-12-28
 
 [[motor]]
-name = "Pololu micro HP 6 V 100:1"
-kind = "gearmotor"
-volts = 6.0
-stall = "1.7 kg*cm"
-speed = "310 rpm"
-note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
-gearbox_peak = "2 kg*cm"
-share = 0.25
-share_source = "https://www.pololu.com/product/3255/faqs"
-source = "https://www.pololu.com/category/60/micro-metal-gearmotors"
-read = 2026-12-28
-
-[[motor]]
 name = "Pololu micro HP 6 V 298:1"
 kind = "gearmotor"
 volts = 6.0
