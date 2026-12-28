@@ -1,0 +1,330 @@
+# A car's three speed automatic, a Simpson set: the two suns are one piece.
+# [shift] says what each gear engages; [drive] gear says which one a test runs in, and
+# "Test every gear" runs all four.
+#
+# Engine: 200 N*m at 2000 rpm goes in. The program takes a motor as a straight line from stall
+# torque to no-load speed, so the engine is written as 400 N*m and 6000 rpm, which gives
+# 267 N*m at 2000 rpm. It is not an engine's torque curve.
+#
+# Clutches: wet paper linings at 1.0 MPa of line pressure on the piston (force = pressure x
+# piston area). Lining friction 0.12 and the 4 MPa it takes are judgement. The low and reverse
+# brake holds 1st with room to spare and slips in reverse at this pressure: a real gearbox
+# raises the pressure in reverse, and the program has one force for all gears.
+#
+# Band: the program knows disc clutches only. A band holds F (e^(mu a) - 1) r, with F = 2000 N
+# from the servo, mu = 0.12, a = 330 deg and r = 79 mm: 157 N*m. It is written as one face at
+# that radius with the force that holds the same, 16.6 kN. Its lining pressure is not checked.
+
+[drive]
+joint = "input_bearing"
+speed = "2000 rpm"
+gear = "first"
+motor_torque = "400 N*m"
+motor_speed = "6000 rpm"
+# A car engine is cooled to hold full load for hours, so all of it is allowed all the time. Without
+# this the program takes the figure of a small electric motor, which overheats.
+continuous_share = "1"
+
+[output]
+joint = "output_bearing"
+
+[duty]
+life = "100 h"
+ambient = "80 degC"
+
+[shift]
+first = ["forward", "low"]
+second = ["forward", "band"]
+third = ["forward", "direct"]
+reverse = ["direct", "low"]
+
+[clutch.forward]
+a = "input"
+b = "ring_front"
+surfaces = 10
+od = "116 mm"
+id = "97.2 mm"
+friction = 0.12
+force = "4125 N"
+pressure_limit = "4 MPa"
+
+[clutch.direct]
+a = "input"
+b = "sun_shell"
+surfaces = 8
+od = "147.6 mm"
+id = "132 mm"
+friction = 0.12
+force = "4000 N"
+pressure_limit = "4 MPa"
+
+[clutch.low]
+a = "world"
+b = "carrier_rear"
+surfaces = 10
+od = "195.2 mm"
+id = "179.6 mm"
+friction = 0.12
+force = "5030 N"
+pressure_limit = "4 MPa"
+
+[clutch.band]
+a = "world"
+b = "sun_shell"
+surfaces = 1
+od = "158.2 mm"
+id = "157.8 mm"
+friction = 0.12
+force = "16600 N"
+
+# Needle rollers that carry the drum on the shaft inside it: figures typical of the size.
+[joint.shell_turn]
+type = "rolling_bearing"
+element = "roller"
+d = "33 mm"
+C = "25 kN"
+C0 = "40 kN"
+
+# Needle rollers that carry the drum on the shaft inside it: figures typical of the size.
+[joint.ring_turn]
+type = "rolling_bearing"
+element = "roller"
+d = "33 mm"
+C = "25 kN"
+C0 = "40 kN"
+
+# Needle rollers that carry the drum on the shaft inside it: figures typical of the size.
+[joint.rear_turn]
+type = "rolling_bearing"
+element = "roller"
+d = "33 mm"
+C = "25 kN"
+C0 = "40 kN"
+
+# The car's pull back on the output: 200 N*m times the ratio of first gear.
+[[load]]
+name = "car in first"
+gear = "first"
+body = "output"
+at = "flange"
+moment = "490.9 N*m"
+direction = "against_motion"
+
+# The car's pull back on the output: 200 N*m times the ratio of second gear.
+[[load]]
+name = "car in second"
+gear = "second"
+body = "output"
+at = "flange"
+moment = "290.9 N*m"
+direction = "against_motion"
+
+# The car's pull back on the output: 200 N*m times the ratio of third gear.
+[[load]]
+name = "car in third"
+gear = "third"
+body = "output"
+at = "flange"
+moment = "200.0 N*m"
+direction = "against_motion"
+
+# The car's pull back on the output: 200 N*m times the ratio of reverse gear.
+[[load]]
+name = "car in reverse"
+gear = "reverse"
+body = "output"
+at = "flange"
+moment = "440.0 N*m"
+direction = "against_motion"
+
+[gear.front_sun_1]
+joint_a = "shell_turn"
+part_a = "sun_front"
+joint_b = "planet_f_pin[0]"
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.front_ring_1]
+joint_a = "planet_f_pin[0]"
+joint_b = "ring_turn"
+part_b = "ring_front"
+internal = true
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.front_sun_2]
+joint_a = "shell_turn"
+part_a = "sun_front"
+joint_b = "planet_f_pin[1]"
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.front_ring_2]
+joint_a = "planet_f_pin[1]"
+joint_b = "ring_turn"
+part_b = "ring_front"
+internal = true
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.front_sun_3]
+joint_a = "shell_turn"
+part_a = "sun_front"
+joint_b = "planet_f_pin[2]"
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.front_ring_3]
+joint_a = "planet_f_pin[2]"
+joint_b = "ring_turn"
+part_b = "ring_front"
+internal = true
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.rear_sun_1]
+joint_a = "shell_turn"
+part_a = "sun_rear"
+joint_b = "planet_r_pin[0]"
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.rear_ring_1]
+joint_a = "planet_r_pin[0]"
+joint_b = "output_bearing"
+part_b = "ring_rear"
+internal = true
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.rear_sun_2]
+joint_a = "shell_turn"
+part_a = "sun_rear"
+joint_b = "planet_r_pin[1]"
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.rear_ring_2]
+joint_a = "planet_r_pin[1]"
+joint_b = "output_bearing"
+part_b = "ring_rear"
+internal = true
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.rear_sun_3]
+joint_a = "shell_turn"
+part_a = "sun_rear"
+joint_b = "planet_r_pin[2]"
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+[gear.rear_ring_3]
+joint_a = "planet_r_pin[2]"
+joint_b = "output_bearing"
+part_b = "ring_rear"
+internal = true
+face_width = "17 mm"
+a = "hardened steel"
+b = "hardened steel"
+friction = "0.06"
+
+# Needle roller cage, 14 x 18.5 x 16: figures typical of a catalogue cage of this size.
+[joint."planet_f_pin[0]"]
+type = "rolling_bearing"
+element = "roller"
+d = "14 mm"
+C = "17 kN"
+C0 = "21 kN"
+
+# Needle roller cage, 14 x 18.5 x 16: figures typical of a catalogue cage of this size.
+[joint."planet_f_pin[1]"]
+type = "rolling_bearing"
+element = "roller"
+d = "14 mm"
+C = "17 kN"
+C0 = "21 kN"
+
+# Needle roller cage, 14 x 18.5 x 16: figures typical of a catalogue cage of this size.
+[joint."planet_f_pin[2]"]
+type = "rolling_bearing"
+element = "roller"
+d = "14 mm"
+C = "17 kN"
+C0 = "21 kN"
+
+# Needle roller cage, 14 x 18.5 x 16: figures typical of a catalogue cage of this size.
+[joint."planet_r_pin[0]"]
+type = "rolling_bearing"
+element = "roller"
+d = "14 mm"
+C = "17 kN"
+C0 = "21 kN"
+
+# Needle roller cage, 14 x 18.5 x 16: figures typical of a catalogue cage of this size.
+[joint."planet_r_pin[1]"]
+type = "rolling_bearing"
+element = "roller"
+d = "14 mm"
+C = "17 kN"
+C0 = "21 kN"
+
+# Needle roller cage, 14 x 18.5 x 16: figures typical of a catalogue cage of this size.
+[joint."planet_r_pin[2]"]
+type = "rolling_bearing"
+element = "roller"
+d = "14 mm"
+C = "17 kN"
+C0 = "21 kN"
+
+[joint.input_bearing]
+type = "rolling_bearing"
+element = "ball"
+d = "35 mm"
+C = "16.8 kN"
+C0 = "10.2 kN"
+
+[joint.output_bearing]
+type = "rolling_bearing"
+element = "ball"
+d = "40 mm"
+C = "17.8 kN"
+C0 = "11.6 kN"
+
+[joint.tail_bearing]
+type = "rolling_bearing"
+element = "ball"
+d = "35 mm"
+C = "16.8 kN"
+C0 = "10.2 kN"
+
+# The output shaft's narrowest diameter (30 mm) is checked over the stretch that carries all of the
+# output torque. The check cannot start at a splined seat, which is a fixed joint.
+[part.output]
+type = "shaft"
+from = "output_bearing"
+to = "tail_bearing"
+d = "30 mm"
+finish = "machined"

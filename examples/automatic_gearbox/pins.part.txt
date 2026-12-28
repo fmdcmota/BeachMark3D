@@ -1,0 +1,16 @@
+// The three pins of one planet carrier, pressed into both its plates, each with its cage of needle rollers.
+partdown 3
+part "Planet pins and needle rollers" {
+  material "hardened steel"
+  bought
+  color "#5b6b7c"
+  sketch s_pins on yz(-13 mm) { outline = spin(circle(d: 14 mm, center: [48 mm, 0]) - circle(d: 6 mm, center: [48 mm, 0]), count: 3) }
+  pins = extrude(s_pins, 26 mm)
+  sketch s_r0 on yz(-8 mm) { outline = circle(d: 2.3 mm, center: [56.25 mm, 0 mm]) + circle(d: 2.3 mm, center: [55.433 mm, 3.58 mm]) + circle(d: 2.3 mm, center: [53.144 mm, 6.45 mm]) + circle(d: 2.3 mm, center: [49.836 mm, 8.043 mm]) + circle(d: 2.3 mm, center: [46.164 mm, 8.043 mm]) + circle(d: 2.3 mm, center: [42.856 mm, 6.45 mm]) + circle(d: 2.3 mm, center: [40.567 mm, 3.58 mm]) + circle(d: 2.3 mm, center: [39.75 mm, 0 mm]) + circle(d: 2.3 mm, center: [40.567 mm, -3.58 mm]) + circle(d: 2.3 mm, center: [42.856 mm, -6.45 mm]) + circle(d: 2.3 mm, center: [46.164 mm, -8.043 mm]) + circle(d: 2.3 mm, center: [49.836 mm, -8.043 mm]) + circle(d: 2.3 mm, center: [53.144 mm, -6.45 mm]) + circle(d: 2.3 mm, center: [55.433 mm, -3.58 mm]) }
+  rollers0 = extrude(s_r0, 16 mm)
+  sketch s_r1 on yz(-8 mm) { outline = circle(d: 2.3 mm, center: [-15.75 mm, 41.569 mm]) + circle(d: 2.3 mm, center: [-16.567 mm, 45.149 mm]) + circle(d: 2.3 mm, center: [-18.856 mm, 48.019 mm]) + circle(d: 2.3 mm, center: [-22.164 mm, 49.612 mm]) + circle(d: 2.3 mm, center: [-25.836 mm, 49.612 mm]) + circle(d: 2.3 mm, center: [-29.144 mm, 48.019 mm]) + circle(d: 2.3 mm, center: [-31.433 mm, 45.149 mm]) + circle(d: 2.3 mm, center: [-32.25 mm, 41.569 mm]) + circle(d: 2.3 mm, center: [-31.433 mm, 37.99 mm]) + circle(d: 2.3 mm, center: [-29.144 mm, 35.119 mm]) + circle(d: 2.3 mm, center: [-25.836 mm, 33.526 mm]) + circle(d: 2.3 mm, center: [-22.164 mm, 33.526 mm]) + circle(d: 2.3 mm, center: [-18.856 mm, 35.119 mm]) + circle(d: 2.3 mm, center: [-16.567 mm, 37.99 mm]) }
+  rollers1 = extrude(s_r1, 16 mm)
+  sketch s_r2 on yz(-8 mm) { outline = circle(d: 2.3 mm, center: [-15.75 mm, -41.569 mm]) + circle(d: 2.3 mm, center: [-16.567 mm, -37.99 mm]) + circle(d: 2.3 mm, center: [-18.856 mm, -35.119 mm]) + circle(d: 2.3 mm, center: [-22.164 mm, -33.526 mm]) + circle(d: 2.3 mm, center: [-25.836 mm, -33.526 mm]) + circle(d: 2.3 mm, center: [-29.144 mm, -35.119 mm]) + circle(d: 2.3 mm, center: [-31.433 mm, -37.99 mm]) + circle(d: 2.3 mm, center: [-32.25 mm, -41.569 mm]) + circle(d: 2.3 mm, center: [-31.433 mm, -45.149 mm]) + circle(d: 2.3 mm, center: [-29.144 mm, -48.019 mm]) + circle(d: 2.3 mm, center: [-25.836 mm, -49.612 mm]) + circle(d: 2.3 mm, center: [-22.164 mm, -49.612 mm]) + circle(d: 2.3 mm, center: [-18.856 mm, -48.019 mm]) + circle(d: 2.3 mm, center: [-16.567 mm, -45.149 mm]) }
+  rollers2 = extrude(s_r2, 16 mm)
+  frame seat = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

@@ -65,6 +65,10 @@ from .edits import edits, place
 
 SAMPLES = Path(__file__).parent / "samples"
 _TITLES = {
+    "automatic_gearbox": (
+        "Automatic gearbox",
+        "A car's three speed automatic: two planetary sets, three clutch packs and a band.",
+    ),
     "walking_leg": (
         "Walking leg",
         "A crank swings six links, and the foot draws a long flat step.",

@@ -1,0 +1,28 @@
+// Output shaft: splined to the front carrier at one end and the rear ring gear further back.
+partdown 3
+part "Output shaft" {
+  material "1018 steel"
+  color "#8796a8"
+  sketch s_shaft on xy { outline = polygon([[44 mm, 0 mm], [44 mm, 12 mm], [47 mm, 15 mm], [130 mm, 15 mm], [130 mm, 20 mm], [150 mm, 20 mm], [150 mm, 18 mm], [178 mm, 18 mm], [178 mm, 17.5 mm], [196 mm, 17.5 mm], [198 mm, 16 mm], [208 mm, 16 mm], [208 mm, 0 mm]]) }
+  shaft = revolve(s_shaft, axis: x)
+  sketch s_splines_a on yz(50.5 mm) {
+    outline = spin(circle(d: 3 mm, center: [15 mm, 0]), count: 14)
+  }
+  splines_a = extrude(s_splines_a, 5 mm)
+  sketch s_splines_b on yz(118 mm) {
+    outline = spin(circle(d: 3 mm, center: [15 mm, 0]), count: 14)
+  }
+  splines_b = extrude(s_splines_b, 7.5 mm)
+  sketch s_flange on yz(206 mm) {
+    outline = circle(d: 90 mm) - turn(spin(circle(d: 10 mm, center: [33 mm, 0]), count: 4), 45 deg)
+  }
+  flange = extrude(s_flange, 8 mm)
+  sketch s_boss on xy { outline = polygon([[214.6 mm, 8 mm], [216.2 mm, 8 mm], [217 mm, 8.8 mm], [217 mm, 19.2 mm], [216.2 mm, 20 mm], [214.6 mm, 20 mm], [213.8 mm, 19.2 mm], [213.8 mm, 8.8 mm]]) }
+  boss = revolve(s_boss, axis: x)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame front = place(origin: [53 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame ring = place(origin: [99 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame mid = place(origin: [140.3 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame tail = place(origin: [187 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame flange = place(origin: [210 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

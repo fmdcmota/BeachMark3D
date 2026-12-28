@@ -1,0 +1,18 @@
+// Sun drum: keyed to both sun gears, it reaches round the front ring gear to the direct clutch.
+// The second gear band grips the outside of it.
+partdown 3
+part "Sun shell" {
+  material "1018 steel"
+  color "#6f7f92"
+  sketch s_drum on xy { outline = polygon([[21 mm, 66 mm], [23 mm, 66 mm], [23 mm, 76.4 mm], [80 mm, 76.4 mm], [80 mm, 40 mm], [80 mm, 16.5 mm], [84 mm, 16.5 mm], [84 mm, 40 mm], [84 mm, 76.4 mm], [84 mm, 78 mm], [82 mm, 79 mm], [22 mm, 79 mm], [21 mm, 78 mm]]) }
+  drum = revolve(s_drum, axis: x)
+  sketch s_splines on yz(52 mm) { outline = turn(spin(circle(d: 4.4 mm, center: [76.4 mm, 0]), count: 12), 15 deg) }
+  splines = cut(s_splines, depth: 27 mm)
+  sketch s_holes on yz(85 mm) { outline = spin(circle(d: 27 mm, center: [52 mm, 0]), count: 6) }
+  holes = cut(s_holes, depth: 6 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame direct = place(origin: [36 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame band = place(origin: [66 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame sun_front = place(origin: [64.75 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame sun_rear = place(origin: [99 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

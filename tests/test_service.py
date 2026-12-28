@@ -17,6 +17,7 @@ from beachmark3d.web.edits import edits
 
 ROOT = Path(__file__).parent.parent
 SAMPLES = (
+    "automatic_gearbox",
     "walking_leg",
     "planetary_gearbox",
     "scissor_lift",
@@ -92,7 +93,33 @@ def test_packaged_samples_match_the_examples(name):
     assert texts(service.SAMPLES / name) == texts(ROOT / "examples" / name)
 
 
-@pytest.mark.parametrize("name", SAMPLES)
+# Too big to be tested here every time; test_the_gearbox_changes_gear looks at it instead.
+_BIG = ("automatic_gearbox",)
+
+
+def test_the_gearbox_changes_gear():
+    chosen = shipped("automatic_gearbox")
+    for gear, ratio in (
+        ("first", 5.4 / 2.2),
+        ("second", 3.2 / 2.2),
+        ("third", 1),
+        ("reverse", 2.2),
+    ):
+        case = chosen["loadcase"]
+        case = case | {"drive": case["drive"] | {"gear": gear}}
+        drive = {"joint": "input_bearing", "speed": "20 rpm"}
+        asked = {"files": chosen["files"], "main": chosen["main"], "loadcase": case, "drive": drive}
+        bodies = ask("move", asked)["motion"]["bodies"]
+        turned = {}
+        for name in ("input", "output"):
+            first, second = bodies[name]["quat"][:2]
+            dot = abs(sum(a * b for a, b in zip(first, second, strict=True)))
+            turned[name] = math.acos(min(dot, 1))
+        assert turned["input"] / turned["output"] == pytest.approx(ratio, rel=1e-3)
+    assert (service.SAMPLES.parent / "static" / "samples" / "automatic_gearbox.webp").is_file()
+
+
+@pytest.mark.parametrize("name", [n for n in SAMPLES if n not in _BIG])
 def test_every_sample_can_be_tested(name):
     chosen = shipped(name)
     got = ask("run", payload(chosen, loadcase=chosen["loadcase"], samples=100))

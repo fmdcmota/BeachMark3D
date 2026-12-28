@@ -1,0 +1,13 @@
+// Sun of the rear planetary set, keyed to the same shell, so both suns turn as one.
+partdown 3
+part "Rear sun gear" {
+  material "hardened steel"
+  color "#d9a13a"
+  param teeth: count = 30
+  sketch s_body on yz(84.1 mm) {
+    outline = gear(teeth, module: 2 mm, pressure_angle: 20 deg, backlash: 0.2 mm) - circle(d: 33 mm)
+  }
+  body = extrude(s_body, 23.9 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame key = place(origin: [99 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

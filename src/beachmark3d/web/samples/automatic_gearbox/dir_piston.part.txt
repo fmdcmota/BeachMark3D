@@ -1,0 +1,9 @@
+// Ring piston that clamps the direct clutch.
+partdown 3
+part "Direct clutch piston" {
+  material "6061-T6"
+  color "#d5dbe1"
+  sketch s on yz(23.1 mm) { outline = circle(d: 150.4 mm) - circle(d: 132.4 mm) }
+  ring = extrude(s, 2.3 mm)
+  frame seat = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

@@ -1,0 +1,28 @@
+// Carrier of the rear set, with the outer drum that the low and reverse brake holds.
+partdown 3
+part "Rear planet carrier" {
+  material "1018 steel"
+  color "#3d7ea6"
+  sketch s_plate_a on yz(85.9 mm) {
+    outline = circle(d: 170 mm) - circle(d: 70 mm) - spin(circle(d: 17 mm, center: [74 mm, 0]), count: 9)
+  }
+  plate_a = extrude(s_plate_a, 3.5 mm)
+  sketch s_plate_b on yz(108.6 mm) {
+    outline = circle(d: 118 mm) - circle(d: 70 mm)
+  }
+  plate_b = extrude(s_plate_b, 3.5 mm)
+  sketch s_bridges on yz(89.4 mm) {
+    outline = turn(spin(polygon([[47 mm, -7 mm], [58 mm, -8.5 mm], [58 mm, 8.5 mm], [47 mm, 7 mm]]), count: 3), 60 deg)
+  }
+  bridges = extrude(s_bridges, 19.2 mm)
+  sketch s_drum on xy { outline = polygon([[86.7 mm, 83.4 mm], [129.2 mm, 83.4 mm], [130 mm, 84.2 mm], [130 mm, 86.4 mm], [129.2 mm, 87.2 mm], [86.7 mm, 87.2 mm], [85.9 mm, 86.4 mm], [85.9 mm, 84.2 mm]]) }
+  drum = revolve(s_drum, axis: x)
+  sketch s_splines on yz(131 mm) { outline = spin(circle(d: 4.4 mm, center: [87.2 mm, 0]), count: 12) }
+  splines = cut(s_splines, depth: 23 mm)
+  frame low = place(origin: [118 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  sketch s_seats on yz(113.1 mm) { outline = spin(circle(d: 14 mm, center: [48 mm, 0]), count: 3) }
+  seats = cut(s_seats, depth: 28.2 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pinset = place(origin: [99 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pins = spin(place(origin: [99 mm, 48 mm, 0], z: [1, 0, 0], x: [0, 1, 0]), count: 3, about: x)
+}

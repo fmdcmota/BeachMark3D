@@ -1,0 +1,19 @@
+// Plain steel plates of the direct clutch; their lugs sit in the sun shell drum.
+partdown 3
+part "Direct clutch steel plates" {
+  material "1018 steel"
+  bought
+  color "#b8c2cc"
+  param gap = 0.2 mm
+  mass 268 g
+  com [33.4 mm, 0, 0]
+  sketch s0 on yz(25.8 mm + 0 * (2 mm + gap)) { outline = circle(d: 151.2 mm) - circle(d: 132 mm) + turn(spin(circle(d: 3.8 mm, center: [75.6 mm, 0]), count: 12), 15 deg) }
+  disc0 = extrude(s0, 2 mm)
+  sketch s1 on yz(25.8 mm + 2 * (2 mm + gap)) { outline = circle(d: 151.2 mm) - circle(d: 132 mm) + turn(spin(circle(d: 3.8 mm, center: [75.6 mm, 0]), count: 12), 15 deg) }
+  disc1 = extrude(s1, 2 mm)
+  sketch s2 on yz(25.8 mm + 4 * (2 mm + gap)) { outline = circle(d: 151.2 mm) - circle(d: 132 mm) + turn(spin(circle(d: 3.8 mm, center: [75.6 mm, 0]), count: 12), 15 deg) }
+  disc2 = extrude(s2, 2 mm)
+  sketch s3 on yz(25.8 mm + 6 * (2 mm + gap)) { outline = circle(d: 151.2 mm) - circle(d: 132 mm) + turn(spin(circle(d: 3.8 mm, center: [75.6 mm, 0]), count: 12), 15 deg) }
+  disc3 = extrude(s3, 2 mm)
+  frame seat = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

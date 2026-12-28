@@ -1,0 +1,17 @@
+// Planet gear: three in each set, each on needle rollers round a pin of its carrier.
+partdown 3
+part "Planet gear" {
+  material "hardened steel"
+  color "#e9e3d5"
+  param teeth: count = 18
+  param face = 17 mm
+  sketch s_body on yz(-8.5 mm) {
+    outline = turn(gear(teeth, module: 2 mm, pressure_angle: 20 deg, backlash: 0.2 mm), 10 deg) - circle(d: 19 mm)
+  }
+  body = extrude(s_body, 17 mm)
+  sketch s_relief_a on yz(-7 mm) { outline = circle(d: 29 mm) - circle(d: 23 mm) }
+  relief_a = cut(s_relief_a, depth: 2 mm)
+  sketch s_relief_b on yz(9 mm) { outline = circle(d: 29 mm) - circle(d: 23 mm) }
+  relief_b = cut(s_relief_b, depth: 2 mm)
+  frame bore = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

@@ -1,0 +1,14 @@
+// Band brake round the sun drum: a lined steel strap with its two ends at the anchor and the servo.
+// It holds the drum still in second gear.
+partdown 3
+part "Second gear band" {
+  material "1018 steel"
+  color "#c4553d"
+  param inner = 159 mm
+  sketch s_strap on yz(55 mm) {
+    lug = slot(from: [79 mm, 0], to: [90 mm, 0], width: 7 mm)
+    outline = turn(circle(d: 166 mm) - circle(d: inner) - rect(20 mm, 12 mm, center: [82 mm, 0]) + turn(lug, 6 deg) + turn(lug, -6 deg), 150 deg)
+  }
+  strap = extrude(s_strap, 21 mm)
+  frame seat = place(origin: [66 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

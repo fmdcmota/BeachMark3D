@@ -1,0 +1,20 @@
+// Ring gear of the rear set, on a web keyed to the output shaft.
+partdown 3
+part "Rear ring gear" {
+  material "hardened steel"
+  color "#93a4b5"
+  param teeth: count = 66
+  sketch s_teeth_ring on yz(90 mm) {
+    space = turn(gear(teeth, module: 2 mm, pressure_angle: 20 deg, backlash: -0.3 mm), 2.72727 deg) + circle(d: 129 mm)
+    outline = circle(d: 148 mm) - space
+  }
+  teeth_ring = extrude(s_teeth_ring, 18 mm)
+  sketch s_drum on xy { outline = polygon([[108.4 mm, 68.8 mm], [117.4 mm, 68.8 mm], [118 mm, 69.4 mm], [118 mm, 73.4 mm], [117.4 mm, 74 mm], [108.4 mm, 74 mm], [107.8 mm, 73.4 mm], [107.8 mm, 69.4 mm]]) }
+  drum = revolve(s_drum, axis: x)
+  sketch s_web on xy { outline = polygon([[114 mm, 17.2 mm], [125 mm, 17.2 mm], [125 mm, 21 mm], [124 mm, 22 mm], [118 mm, 22 mm], [118 mm, 71 mm], [116 mm, 74 mm], [114 mm, 74 mm]]) }
+  web = revolve(s_web, axis: x)
+  sketch s_holes on yz(119 mm) { outline = spin(circle(d: 24 mm, center: [46 mm, 0]), count: 6) }
+  holes = cut(s_holes, depth: 6 mm)
+  frame hub = place(origin: [99 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

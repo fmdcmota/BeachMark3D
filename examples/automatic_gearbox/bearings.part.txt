@@ -1,0 +1,29 @@
+// The three deep groove ball bearings: input (35 x 62 x 14), output (40 x 68 x 15) and tail (35 x 62 x 14).
+partdown 3
+part "Shaft ball bearings" {
+  material "1018 steel"
+  bought
+  color "#c3ccd4"
+  sketch s_in_inner on xy { outline = polygon([[-6 mm, 17.5 mm], [6.4 mm, 17.5 mm], [7.2 mm, 18.3 mm], [7.2 mm, 20.73 mm], [6.4 mm, 21.53 mm], [-6 mm, 21.53 mm], [-6.8 mm, 20.73 mm], [-6.8 mm, 18.3 mm]]) }
+  in_inner = revolve(s_in_inner, axis: x)
+  sketch s_in_outer on xy { outline = polygon([[-6 mm, 26.97 mm], [6.4 mm, 26.97 mm], [7.2 mm, 27.77 mm], [7.2 mm, 30.2 mm], [6.4 mm, 31 mm], [-6 mm, 31 mm], [-6.8 mm, 30.2 mm], [-6.8 mm, 27.77 mm]]) }
+  in_outer = revolve(s_in_outer, axis: x)
+  sketch s_in_ball on xy { outline = circle(d: 7.56 mm, center: [0.2 mm, 24.25 mm]) }
+  in_ball = revolve(s_in_ball, axis: y, at: 0.2 mm)
+  in_balls = spin(in_ball, count: 11, about: x)
+  sketch s_mid_inner on xy { outline = polygon([[133.6 mm, 20 mm], [147 mm, 20 mm], [147.8 mm, 20.8 mm], [147.8 mm, 23.38 mm], [147 mm, 24.18 mm], [133.6 mm, 24.18 mm], [132.8 mm, 23.38 mm], [132.8 mm, 20.8 mm]]) }
+  mid_inner = revolve(s_mid_inner, axis: x)
+  sketch s_mid_outer on xy { outline = polygon([[133.6 mm, 29.82 mm], [147 mm, 29.82 mm], [147.8 mm, 30.62 mm], [147.8 mm, 33.2 mm], [147 mm, 34 mm], [133.6 mm, 34 mm], [132.8 mm, 33.2 mm], [132.8 mm, 30.62 mm]]) }
+  mid_outer = revolve(s_mid_outer, axis: x)
+  sketch s_mid_ball on xy { outline = circle(d: 7.84 mm, center: [140.3 mm, 27 mm]) }
+  mid_ball = revolve(s_mid_ball, axis: y, at: 140.3 mm)
+  mid_balls = spin(mid_ball, count: 12, about: x)
+  sketch s_tail_inner on xy { outline = polygon([[180.8 mm, 17.5 mm], [193.2 mm, 17.5 mm], [194 mm, 18.3 mm], [194 mm, 20.73 mm], [193.2 mm, 21.53 mm], [180.8 mm, 21.53 mm], [180 mm, 20.73 mm], [180 mm, 18.3 mm]]) }
+  tail_inner = revolve(s_tail_inner, axis: x)
+  sketch s_tail_outer on xy { outline = polygon([[180.8 mm, 26.97 mm], [193.2 mm, 26.97 mm], [194 mm, 27.77 mm], [194 mm, 30.2 mm], [193.2 mm, 31 mm], [180.8 mm, 31 mm], [180 mm, 30.2 mm], [180 mm, 27.77 mm]]) }
+  tail_outer = revolve(s_tail_outer, axis: x)
+  sketch s_tail_ball on xy { outline = circle(d: 7.56 mm, center: [187 mm, 24.25 mm]) }
+  tail_ball = revolve(s_tail_ball, axis: y, at: 187 mm)
+  tail_balls = spin(tail_ball, count: 11, about: x)
+  frame seat = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

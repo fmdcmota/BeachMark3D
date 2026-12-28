@@ -1,0 +1,26 @@
+// Carrier of the front set: two plates and three bridges, keyed to the output shaft.
+partdown 3
+part "Front planet carrier" {
+  material "1018 steel"
+  color "#3d7ea6"
+  sketch s_plate_a on yz(51.4 mm) {
+    outline = circle(d: 118 mm) - circle(d: 30 mm) - turn(spin(circle(d: 20 mm, center: [36 mm, 0]), count: 3), 60 deg)
+  }
+  plate_a = extrude(s_plate_a, 3.5 mm)
+  sketch s_plate_b on yz(74.6 mm) {
+    outline = circle(d: 118 mm) - circle(d: 70 mm)
+  }
+  plate_b = extrude(s_plate_b, 3.5 mm)
+  sketch s_bridges on yz(54.9 mm) {
+    outline = turn(spin(polygon([[47 mm, -7 mm], [58 mm, -8.5 mm], [58 mm, 8.5 mm], [47 mm, 7 mm]]), count: 3), 60 deg)
+  }
+  bridges = extrude(s_bridges, 19.7 mm)
+  sketch s_hub on xy { outline = polygon([[50.2 mm, 15 mm], [51.2 mm, 15 mm], [51.6 mm, 15.4 mm], [51.6 mm, 20.6 mm], [51.2 mm, 21 mm], [50.2 mm, 21 mm], [49.8 mm, 20.6 mm], [49.8 mm, 15.4 mm]]) }
+  hub = revolve(s_hub, axis: x)
+  frame front = place(origin: [53 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  sketch s_seats on yz(79.1 mm) { outline = spin(circle(d: 14 mm, center: [48 mm, 0]), count: 3) }
+  seats = cut(s_seats, depth: 28.7 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pinset = place(origin: [64.75 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pins = spin(place(origin: [64.75 mm, 48 mm, 0], z: [1, 0, 0], x: [0, 1, 0]), count: 3, about: x)
+}

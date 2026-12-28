@@ -1,0 +1,36 @@
+// Cast aluminium case cut open for show: end walls with the bearings, barrel, tail housing and feet.
+partdown 3
+part "Gear case, cut open" {
+  material "6061-T6"
+  color "#4a5663"
+  sketch s_front_a on xy { outline = polygon([[-10 mm, 31.2 mm], [7.4 mm, 31.2 mm], [7.4 mm, 27 mm], [10 mm, 27 mm], [10 mm, 100 mm], [10 mm, 112 mm], [4 mm, 112 mm], [4 mm, 108 mm], [-2 mm, 108 mm], [-2 mm, 40 mm], [-8 mm, 38 mm], [-10 mm, 36 mm]]) }
+  front_a = revolve(s_front_a, axis: x, angle: 75 deg)
+  sketch s_front_b on xy { outline = polygon([[-10 mm, 31.2 mm], [7.4 mm, 31.2 mm], [7.4 mm, 27 mm], [10 mm, 27 mm], [10 mm, 100 mm], [10 mm, 112 mm], [4 mm, 112 mm], [4 mm, 108 mm], [-2 mm, 108 mm], [-2 mm, 40 mm], [-8 mm, 38 mm], [-10 mm, 36 mm]]) }
+  front_b = revolve(s_front_b, axis: x, angle: -150 deg)
+  sketch s_barrel_a on xy { outline = polygon([[9.5 mm, 100.2 mm], [132 mm, 100.2 mm], [132 mm, 106 mm], [130 mm, 108 mm], [9.5 mm, 108 mm]]) }
+  barrel_a = revolve(s_barrel_a, axis: x, angle: 75 deg)
+  sketch s_barrel_b on xy { outline = polygon([[9.5 mm, 100.2 mm], [132 mm, 100.2 mm], [132 mm, 106 mm], [130 mm, 108 mm], [9.5 mm, 108 mm]]) }
+  barrel_b = revolve(s_barrel_b, axis: x, angle: -150 deg)
+  sketch s_rear_a on xy { outline = polygon([[132 mm, 34.2 mm], [148 mm, 34.2 mm], [148 mm, 31 mm], [150 mm, 31 mm], [150 mm, 52 mm], [146 mm, 60 mm], [142 mm, 108 mm], [131.5 mm, 108 mm], [131.5 mm, 100 mm], [132 mm, 90 mm]]) }
+  rear_a = revolve(s_rear_a, axis: x, angle: 75 deg)
+  sketch s_rear_b on xy { outline = polygon([[132 mm, 34.2 mm], [148 mm, 34.2 mm], [148 mm, 31 mm], [150 mm, 31 mm], [150 mm, 52 mm], [146 mm, 60 mm], [142 mm, 108 mm], [131.5 mm, 108 mm], [131.5 mm, 100 mm], [132 mm, 90 mm]]) }
+  rear_b = revolve(s_rear_b, axis: x, angle: -150 deg)
+  sketch s_tail_a on xy { outline = polygon([[149.5 mm, 40 mm], [180 mm, 40 mm], [180 mm, 31.2 mm], [194 mm, 31.2 mm], [194 mm, 42 mm], [191 mm, 46 mm], [149.5 mm, 52 mm]]) }
+  tail_a = revolve(s_tail_a, axis: x, angle: 75 deg)
+  sketch s_tail_b on xy { outline = polygon([[149.5 mm, 40 mm], [180 mm, 40 mm], [180 mm, 31.2 mm], [194 mm, 31.2 mm], [194 mm, 42 mm], [191 mm, 46 mm], [149.5 mm, 52 mm]]) }
+  tail_b = revolve(s_tail_b, axis: x, angle: -150 deg)
+  sketch s_slots on yz(132.2 mm) { outline = spin(circle(d: 4.6 mm, center: [100.2 mm, 0]), count: 12) }
+  slots = cut(s_slots, depth: 32.2 mm)
+  sketch s_bolt_holes on yz(11 mm) { outline = turn(spin(circle(d: 6.5 mm, center: [107.5 mm, 0]), count: 12), 15 deg) }
+  bolt_holes = cut(s_bolt_holes, depth: 14 mm)
+  sketch s_foot on yz(20 mm) { outline = polygon([[-78 mm, -84 mm], [78 mm, -84 mm], [92 mm, -122 mm], [-92 mm, -122 mm]]) - circle(d: 214 mm) - circle(d: 9 mm, center: [-74 mm, -112 mm]) - circle(d: 9 mm, center: [74 mm, -112 mm]) }
+  foot_front = extrude(s_foot, 12 mm)
+  sketch s_foot2 on yz(108 mm) { outline = polygon([[-78 mm, -84 mm], [78 mm, -84 mm], [92 mm, -122 mm], [-92 mm, -122 mm]]) - circle(d: 214 mm) - circle(d: 9 mm, center: [-74 mm, -112 mm]) - circle(d: 9 mm, center: [74 mm, -112 mm]) }
+  foot_rear = extrude(s_foot2, 12 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame in_bearing = place(origin: [0.2 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame mid_bearing = place(origin: [140.3 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame tail_bearing = place(origin: [187 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame band = place(origin: [66 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame low = place(origin: [118 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

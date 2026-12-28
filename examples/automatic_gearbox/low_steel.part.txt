@@ -1,0 +1,21 @@
+// Steel plates of the low and reverse brake; their lugs sit in the case.
+partdown 3
+part "Low and reverse brake steel plates" {
+  material "1018 steel"
+  bought
+  color "#b8c2cc"
+  param gap = 0.2 mm
+  mass 358 g
+  com [116.2 mm, 0, 0]
+  sketch s0 on yz(108.2 mm + 0 * (1.6 mm + gap)) { outline = circle(d: 198.8 mm) - circle(d: 179.6 mm) + spin(circle(d: 3.8 mm, center: [99.6 mm, 0]), count: 12) }
+  disc0 = extrude(s0, 1.6 mm)
+  sketch s1 on yz(108.2 mm + 2 * (1.6 mm + gap)) { outline = circle(d: 198.8 mm) - circle(d: 179.6 mm) + spin(circle(d: 3.8 mm, center: [99.6 mm, 0]), count: 12) }
+  disc1 = extrude(s1, 1.6 mm)
+  sketch s2 on yz(108.2 mm + 4 * (1.6 mm + gap)) { outline = circle(d: 198.8 mm) - circle(d: 179.6 mm) + spin(circle(d: 3.8 mm, center: [99.6 mm, 0]), count: 12) }
+  disc2 = extrude(s2, 1.6 mm)
+  sketch s3 on yz(108.2 mm + 6 * (1.6 mm + gap)) { outline = circle(d: 198.8 mm) - circle(d: 179.6 mm) + spin(circle(d: 3.8 mm, center: [99.6 mm, 0]), count: 12) }
+  disc3 = extrude(s3, 1.6 mm)
+  sketch s4 on yz(108.2 mm + 8 * (1.6 mm + gap)) { outline = circle(d: 198.8 mm) - circle(d: 179.6 mm) + spin(circle(d: 3.8 mm, center: [99.6 mm, 0]), count: 12) }
+  disc4 = extrude(s4, 1.6 mm)
+  frame seat = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

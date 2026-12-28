@@ -1,0 +1,13 @@
+// Sun of the front planetary set, keyed to the sun shell.
+partdown 3
+part "Front sun gear" {
+  material "hardened steel"
+  color "#d9a13a"
+  param teeth: count = 30
+  sketch s_body on yz(55 mm) {
+    outline = gear(teeth, module: 2 mm, pressure_angle: 20 deg, backlash: 0.2 mm) - circle(d: 33 mm)
+  }
+  body = extrude(s_body, 24.9 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame key = place(origin: [64.75 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

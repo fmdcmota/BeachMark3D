@@ -1,0 +1,22 @@
+// Ring gear of the front set, with the web and hub that carry the friction discs of the forward clutch.
+partdown 3
+part "Front ring gear" {
+  material "hardened steel"
+  color "#93a4b5"
+  param teeth: count = 66
+  sketch s_teeth_ring on yz(56 mm) {
+    space = turn(gear(teeth, module: 2 mm, pressure_angle: 20 deg, backlash: -0.3 mm), 2.72727 deg) + circle(d: 129 mm)
+    outline = circle(d: 148 mm) - space
+  }
+  teeth_ring = extrude(s_teeth_ring, 18 mm)
+  sketch s_web on xy { outline = polygon([[46 mm, 44 mm], [49 mm, 44 mm], [49 mm, 71 mm], [56.2 mm, 71 mm], [56.2 mm, 74 mm], [48 mm, 74 mm], [46 mm, 72 mm]]) }
+  web = revolve(s_web, axis: x)
+  sketch s_hub on xy { outline = polygon([[27 mm, 43 mm], [45.6 mm, 43 mm], [46.2 mm, 43.6 mm], [46.2 mm, 45.4 mm], [45.6 mm, 46 mm], [27 mm, 46 mm], [26.4 mm, 45.4 mm], [26.4 mm, 43.6 mm]]) }
+  hub = revolve(s_hub, axis: x)
+  sketch s_slots on yz(45.8 mm) { outline = spin(circle(d: 4.4 mm, center: [46.2 mm, 0]), count: 12) }
+  slots = cut(s_slots, depth: 19.8 mm)
+  sketch s_holes on yz(50 mm) { outline = turn(spin(circle(d: 12 mm, center: [57 mm, 0]), count: 8), 22.5 deg) }
+  holes = cut(s_holes, depth: 5 mm)
+  frame forward = place(origin: [36 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

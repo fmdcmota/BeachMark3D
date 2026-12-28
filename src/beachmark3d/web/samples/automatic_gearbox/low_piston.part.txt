@@ -1,0 +1,9 @@
+// Ring piston that clamps the low and reverse brake.
+partdown 3
+part "Low and reverse piston" {
+  material "6061-T6"
+  color "#d5dbe1"
+  sketch s on yz(127.2 mm) { outline = circle(d: 197 mm) - circle(d: 180 mm) }
+  ring = extrude(s, 2.3 mm)
+  frame seat = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

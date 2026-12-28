@@ -1,0 +1,23 @@
+// Input shaft from the engine, with the drum that carries the steel plates of the forward clutch
+// inside and the friction plates of the direct clutch outside.
+partdown 3
+part "Input shaft and clutch drum" {
+  material "1018 steel"
+  color "#8796a8"
+  sketch s_shaft on xy { outline = polygon([[-34 mm, 0 mm], [-34 mm, 14 mm], [-32 mm, 15.5 mm], [-6 mm, 15.5 mm], [-6 mm, 17.5 mm], [13 mm, 17.5 mm], [13 mm, 24 mm], [18 mm, 24 mm], [18 mm, 8 mm], [16 mm, 8 mm], [16 mm, 0 mm]]) }
+  shaft = revolve(s_shaft, axis: x)
+  sketch s_disc on xy { outline = polygon([[18 mm, 23.5 mm], [23 mm, 23.5 mm], [23 mm, 60.2 mm], [46 mm, 60.2 mm], [46 mm, 63 mm], [20 mm, 63 mm], [18 mm, 61 mm]]) }
+  disc = revolve(s_disc, axis: x)
+  sketch s_splines on yz(46.5 mm) { outline = spin(circle(d: 4.4 mm, center: [60.2 mm, 0]), count: 12) }
+  splines = cut(s_splines, depth: 20.5 mm)
+  sketch s_holes on yz(24 mm) { outline = turn(spin(circle(d: 11 mm, center: [39 mm, 0]), count: 6), 30 deg) }
+  holes = cut(s_holes, depth: 7 mm)
+  sketch s_lugs on yz(25 mm) {
+    outline = spin(slot(from: [62.6 mm, 0], to: [64.2 mm, 0], width: 3 mm), count: 12, step: 30 deg)
+  }
+  lugs = extrude(s_lugs, 20.5 mm)
+  frame axis = place(origin: [0 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame brg = place(origin: [0.2 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame forward = place(origin: [36 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame direct = place(origin: [36 mm, 0 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}
