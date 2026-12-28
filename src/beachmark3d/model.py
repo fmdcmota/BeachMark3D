@@ -190,7 +190,13 @@ STATIC_FRICTION = Value(
     1.25, "", Origin.DEFAULT, "friction at rest over friction in motion", 1.0, 1.6
 )
 CONTINUOUS_SHARE = Value(
-    0.25, "", Origin.DEFAULT, "share of the stall torque a motor can give all the time", 0.15, 0.4
+    0.25,
+    "",
+    Origin.DEFAULT,
+    "share of the stall torque a motor can give all the time (Pololu says about 25%, "
+    "Robotis 20% for its XL-320)",
+    0.2,
+    0.3,
 )
 WARM_UP = Value(
     300.0, "min", Origin.DEFAULT, "warm-up time constant of a small motor", 60.0, 1200.0
@@ -218,6 +224,9 @@ class Drive:
     at: np.ndarray | None = None  # where a sliding drive pushes, on the part; None: on the axis
     static: Value = STATIC_FRICTION
     share: Value = CONTINUOUS_SHARE
+    motor: str = ""  # the name of the motor chosen from the table, if one was
+    gearbox_steady: Value | None = None  # torque its gearbox takes all the time
+    gearbox_peak: Value | None = None  # and for a moment
     warm_up: Value = WARM_UP
 
     @property

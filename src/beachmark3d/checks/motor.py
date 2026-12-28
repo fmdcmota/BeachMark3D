@@ -277,6 +277,8 @@ class _Torque:
             modes.append(self._start())
         if drive.rated and not self.linear:
             modes.append(self._heat())
+        if (drive.gearbox_steady or drive.gearbox_peak) and not self.linear:
+            modes.append(self._gearbox())
 
     def _gear_friction(self) -> None:
         """Effort spent on friction between gear teeth, which the solver leaves out."""
@@ -619,6 +621,59 @@ class _Torque:
             mode = replace(mode, reserve=reserve)
         cycles = np.where(reserve < 1, after / motion.period, np.inf)
         return replace(mode, kind="heat", cycles=cycles)
+
+    def _gearbox(self) -> Mode:
+        """The torque through the motor's own gearbox, against what its maker allows."""
+        ctx, motion, drive = self.ctx, self.ctx.motion, self.drive
+        peak = self._demand(motion.peaks.effort, motion.peaks.jammed, self.lost).max(axis=1)
+        going = ~motion.jammed
+        effort = self._demand(motion.effort, motion.jammed, self.even)
+        mean = effort.sum(axis=1) / np.maximum(going.sum(axis=1), 1)
+        reserve = np.full_like(peak, np.inf)
+        figures, inputs = {}, []
+        for limit, need, when, word in (
+            (drive.gearbox_steady, mean, "steady", "all the time"),
+            (drive.gearbox_peak, peak, "peak", "for a moment"),
+        ):
+            if limit is None:
+                continue
+            most = ctx.sampler.draw(f"drive.gearbox_{when}", limit)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                here = np.where(need == 0, np.inf, most / need)
+            if here[0] < reserve[0]:
+                worst = f"{_said(need[0], self.unit)} {word}, of {_said(most[0], self.unit)}"
+            reserve = np.minimum(reserve, here)
+            figures[f"{when} demand"] = (float(need[0]), self.unit)
+            figures[f"gearbox takes {word}"] = (float(most[0]), self.unit)
+            inputs.append(f"drive.gearbox_{when}")
+        if not np.isfinite(reserve[0]):
+            say = "the motor's gearbox has nothing to push against"
+        elif reserve[0] < 1:
+            say = f"the motor's gearbox is asked for {worst.replace(', of', ', and takes')}"
+        else:
+            say = f"the motor's gearbox takes {_times(reserve[0])} times what it is asked for"
+        need = float(peak[0])
+        return Mode(
+            "drive.gearbox",
+            "drive",
+            "motor",
+            "works",
+            "motor's gearbox is overloaded",
+            reserve,
+            overload_cycles(reserve),
+            "limit of the gearbox / torque needed, the lesser of all the time and for a moment",
+            figures=figures,
+            limits=["The maker's limits are advice on wear, not a point of sudden breaking."],
+            inputs=inputs,
+            fixes=self._bigger_gearbox(reserve, need),
+            say=say,
+        )
+
+    def _bigger_gearbox(self, reserve, need: float) -> list[Suggestion]:
+        if not reserve[0] < 1:
+            return []
+        why = "a motor with a stronger gearbox, or less load"
+        return [Suggestion("drive.gearbox_peak", "increase", None, None, "", why)]
 
 
 def _threads_left_out(ctx: Context) -> list[str]:

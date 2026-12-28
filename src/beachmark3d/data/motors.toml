@@ -1,0 +1,252 @@
+# Motors and servos, each figure read on the page named beside it, on the date given.
+# A figure that the page does not give is left out: it is never filled in.
+# Torques are stall torques unless said otherwise. Facts only, typed in by hand.
+
+[[motor]]
+name = "Pololu 25D LP 12 V 75:1"
+kind = "gearmotor"
+volts = 12.0
+stall = "7.1 kg*cm"
+speed = "75 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/115/25d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 25D MP 12 V 75:1"
+kind = "gearmotor"
+volts = 12.0
+stall = "8.5 kg*cm"
+speed = "100 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/115/25d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 25D MP 12 V 99:1"
+kind = "gearmotor"
+volts = 12.0
+stall = "11 kg*cm"
+speed = "79 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/115/25d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 25D HP 12 V 34:1"
+kind = "gearmotor"
+volts = 12.0
+stall = "11 kg*cm"
+speed = "300 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/115/25d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 25D HP 12 V 75:1"
+kind = "gearmotor"
+volts = 12.0
+stall = "22 kg*cm"
+speed = "130 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/115/25d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 25D HP 12 V 99:1"
+kind = "gearmotor"
+volts = 12.0
+stall = "29 kg*cm"
+speed = "100 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "4 kg*cm"
+gearbox_peak = "8 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/115/25d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 37D 50:1 12 V"
+kind = "gearmotor"
+volts = 12.0
+stall = "21 kg*cm"
+speed = "200 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "10 kg*cm"
+gearbox_peak = "25 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/116/37d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 37D 70:1 12 V"
+kind = "gearmotor"
+volts = 12.0
+stall = "27 kg*cm"
+speed = "150 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "10 kg*cm"
+gearbox_peak = "25 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/116/37d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu 37D 100:1 12 V"
+kind = "gearmotor"
+volts = 12.0
+stall = "34 kg*cm"
+speed = "100 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_steady = "10 kg*cm"
+gearbox_peak = "25 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/116/37d-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu micro HP 6 V 100:1"
+kind = "gearmotor"
+volts = 6.0
+stall = "1.7 kg*cm"
+speed = "310 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_peak = "2 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/60/micro-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "Pololu micro HP 6 V 298:1"
+kind = "gearmotor"
+volts = 6.0
+stall = "4.0 kg*cm"
+speed = "100 rpm"
+note = "Pololu works the stall torque out from measurements lower down; it is not reached in use."
+gearbox_peak = "2 kg*cm"
+share = 0.25
+share_source = "https://www.pololu.com/product/3255/faqs"
+source = "https://www.pololu.com/category/60/micro-metal-gearmotors"
+read = 2026-12-28
+
+[[motor]]
+name = "TowerPro SG90, 4.8 V"
+kind = "servo"
+volts = 4.8
+stall = "1.8 kg*cm"
+speed = "0.10 s/60deg"
+source = "https://towerpro.com.tw/product/sg90-7/"
+read = 2026-12-28
+
+[[motor]]
+name = "TowerPro MG90S, 4.8 V"
+kind = "servo"
+volts = 4.8
+stall = "1.8 kg*cm"
+speed = "0.10 s/60deg"
+source = "https://towerpro.com.tw/product/mg90s-3/"
+read = 2026-12-28
+
+[[motor]]
+name = "TowerPro MG996R, 6 V"
+kind = "servo"
+volts = 6.0
+stall = "11 kg*cm"
+speed = "0.15 s/60deg"
+source = "https://towerpro.com.tw/product/mg996r/"
+read = 2026-12-28
+
+[[motor]]
+name = "FEETECH FS90, 6 V"
+kind = "servo"
+volts = 6.0
+stall = "1.5 kg*cm"
+speed = "0.10 s/60deg"
+source = "https://www.pololu.com/product/2818/specs"
+read = 2026-12-28
+
+[[motor]]
+name = "FEETECH FS5103B, 6 V"
+kind = "servo"
+volts = 6.0
+stall = "3.2 kg*cm"
+speed = "0.13 s/60deg"
+source = "https://www.pololu.com/product/3424/specs"
+read = 2026-12-28
+
+[[motor]]
+name = "FEETECH FS90R continuous, 6 V"
+kind = "continuous servo"
+volts = 6.0
+stall = "1.5 kg*cm"
+speed = "130 rpm"
+source = "https://www.pololu.com/product/2820/specs"
+read = 2026-12-28
+
+[[motor]]
+name = "Hitec HS-422, 4.8 V"
+kind = "servo"
+volts = 4.8
+stall = "3.3 kg*cm"
+speed = "0.21 s/60deg"
+note = "The page gives 3.3 to 4.1 kg cm and 0.21 to 0.16 s for 4.8 to 6 V; these are the 4.8 V ends."
+source = "https://hitecrcd.com/hs-422-deluxe-standard-servo/"
+read = 2026-12-28
+
+[[motor]]
+name = "Robotis XL430-W250, 11.1 V"
+kind = "smart servo"
+volts = 11.1
+stall = "1.4 N*m"
+speed = "57 rpm"
+travel = "360 deg"
+turns = true
+source = "https://emanual.robotis.com/docs/en/dxl/x/xl430-w250/"
+read = 2026-12-28
+
+[[motor]]
+name = "Robotis XL330-M288, 5 V"
+kind = "smart servo"
+volts = 5.0
+stall = "0.52 N*m"
+speed = "103 rpm"
+travel = "360 deg"
+source = "https://emanual.robotis.com/docs/en/dxl/x/xl330-m288/"
+read = 2026-12-28
+
+[[motor]]
+name = "Robotis XL-320, 7.4 V"
+kind = "smart servo"
+volts = 7.4
+stall = "0.39 N*m"
+speed = "114 rpm"
+travel = "300 deg"
+share = 0.2
+share_source = "https://emanual.robotis.com/docs/en/dxl/x/xl320/"
+source = "https://emanual.robotis.com/docs/en/dxl/x/xl320/"
+read = 2026-12-28

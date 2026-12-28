@@ -97,6 +97,7 @@ _CHECK_NAMES = {
     "drive.start": "Starting",
     "drive.speed": "Motor speed",
     "drive.travel": "Motor travel",
+    "drive.gearbox": "Motor's gearbox",
     "drive.jam": "Friction lock",
     "motion.range": "Range of motion",
     "motion.output": "Output",

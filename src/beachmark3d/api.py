@@ -262,60 +262,28 @@ def analyse_mechanism(
     return ctx, ranking
 
 
-def assess(
+def judge_motors(
     mech: Mechanism,
-    loadcase: dict | Path,
-    sampler: Sampler,
-    steps: int,
+    loadcase: dict,
     *,
+    steps: int = 72,
     folder: Path | None = None,
     masses: dict | None = None,
-    notes: list[str] | None = None,
-    shapes: Callable[[], Mechanism] | None = None,
-    tell: Callable[[float, str], None] | None = None,
-    compare: bool = True,
-) -> tuple[Context, list, list[NotAssessed]]:
-    """The loads and every check, before anything is ranked: what a whole test and each point
-    of a sweep share. The arguments are those of `analyse_mechanism` and `solver.solve`."""
-    from . import experiments, partup
+) -> dict:
+    """Every motor of the table on this mechanism: see `motors.judge`. `mech` is changed."""
     from . import loadcase as loadcases
-    from .checks.run import run_checks
+    from . import motors, partup
     from .library import Library
-    from .solver import Stuck, Undriven, blocked, solve
-    from .weight import unweighed
 
-    _refuse_loose(mech)
-    designed = {name: body.material for name, body in mech.bodies.items()}
     try:
         mech = loadcases.apply(mech, loadcase)
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
-    unseen = _from_drawing(mech, shapes) if shapes else []
-    tell = tell or (lambda share, words: None)
     library = Library.load()
-    kept_typed = experiments.use(mech, library)
-    _refuse_layers(mech, library)
-    tell(0.02, "Reading the design")
-    weighed = _fill_measured(mech, masses or {}, library)
-    warnings = partup.fill_mass(mech, folder, library) if folder else []
-    _without_mass(mech, loadcase)
-    loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
-    try:
-        motion = _within_play(partial(solve, compare=compare), mech, sampler, library, steps, loads)
-    except (Stuck, Undriven) as error:
-        motion = blocked(mech, sampler, steps, error)
-    kept = _kept_masses(mech, designed)
-    said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
-    motion.notes.extend([*said, *_runs(mech)])
-    ctx = Context(mech, motion, sampler, library)
-    modes, missed = run_checks(ctx, tell=_stage(tell, "Checking each joint", 0.48, 0.57))
-    _say_open(mech, missed)
-    _say_unconfirmed(mech, motion.notes, missed)
-    unweighed(ctx, modes, missed, shapes)
-    lacking = _lacking(mech, folder)
-    if lacking:
-        modes, missed = _without(lacking, modes, missed)
-    return ctx, modes, missed
+    _fill_measured(mech, masses or {}, library)
+    if folder:
+        partup.fill_mass(mech, folder, library)
+    return motors.judge(mech, library, steps)
 
 
 def _within_play(solve, mech: Mechanism, sampler: Sampler, library, steps: int, tell):

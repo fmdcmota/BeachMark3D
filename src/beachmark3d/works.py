@@ -29,6 +29,7 @@ ORDER = (
     "drive.speed",
     "drive.stall",
     "drive.start",
+    "drive.gearbox",
     "fit",
 )
 # Failures after which "it won't move" is the word, rather than "it won't work".
@@ -39,6 +40,7 @@ CURABLE = (
     "drive.start",
     "drive.speed",
     "drive.travel",
+    "drive.gearbox",
     "motion.output",
     "clash",
     "fit",
@@ -49,6 +51,7 @@ _HAPPENS = {
     "drive.start": "the motor cannot start it",
     "drive.speed": "the motor is too slow to follow",
     "drive.travel": "the motor cannot go that far",
+    "drive.gearbox": "the motor's gearbox is overloaded",
     "motion.range": "it cannot make the whole motion",
     "motion.output": "{} does not move far enough",
     "mesh": "the teeth of {} do not mesh",

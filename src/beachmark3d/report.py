@@ -498,6 +498,7 @@ def _works(works: Works) -> dict:
 # What to change first where no suggestion survived its trial.
 _FALLBACKS = {
     "drive.stall": "a stronger motor, or less load or friction",
+    "drive.gearbox": "a stronger gearbox, or less load or friction",
     "drive.start": "less friction at rest, or a stronger motor",
     "drive.jam": "less friction, or longer sliding guides",
     "drives_back": "a finer lead, or a brake",

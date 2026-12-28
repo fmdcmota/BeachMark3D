@@ -476,6 +476,7 @@ class _Reader:
         t = self.table(raw, where)
         keys = ("joint", "at", "speed", "sweep", "stroke_time", "motor_torque", "motor_force")
         keys += ("motor_speed", "motor_travel", "static_friction", "continuous_share", "warm_up")
+        keys += ("motor", "motor_source", "gearbox_steady", "gearbox_peak")
         self.keys(t, keys, where)
         joints = self.mech.joints
         movable = [
@@ -569,6 +570,11 @@ class _Reader:
             out.travel = travel.nominal if travel else None
         if "warm_up" in t:
             out.warm_up = self.value(t["warm_up"], "[drive].warm_up", units.TIME) or out.warm_up
+        out.motor = str(t.get("motor") or "")
+        for key in ("gearbox_steady", "gearbox_peak"):
+            if key in t:
+                limit = self.value(t[key], f"[drive].{key}", units.TORQUE)
+                setattr(out, key, limit)
         for key, field, low, high, why in (
             ("static_friction", "static", 1, math.inf, "must be 1 or more"),
             ("continuous_share", "share", 0, 1, "must be above 0 and at most 1"),
@@ -1441,6 +1447,8 @@ def schema() -> dict:
             "motor_force": _field("Stall force", "N"),
             "motor_speed": _field("Speed with no load", "rpm"),
             "motor_travel": _field("Servo travel", "deg or mm"),
+            "gearbox_steady": _field("Gearbox limit, all the time", "N*m"),
+            "gearbox_peak": _field("Gearbox limit, for a moment", "N*m"),
             "static_friction": _field("Friction at rest, times moving", default="1.25"),
             "continuous_share": _field("Share of stall it can hold", default="0.25"),
             "warm_up": _field("Warm-up time", "min", default="5 min"),

@@ -22,11 +22,13 @@ from pathlib import Path
 
 from .. import experiments, measure, partdown, report
 from .. import loadcase as loadcases
+from .. import measure, motors, partdown, report
 from ..api import (
     InputError,
     SizeError,
     analyse_mechanism,
     check_sizes,
+    judge_motors,
     read_design,
     shape_mark,
     size_params,
@@ -460,6 +462,23 @@ def _analysed(payload: dict, job: jobs.Job | None = None):
         )
 
 
+def _motors(payload: dict) -> dict:
+    """The table of motors, each judged on this machine where the setup allows it."""
+    loadcase = payload.get("loadcase")
+    masses = payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    found = {"rows": motors.listed(), "why": "Open a design to see how each would do on it."}
+    if isinstance(loadcase, dict):
+        try:
+            with _design(payload) as (mech, folder, _, _):
+                found = judge_motors(mech, loadcase, folder=folder, masses=masses)
+        except InputError as error:
+            problems = error.problems or [str(error)]
+            found["why"] = "Fill in the setup first: " + "; ".join(problems[:3])
+    return scene.clean(found)
+
+
 def _named(payload: dict) -> str | None:
     """The page's word for a test."""
     name = payload.get("job")
@@ -781,6 +800,7 @@ _ACTIONS = {
     "open": _open,
     "move": _move,
     "run": _run,
+    "motors": _motors,
     "progress": _progress,
     "stop": _stop,
     "clashes": _found,

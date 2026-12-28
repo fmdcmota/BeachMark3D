@@ -20,7 +20,7 @@ from .sampling import Sampler
 SMALL = 0.1  # share of what the loads ask that a weight may add or take and stay small
 SPARE = 0.05  # and of what the motor gives
 _CELLS = 40  # each way, to measure a drawn shape
-_MOTOR = ("drive.stall", "drive.start", "drive.heat", "drive.jam")
+_MOTOR = ("drive.stall", "drive.start", "drive.heat", "drive.gearbox", "drive.jam")
 
 
 def unweighed(
