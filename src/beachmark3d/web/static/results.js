@@ -178,12 +178,21 @@ export function foremost(report) {
 const clause = (check) =>
   cap(plain(prose(check.say)).replace(/ at -?[\d.]+(?: mm|°)(?=,)/g, ""));
 
-/** The change to make first: the one that can be applied, if any, else what the server says. */
+/**
+ * The change to make first. Where that one is only advice, `or` is the first that can be applied,
+ * so the panel and the written report always name the same change first.
+ */
 function firstChange(report) {
   const { works } = report;
-  const at = (report.changes ?? []).findIndex((c) => c.mode === works.lead && c.edits && !c.collides?.length);
-  if (at < 0 || works.state === "yes") return { change: works.state === "unknown" ? "" : prose(works.change), fix: null };
-  return { change: `Change first: ${lower(changeText(report, report.changes[at]))}.`, fix: at };
+  const none = { change: "", or: "", fix: null };
+  if (works.state === "unknown") return none;
+  const mine = (report.changes ?? []).filter((c) => c.mode === works.lead);
+  const apply = mine.find((c) => c.edits && !c.collides?.length);
+  if (!apply) return { ...none, change: prose(works.change) };
+  const text = lower(changeText(report, apply));
+  const fix = report.changes.indexOf(apply);
+  if (apply === mine[0]) return { ...none, change: `Change first: ${text}.`, fix };
+  return { change: prose(works.change), or: `Or ${text}.`, fix };
 }
 
 /**
@@ -197,7 +206,7 @@ export function headline(report) {
   const ranked = report.ranking.length > 0;
   const lead = works.checks.find((c) => c.id === works.lead);
   const out = {
-    state: works.state, tone: found.tone, title: found.lead, reason: "", change: "", fix: null, ask: null,
+    state: works.state, tone: found.tone, title: found.lead, reason: "", change: "", or: "", fix: null, ask: null,
     then: ranked ? found.title : "", disclaimer: found.disclaimer, down: found.down,
   };
   if (works.state === "yes") {
@@ -333,7 +342,8 @@ function answerHtml(app, report, testing, gauge) {
     : "";
   const busy = app.state.busy ? ' aria-disabled="true"' : "";
   const change = h.change
-    ? `<div class="change" data-key="change"><p>${tied(h.change)}</p>` +
+    ? (h.or ? `<p class="advice">${tied(h.change)}</p>` : "") +
+      `<div class="change" data-key="change"><p>${tied(h.or || h.change)}</p>` +
       (h.fix === null ? "" : `<button type="button" class="btn" data-fix="${h.fix}" data-key="apply" data-tip="Apply and test again"${busy}>Apply</button>`) +
       `</div>`
     : "";
@@ -839,7 +849,7 @@ function changesHtml(app, report) {
   const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
   // A change that only words what stands at the top is not said a second time.
   const top = headline(report);
-  const told = (c) => !c.edits && top.change && top.fix === null && c.mode === report.works.lead;
+  const told = (c) => !c.edits && top.change && (top.fix === null || top.or) && c.mode === report.works.lead;
   const offered = merged(report.changes).filter((g) => !g.all.every(told));
   if (!offered.length) return "";
   const items = offered.map(({ apply, all }) => {

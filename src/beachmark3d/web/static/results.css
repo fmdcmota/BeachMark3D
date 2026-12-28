@@ -34,6 +34,8 @@
 .reason { margin-top: 4px; color: var(--text-2); font-size: 15px; line-height: 21px; text-wrap: pretty; }
 .change { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin-top: 12px; font-weight: 600; }
 .change p { padding-top: 5px; }
+.advice { margin-top: 12px; font-weight: 600; }
+.advice + .change { margin-top: 4px; font-weight: 400; }
 .change .btn { flex: none; }
 /* What fails first, where that is not the headline. */
 .under h3 { color: var(--text-2); font-size: 12px; line-height: 16px; font-weight: 500; }

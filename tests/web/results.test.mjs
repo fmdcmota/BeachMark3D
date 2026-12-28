@@ -438,6 +438,17 @@ test("headline leads with whether it works, and what fails first comes second", 
   assert.deepEqual([yes.title, yes.tone], ["A wears first", "bad"]);
 });
 
+test("the change the report names first stays first, and one that can be applied follows", () => {
+  const advice = { mode: "drive.jam", parameter: "post.friction", change: "decrease", to: null };
+  const stronger = { mode: "drive.jam", parameter: "drive.motor_torque", change: "increase", from: 0.18, to: 0.65, unit: "N*m", edits: [{}] };
+  const both = headline({ ...works("no"), changes: [advice, stronger] });
+  assert.deepEqual([both.change, both.fix], ["Change first: b.", 1]);
+  assert.match(both.or, /^Or .*0\.65/);
+  const only = headline({ ...works("no"), changes: [stronger] });
+  assert.deepEqual([only.or, only.fix], ["", 0]);
+  assert.match(only.change, /^Change first: .*0\.65/);
+});
+
 test("where it cannot be said, the second line is what to give", () => {
   const gap = { minor: false, reason: "no load is given; more", needs: ["drive.motor_torque"] };
   const h = headline(works("unknown", { not_assessed: [gap] }));
