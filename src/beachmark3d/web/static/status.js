@@ -71,8 +71,8 @@ export function nextStep(app) {
 const SAID = 6000; // ms that a message stays
 
 export function mountStatus(root, app) {
-  root.innerHTML = `<span class="st-picked clip"></span><button type="button" class="st-next clip"></button><span class="st-said" role="status"></span>
-    <span class="st-notes clip"></span><span class="grow"></span>
+  root.innerHTML = `<span class="st-picked clip"></span><button type="button" class="st-next clip"></button>
+    <span class="st-said" role="status"></span><span class="grow"></span>
     <button type="button" class="st-answer num" data-see></button>
     <span class="st-units"></span>
     <button type="button" class="st-grid num" data-do="grid"></button>
@@ -108,20 +108,6 @@ export function mountStatus(root, app) {
     quiet = setTimeout(() => write(".st-said", ""), SAID);
   });
 
-  app.on("overlaps", (found) => {
-    const notes = $(".st-notes");
-    notes.replaceChildren();
-    if (!found.length) return;
-    const pair = ({ a, b }) => `${nice(a)} and ${nice(b)}`;
-    const more = found.length > 1 ? `, and ${found.length - 1} more ${found.length > 2 ? "pairs" : "pair"}` : "";
-    const link = Object.assign(document.createElement("button"), {
-      type: "button", className: "link", textContent: `${cap(pair(found[0]))} run into each other${more} (a test says where)`,
-      title: `Parts run into each other: ${found.map(pair).join("; ")}.`,
-    });
-    link.addEventListener("click", () => app.select({ kind: "body", name: found[0].a }));
-    notes.append(link);
-  });
-  app.on("design", ({ fresh }) => fresh && $(".st-notes").replaceChildren());
   $(".st-next").addEventListener("click", (e) => app.do(e.currentTarget.dataset.id));
   $(".st-answer").addEventListener("click", () => app.layout.open("results"));
   for (const event of ["design", "solids", "result", "hover", "select", "view", "loadcase", "commands", "progress"]) app.on(event, update);

@@ -170,7 +170,6 @@ summary::-webkit-details-marker { display: none; }
 .status > .st-next { margin-left: -7px; color: var(--text-2); }
 .status > button:not(:disabled):hover { background: var(--hot); box-shadow: inset 0 0 0 1px var(--edge); }
 .status button:focus-visible { outline-offset: -2px; }
-.status .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .status .st-units { margin: 0; padding: 0 7px; }
 
 /* Panes that share a place. Their tabs lie over the left end of the head of the open one, so each
