@@ -3,10 +3,12 @@
 
 import { reserveBar, RESERVE_MAX } from "./charts.js";
 import { morph, reveal } from "./dom.js";
+import { gaugeHtml } from "./gauge.js";
 import { failureIcon, icon } from "./icons.js";
 import * as setup from "./setup.js";
 import * as tree from "./tree.js";
 import { cap, duration, esc, fmt, nice, percent, prose, quantity, times } from "./text.js";
+import { fieldName } from "./words.js";
 import { riskLevel, stateClass } from "./theme.js";
 
 const { joinPath, quotePath } = setup;
@@ -79,7 +81,7 @@ function missingLine(count) {
 }
 
 const lower = (text) => (/^.[A-Z0-9]/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
-const brief = (row) => modeName(row).replace(/ past its limit$/, "");
+const brief = (row) => nice(modeName(row)).replace(/ past its limit$/, "");
 
 /** Two failures in one breath: the place is not repeated when they share it. */
 function either(a, b) {
@@ -171,16 +173,52 @@ export function foremost(report) {
   return { ...out, ...lines, tone: open ? "warn" : "bad", title, hot };
 }
 
-/** The whole answer: whether it works and what to change, then what fails first. */
+/** Why, as the second line says it. Where in the motion it happens is told by the list. */
+const clause = (check) =>
+  cap(plain(prose(check.say)).replace(/ at -?[\d.]+(?: mm|°)(?=,)/g, ""));
+
+/** The change to make first: the one that can be applied, if any, else what the server says. */
+function firstChange(report) {
+  const { works } = report;
+  const at = (report.changes ?? []).findIndex((c) => c.mode === works.lead && c.edits && !c.collides?.length);
+  if (at < 0 || works.state === "yes") return { change: works.state === "unknown" ? "" : works.change, fix: null };
+  return { change: `Change first: ${lower(changeText(report, report.changes[at]))}.`, fix: at };
+}
+
+/**
+ * The top of the panel. It leads with what fails first where the machine works, else with whether
+ * it works: `title`, under it `reason` and `change` (`fix` is the change that can be applied, `ask`
+ * the field to fill in), and in `then` what fails first.
+ */
 export function headline(report) {
   const found = foremost(report);
   const { works } = report;
-  const tone = { no: "bad", barely: "warn" }[works.state] ?? "neutral";
-  let then = report.ranking_note ?? "";
-  if (report.ranking.length) {
-    then = works.once ? `Once it moves: ${lower(found.title)}` : found.title;
+  const ranked = report.ranking.length > 0;
+  const lead = works.checks.find((c) => c.id === works.lead);
+  const out = {
+    state: works.state, tone: found.tone, title: found.lead, reason: "", change: "", fix: null, ask: null,
+    then: ranked ? found.title : "", disclaimer: found.disclaimer, down: found.down,
+  };
+  if (works.state === "yes") {
+    if (!ranked) return { ...out, tone: "neutral", title: "Works, by this estimate", reason: report.ranking_note };
+    // Who still fails and what was not looked at stand beside the figure already.
+    const reason = found.detail ? `Nearest its limit: ${lower(nice(report.ranking[0].name))}` : found.then;
+    return { ...out, reason, then: "" };
   }
-  return { ...found, tone, title: works.verdict, lead: works.verdict, change: works.change, then };
+  if (works.state === "unknown") {
+    const gap = works.not_assessed.find((g) => !g.minor);
+    const ask = gap ? askPath(gap.needs[0] ?? "") : null;
+    const why = gap ? cap(plain(prose(gap.reason)).split(/; |(?<=[a-z0-9])\. /)[0]) : "Nothing that could stop it was checked";
+    return { ...out, tone: "unknown", title: "Can't say whether it works", reason: why, ask };
+  }
+  const not = /^It (may not|probably won't|won't) (move|work)/.exec(works.verdict);
+  const title = !not ? "Only just works" : cap(`${not[1]} ${not[2]}`);
+  const assumed = works.verdict.includes("if friction at rest is as assumed") ? ", if friction at rest is as assumed" : "";
+  return {
+    ...out, ...firstChange(report), tone: works.state === "no" ? "bad" : "warn", title,
+    reason: lead ? clause(lead) + assumed : "",
+    then: works.state === "no" && !works.once ? "" : out.then,
+  };
 }
 
 const median = (row) => (row.reserve.unlimited?.median ? Infinity : row.reserve.median);
@@ -273,30 +311,45 @@ const section = (key, title, body, note = "") =>
 const tied = (text) => esc(text).replace(/(\d) (h|min|s)\b/g, "$1&nbsp;$2");
 
 /** The second line of the answer. While a test runs it says so in the same place. */
-function second(then, testing) {
-  const said = then ? `<p class="then">${then}</p>` : "";
+function second(line, testing, cls) {
+  const said = line ? `<p class="${cls}">${line}</p>` : "";
   if (!testing) return said;
-  return `<div class="second">${said.replace('class="then"', 'class="then hidden"')}<p class="then">${esc(testing)}</p></div>`;
+  return `<div class="second">${said.replace(`class="${cls}"`, `class="${cls} hidden"`)}<p class="${cls}">${esc(testing)}</p></div>`;
 }
 
-function answerHtml(report, testing) {
+/** `gauge` is what gaugeHtml takes, and its width. */
+function answerHtml(app, report, testing, gauge) {
   const h = headline(report);
   const tone = { bad: "fails", warn: "near" }[h.tone];
-  const mark = tone ? failureIcon(report.works.lead) : report.works.state === "unknown" ? "question" : "";
-  const words = (f) => (f.goto ? link("goto", f.goto, f.text) : tied(f.text));
-  const fact = (f) =>
-    f.strong ? `<li><strong>${esc(f.strong)}</strong><span>${words(f)}</span></li>` : `<li><span class="wide">${words(f)}</span></li>`;
-  const then = tied(h.then).replace(/(\d+) not assessed/, (all) => link("goto", "unassessed", all));
+  const top = report.ranking[0];
+  const mark = h.state === "yes"
+    ? (tone && top ? failureIcon(top.mode) : "")
+    : h.state === "unknown" ? "question" : failureIcon(report.works.lead);
+  const gaps = report.works.not_assessed.length;
+  const note = h.state === "yes" && top
+    ? `Works, by this estimate.${gaps ? ` ${link("goto", "unchecked", `${gaps} not checked`)}` : ""}`
+    : "";
+  const busy = app.state.busy ? ' aria-disabled="true"' : "";
+  const change = h.change
+    ? `<div class="change" data-key="change"><p>${tied(h.change)}</p>` +
+      (h.fix === null ? "" : `<button type="button" class="btn" data-fix="${h.fix}" data-key="apply" data-tip="Apply and test again"${busy}>Apply</button>`) +
+      `</div>`
+    : "";
+  const reason = h.ask ? `${tied(h.reason)}. ${link("ask", h.ask, "Give it")}` : tied(h.reason);
+  const later = h.state === "no" && report.works.once;
+  const under = h.then && h.state !== "yes"
+    ? `<div class="under${later ? " later" : ""}" data-key="under"><h3>${later ? "Once it moves, what fails first" : "What fails first"}</h3>` +
+      `<p>${tied(h.then)}</p></div>`
+    : "";
   return (
     `<section class="answer" data-key="answer" aria-label="Answer" tabindex="-1">` +
     `<div class="verdict">${mark ? `<span class="${tone ?? "quiet"}">${icon(mark, 24)}</span>` : ""}` +
-    `<div><h2>${tied(h.lead)}</h2>` +
-    (h.change ? `<p class="change">${tied(h.change)}</p>` : "") +
-    `${second(then, testing)}</div></div>` +
+    `<div><h2>${tied(h.title)}</h2>${second(reason, testing, "reason")}${change}</div></div>` +
     (h.down ? `<p class="down">${icon("warning")}<span>${esc(h.down)} ${link("ask", "gravity.direction", "Set which way is down")}</span></p>` : "") +
-    (h.detail ? `<p>${esc(h.detail)}</p>` : "") +
-    (h.facts.length ? `<ul class="facts num">${h.facts.map(fact).join("")}</ul>` : "") +
-    `<p class="quiet small">${esc(h.disclaimer)}</p></section>`
+    under +
+    `<div class="gauge${app.state.stale || app.state.busy ? " stale" : ""}" data-key="gauge">` +
+    `${gaugeHtml({ ...gauge.input, note, bare: h.state === "no" }, gauge.width)}</div>` +
+    `<p class="quiet small" data-key="disclaimer">${esc(h.disclaimer)}</p></section>`
   );
 }
 
@@ -480,14 +533,27 @@ const MARKS = {
   passes: ["check", "quiet", "Passes"],
 };
 
-/** Whether it works, one line a check, and after them what nobody could check. */
-export function checksHtml(report, selected) {
+/** The links for what a gap asks to be given. `name` words the link for a field. */
+function needs(app, report, list) {
+  return list.map((need) => {
+    const path = askPath(need);
+    if (!path) return esc(cap(need));
+    const joint = /^joint\.([^.]+)$/.exec(path);
+    const text = joint ? `Type and sizes of the ${nice(joint[1])} joint`
+      : fieldName(path, app?.state.design, app?.state.schema, app?.state.loadcase);
+    return link("ask", fieldPath(path, app?.state.loadcase, app?.state.design) ?? path, report.names?.[need] ?? text);
+  });
+}
+
+/** Whether it works, on the rows of the failures: what fails or is close, then the rest folded. */
+export function checksHtml(report, selected, open = new Set(), app = null) {
   const { checks, not_assessed: gaps } = report.works;
   const line = (mark, tone, said, name, reserve, why) =>
-    `<span class="${tone}" role="img" aria-label="${said}" title="${said}">${icon(mark)}</span>` +
+    `<span class="sign ${tone}" role="img" aria-label="${said}" title="${said}">${icon(mark)}</span>` +
     `<span class="name">${esc(name)}</span><span class="reserve num ${tone}">${reserve}</span>` +
-    `<span class="why quiet small">${tied(cap(plain(prose(why))))}</span>`;
-  const rows = checks.map((c) => {
+    `<span class="why quiet small">${why}</span>`;
+  const words = (text) => tied(cap(plain(prose(text))));
+  const row = (c) => {
     const [mark, tone, said] = MARKS[c.state];
     const shown = selected?.kind === "mode" && selected.name === c.id;
     // Parts that hit have nothing to spare or to lack; where they do is told when picked.
@@ -497,17 +563,30 @@ export function checksHtml(report, selected) {
     return (
       `<li data-key="${esc(c.id)}"><button type="button" class="aspect${shown ? " selected" : ""}" ` +
       `aria-pressed="${shown}" data-check="${esc(c.id)}" data-key="line">` +
-      `${line(mark, tone, said, c.title, reserve, (shown && c.said) || c.say)}</button></li>`
+      `${line(mark, tone, said, plain(c.title), reserve, words((shown && c.said) || c.say))}</button></li>`
     );
-  });
-  for (const n of gaps) {
-    const name = cap(n.title);
-    rows.push(
+  };
+  const gap = (n) => {
+    const give = n.needs?.length ? needs(app, report, n.needs) : [];
+    // What to give is named by the link.
+    const why = give.length ? n.reason.replace(/(\. |; )[Gg]ive .*$/s, "") : n.reason;
+    return (
       `<li data-key="${esc(`gap ${n.title}`)}"><div class="aspect">` +
-      `${line("question", "quiet", "Not checked", name, "", n.reason)}</div></li>`,
+      line("question", "quiet", "Not checked", cap(plain(n.title)), "",
+        `${words(why)}${give.length ? `. Give ${give.join(", ")}` : ""}`) +
+      `</div></li>`
     );
-  }
-  return rows.length ? section("works", "Does it work?", `<ul class="aspects">${rows.join("")}</ul>`) : "";
+  };
+  const rows = (items) => `<ul class="aspects">${items.join("")}</ul>`;
+  const folded = (key, items, summary) =>
+    items.length ? fold(key, open, summary, rows(items)).replace('class="more"', 'class="more rest"') : "";
+  const poor = checks.filter((c) => c.state !== "passes");
+  const good = checks.filter((c) => c.state === "passes");
+  const body =
+    (poor.length ? rows(poor.map(row)) : "") +
+    folded("passed", good.map(row), `${good.length} check${good.length > 1 ? "s" : ""} passed`) +
+    folded("unchecked", gaps.map(gap), `${gaps.length} not checked`);
+  return body ? section("works", "Does it work?", `<div>${body}</div>`) : "";
 }
 
 /** How far into the cycle the drive is where a check says, 0 to 1. Null where it cannot tell. */
@@ -774,7 +853,8 @@ const testingText = (state) =>
   state.busy === "Testing" ? `Testing, ${state.view.samples} samples` : "";
 
 /** Before the first test: what there is to test, and what is still to be said of it. */
-function idleHtml(state) {
+function idleHtml(app, width) {
+  const { state } = app;
   const { design, loadcase, schema, asks } = state;
   const testing = testingText(state);
   if (!design || !schema) return "";
@@ -793,7 +873,8 @@ function idleHtml(state) {
     `<section class="answer" data-key="idle" aria-label="Before the test">` +
     `<div class="verdict"><div><h2>${count(design.bodies.length, "part")}, ${count(joints.length, "joint")}</h2>` +
     second(open.length ? "not tested yet" : testing ? "" : "ready to be tested", testing) +
-    `</div></div></section>` +
+    `</div></div><div class="gauge" data-key="gauge">` +
+    `${gaugeHtml({ testing: testing ? { share: app.progress?.share } : null }, width)}</div></section>` +
     (needed.length
       ? section("needed", `${count(open.length, "value")} still needed`, `<ul class="bare">${needed.join("")}</ul>`)
       : "") +
@@ -894,7 +975,7 @@ export function mount(root, app) {
   function drawReport() {
     const r = report();
     if (!r) {
-      morph(body, idleHtml(app.state));
+      morph(body, idleHtml(app, Math.max(208, (body.clientWidth || 392) - 32)));
       return;
     }
     const last = reportOf(app.state.before);
@@ -903,9 +984,9 @@ export function mount(root, app) {
     const just = applied?.result === result && !busy && !stale ? applied.text : "";
     morph(
       body,
-      answerHtml(r, testingText(app.state)) +
+      answerHtml(app, r, testingText(app.state), gaugeOf(r, last)) +
         sinceHtml(diff, just) +
-        checksHtml(r, app.state.selected) +
+        checksHtml(r, app.state.selected, open, app) +
         tableHtml(app, r, diff, showAll, open) +
         keyHtml(r, open) +
         missingHtml(app, r) +
@@ -915,6 +996,26 @@ export function mount(root, app) {
         notesHtml(r, open),
     );
     mark();
+  }
+
+  const drawn = new WeakMap(); // each report's number, so that its bricks come in once
+  let tests = 0;
+  let width = 0;
+
+  function gaugeOf(report, last) {
+    if (!drawn.has(report)) drawn.set(report, ++tests);
+    const { busy, stale } = app.state;
+    width = body.clientWidth;
+    return {
+      width: width > 32 ? width - 32 : 360,
+      input: {
+        report,
+        key: drawn.get(report),
+        stale: !!(stale || busy),
+        testing: busy === "Testing" ? { share: app.progress?.share } : null,
+        before: last && last !== report ? { report: last, label: "the last test" } : null,
+      },
+    };
   }
 
   function draw() {
@@ -937,6 +1038,9 @@ export function mount(root, app) {
 
   function mark() {
     const { selected, hovered } = app.state;
+    for (const brick of body.querySelectorAll(".g-brick")) {
+      brick.classList.toggle("lit", touches(hovered, brick.dataset.mode));
+    }
     for (const line of body.querySelectorAll("[data-check]")) {
       line.classList.toggle("hovered", touches(hovered, line.dataset.check));
     }
@@ -976,9 +1080,14 @@ export function mount(root, app) {
       showAll = !showAll;
       drawReport();
     } else if (at("[data-goto]")) {
-      const to = body.querySelector(`[data-key="${at("[data-goto]").dataset.goto}"] h3`);
-      to.focus({ preventScroll: true });
-      reveal(to.parentElement, true);
+      const goto = at("[data-goto]").dataset.goto;
+      if (goto === "unchecked") {
+        open.add(goto);
+        drawReport();
+      }
+      const to = body.querySelector(`[data-key="${goto}"]`);
+      (to.querySelector("h3, summary") ?? to).focus({ preventScroll: true });
+      reveal(to, true);
     } else if (at("[data-check]")) {
       const id = at("[data-check]").dataset.check;
       const same = app.state.selected?.kind === "mode" && app.state.selected.name === id;
@@ -994,6 +1103,8 @@ export function mount(root, app) {
 
   for (const [event, on] of [["pointerover", true], ["focusin", true], ["pointerout", false], ["focusout", false]]) {
     root.addEventListener(event, (e) => {
+      const brick = e.target.closest?.(".g-brick");
+      if (brick) return app.hover(on ? { kind: "mode", name: brick.dataset.mode } : null);
       const line = e.target.closest?.(".mode .line, [data-check]");
       if (!line || line.contains(e.relatedTarget)) return;
       const name = line.dataset.check ?? line.parentElement.dataset.mode;
@@ -1029,6 +1140,8 @@ export function mount(root, app) {
     draw();
   });
   app.on("changes", drawReport);
+  app.on("progress", drawReport);
+  new ResizeObserver(() => body.clientWidth !== width && drawReport()).observe(body);
   app.on("view", draw);
   app.on("loadcase", draw);
   app.on("design", (what) => {

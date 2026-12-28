@@ -1,9 +1,8 @@
 // The reserve gauge: the figure that decides, and a brick for every failure on the scale of the
-// rows. `place` and `gaugeHtml` are pure; `mountGauge` draws into an element and keeps it up to date.
+// rows. Both `place` and `gaugeHtml` are pure; the results draw it as part of themselves.
 
 import { logPosition, RESERVE_MAX, RESERVE_MIN } from "./charts.js";
-import { morph } from "./dom.js";
-import { duration, esc, percent, times } from "./text.js";
+import { duration, esc, nice, percent, times } from "./text.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 
 export const HEIGHT = 76;
@@ -99,15 +98,15 @@ export function sentence({ report, before, testing, stale }) {
   const [was] = failures(before?.report);
   return (
     `${stale ? "From an earlier setup: " : ""}${rows.length} failure${rows.length > 1 ? "s" : ""} ` +
-    `on the reserve scale, ${below || "none"} below 1×, first ${rows[0].name} at ${reserveText(reserveOf(rows[0]))}` +
-    (was ? `, and in ${before.label} ${was.name} at ${reserveText(reserveOf(was))}` : "") +
+    `on the reserve scale, ${below || "none"} below 1×, first ${nice(rows[0].name)} at ${reserveText(reserveOf(rows[0]))}` +
+    (was ? `, and in ${before.label} ${nice(was.name)} at ${reserveText(reserveOf(was))}` : "") +
     "."
   );
 }
 
 const hollow = '<svg class="g-key" viewBox="0 0 9 7" aria-hidden="true"><path d="M1 .5h7L4.5 5.5z"/></svg>';
 
-function readingHtml({ report, before, stale }, row) {
+function readingHtml({ report, before, stale, note }, row) {
   const r = reserveOf(row);
   const facts = [];
   const life = duration(report.life_wanted.value);
@@ -124,6 +123,7 @@ function readingHtml({ report, before, stale }, row) {
   const items = facts.map(([figure, words]) =>
     figure ? `<li><strong>${esc(figure)}</strong><span>${words}</span></li>` : `<li><span class="g-wide">${words}</span></li>`);
   const state = stale ? "" : stateClass(Number.isFinite(r) ? r : null);
+  if (note) items.push(`<li class="g-note" data-key="note"><span class="g-wide">${note}</span></li>`);
   return (
     `<div class="g-reading num" data-key="reading">` +
     `<p class="g-value"><span class="g-figure ${state}">${esc(reserveText(r))}</span><small>reserve</small></p>` +
@@ -144,7 +144,7 @@ function svgHtml(input, rows, width) {
   const bricks = at.bricks.map(({ x, y }, i) => {
     const row = rows[i];
     const r = reserveOf(row);
-    const tip = `${row.name}, ${Number.isFinite(r) ? `reserve ${reserveText(r)}` : "no limit from load"}`;
+    const tip = `${nice(row.name)}, ${Number.isFinite(r) ? `reserve ${reserveText(r)}` : "no limit from load"}`;
     return (
       `<rect class="g-brick" data-key="${esc(row.mode)}" data-mode="${esc(row.mode)}" data-tip="${esc(tip)}" ` +
       `x="${x}" y="${y}" width="${at.size}" height="${at.size}" fill="${rampCss(risk(Number.isFinite(r) ? r : null))}" ` +
@@ -156,11 +156,11 @@ function svgHtml(input, rows, width) {
   let pointers = "";
   const [was] = failures(before?.report);
   if (was && rows.length) {
-    pointers += triangle(at.pointer(reserveOf(was)), "g-was", `${before.label}: ${was.name}, ${reserveText(reserveOf(was))}`);
+    pointers += triangle(at.pointer(reserveOf(was)), "g-was", `${before.label}: ${nice(was.name)}, ${reserveText(reserveOf(was))}`);
   }
   if (rows.length) {
     const first = at.pointer(reserveOf(rows[0]), at.bricks[0]);
-    pointers += triangle(first, "g-first", `First: ${rows[0].name}, ${reserveText(reserveOf(rows[0]))}`);
+    pointers += triangle(first, "g-first", `First: ${nice(rows[0].name)}, ${reserveText(reserveOf(rows[0]))}`);
   }
   let moving = "";
   if (testing) {
@@ -187,46 +187,16 @@ function svgHtml(input, rows, width) {
 
 /**
  * The gauge as markup, `width` pixels wide. `input` is {report, before: {report, label},
- * testing: {share}, stale, key}; all may be left out. A report without a first failure gives the
- * bare scale. A new `key` lets the bricks come in again.
+ * testing: {share}, stale, key, note, bare}; all may be left out. A report without a first failure
+ * gives the bare scale, and `bare` leaves out the figure. A new `key` lets the bricks come in
+ * again, and `note` is markup for a line under the facts.
  */
 export function gaugeHtml(input, width) {
   const rows = failures(input.report);
   return (
-    (rows.length && !input.testing ? readingHtml(input, rows[0]) : "") +
+    (rows.length && !input.bare ? readingHtml(input, rows[0]) : "") +
     svgHtml(input, rows, width) +
     (input.report ? "" : `<p class="quiet small" data-key="note">Every failure that the test finds is put on this scale.</p>`)
   );
 }
 
-/** Draw into `element`, which nothing else may redraw. Returns {draw(input), mark(lit)}. */
-export function mountGauge(element, app) {
-  element.classList.add("gauge");
-  let input = {};
-  let lit = () => false;
-  let key = 0;
-  let width = 0;
-
-  function mark(next = lit) {
-    lit = next;
-    for (const brick of element.querySelectorAll(".g-brick")) brick.classList.toggle("lit", !!lit(brick.dataset.mode));
-  }
-  function draw(next = input) {
-    if (next.report !== input.report) key++;
-    input = next;
-    element.classList.toggle("stale", !!input.stale);
-    width = element.clientWidth;
-    if (!width) return;
-    morph(element, gaugeHtml({ ...input, key }, width));
-    mark();
-  }
-
-  new ResizeObserver(() => element.clientWidth !== width && draw()).observe(element);
-  for (const [event, on] of [["pointerover", true], ["pointerout", false]]) {
-    element.addEventListener(event, (e) => {
-      const mode = e.target.dataset?.mode;
-      if (mode) app.hover(on ? { kind: "mode", name: mode } : null);
-    });
-  }
-  return { draw, mark };
-}

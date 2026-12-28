@@ -16,6 +16,7 @@
 .g-reading strong { justify-self: end; }
 .g-reading .g-wide { grid-column: 1 / -1; }
 .g-reading .link { display: inline; }
+.g-note { margin-top: 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 .g-key { width: 9px; height: 7px; margin-right: 4px; fill: none; stroke: var(--text-2); }
 
 /* The pointers may stand above the drawing when a stack is full. */

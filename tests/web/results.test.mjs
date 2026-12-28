@@ -412,22 +412,30 @@ test("what was tested adds only what the setup panel leaves out", () => {
 const works = (state, over = {}) => ({
   ...made([row("arm.wear")], 0.1),
   ranking_note: "",
-  works: { state, verdict: "It won't move: a.", change: "Change first: b.", once: false, checks: [], not_assessed: [], ...over },
+  works: {
+    state, verdict: "It won't move: a.", change: "Change first: b.", once: false, lead: "drive.jam",
+    checks: [{ id: "drive.jam", say: "it needs 2 N at 43 deg, mostly for friction" }], not_assessed: [], ...over,
+  },
 });
 
 test("headline leads with whether it works, and what fails first comes second", () => {
   const h = headline(works("no"));
-  assert.deepEqual([h.tone, h.lead, h.change], ["bad", "It won't move: a.", "Change first: b."]);
-  assert.equal(h.then, "A wears first");
-  assert.equal(headline(works("barely", { once: true })).then, "Once it moves: a wears first");
-  assert.equal(headline(works("barely")).tone, "warn");
-  // Nothing is ever green.
-  assert.equal(headline(works("yes")).tone, "neutral");
+  assert.deepEqual([h.tone, h.title, h.change], ["bad", "Won't move", "Change first: b."]);
+  // Where in the motion is left to the list.
+  assert.equal(h.reason, "It needs 2 N, mostly for friction");
+  assert.equal(h.then, "");
+  assert.equal(headline(works("no", { once: true })).then, "A wears first");
+  assert.equal(headline(works("barely", { verdict: "It works, by this estimate, but only just: x." })).title, "Only just works");
+  assert.equal(headline(works("barely", { verdict: "It may not move: x." })).title, "May not move");
+  // Where it works, the headline is what fails first, and nothing is ever green.
+  const yes = headline(works("yes"));
+  assert.deepEqual([yes.title, yes.tone], ["A wears first", "bad"]);
 });
 
-test("headline says why where nothing is ranked", () => {
-  const report = { ...works("no"), ranking: [], ranking_note: "Not ranked: it cannot move." };
-  assert.equal(headline(report).then, "Not ranked: it cannot move.");
+test("where it cannot be said, the second line is what to give", () => {
+  const gap = { minor: false, reason: "no load is given; more", needs: ["drive.motor_torque"] };
+  const h = headline(works("unknown", { not_assessed: [gap] }));
+  assert.deepEqual([h.title, h.reason, h.ask], ["Can't say whether it works", "No load is given", "drive.motor_torque"]);
 });
 
 test("each check is a line, and what was not checked follows", () => {
@@ -436,12 +444,14 @@ test("each check is a line, and what was not checked follows", () => {
     reserve: { median: 0, unlimited: {} },
   };
   const gap = { title: "whether the pins turn freely", reason: "no clearance is given" };
-  const html = checksHtml(works("no", { checks: [check], not_assessed: [gap] }), { kind: "mode", name: "drive.jam" });
+  const passed = { ...check, id: "motion.range", state: "passes", say: "it can make its whole motion" };
+  const html = checksHtml(works("no", { checks: [check, passed], not_assessed: [gap] }), { kind: "mode", name: "drive.jam" });
+  assert.match(html, /1 check passed[^]*data-check="motion.range"[^]*1 not checked/);
   assert.match(html, /data-check="drive.jam"/);
   assert.match(html, /aria-pressed="true"/);
   assert.match(html, /aria-label="Fails"[^]*Friction lock[^]*0×[^]*Friction locks it at 72°/);
   assert.match(html, /aria-label="Not checked"[^]*Whether the pins turn freely/);
-  assert.equal(checksHtml(works("yes"), null), "");
+  assert.equal(checksHtml(works("yes", { checks: [] }), null), "");
 });
 
 test("parts that hit say where once their line is picked", () => {
