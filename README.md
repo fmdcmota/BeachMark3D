@@ -36,7 +36,7 @@ python installer/build.py -o ../BeachMark3D-setup
 They copy the folder and double click **Install.cmd**. It installs for that person only, with no
 administrator rights: the program, a Start menu entry, `.beach` files, "Open with" for `.step` and
 `.stp` (a CAD program that owns them keeps them), and an entry under **Settings > Apps** that removes
-it all. Settings and recent designs are kept; `install.ps1 -Remove -Everything` takes those too.
+what it put there; files of yours stay. Settings and recent designs are kept; `install.ps1 -Remove -Everything` takes those too.
 
 | Built with | The other computer needs | Size, about |
 |---|---|---|

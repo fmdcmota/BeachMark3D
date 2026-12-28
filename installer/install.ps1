@@ -19,6 +19,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $marker = 'installed.json'
+$word = 'BeachMark3D install'  # in the record, so that another program's is not taken for ours
 $apps = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\BeachMark3D'
 $classes = 'Software\Classes'
 $env:PYTHONPATH = $null
@@ -136,13 +137,25 @@ function Assert-NotRunning {
     if ($running) { Stop-Install 'BeachMark3D is running. Close it, then try again.' }
 }
 
+# The record of an install of ours, or nothing: another program may use the same file name.
+function Read-Record {
+    try {
+        $made = Get-Content -LiteralPath (Join-Path $Dir $marker) -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($made.word -ceq $word) { return $made }
+    } catch { }
+}
+
+function Write-Record($links) {
+    ConvertTo-Json @{ word = $word; shortcuts = @($links) } |
+        Out-File -LiteralPath (Join-Path $Dir $marker) -Encoding utf8
+}
+
 # ------------------------------------------------------------- removing
 
 function Remove-BeachMark {
-    $record = Join-Path $Dir $marker
-    if (-not (Test-Path -LiteralPath $record)) { Stop-Install "BeachMark3D is not installed in $Dir" }
+    $made = Read-Record
+    if (-not $made) { Stop-Install "BeachMark3D is not installed in $Dir" }
     Assert-NotRunning
-    $made = Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($link in @($made.shortcuts)) {
         if ($link -and (Test-Path -LiteralPath $link)) { Remove-Item -LiteralPath $link -Force }
     }
@@ -159,7 +172,14 @@ function Remove-BeachMark {
     Remove-Key $apps
     Send-Changed
     Set-Location ([IO.Path]::GetTempPath())
-    Remove-Item -LiteralPath $Dir -Recurse -Force
+    # Only what was written here, by name, and the record last so that a second try can finish.
+    foreach ($name in 'python', 'install.ps1', 'icon.ico', $marker) {
+        $written = Join-Path $Dir $name
+        if (Test-Path -LiteralPath $written) { Remove-Item -LiteralPath $written -Recurse -Force }
+    }
+    $stays = @(Get-ChildItem -LiteralPath $Dir -Force | ForEach-Object { $_.Name })
+    if (-not $stays) { Remove-Item -LiteralPath $Dir -Force }
+    else { Write-Host "These are not BeachMark3D's and stay in ${Dir}: $($stays -join ', ')" }
     if ($Everything -and ((Test-Path -LiteralPath (Join-Path $Data 'window.json')) -or (Test-Path -LiteralPath (Join-Path $Data 'icon.ico')))) {
         Remove-Item -LiteralPath $Data -Recurse -Force
         Write-Host 'BeachMark3D is removed, with its settings and list of recent designs.'
@@ -248,20 +268,19 @@ function Install-BeachMark {
         $under = if (-not $carried -and $chosen.Store) { $env:USERPROFILE } else { Join-Path $env:LOCALAPPDATA 'Programs' }
         $script:Dir = Join-Path $under 'BeachMark3D'
     }
-    $record = Join-Path $Dir $marker
-    $old = $null
-    if (Test-Path -LiteralPath $record) {
+    $old = Read-Record
+    if ($old) {
         Assert-NotRunning
-        $old = Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json
     } elseif ((Test-Path -LiteralPath $Dir) -and (Get-ChildItem -LiteralPath $Dir -Force)) {
-        Stop-Install "$Dir holds other files. Give an empty folder with -Dir."
+        $there = (Get-ChildItem -LiteralPath $Dir -Force | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', '
+        Stop-Install "$Dir holds other files ($there). Move them, or give an empty folder with -Dir."
     }
     Write-Host "Installing BeachMark3D in $Dir"
     New-Item -ItemType Directory -Force $Dir | Out-Null
     # Written first, so that -Remove can clear away an install that stopped half way.
     $links = @()
     if ($old) { $links = @($old.shortcuts) }
-    ConvertTo-Json @{ shortcuts = $links } | Out-File -LiteralPath $record -Encoding utf8
+    Write-Record $links
     Copy-Item -LiteralPath $PSCommandPath (Join-Path $Dir 'install.ps1') -Force
     $env_dir = Join-Path $Dir 'python'
     if (Test-Path -LiteralPath $env_dir) { Remove-Item -LiteralPath $env_dir -Recurse -Force }
@@ -299,7 +318,7 @@ function Install-BeachMark {
     if ($Desktop -or (Test-Path -LiteralPath (Join-Path $DesktopDir 'BeachMark3D.lnk'))) {
         $links += Join-Path $DesktopDir 'BeachMark3D.lnk'
     }
-    ConvertTo-Json @{ shortcuts = $links } | Out-File -LiteralPath $record -Encoding utf8
+    Write-Record $links
 
     $ico = Join-Path $Dir 'icon.ico'
     $open = "`"$start`" $module`"%1`""

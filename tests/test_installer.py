@@ -87,13 +87,56 @@ def test_it_installs_and_removes_itself(tmp_path):
     assert at["data"].is_dir()  # the settings stay unless -Everything is given
 
 
+RECORD = '{"word": "BeachMark3D install", "shortcuts": []}'
+
+
+def remove(folder, lab):
+    """Run the remover on `folder`, with everything else it may touch below `lab`."""
+    script = ROOT / "installer" / "install.ps1"
+    command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
+    places = ["-Remove", "-Dir", folder, "-RegistryFile", lab / "reg.json", "-Data", lab / "data"]
+    return subprocess.run([*command, *places], capture_output=True, text=True, timeout=200)
+
+
+def files_in(folder):
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="it runs the Windows remover")
+@pytest.mark.parametrize("record", ['{"name": "some other program"}', '{"shortcuts": []}', "x"])
+def test_a_folder_with_another_programs_record_is_not_touched(tmp_path, record):
+    folder = tmp_path / "Other program"
+    (folder / "python").mkdir(parents=True)
+    for name in ("python/work.txt", "gearbox.beach", "install.ps1"):
+        (folder / name).write_text("not ours", encoding="utf-8")
+    (folder / "installed.json").write_text(record, encoding="utf-8")
+    before = files_in(folder)
+    done = remove(folder, tmp_path)
+    assert done.returncode == 1 and "not installed" in done.stdout, done.stdout + done.stderr
+    assert files_in(folder) == before and not (tmp_path / "reg.json").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="it runs the Windows remover")
+def test_removing_leaves_what_a_person_put_in_the_folder_and_names_it(tmp_path):
+    folder = tmp_path / "BeachMark3D"
+    (folder / "python" / "Lib").mkdir(parents=True)
+    (folder / "my designs").mkdir()
+    for name in ("python/Lib/a.py", "install.ps1", "icon.ico", "gearbox.beach", "my designs/b"):
+        (folder / name).write_text("x", encoding="utf-8")
+    (folder / "installed.json").write_text(RECORD, encoding="utf-8")
+    done = remove(folder, tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert files_in(folder) == ["gearbox.beach", "my designs/b"]
+    assert "gearbox.beach" in done.stdout and "my designs" in done.stdout
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="it runs the Windows remover")
 def test_removing_a_folder_named_from_here_leaves_others_of_that_name_alone(tmp_path):
     """It moved to TEMP and then deleted whatever had the same name there."""
     ours, theirs = tmp_path / "here" / "My App", tmp_path / "temp" / "My App"
     for folder in (ours, theirs):
         folder.mkdir(parents=True)
-    (ours / "installed.json").write_text('{"shortcuts": []}', encoding="utf-8")
+    (ours / "installed.json").write_text(RECORD, encoding="utf-8")
     (theirs / "mine.txt").write_text("mine", encoding="utf-8")
     script = Path(__file__).parents[1] / "installer" / "install.ps1"
     command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
