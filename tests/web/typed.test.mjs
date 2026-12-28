@@ -30,3 +30,13 @@ test("a mass in a force field is offered as its weight, and never taken by itsel
   assert.equal(offer("2 kgf", "N"), null);
   assert.equal(offer("2", "N"), null);
 });
+
+test("fractions of an inch are one number", () => {
+  const mm = (text) => parseQuantity(plain(text), "mm").number;
+  assert.equal(mm("1/2 in"), 12.7);
+  assert.equal(mm("1 1/2 in"), 38.1);
+  assert.equal(mm("-3/8 inch"), -9.525);
+  assert.equal(plain("1/2 in +/- 1/64 in"), "0.5 in +/- 0.015625 in");
+  assert.equal(plain("1/0 in"), "1/0 in");
+  assert.equal(plain("10 mm + 25.4/2"), "10 mm + 25.4/2");
+});
