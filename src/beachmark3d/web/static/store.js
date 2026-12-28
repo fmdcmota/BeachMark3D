@@ -905,8 +905,18 @@ export function createApp() {
   function changesBetween(from, to) {
     const out = [];
     if (from.files && to.files) {
+      const files = [designFiles(from.files), designFiles(to.files)];
+      const [before, after] = same(...files) ? [] : files.map(importOf);
+      if (before && after) {
+        // The program wrote these files from the STEP file, and nobody knows them by name.
+        const written = (all) => Object.fromEntries(Object.entries(all).filter(([name]) => !/\.(json|mesh)$/i.test(name)));
+        if (!same(...files.map((all) => ordered(Object.entries(all).filter(([name]) => /\.(json|mesh)$/i.test(name)))))) {
+          out.push(before.sha1 === after.sha1 ? `Parts or joints from ${after.file} changed` : `Updated from ${after.file}`);
+        }
+        files.forEach((all, i) => (files[i] = written(all)));
+      }
       for (const [was, is, called] of [
-        [designFiles(from.files), designFiles(to.files), (name) => name],
+        [...files, (name) => name],
         [meshKeys(from.meshes), meshKeys(to.meshes), (name) => `STL of ${nice(name)}`],
       ]) {
         for (const name of keysOf(was, is)) {
@@ -1449,6 +1459,19 @@ function put(object, path, value) {
 /** The files that make the design. A setup file is left out: what it says is in the load case. */
 const designFiles = (files) =>
   Object.fromEntries(Object.entries(files).filter(([n, t]) => !(/\.toml$/i.test(n) && SETUP.test(t))));
+/** What the main file of a design read from a STEP file says of that file: {file, sha1}, or null. */
+function importOf(files) {
+  for (const [name, text] of Object.entries(files)) {
+    if (!/\.json$/i.test(name)) continue;
+    try {
+      const { imported } = JSON.parse(text);
+      if (imported?.file) return imported;
+    } catch {
+      // Another kind of file.
+    }
+  }
+  return null;
+}
 const meshKeys = (meshes) => Object.fromEntries(Object.entries(meshes ?? {}).map(([name, m]) => [name, m.key]));
 /** As text, with the keys of every table in one order. */
 const ordered = (value) =>

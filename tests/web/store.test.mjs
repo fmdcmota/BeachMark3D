@@ -648,3 +648,14 @@ test("files that are no design are told apart from what can be opened", async ()
   await app.openFiles([{ name: "notes.txt", text: async () => "hello" }]);
   assert.match(app.state.error, /STEP file or a zip, or an \.asm\.txt file/);
 });
+
+test("an updated STEP file is one change, whatever files the program wrote from it", async () => {
+  const app = await start();
+  const step = (sha1, lever, joints = []) => ({ params: {}, loadcase: {}, files: {
+    "gripper.json": JSON.stringify({ imported: { file: "gripper.step", sha1 }, joints }), "parts/lever.mesh": lever } });
+  assert.deepEqual(app.changesBetween(step("a", "1"), step("b", "2")), ["Updated from gripper.step"]);
+  assert.deepEqual(app.changesBetween(step("a", "1"), step("a", "1", ["pin"])), ["Parts or joints from gripper.step changed"]);
+  assert.deepEqual(app.changesBetween(step("a", "1"), step("a", "1")), []);
+  const own = { files: { "main.asm.txt": "a" }, params: {}, loadcase: {} };
+  assert.deepEqual(app.changesBetween(own, { ...own, files: { "main.asm.txt": "b" } }), ["main.asm.txt"]);
+});
