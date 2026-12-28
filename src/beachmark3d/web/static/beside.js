@@ -8,6 +8,7 @@ import { icon } from "./icons.js";
 import { numberFields } from "./number-field.js";
 import { getPath, joinPath, parseQuantity, resolveRef, shownText, storedText } from "./setup-fields.js";
 import { cap, esc, fmt, nice, unit as shownUnit } from "./text.js";
+import { overlap, within } from "./picture.js";
 import { modeName } from "./results.js";
 
 const TOOLS = {
@@ -19,6 +20,8 @@ const TOOLS = {
 const MOST = 6; // sizes of one part that are shown on the model. The list at the left has them all
 const FAST = 700; // px a second
 const REST = 140; // ms of quiet after which they come back
+
+export { within };
 
 // ------------------------------------------------------------------ which size is where
 
@@ -94,34 +97,39 @@ function ofSpan(features, value) {
 
 // ------------------------------------------------------------------ where to put them
 
-const overlap = (a, b) => Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) *
-  Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
-
-/** How much of a box lies inside a convex outline, from 0 to 1, by a grid of points. */
-export function within(box, outline) {
-  if (outline.length < 3) return 0;
-  let inside = 0;
-  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
-    const [x, y] = [box.left + (box.w * (i + 0.5)) / 5, box.top + (box.h * (j + 0.5)) / 3];
-    const side = outline.map(([ax, ay], k) => {
-      const [bx, by] = outline[(k + 1) % outline.length];
-      return Math.sign((bx - ax) * (y - ay) - (by - ay) * (x - ax));
-    });
-    if (side.every((s) => s >= 0) || side.every((s) => s <= 0)) inside++;
+/** Whether a line from `p` to `q` passes through a box. */
+function meets([px, py], [qx, qy], { left, top, w, h }) {
+  let [from, to] = [0, 1];
+  for (const [at, by, low, high] of [[px, qx - px, left, left + w], [py, qy - py, top, top + h]]) {
+    if (Math.abs(by) < 1e-9) {
+      if (at < low || at > high) return false;
+      continue;
+    }
+    const [a, b] = [(low - at) / by, (high - at) / by];
+    [from, to] = [Math.max(from, Math.min(a, b)), Math.min(to, Math.max(a, b))];
   }
-  return inside / 15;
+  return from < to;
 }
+
+const side = ([ax, ay], [bx, by], [x, y]) => Math.sign((bx - ax) * (y - ay) - (by - ay) * (x - ax));
+const crosses = ([a, b], [c, d]) => side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+
+/** Where the leader from a point meets a figure: the nearest place on its edge. */
+const reaches = ([x, y], box) =>
+  [Math.min(Math.max(x, box.left + 4), box.left + box.w - 4), Math.min(Math.max(y, box.top), box.top + box.h)];
 
 /**
  * A place for each of `items`, {x, y, w, h, away: [dx, dy], last}, near its point and on the side that
- * `away` names, clear of `blocked`, of each other's points and of each other. The offset in `last` is
+ * `away` names, clear of `blocked`, of each other's points and of each other, with leaders that cross
+ * neither those nor one another where that can be had. The offset in `last` is
  * kept while it is still nearly as good, so that nothing jumps. Returns {left, top, w, h, offset}.
  */
 export function settle(items, blocked, { width, height }) {
   const points = items.flatMap((i) => i.points ?? [[i.x, i.y]]).map(([x, y]) => ({ left: x - 7, top: y - 7, w: 14, h: 14 }));
   const placed = [];
+  const leaders = [];
   return items.map((item) => {
-    const { x, y, w, h, away = [0, -1], last, outline = [] } = item;
+    const { x, y, w, h, away = [0, -1], last } = item;
     const long = Math.hypot(...away) || 1;
     const start = Math.atan2(away[1] / long, away[0] / long);
     const cost = ([dx, dy]) => {
@@ -131,7 +139,10 @@ export function settle(items, blocked, { width, height }) {
       const middle = [box.left + w / 2 - x, box.top + h / 2 - y];
       const far = Math.hypot(...middle);
       const lean = 1 - (middle[0] * Math.cos(start) + middle[1] * Math.sin(start)) / (far || 1);
-      return { box, value: (hits ? 1e4 + hits * 10 : 0) + far + lean * 34 + within(box, outline) * 60 };
+      const leader = [[x, y], reaches([x, y], box)];
+      const through = [...blocked, ...placed].filter((other) => meets(...leader, other)).length
+        + leaders.filter((other) => crosses(leader, other)).length;
+      return { box, value: (hits ? 1e4 + hits * 10 : 0) + through * 160 + far + lean * 34 };
     };
     let best = null;
     for (const r of [34, 52, 76, 108, 150, 200, 260]) {
@@ -147,6 +158,7 @@ export function settle(items, blocked, { width, height }) {
       if (kept.value < best.value + 46) best = { ...kept, offset: last };
     }
     placed.push(best.box);
+    leaders.push([[x, y], reaches([x, y], best.box)]);
     return { ...best.box, offset: best.offset };
   });
 }
@@ -192,6 +204,8 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
     bar.innerHTML = `<b class="clip" title="${esc(title(chosen))}">${esc(title(chosen))}</b><span class="sep"></span>${
       tools.split(" ").map((id) => button(app, id, "bare")).join("")}<span class="sep"></span><button type="button"
       class="cmd bare" data-more aria-haspopup="menu" aria-label="More" data-tip="More">${icon("more")}</button>`;
+    // One stop of the Tab key; arrows go from one to the next.
+    bar.querySelectorAll("button").forEach((b, i) => (b.tabIndex = i ? -1 : 0));
     kept = null;
   }
 
@@ -409,7 +423,7 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
         const out = [from[0] - middle[0], from[1] - middle[1]];
         const flat = Math.hypot(...out) < 12;
         items.push({ dim, x: from[0], y: from[1], w: dim.el.offsetWidth, h: 24, last: dim.offset, away: flat ? [1, -1] : out,
-          points: [p, q, from], outline: [] });
+          points: [0, 0.25, 0.5, 0.75, 1].map((t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]) });
       }
       settle(items, blocked, size).forEach((box, i) => {
         const { dim } = items[i];
@@ -452,8 +466,7 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
       if (el.hidden || !line || !box) continue;
       const [p, q] = line;
       const far = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      const end = [Math.min(Math.max(from[0], box.left + 4), box.left + box.w - 4), Math.min(Math.max(from[1], box.top), box.top + box.h)];
-      pen.line([from, end], 1);
+      pen.line([from, reaches(from, box)], 1);
       pen.line([p, q], 1.25);
       if (far > 12) {
         const size = Math.min(7, far * 0.38);
@@ -481,6 +494,7 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
     } else {
       dims = [];
       sizes.replaceChildren();
+      bar.hidden = sizes.hidden = true;
     }
     shownFor = chosen && !hides() ? id : null;
     viewer.invalidate();

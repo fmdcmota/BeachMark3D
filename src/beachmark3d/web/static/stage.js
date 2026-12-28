@@ -170,6 +170,7 @@ export function mountStage({ strip, view: root }, app, start) {
   app.on("select", (ref) => {
     const place = ref?.kind === "mode" ? app.state.result?.places[ref.name] : null;
     markTags(root, viewer, ref, "selected");
+    root.classList.toggle("chosen", ref?.kind === "body" || ref?.kind === "joint");
     outline();
     const [shown] = outlined(app.state.design, app.state.result, ref);
     if (!place || !shown) return;
@@ -497,6 +498,7 @@ function arrangeLabels(viewer, root, strip) {
       point.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z);
       top = Math.min(top, onScreen()[1]);
     }
+    const outline = viewer.silhouette;
     items.sort((a, b) => b.el.classList.contains("first") - a.el.classList.contains("first"));
     const labels = items.map((item) => {
       item.where(point);
@@ -507,7 +509,7 @@ function arrangeLabels(viewer, root, strip) {
       const w = callout ? item.el.offsetWidth : item.el.firstChild.offsetWidth;
       const h = item.el.offsetHeight;
       const above = callout && top - h - 16 > 56 && y - top < 220 ? top - h - 16 - y : null;
-      return { x, y, w, h, callout, above, last: kept.get(item.el) };
+      return { x, y, w, h, callout, above, last: kept.get(item.el), outline: callout ? outline : null };
     });
     placeLabels(labels, { width: view.width, height: view.height, blocked }).forEach((box, i) => {
       const { el, line } = items[i];

@@ -6,18 +6,40 @@ import * as T from "./vendor/three.js";
 const FONT = '"Hanken Grotesk", "Segoe UI", system-ui, sans-serif';
 export const font = (size, weight = 500) => `${weight} ${size}px ${FONT}`;
 
-const overlap = (a, b) =>
+/** How much two boxes, {left, top, w, h}, have in common, in px². */
+export const overlap = (a, b) =>
   Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) *
   Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
 
+/** How much of a box lies inside a convex outline, from 0 to 1, by a grid of points. */
+export function within(box, outline) {
+  if (outline.length < 3) return 0;
+  let inside = 0;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
+    const [x, y] = [box.left + (box.w * (i + 0.5)) / 5, box.top + (box.h * (j + 0.5)) / 3];
+    const side = outline.map(([ax, ay], k) => {
+      const [bx, by] = outline[(k + 1) % outline.length];
+      return Math.sign((bx - ax) * (y - ay) - (by - ay) * (x - ax));
+    });
+    if (side.every((s) => s >= 0) || side.every((s) => s <= 0)) inside++;
+  }
+  return inside / 15;
+}
+
 /** Offsets from the point to the corner of a label, best first. */
-function offsets({ w, h, callout, above }) {
+function offsets({ w, h, callout, above, outline }) {
   const out = [];
   if (callout) {
     if (above != null) out.push([-w / 2, above], [-w * 0.15, above], [-w * 0.85, above]);
     for (const up of [44, 72, 108, 150]) out.push([-w / 2, -up - h], [-24, -up - h], [24 - w, -up - h]);
     for (const down of [40, 80]) out.push([-w / 2, down], [-24, down], [24 - w, down]);
     out.push([48, -h / 2], [-48 - w, -h / 2]);
+    if (outline) {
+      for (const r of [90, 140, 190, 250, 320]) for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        out.push([Math.cos(a) * (r + w / 2) - w / 2, Math.sin(a) * r - h / 2]);
+      }
+    }
     return out;
   }
   for (const r of [16, 28, 44, 64, 90]) {
@@ -30,11 +52,12 @@ function offsets({ w, h, callout, above }) {
 
 /** A place for each label, {x, y, w, h, callout, above, last}, that covers no other label, no
  *  labelled point and nothing in `blocked`. The offset kept in `last` is tried first, so that a
- *  label does not jump while the mechanism moves. */
+ *  label does not jump while the mechanism moves. One with the `outline` of the model, going round,
+ *  stands beside the model where there is room, and hides as little of it as can be elsewhere. */
 export function placeLabels(labels, { width, height, blocked }) {
   const taken = [...blocked, ...labels.map(({ x, y }) => ({ left: x - 5, top: y - 5, w: 10, h: 10 }))];
   return labels.map((label) => {
-    const { x, y, w, h, last } = label;
+    const { x, y, w, h, last, outline } = label;
     let best = null;
     for (const offset of last ? [last, ...offsets(label)] : offsets(label)) {
       const box = {
@@ -42,7 +65,11 @@ export function placeLabels(labels, { width, height, blocked }) {
         top: Math.min(Math.max(y + offset[1], 8), height - h - 8),
         w, h, offset,
       };
-      const cost = taken.reduce((sum, other) => sum + overlap(box, other), 0);
+      let cost = taken.reduce((sum, other) => sum + overlap(box, other), 0);
+      if (outline) {
+        const far = Math.hypot(Math.max(box.left - x, 0, x - box.left - w), Math.max(box.top - y, 0, y - box.top - h));
+        cost = (cost && 1e4 + cost) + within(box, outline) * 260 + far - (offset === last ? 90 : 0);
+      }
       if (!best || cost < best.cost) best = { ...box, cost };
       if (cost === 0) break;
     }

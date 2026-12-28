@@ -31,6 +31,8 @@ button.tag { pointer-events: auto; }
 .tag.lit { background: color-mix(in srgb, var(--raised) 88%, var(--text)); }
 .tag.selected { background: var(--ink); color: var(--ink-text); box-shadow: none; }
 .tag.selected :is(.rank, .reserve) { color: inherit; border-color: color-mix(in srgb, var(--ink-text) 20%, transparent); }
+/* While a part is chosen, the numbers that are not its own step back. */
+.view.chosen :is(.tag:not(.selected, .lit, .force), .leader:has(+ .tag:not(.selected, .lit))) { opacity: 0.4; }
 .tag.force { display: block; height: auto; padding: 0 4px; background: none; box-shadow: none; line-height: 18px; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px var(--view), 0 0 2px var(--view), 0 0 4px var(--view); }
 
 /* The scale of the colours, upright at the left. The mark of the first failure hangs in its margin. */

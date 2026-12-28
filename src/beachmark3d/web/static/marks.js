@@ -103,15 +103,17 @@ export class Labels {
   }
 
   /** `ceiling` is the height, in px, above which labels that stand clear are put. `room` says
-   *  how much of each side of the view is taken by what lies over it. */
-  update(camera, width, height, ceiling, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
+   *  how much of each side of the view is taken by what lies over it. Points for which `gone` holds
+   *  are in the part that a section takes away. */
+  update(camera, width, height, ceiling, { top = 0, bottom = 0, left = 0, right = 0 } = {}, gone = () => false) {
     const point = new T.Vector3();
     const placed = [];
     // Those that may give way come last.
     for (const item of [...this.items].sort((a, b) => a.aside - b.aside)) {
       item.where(point);
+      const cut = gone(point);
       point.project(camera);
-      const seen = item.shown && point.z < 1 && Math.abs(point.x) < 1.1 && Math.abs(point.y) < 1.1;
+      const seen = item.shown && !cut && point.z < 1 && Math.abs(point.x) < 1.1 && Math.abs(point.y) < 1.1;
       item.el.style.display = seen ? "" : "none";
       if (item.line) item.line.style.display = seen ? "" : "none";
       if (!seen) continue;

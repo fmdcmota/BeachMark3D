@@ -217,6 +217,11 @@ export function makeMaterial(body, index, shared = {}) {
         if (vCut > 0.5) metalnessFactor = 0.2;`,
       )
       .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, uNeutral * step(0.001, uHatch) * 0.16, uRisk);`,
+      )
+      .replace(
         "#include <aomap_fragment>",
         `#include <aomap_fragment>
         float shade = cornerShade(vViewPosition.z);

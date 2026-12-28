@@ -713,10 +713,10 @@ export class Viewer {
   }
 
   #glow() {
-    for (const [name, { patch, halo }] of this.joints) {
+    for (const [name, { patch, halo, mark }] of this.joints) {
       if (!patch) continue;
       const spot = this.glow?.[name];
-      patch.visible = halo.visible = Boolean(spot) && this.options.mode !== "solid";
+      patch.visible = halo.visible = Boolean(spot) && this.options.mode !== "solid" && !this.#cutAway(mark.position);
       if (!spot) continue;
       patch.material.color.set(spot.css);
       patch.material.opacity = 0.1 + 0.5 * spot.value;
@@ -813,6 +813,11 @@ export class Viewer {
         .flatMap(([x, y]) => [[x - px, y - px], [x + px, y - px], [x + px, y + px], [x - px, y + px]]));
     } else return [];
     return hull(points.map((p) => this.#onScreen(p)).filter(Boolean));
+  }
+
+  /** The outline of all that is shown, in px, going round. */
+  get silhouette() {
+    return hull([...this.bodies].filter(([, b]) => b.mesh && b.group.visible).flatMap(([name]) => this.outlineOf({ kind: "body", name })));
   }
 
   /** How fast the view turns or moves: how far the ends of the design go between two pictures. */
@@ -972,7 +977,10 @@ export class Viewer {
     }
     if (this.pair) this.#swing();
     if (this.design) this.#layGuides();
-    if (this.options.section) this.#layCaps();
+    if (this.options.section) {
+      this.#layCaps();
+      this.#glow(); // what the section takes away does not glow
+    }
     this.#placeForces();
     this.stale = true;
     this.invalidate();
@@ -990,7 +998,7 @@ export class Viewer {
       sample(a.force, this.phase, force);
       const size = force.length();
       const share = size / this.most;
-      if (share <= 0.01) continue;
+      if (share <= 0.01 || this.#cutAway(at)) continue;
       // In mm along the model, and never so short on screen that its head cannot be seen.
       const px = this.#pixel(at) * this.#inkScale();
       const reach = this.size * ARROW * (a.into ? 1 : 0.7);
@@ -1828,7 +1836,7 @@ export class Viewer {
   draw() {
     this.#render();
     const { width, height } = this.view;
-    this.labels.update(this.camera, width, height, this.#top(height), this.room);
+    this.labels.update(this.camera, width, height, this.#top(height), this.room, (at) => this.#cutAway(at));
     this.cube.update(this.camera.matrixWorldInverse.elements);
     this.#measurePace();
   }
