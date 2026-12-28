@@ -128,8 +128,9 @@ def integrals(s, loops, origin, along_v: bool, start: float):
     return sign * float(area @ d[:, k]), sign * float(flux @ d[:, k])
 
 
-def face(mesher, f, curved, points, tris, chord: float) -> bool:
-    """Whether the triangles of a face, their normals as the file has them, agree with it.
+def face(mesher, f, curved, points, tris, chord: float):
+    """(whether the triangles of a face, their normals as the file has them, agree with it,
+    what the surface itself adds to the volume about the origin).
 
     `curved` unrolls the loops of a face that bends: the same way the mesh does, but nothing
     else is shared with it.
@@ -137,7 +138,7 @@ def face(mesher, f, curved, points, tris, chord: float) -> bool:
     s = f.surface
     corner = points[tris[f.start : f.end]]
     if not len(corner):
-        return False
+        return False, 0.0
     origin = corner.reshape(-1, 3).mean(0)
     a, b, c = (corner - origin).transpose(1, 0, 2)
     normal = np.cross(b - a, c - a)
@@ -161,16 +162,18 @@ def face(mesher, f, curved, points, tris, chord: float) -> bool:
     else:
         found = _bent(mesher, s, f.same, curved, loops, origin)
         if found is None:
-            return False
+            return False, 0.0
         area, flux, winding = found
     if not winding and area * sign < 0:
         # Edges written the wrong way round: which side of them is the face is still clear.
         area, flux = -area, -flux
     wide = max(float(np.ptp(corner.reshape(-1, 3), axis=0).max()), 1e-3)
-    return (
+    agrees = (
         abs(sign * mesh_area - area) <= 0.012 * mesh_area + 2 * chord * edge + 0.02
         and abs(mesh_flux - flux) <= 2.5 * chord * mesh_area + 0.3 * chord * edge * wide + 0.02
     )
+    # Moved from the middle of the face to the origin, over which all faces can be added up.
+    return agrees, flux + float(origin @ normal.sum(0)) / 6
 
 
 def _bent(mesher, s, same, curved, loops, origin):

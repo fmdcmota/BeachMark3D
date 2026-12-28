@@ -122,10 +122,10 @@ class _Late(Exception):
 
 class _Face:
     __slots__ = ("key", "bounds", "where", "same", "loops", "surface", "kind", "why",
-                 "hollow", "shell", "start", "end", "uv", "world")  # fmt: skip
+                 "hollow", "shell", "sense", "start", "end", "uv", "world")  # fmt: skip
 
-    def __init__(self, key, hollow, shell=0):
-        self.key, self.hollow, self.shell = key, hollow, shell
+    def __init__(self, key, hollow, shell=0, sense=1):
+        self.key, self.hollow, self.shell, self.sense = key, hollow, shell, sense
         self.loops, self.surface, self.why = [], None, ""
         self.uv = None
         self.start = self.end = 0
@@ -903,9 +903,11 @@ def _faces(f: File, body) -> list[_Face]:
     out = []
     for n, (shell, hollow) in enumerate(body.shells):
         kind, args = f[shell]
+        sense = 1
         if kind == "ORIENTED_CLOSED_SHELL":
+            sense = -1 if args[3] == "F" else 1
             args = f[args[2]][1]
-        out += [_Face(key, hollow, n) for key in args[1]]
+        out += [_Face(key, hollow, n, sense) for key in args[1]]
     return out
 
 
@@ -938,18 +940,20 @@ def _solid(f: File, body, chord: float, surfaces: dict, clock: _Clock):
         face.end = len(tris)
     points, laid = m.points(), np.array(tris, int).reshape(-1, 3)
     doubted = []
+    volume_, area = 0.0, 0.0  # from the surfaces themselves
     for face in faces:
         if face.why or face.surface is None:
             continue
         m.late()
         curved = None if face.surface.plane else _Curved(m, face.surface, face.same)
         try:
-            agrees = check.face(m, face, curved, points, laid, chord)
+            agrees, flux = check.face(m, face, curved, points, laid, chord)
+            volume_ += flux * face.sense
         except (ValueError, ArithmeticError, KeyError, IndexError):
             agrees = False
         if not agrees:
             doubted.append(face)
-    return m.points(), laid, faces, bad, doubted
+    return m.points(), laid, faces, bad, doubted, volume_
 
 
 def _oriented(points, triangles, faces) -> tuple[np.ndarray, bool]:
@@ -1065,8 +1069,9 @@ def _part(tree: Tree, name: str, chord: float, clock: _Clock) -> Part:
         gaps.append((f"a solid that cannot be read ({kind})", "the part is not weighed"))
     surfaces: dict = {}
     outlines = []
+    boxes: set = set()
     for body in bodies:
-        local, tris, faces, bad, doubted = _solid(f, body, chord, surfaces, clock)
+        local, tris, faces, bad, doubted, true = _solid(f, body, chord, surfaces, clock)
         unsure += len(doubted)
         clock.late()
         tris, turned = _oriented(local, tris, faces)
@@ -1081,6 +1086,14 @@ def _part(tree: Tree, name: str, chord: float, clock: _Clock) -> Part:
         clock.late()
         if open_edges(tris, len(local)):
             closed = False
+        elif not bad and not doubted:
+            # The whole solid once more: what its surfaces enclose, as the file turns them,
+            # against what the finished triangles do.
+            mesh = volume(local, tris)
+            a, b, c = local[tris].transpose(1, 0, 2)
+            skin = float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()) / 2
+            if abs(abs(true) - mesh) > 2.5 * chord * skin + 0.001 * abs(mesh) + 0.02:
+                gaps.append(("its faces enclose another volume than its triangles", "not weighed"))
         world = local @ body.rot.T + body.at
         clock.late()
         for r in _rounds(local, tris, faces, clock):
@@ -1095,6 +1108,9 @@ def _part(tree: Tree, name: str, chord: float, clock: _Clock) -> Part:
             first, many = sides + face.start, face.end - face.start
             flats.append(Flat(body.rot @ s.at + body.at, normal, corners, first, many))
         outlines.append((faces, body.rot, world, tris, turned))
+        if len(world):
+            box = np.r_[world.min(0), world.max(0), volume(local, tris)]
+            boxes.add(tuple(np.round(box, 3).tolist()))
         points.append(world)
         triangles.append(tris + count)
         count += len(world)
@@ -1117,6 +1133,8 @@ def _part(tree: Tree, name: str, chord: float, clock: _Clock) -> Part:
         gaps.append((what, effect))
     if bodies and not closed and not unread:
         gaps.append(("its faces do not meet all round", "it is not weighed"))
+    if len(boxes) < len(outlines):
+        gaps.append(("two of its solids lie in the same place", "not weighed"))
     if unsure:
         what = f"{unsure} face{'s' if unsure > 1 else ''} read, but not surely"
         gaps.append((what, "drawn, but not weighed"))
@@ -1175,6 +1193,16 @@ def solids(
     finally:
         if collect:
             gc.enable()
+    placed: set = set()
+    for use in tree.uses:
+        if use.part not in parts or use.name in out_uses:
+            continue
+        where = np.r_[use.frame.origin, np.ravel(use.frame.rot)]
+        key = (use.part, *np.round(where, 6).tolist())
+        what = ("two copies of it lie in the same place", "not weighed")
+        if key in placed and what not in parts[use.part].gaps:
+            parts[use.part].gaps.append(what)
+        placed.add(key)
     tell(1.0, "Read")
     return parts
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import time
+from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -108,8 +110,8 @@ def frame(f: File, key: int, scale: float) -> tuple[np.ndarray, np.ndarray]:
 
 
 class _Reader:
-    def __init__(self, f: File):
-        self.f = f
+    def __init__(self, f: File, tick=lambda: None):
+        self.f, self.tick = f, tick
         self.notes: list[str] = []
         self.shape_of: dict[int, list[int]] = {}  # definition or use -> definition shapes
         for k in f.all("PRODUCT_DEFINITION_SHAPE"):
@@ -135,17 +137,20 @@ class _Reader:
         self.numbers: dict[str, int] = {}
         self.parts_reps: set[int] = set()
         self.visits = 0
+        self.held_items: dict[int, set] = {}
+        self.held: dict[int, tuple] = {}
         self.count = 0
 
     def reps(self, definition: int) -> list[int]:
         todo = [r for s in self.shape_of.get(definition, []) for r in self.reps_of.get(s, [])]
-        seen: list[int] = []
-        while todo:
-            r = todo.pop(0)
+        seen: dict[int, None] = {}
+        queue = deque(todo)
+        while queue:
+            r = queue.popleft()
             if r not in seen:
-                seen.append(r)
-                todo += self.beside.get(r, ())
-        return seen
+                seen[r] = None
+                queue.extend(self.beside.get(r, ()))
+        return list(seen)
 
     def name(self, definition: int) -> str:
         formation = self.f[self.f[definition][1][2]][1]
@@ -171,6 +176,7 @@ class _Reader:
 
     def _items(self, rep, items, rot, at, found, above, unread) -> int:
         f, other, units_ = self.f, 0, None
+        self.tick()
         self.visits += len(items)
         if self.visits > MOST_VISITS or len(found) > MOST_USES:
             raise InputError(
@@ -308,7 +314,11 @@ class _Reader:
         reps = set(self.reps(child))
         if r1 not in reps and r2 in reps:
             r1, r2, i1, i2 = r2, r1, i2, i1
-        holds = lambda r, i: i in f[r][1][1]  # noqa: E731
+        def holds(r, i):
+            if r not in self.held_items:
+                self.held_items[r] = set(f[r][1][1])
+            return i in self.held_items[r]
+
         if holds(r1, i2) and holds(r2, i1) and not (holds(r1, i1) and holds(r2, i2)):
             i1, i2 = i2, i1
         a, b = (frame(f, i, units(f, r)[0]) for i, r in ((i1, r1), (i2, r2)))
@@ -322,8 +332,11 @@ class _Reader:
             raise InputError(
                 f"The assembly is more than {MOST_DEPTH} levels deep, too deep to read here."
             )
+        self.tick()
         uses = self.uses.get(definition, [])
-        bodies, other, unread = self.bodies(self.reps(definition))
+        if definition not in self.held:  # looked through once, however often it is used
+            self.held[definition] = self.bodies(self.reps(definition))
+        bodies, other, unread = self.held[definition]
         if bodies or other or unread or not uses:
             part = self.part(definition, self.name(definition), bodies, other, unread)
             self.use(shown, part, rot, at)
@@ -501,13 +514,29 @@ def _unread_solid(f: File, item: int, kind: str) -> str:
     return " ".join(names).lower().replace("_", " ")[:60]
 
 
-def outline(text: str) -> Tree:
-    """The parts of a STEP file and their places. No shape is made yet."""
+def outline(text: str, tell=lambda: None) -> Tree:
+    """The parts of a STEP file and their places. No shape is made yet.
+
+    `tell` is called a few times a second; what it raises stops the reading."""
+    stopped: list[BaseException] = []
+    then = [time.monotonic()]
+
+    def tick():
+        if time.monotonic() - then[0] > 0.3:
+            then[0] = time.monotonic()
+            try:
+                tell()
+            except BaseException as error:
+                stopped.append(error)
+                raise
+
     try:
-        return _Reader(File(text)).read()
+        return _Reader(File(text, tick), tick).read()
     except InputError:
         raise
     except MemoryError:
         raise InputError("The file needs more memory than there is to read it.") from None
     except Exception as error:  # a file can be wrong in more ways than can be named
+        if stopped:
+            raise
         raise damaged(type(error).__name__) from error

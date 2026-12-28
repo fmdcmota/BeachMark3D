@@ -45,13 +45,13 @@ def _reader():
     return outline, solids
 
 
-def _outline(name: str, text: str):
+def _outline(name: str, text: str, tell=lambda share, words: None):
     lower = name.lower()
     if lower.endswith(NATIVE):
         raise InputError(SAVE_AS)
     if not lower.endswith(STEP):
         raise InputError(f"{name} is not a STEP file. A STEP file ends in .step or .stp")
-    return _reader()[0](text)
+    return _reader()[0](text, lambda: tell(0.0, "Reading the file"))
 
 
 def list_step(name: str, text: str) -> dict:
@@ -101,7 +101,7 @@ def read_step(
     `keep` is filled with the uses of the parts and the shapes that were read, by name."""
     tell = tell or (lambda share, words: None)
     tell(0.0, "Reading the file")
-    tree = _outline(name, text)
+    tree = _outline(name, text, tell)
     leave_out = set(leave_out)
     uses = [u for u in tree.uses if u.part not in leave_out]
     if not uses:

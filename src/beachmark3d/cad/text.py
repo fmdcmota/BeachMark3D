@@ -84,7 +84,7 @@ def arguments(source: str):
 
 
 class File:
-    def __init__(self, text: str):
+    def __init__(self, text: str, tick=lambda: None):
         start = text[:2000].lstrip("\ufeff \t\r\n")
         if not start.startswith("ISO-10303-21"):
             raise InputError(
@@ -106,7 +106,9 @@ class File:
         self.read: dict = {}
         self.writer = self.schema = ""
         begin, pieces = 0, []
-        for m in _PIECE.finditer(text):
+        for n, m in enumerate(_PIECE.finditer(text)):
+            if not n % 4096:
+                tick()
             mark = m[0]
             if mark[0] == "'":
                 continue
