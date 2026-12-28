@@ -421,7 +421,7 @@ export function createImport(app, root) {
           <span class="grow clip">${esc(cap(nice(name)))}</span>
           <span class="small quiet">${n ? `in ${count(n, "proposed joint")}${i === 0 && !now ? ", offered first" : ""}` : "in none proposed"}</span>
         </label>`).join("")}</div>
-      <button type="button" class="btn primary" data-im="ground" data-part="${esc(chosen ?? "")}"${chosen ? "" : " disabled"}>${
+      <button type="button" class="btn" data-im="ground" data-part="${esc(chosen ?? "")}"${chosen ? "" : " disabled"}>${
         chosen ? `${esc(cap(nice(chosen)))} stands still` : "Pick the part that stands still"}</button>`;
   };
 
@@ -484,7 +484,7 @@ export function createImport(app, root) {
       ${e.kind === "fixed" ? "" : `<label class="im-field"><span>Pin fixed in</span><select class="select" data-edit="holder">
         ${option("", "as the shapes say", !e.holder)}${[e.a, e.b].map((n) => option(n, cap(nice(n)), n === e.holder)).join("")}</select></label>`}
       <div class="im-acts">
-        <button type="button" class="btn primary" data-im="save"${
+        <button type="button" class="btn" data-im="save"${
           e.kind && e.a !== e.b && (e.kind === "fixed" || e.axis) && ground() ? "" : " disabled"}>Use this joint</button>
         <button type="button" class="btn plain" data-im="cancel">Cancel</button></div>
       ${e.a === e.b ? '<p class="small near">A joint needs two parts.</p>' : ""}
@@ -636,7 +636,7 @@ export function createImport(app, root) {
         : ui.said ? `<span class="grow">${esc(ui.said)}</span><button type="button" class="link" data-im="undo">Undo</button>` : ""}</div>
       <div class="im-foot">
         <span class="grow quiet small">${esc(summaryLine())}</span>
-        <button type="button" class="btn${following && !is[ui.step] ? "" : " primary"}" data-im="next">${
+        <button type="button" class="btn" data-im="next">${
           following ? `Next: ${STEPS.find(([id]) => id === following)[1].toLowerCase()}` : "Go to the setup"}</button>
       </div>`);
     view();

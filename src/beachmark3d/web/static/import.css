@@ -48,7 +48,6 @@ button.im-item { display: grid; gap: 1px; }
 .im-pair { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; font-weight: 500; }
 .im-swatch { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
 .im-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
-.im-acts .btn.primary { height: 28px; padding: 0 12px; }
 .im-detail > .link { justify-self: start; }
 .im-after { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .im-none { display: grid; gap: 8px; justify-items: start; padding-top: 8px; }
