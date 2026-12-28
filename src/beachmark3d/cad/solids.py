@@ -95,7 +95,7 @@ class _Late(Exception):
 
 class _Face:
     __slots__ = ("key", "bounds", "where", "same", "loops", "surface", "kind", "why",
-                 "hollow", "start", "end", "uv")  # fmt: skip
+                 "hollow", "start", "end", "uv", "world")  # fmt: skip
 
     def __init__(self, key, hollow):
         self.key, self.hollow = key, hollow
@@ -654,35 +654,43 @@ class _Curved:
             ids += line
             w += uv
         scaled = [(round(u / du, 7), round(v / dv, 7)) for u, v in w]  # no noise of the last digit
-        quick = None
-        if len(rings) == 1 and s.straight:
-            quick = flat.zipped(scaled, rings[0])
-        if quick:
-            tris = quick
-        else:
-            tris = flat.triangles(scaled, rings)
-            wide = any(
-                abs(scaled[a][0] - scaled[b][0]) > 1.6
-                or (not s.straight and abs(scaled[a][1] - scaled[b][1]) > 1.6)
-                for t in tris
-                for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))
-            )
-            if wide or not s.straight:
-                net = flat.Net(scaled, tris, rings)
-                net.settle()
-                if wide:
-                    self.grid(net, scaled)
-                tris = net.tris.values()
-                extra = net.p[len(scaled) :]
-                if extra:
-                    new = np.array(extra) * [du, dv]
-                    ids += m.add(s.point(new))
-                    w += new.tolist()
+        extra: list = []
+        tris = None
+        if len(rings) == 1:
+            if s.straight:
+                tris = flat.zipped(scaled, rings[0])
+            else:
+                tris, extra = flat.rectangle(scaled, rings[0]) or (None, [])
+        if tris is None:
+            tris, extra = self.general(scaled, rings)
+        if extra:
+            new = np.array(extra) * [du, dv]
+            ids += m.add(s.point(new))
+            w += new.tolist()
         out = [(ids[a], ids[b], ids[c]) for a, b, c in tris]
         keep = [n for n, t in enumerate(out) if t[0] != t[1] and t[1] != t[2] and t[2] != t[0]]
         if not s.straight and keep:
-            self.check([out[n] for n in keep], np.array(w), [list(tris)[n] for n in keep])
+            tris = list(tris)
+            self.check([out[n] for n in keep], np.array(w), [tris[n] for n in keep])
         return [out[n] for n in keep]
+
+    def general(self, scaled, rings):
+        """(triangles, points made) of any outline with any holes."""
+        s = self.s
+        tris = flat.triangles(scaled, rings)
+        wide = any(
+            abs(scaled[a][0] - scaled[b][0]) > 1.6
+            or (not s.straight and abs(scaled[a][1] - scaled[b][1]) > 1.6)
+            for t in tris
+            for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))
+        )
+        if not wide and s.straight:
+            return tris, []
+        net = flat.Net(scaled, tris, rings)
+        net.settle()
+        if wide:
+            self.grid(net, scaled)
+        return net.tris.values(), net.p[len(scaled) :]
 
     def grid(self, net, scaled):
         """Points inside, one step apart."""
@@ -862,7 +870,7 @@ def _part(tree: Tree, name: str, chord: float, deadline: float) -> Part:
             corners = world[tris[face.start : face.end]]
             first, many = sides + face.start, face.end - face.start
             flats.append(Flat(body.rot @ s.at + body.at, normal, corners, first, many))
-        outlines.append((faces, world, tris, turned))
+        outlines.append((faces, body.rot, world, tris, turned))
         points.append(world)
         triangles.append(tris + count)
         count += len(world)
@@ -887,8 +895,10 @@ def _part(tree: Tree, name: str, chord: float, deadline: float) -> Part:
         gaps.append(("its faces do not meet all round", "it is not weighed"))
     part = Part(name, points, triangles, cylinders, flats, gaps, color, closed)
     if closed and not gaps and len(bodies) == 1:
-        faces, world, tris, turned = outlines[0]
-        part.node = plain.extrusion(faces, bodies[0], world, tris, turned, volume(points, triangles))
+        faces, rot, world, tris, turned = outlines[0]
+        for face in faces:
+            face.world = world
+        part.node = plain.extrusion(faces, rot, world, tris, turned, volume(points, triangles))
     return part
 
 

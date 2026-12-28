@@ -351,3 +351,71 @@ class Net:
             self._add((c, a, d))
             self._add((d, b, c))
             todo += [(a, d), (d, b), (b, c), (c, a)]
+
+
+def rectangle(points, loop):
+    """Triangles of an outline that is a rectangle with many points along its sides: a grid
+    about one unit apart inside, stitched to the sides. The most common face that bends both
+    ways, and far quicker than adding points one by one.
+
+    Returns (triangles, points made, numbered after those given), or None where the outline is
+    not such a rectangle.
+    """
+    if area(points, loop) < 0:
+        loop = loop[::-1]
+    xs, ys = [points[i][0] for i in loop], [points[i][1] for i in loop]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    n = len(loop)
+    near = 1e-6 * max(x1 - x0, y1 - y0, 1.0)
+
+    def corner(x, y):
+        found = [k for k in range(n) if abs(xs[k] - x) <= near and abs(ys[k] - y) <= near]
+        return found[0] if len(found) == 1 else None
+
+    corners = [corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)]
+    if None in corners:
+        return None
+    sides = []
+    for k, (value, coords) in enumerate(((y0, ys), (x1, xs), (y1, ys), (x0, xs))):
+        a, b = corners[k], corners[(k + 1) % 4]
+        run = [(a + m) % n for m in range((b - a) % n + 1)]
+        along = xs if coords is ys else ys
+        sense = 1 if k < 2 else -1
+        if any(abs(coords[m] - value) > near for m in run) or any(
+            (along[q] - along[p]) * sense < -near for p, q in zip(run, run[1:], strict=False)
+        ):
+            return None
+        sides.append([loop[m] for m in run])
+    if sum(len(s) - 1 for s in sides) != n:
+        return None
+    nx, ny = math.ceil(x1 - x0 - 1e-9) - 1, math.ceil(y1 - y0 - 1e-9) - 1
+    if nx < 1 or ny < 1 or nx * ny > 40_000:
+        return None
+    gx = [x0 + (x1 - x0) * (i + 1) / (nx + 1) for i in range(nx)]
+    gy = [y0 + (y1 - y0) * (j + 1) / (ny + 1) for j in range(ny)]
+    base = len(points)
+    made = [(x, y) for y in gy for x in gx]
+    grid = [[base + j * nx + i for i in range(nx)] for j in range(ny)]
+    out = []
+    for j in range(ny - 1):
+        low, high = grid[j], grid[j + 1]
+        for i in range(nx - 1):
+            out.append((low[i], low[i + 1], high[i + 1]))
+            out.append((low[i], high[i + 1], high[i]))
+    inner = [grid[0], [row[-1] for row in grid], grid[-1][::-1], [row[0] for row in grid][::-1]]
+    every = lambda i: points[i] if i < base else made[i - base]  # noqa: E731
+    for k, (outside, inside) in enumerate(zip(sides, inner, strict=True)):
+        axis, sense = (0, 1)[k % 2], 1 if k < 2 else -1
+        i = j = 0
+        while i < len(outside) - 1 or j < len(inside) - 1:
+            step = i < len(outside) - 1 and (
+                j == len(inside) - 1
+                or every(outside[i + 1])[axis] * sense <= every(inside[j + 1])[axis] * sense
+            )
+            if step:
+                out.append((outside[i], outside[i + 1], inside[j]))
+                i += 1
+            else:
+                out.append((outside[i], inside[j + 1], inside[j]))
+                j += 1
+    return out, made

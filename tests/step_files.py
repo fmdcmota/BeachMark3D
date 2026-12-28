@@ -48,7 +48,7 @@ class Writer:
 
     # units and frames
 
-    def context(self, unit_name="mm") -> int:
+    def context(self, unit_name="mm", angle_name="rad") -> int:
         si = self.add("( LENGTH_UNIT ( ) NAMED_UNIT ( * ) SI_UNIT ( .MILLI., .METRE. ) )")
         length = si
         if unit_name == "inch":
@@ -57,6 +57,10 @@ class Writer:
             dims = self.add("DIMENSIONAL_EXPONENTS ( 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 )")
             length = self.add(f"( CONVERSION_BASED_UNIT ( 'INCH', #{size} ) LENGTH_UNIT ( ) NAMED_UNIT ( #{dims} ) )")
         angle = self.add("( NAMED_UNIT ( * ) PLANE_ANGLE_UNIT ( ) SI_UNIT ( $, .RADIAN. ) )")
+        if angle_name == "deg":
+            size = self.add(f"PLANE_ANGLE_MEASURE_WITH_UNIT ( PLANE_ANGLE_MEASURE( 0.01745329251994329 ), #{angle} )")
+            dims = self.add("DIMENSIONAL_EXPONENTS ( 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 )")
+            angle = self.add(f"( CONVERSION_BASED_UNIT ( 'DEGREE', #{size} ) NAMED_UNIT ( #{dims} ) PLANE_ANGLE_UNIT ( ) )")
         solid = self.add("( NAMED_UNIT ( * ) SI_UNIT ( $, .STERADIAN. ) SOLID_ANGLE_UNIT ( ) )")
         near = self.add(f"UNCERTAINTY_MEASURE_WITH_UNIT (LENGTH_MEASURE( 1.000000000000000082E-05 ), #{length}, 'distance_accuracy_value', 'NONE')")
         return self.add(
@@ -138,10 +142,17 @@ class Writer:
 
     # products
 
-    def solid(self, name: str, faces: list[int], unit_name="mm", colour=None, own_rep=False) -> tuple[int, int, int]:
+    def solid(self, name: str, faces: list[int], unit_name="mm", colour=None, own_rep=False, angle_name="rad", voids=()) -> tuple[int, int, int]:
         shell = self.add("CLOSED_SHELL ( 'NONE', ( " + ", ".join(f"#{f}" for f in faces) + " ) )")
-        brep = self.add(f"MANIFOLD_SOLID_BREP ( '{name} body', #{shell} )")
-        ctx = self.context(unit_name)
+        if voids:  # each wall is written facing its own void and turned round by the flag
+            walls = []
+            for inside in voids:
+                wall = self.add("CLOSED_SHELL ( 'NONE', ( " + ", ".join(f"#{f}" for f in inside) + " ) )")
+                walls.append(self.add(f"ORIENTED_CLOSED_SHELL ( 'NONE', *, #{wall}, .F. )"))
+            brep = self.add(f"BREP_WITH_VOIDS ( '{name} body', #{shell}, ( " + ", ".join(f"#{w}" for w in walls) + " ) )")
+        else:
+            brep = self.add(f"MANIFOLD_SOLID_BREP ( '{name} body', #{shell} )")
+        ctx = self.context(unit_name, angle_name)
         if colour:
             rgb = self.add("COLOUR_RGB ( '', " + ", ".join(f"{c:.16f}" for c in colour) + " )")
             fill = self.add(f"FILL_AREA_STYLE ('',( #{self.add(f'FILL_AREA_STYLE_COLOUR ( {chr(39) * 2}, #{rgb} )')} ) )")
@@ -356,3 +367,312 @@ def drilled_rod(w: Writer, name, r, length, a, **more):
     t = (np.arange(200000) + 0.5) / 200000 * math.pi  # y = a cos t across the hole
     hole = float(np.mean(4 * a * np.sin(t) * np.sqrt(r * r - (a * np.cos(t)) ** 2) * a * np.sin(t)) * math.pi)
     return w.solid(name, faces, **more), math.pi * r * r * length - hole
+
+
+# ---- shapes that need more than planes and cylinders ---------------------------------------
+
+
+def nums(values) -> str:
+    return ", ".join(f"{v:.18f}" for v in values)
+
+
+def refs(ids) -> str:
+    return "( " + ", ".join(f"#{i}" for i in ids) + " )"
+
+
+def spline_curve(w: Writer, poles, degree, mults, knots, weights=None) -> int:
+    at = refs(w.point(p) for p in poles)
+    kn = f"( {', '.join(map(str, mults))} ), ( {nums(knots)} ), .UNSPECIFIED."
+    if weights is None:
+        return w.add(f"B_SPLINE_CURVE_WITH_KNOTS ( 'NONE', {degree}, {at}, .UNSPECIFIED., .F., .F., {kn} )")
+    return w.add(
+        f"( BOUNDED_CURVE ( ) B_SPLINE_CURVE ( {degree}, {at}, .UNSPECIFIED., .F., .F. ) "
+        f"B_SPLINE_CURVE_WITH_KNOTS ( {kn} ) CURVE ( ) GEOMETRIC_REPRESENTATION_ITEM ( ) "
+        f"RATIONAL_B_SPLINE_CURVE ( ( {nums(weights)} ) ) REPRESENTATION_ITEM ( '' ) )"
+    )
+
+
+def spline_surface(w: Writer, net, degrees, mults, knots, weights=None) -> int:
+    """net[i][j]: i along u, j along v."""
+    at = "( " + ", ".join(refs(w.point(p) for p in row) for row in net) + " )"
+    kn = f"( {', '.join(map(str, mults[0]))} ), ( {', '.join(map(str, mults[1]))} ), ( {nums(knots[0])} ), ( {nums(knots[1])} ), .UNSPECIFIED."
+    du, dv = degrees
+    if weights is None:
+        return w.add(f"B_SPLINE_SURFACE_WITH_KNOTS ( 'NONE', {du}, {dv}, {at}, .UNSPECIFIED., .F., .F., .F., {kn} )")
+    table = "( " + ", ".join(f"( {nums(row)} )" for row in weights) + " )"
+    return w.add(
+        f"( BOUNDED_SURFACE ( ) B_SPLINE_SURFACE ( {du}, {dv}, {at}, .UNSPECIFIED., .F., .F., .F. ) "
+        f"B_SPLINE_SURFACE_WITH_KNOTS ( {kn} ) GEOMETRIC_REPRESENTATION_ITEM ( ) "
+        f"RATIONAL_B_SPLINE_SURFACE ( {table} ) REPRESENTATION_ITEM ( '' ) SURFACE ( ) )"
+    )
+
+
+# A circle of radius 1 as a rational quadratic: nine poles, the corners weighted.
+CIRCLE_POLES = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (1, 0)]
+CIRCLE_WEIGHTS = [1, math.sqrt(0.5)] * 4 + [1]
+CIRCLE_KNOTS = ([3, 2, 2, 2, 3], [0, 0.25, 0.5, 0.75, 1])
+
+
+def caps(w: Writer, low, high, height) -> list[int]:
+    """The two flat ends of something round that stands from z = 0 to `height`."""
+    return [
+        w.plane((0, 0, 0), (0, 0, -1), [w.loop(*[-e for e in reversed(low[0])])]),
+        w.plane((0, 0, height), (0, 0, 1), [w.loop(*high[0])]),
+    ]
+
+
+def nurbs_cylinder(w: Writer, name, r, h, offset=0.0, **more):
+    """A cylinder whose side is a rational spline; with `offset`, the offset of a thinner one."""
+    base = r - offset
+    net = [[(base * x, base * y, z) for z in (0, h)] for x, y in CIRCLE_POLES]
+    weights = [[g, g] for g in CIRCLE_WEIGHTS]
+
+    def side():
+        s = spline_surface(w, net, (2, 1), (CIRCLE_KNOTS[0], [2, 2]), (CIRCLE_KNOTS[1], [0, 1]), weights)
+        return w.add(f"OFFSET_SURFACE ( 'NONE', #{s}, {offset:.18f}, .F. )") if offset else s
+
+    low, high = w.ring((0, 0, 0), (0, 0, 1), r), w.ring((0, 0, h), (0, 0, 1), r)
+    faces = w.tube(low, high, side, True) + caps(w, low, high, h)
+    return w.solid(name, faces, **more), math.pi * r * r * h
+
+
+def offset_cylinder(w: Writer, name, r, h, offset, **more):
+    low, high = w.ring((0, 0, 0), (0, 0, 1), r), w.ring((0, 0, h), (0, 0, 1), r)
+
+    def side():
+        s = w.add(f"CYLINDRICAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), (0, 0, 1))}, {r - offset:.18f} )")
+        return w.add(f"OFFSET_SURFACE ( 'NONE', #{s}, {offset:.18f}, .F. )")
+
+    faces = w.tube(low, high, side, True) + caps(w, low, high, h)
+    return w.solid(name, faces, **more), math.pi * r * r * h
+
+
+def closed_loft(w: Writer, name, h, radii, **more):
+    """A tube through a closed cubic spline, as a loft gives, with flat ends."""
+    n = len(radii)
+    ring = [(radii[i % n] * math.cos(2 * math.pi * i / n), radii[i % n] * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    poles = [*ring, *ring[:3]]  # unclamped and wrapped round: closed and smooth
+    count = len(poles)
+    mults, knots = [1] * (count + 4), list(range(count + 4))
+    low_u, high_u = knots[3], knots[count]
+
+    def at(u):
+        i = min(int(u), count - 1)
+        t = u - i
+        b = [(1 - t) ** 3 / 6, (3 * t**3 - 6 * t**2 + 4) / 6, (-3 * t**3 + 3 * t**2 + 3 * t + 1) / 6, t**3 / 6]
+        return sum(b[k] * V(poles[i - 3 + k]) for k in range(4))
+
+    ends = {}
+    for z in (0, h):
+        curve = lambda z=z: spline_curve(w, [(x, y, z) for x, y in poles], 3, mults, knots)  # noqa: E731
+        middle = (low_u + high_u) / 2
+        a, b = w.corner((*at(low_u), z)), w.corner((*at(middle), z))
+        if w.full == "halves":  # two edges that are stretches of one closed curve
+            c = curve()
+            ends[z] = ([w.edge(a, b, c), w.edge(b, a, c)], [a, b])
+        else:
+            ends[z] = ([w.edge(a, a, curve())], [a])
+    net = [[(x, y, z) for z in (0, h)] for x, y in poles]
+    side = lambda: spline_surface(w, net, (3, 1), (mults, [2, 2]), (knots, [0, 1]))  # noqa: E731
+    faces = w.tube(ends[0], ends[h], side, True)
+    faces += caps(w, ends[0], ends[h], h)
+    outline = V([at(u) for u in np.linspace(low_u, high_u, 20001)[:-1]])
+    x, y = outline.T
+    area = (x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+    return w.solid(name, faces, **more), float(area) * h
+
+
+def slant(w: Writer, name, r, h, **more):
+    """A rod cut off at 45 degrees: its top edge is an ellipse. Mean height h."""
+    z = (0, 0, 1)
+    low = w.ring((0, 0, 0), z, r)
+    centre, normal, x = (0, 0, h), unit((-1, 0, 1)), unit((1, 0, 1))
+
+    def ellipse():
+        return w.add(f"ELLIPSE ( 'NONE', #{w.place(centre, normal, x)}, {r * math.sqrt(2):.18f}, {r:.18f} )")
+
+    # The top is cut where the bottom is, at y = +r and -r, a quarter turn along the ellipse.
+    corners = [w.corner((0, r, h))]
+    if w.full == "halves":
+        corners.append(w.corner((0, -r, h)))
+        a, b = corners
+        high = ([w.edge(a, b, ellipse()), w.edge(b, a, ellipse())], corners)
+    else:
+        high = ([w.edge(corners[0], corners[0], ellipse())], corners)
+    side = lambda: w.add(f"CYLINDRICAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), z)}, {r:.18f} )")  # noqa: E731
+    faces = w.tube(low, high, side, True)
+    faces.append(w.plane((0, 0, 0), (0, 0, -1), [w.loop(*[-e for e in reversed(low[0])])]))
+    faces.append(w.plane(centre, normal, [w.loop(*high[0])]))
+    return w.solid(name, faces, **more), math.pi * r * r * h
+
+
+def cone(w: Writer, name, r, h, angle_name="rad", **more):
+    """A cone that ends in a point. `full` = halves: two faces up to the tip; seam: one face
+    with a line to the tip used twice; loops: one face of a circle and the tip."""
+    z = (0, 0, 1)
+    low = w.ring((0, 0, 0), z, r)
+    tip = w.corner((0, 0, h))
+    angle = math.atan(r / h)
+    if angle_name == "deg":
+        angle = math.degrees(angle)
+    side = lambda: w.add(f"CONICAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), (0, 0, -1))}, {r:.18f}, {angle:.18f} )")  # noqa: E731
+    faces = [w.plane((0, 0, 0), (0, 0, -1), [w.loop(*[-e for e in reversed(low[0])])])]
+    if w.full == "loops":
+        at = w.add(f"VERTEX_LOOP ( 'NONE', #{tip[0]} )")
+        faces.append(w.face(side(), [w.loop(*low[0]), at], True))
+    else:
+        ups = [w.line(c, tip) for c in low[1]]
+        for i, edge in enumerate(low[0]):
+            faces.append(w.face(side(), [w.loop(edge, ups[(i + 1) % len(ups)], -ups[i])], True))
+    return w.solid(name, faces, angle_name=angle_name, **more), math.pi * r * r * h / 3
+
+
+def sphere_faces(w: Writer, centre, r, style="lunes"):
+    """The faces of a whole ball, facing out of it."""
+    c = V(centre, float)
+    surface = lambda: w.add(f"SPHERICAL_SURFACE ( 'NONE', #{w.place(c, (0, 0, 1), (1, 0, 0))}, {r:.18f} )")  # noqa: E731
+    south, north = w.corner(c - (0, 0, r)), w.corner(c + (0, 0, r))
+    if style == "vertex":
+        return [w.face(surface(), [w.add(f"VERTEX_LOOP ( 'NONE', #{north[0]} )")], True)]
+    if style == "caps":  # two halves met at the equator
+        x = c + (r, 0, 0)
+        a, b = w.corner(x), w.corner(c - (r, 0, 0))
+        e = [w.arc(a, b, c, (0, 0, 1), r), w.arc(b, a, c, (0, 0, 1), r)]
+        return [
+            w.face(surface(), [w.loop(*e)], True),
+            w.face(surface(), [w.loop(*[-i for i in reversed(e)])], True),
+        ]
+    # Half circles from pole to pole. Anticlockwise about -y runs up the +x side.
+    east = w.arc(south, north, c, (0, -1, 0), r)
+    west = w.arc(south, north, c, (0, 1, 0), r)
+    if style == "seam":
+        return [w.face(surface(), [w.loop(east, -east)], True)]
+    return [w.face(surface(), [w.loop(east, -west)], True), w.face(surface(), [w.loop(west, -east)], True)]
+
+
+def ball(w: Writer, name, r, style="lunes", **more):
+    return w.solid(name, sphere_faces(w, (0, 0, 0), r, style), **more), 4 / 3 * math.pi * r**3
+
+
+def box_faces(w: Writer, low, high):
+    """The faces of a block, facing out of it."""
+    (x0, y0, z0), (x1, y1, z1) = low, high
+    p = [w.corner(c) for c in [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]]
+    b = [w.line(p[i], p[(i + 1) % 4]) for i in range(4)]
+    t = [w.line(p[4 + i], p[4 + (i + 1) % 4]) for i in range(4)]
+    up = [w.line(p[i], p[i + 4]) for i in range(4)]
+    faces = [
+        w.plane(p[i][1], n, [w.loop(b[i], up[(i + 1) % 4], -t[i], -up[i])])
+        for i, n in enumerate([(0, -1, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0)])
+    ]
+    faces.append(w.plane((x0, y0, z0), (0, 0, -1), [w.loop(*[-e for e in reversed(b)])]))
+    faces.append(w.plane((x0, y0, z1), (0, 0, 1), [w.loop(*t)]))
+    return faces
+
+
+def hollow(w: Writer, name, side, r, style="lunes", **more):
+    """A cube with a ball-shaped void in it and a square one."""
+    outer = box_faces(w, (0, 0, 0), (side, side, side))
+    round_void = sphere_faces(w, (side * 0.3,) * 3, r, style)
+    square_void = box_faces(w, (side * 0.6,) * 3, (side * 0.8,) * 3)
+    volume = side**3 - 4 / 3 * math.pi * r**3 - (side * 0.2) ** 3
+    return w.solid(name, outer, voids=(round_void, square_void), **more), volume
+
+
+def bent_rod(w: Writer, name, big, r, whole=False, **more):
+    """A rod of radius r bent into half a circle of radius `big` about z, or a whole ring."""
+    surface = lambda: w.add(f"TOROIDAL_SURFACE ( 'NONE', #{w.place((0, 0, 0), (0, 0, 1), (1, 0, 0))}, {big:.18f}, {r:.18f} )")  # noqa: E731
+    ends = []
+    for side, axis in ((1, (0, -1, 0)), (-1, (0, 1, 0))):
+        centre = (side * big, 0, 0)
+        a = w.corner((side * (big + r), 0, 0))
+        if w.full != "halves":
+            ends.append(([w.arc(a, a, centre, axis, r)], [a]))
+        else:
+            b = w.corner((side * (big - r), 0, 0))
+            ends.append(([w.arc(a, b, centre, axis, r), w.arc(b, a, centre, axis, r)], [a, b]))
+    (e0, c0), (e1, c1) = ends
+    # Each circle turns the way the tube's own v runs.
+    rails = lambda p, q: w.arc(p, q, (0, 0, p[1][2]), (0, 0, 1), math.hypot(p[1][0], p[1][1]))  # noqa: E731
+    faces = []
+    halves = (1,) if not whole else (1, -1)
+    for half in halves:
+        first, last = (e0, c0), (e1, c1)
+        if half == -1:
+            first, last = (e1, c1), (e0, c0)
+        (f, fc), (g, gc) = first, last
+        if w.full == "loops":
+            faces.append(w.face(surface(), [w.loop(*[-e for e in reversed(f)]), w.loop(*g)], True))
+            continue
+        along = [rails(p, q) for p, q in zip(fc, gc, strict=True)]
+        for i in range(len(f)):
+            j = (i + 1) % len(f)
+            run = [along[i], g[i], -along[j], -f[i]]
+            faces.append(w.face(surface(), [w.loop(*run)], True))
+    volume = math.pi * r * r * math.pi * big * (2 if whole else 1)
+    if not whole:
+        faces.append(w.plane((big, 0, 0), (0, -1, 0), [w.loop(*e0)]))
+        faces.append(w.plane((-big, 0, 0), (0, -1, 0), [w.loop(*[-e for e in reversed(e1)])]))
+    return w.solid(name, faces, **more), volume
+
+
+def vase(w: Writer, name, radii, h, **more):
+    """A spline (or, with two radii, a straight line) turned about z."""
+    n = len(radii) - 1
+    poles = [(r, h * i / n) for i, r in enumerate(radii)]
+
+    def profile(angle=0.0):
+        at = [(r * math.cos(angle), r * math.sin(angle), z) for r, z in poles]
+        if n == 1:
+            vec = w.add(f"VECTOR ( 'NONE', #{w.way(unit(V(at[1]) - V(at[0])))}, 1.0 )")
+            return w.add(f"LINE ( 'NONE', #{w.point(at[0])}, #{vec} )")
+        return spline_curve(w, at, n, [n + 1, n + 1], [0, 1])
+
+    def side():
+        axis = w.add(f"AXIS1_PLACEMENT ( 'NONE', #{w.point((0, 0, 0))}, #{w.way((0, 0, 1))} )")
+        return w.add(f"SURFACE_OF_REVOLUTION ( 'NONE', #{profile()}, #{axis} )")
+
+    low, high = w.ring((0, 0, 0), (0, 0, 1), radii[0]), w.ring((0, 0, h), (0, 0, 1), radii[-1])
+    join = lambda a, b: w.edge(a, b, profile(math.atan2(a[1][1], a[1][0])))  # noqa: E731
+    faces = w.tube(low, high, side, True, join) + caps(w, low, high, h)
+    t = (np.arange(200000) + 0.5) / 200000
+    r = sum(math.comb(n, i) * t**i * (1 - t) ** (n - i) * radii[i] for i in range(n + 1))
+    return w.solid(name, faces, **more), float(math.pi * h * np.mean(r * r))
+
+
+def oval(w: Writer, name, a, b, h, **more):
+    """An ellipse drawn along z."""
+    z = (0, 0, 1)
+    ellipse = lambda at: w.add(f"ELLIPSE ( 'NONE', #{w.place(at, z, (1, 0, 0))}, {a:.18f}, {b:.18f} )")  # noqa: E731
+    ends = []
+    for level in (0, h):
+        p, q = w.corner((a, 0, level)), w.corner((-a, 0, level))
+        c = ellipse((0, 0, level))
+        ends.append(([w.edge(p, q, c), w.edge(q, p, c)], [p, q]))
+
+    def side():
+        vec = w.add(f"VECTOR ( 'NONE', #{w.way(z)}, 1.0 )")
+        return w.add(f"SURFACE_OF_LINEAR_EXTRUSION ( 'NONE', #{ellipse((0, 0, 0))}, #{vec} )")
+
+    faces = w.tube(ends[0], ends[1], side, True) + caps(w, ends[0], ends[1], h)
+    return w.solid(name, faces, **more), math.pi * a * b * h
+
+
+def swept_wave(w: Writer, name, a, b, heights, **more):
+    """The block with a free-form top, its top written as a curve drawn along y."""
+    d, volume = wave(w, name, a, b, heights, **more)
+    n = len(heights) - 1
+    poles = [(a * i / n, 0, h) for i, h in enumerate(heights)]
+    old = next(i for i, t in enumerate(w.lines) if t.startswith("B_SPLINE_SURFACE_WITH_KNOTS"))
+    curve = spline_curve(w, poles, n, [n + 1, n + 1], [0, 1])
+    vec = w.add(f"VECTOR ( 'NONE', #{w.way((0, 1, 0))}, 1.0 )")
+    w.lines[old] = f"SURFACE_OF_LINEAR_EXTRUSION ( 'NONE', #{curve}, #{vec} )"
+    return d, volume
+
+
+def one(build, *args, full="halves", unit_name="mm", **more) -> tuple[str, float]:
+    """A file of one part, used once, and its exact volume in mm3."""
+    w = Writer(full=full)
+    part, volume = build(w, "part", *args, **more)
+    w.assembly("all", [(part, V((0, 0, 0)), (0, 0, 1), (1, 0, 0))], unit_name)
+    return w.text(), volume
