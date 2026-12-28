@@ -30,7 +30,12 @@ async function send(action, payload, headers = {}) {
   return reply.json();
 }
 
+let crashed = null; // told of every answer that says the program itself went wrong
+export const onCrash = (fn) => (crashed = fn);
+
 export async function post(action, payload) {
   key ??= find();
-  return send(action, payload, { "X-BeachMark-Key": (await key) ?? "" });
+  const reply = await send(action, payload, { "X-BeachMark-Key": (await key) ?? "" });
+  if (reply?.crash) crashed?.(reply.crash);
+  return reply;
 }

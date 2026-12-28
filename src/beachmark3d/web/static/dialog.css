@@ -39,3 +39,7 @@
   .save-dialog .actions .btn { height: 40px; }
 }
 .head .open-more { display: flex; }
+
+/* Something went wrong inside: the box shows all that would be copied. */
+.save-dialog.crash { width: 560px; }
+.crash pre { max-height: 30vh; overflow: auto; margin: 0; padding: 8px; background: var(--bar); font-size: 11px; line-height: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }

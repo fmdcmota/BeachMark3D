@@ -12,6 +12,7 @@ import traceback
 import webbrowser
 from pathlib import Path
 
+from .. import crash
 from ..api import InputError
 from ..web.server import make_server
 from . import choose, state
@@ -57,7 +58,8 @@ def _serve_from(port: int, design: str | Path | None, data: Path):
 def _serve(server, failed: list[str]) -> None:
     try:
         server.serve_forever(poll_interval=0.2)
-    except Exception:  # whatever it was, the window has to say so
+    except Exception as error:  # whatever it was, the window has to say so
+        crash.note(crash.lines_of(error), ["the server"])
         failed.append(traceback.format_exc(limit=3))
 
 
@@ -151,7 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     except InputError as error:
         _report(str(error))
         return 2
-    except Exception:
+    except Exception as error:
+        crash.note(crash.lines_of(error), ["starting"], into=state.data_folder())
         _report(traceback.format_exc(limit=5))
         return 1
     return 0

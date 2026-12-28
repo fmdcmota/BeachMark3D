@@ -906,6 +906,10 @@ export function createApp() {
     app.state.errorIn = during;
     app.state.again = Boolean(error.again);
     app.state.problems = error.problems ?? [];
+    // A mistake in the page's own code, and not something the user can put right.
+    if (error instanceof ReferenceError || (error instanceof TypeError && !/fetch|network/i.test(error.message))) {
+      app.emit("fault", error);
+    }
     if (error.field) app.state.refused = { ...error.field, message: error.message };
     app.emit("error", error);
   }

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .. import experiments, measure, partdown, report
 from .. import loadcase as loadcases
-from .. import measure, motors, partdown, report
+from .. import crash, measure, partdown, report, sweep
 from ..api import (
     InputError,
     SizeError,
@@ -109,10 +109,12 @@ def handle(action: str, payload: dict) -> dict:
         return _refusal(f"the mechanism cannot be solved: {error}")
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
-        return _refusal(
-            f"Something went wrong inside BeachMark3D ({type(error).__name__}). "
-            "The details are in the window that runs it."
-        )
+        lines = crash.lines_of(error)
+        crash.note(lines, [action])
+        return {
+            **_refusal("Something went wrong inside BeachMark3D. Your setup is kept."),
+            "crash": {**crash.about(), "lines": lines},
+        }
 
 
 def _refusal(message: str, problems: list[str] | None = None) -> dict:
@@ -325,8 +327,9 @@ def _draft(mech: Mechanism, folder: Path, main: str) -> tuple[dict, list, list, 
     try:
         found = measure.suggest(mech)
         return found.loadcase, found.notes, found.asks, problems
-    except Exception:  # a guess that fails leaves the questions
+    except Exception as error:  # a guess that fails leaves the questions
         traceback.print_exc(file=sys.stderr)
+        crash.note(crash.lines_of(error), ["draft the setup"])
     return {}, [], _asks(mech), problems
 
 

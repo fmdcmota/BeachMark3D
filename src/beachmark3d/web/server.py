@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from .. import crash
 from . import service
 
 STATIC = Path(__file__).parent / "static"
@@ -148,6 +149,8 @@ class _Handler(BaseHTTPRequestHandler):
         if action == "theme":
             self.server.keep_theme(payload.get("chosen") if isinstance(payload, dict) else None)
             self._answer(200, {"ok": True})
+        elif action == "fault":
+            self._answer(200, {"ok": True, **_fault(payload)})
         elif action == "start":
             self._answer(200, {"ok": True, **self.server.start})
         else:
@@ -168,6 +171,12 @@ class _Server(ThreadingHTTPServer):
         self.key = secrets.token_urlsafe(16)
         self._tickets: set[str] = set()
 
+    def handle_error(self, request, client_address):
+        error = sys.exc_info()[1]
+        if not isinstance(error, ConnectionError | TimeoutError):  # a page that was closed
+            crash.note(crash.lines_of(error), ["a request"])
+            super().handle_error(request, client_address)
+
     def ticket(self) -> str:
         """A word that gets the key, once."""
         ticket = secrets.token_urlsafe(16)
@@ -186,6 +195,18 @@ class _Server(ThreadingHTTPServer):
 
         if self.settings and chosen in state.THEMES:
             state.save(self.settings, {**state.load(self.settings), "chosen": chosen})
+
+
+def _fault(payload: object) -> dict:
+    """Write down an error of the page, and say what this program is."""
+    given = payload if isinstance(payload, dict) else {}
+    lines, pressed = (
+        [str(x) for x in given.get(k, [])][:60] if isinstance(given.get(k), list) else []
+        for k in ("lines", "pressed")
+    )
+    if lines:
+        crash.note(crash.clean(lines), [p[:80] for p in pressed[-8:]])
+    return crash.about()
 
 
 def _theme_script(settings: Path) -> bytes:
@@ -219,6 +240,7 @@ def make_server(
 ) -> _Server:
     """A server on 127.0.0.1, not yet serving. `design` is what the app opens first, and
     `settings` the folder where the chosen theme is kept."""
+    crash.folder = settings
     start = {"files": {}, "main": None}
     if design is not None:
         start["files"], start["main"] = service.folder_files(Path(design))

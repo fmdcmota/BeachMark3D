@@ -4,6 +4,7 @@ import { watchClashes } from "./clash.js";
 import { provideCommands } from "./actions.js";
 import { mountButtons, openItems } from "./buttons.js";
 import { mountCommands } from "./commands.js";
+import { watchFaults } from "./crash.js";
 import { startControls } from "./controls.js";
 import { icon, MARK } from "./icons.js";
 import { createImport, showFromSolidWorks } from "./import.js";
@@ -472,6 +473,7 @@ addEventListener("beforeunload", (e) => app.unsaved() && e.preventDefault());
 addEventListener("pagehide", () => app.keepWork());
 
 mountCommands(app, openItems);
+watchFaults(app);
 startControls(app);
 mountLayout(app);
 provideCommands(app, {
