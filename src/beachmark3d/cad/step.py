@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -85,20 +86,24 @@ def units(f: File, rep: int) -> tuple[float, float]:
 def frame(f: File, key: int, scale: float) -> tuple[np.ndarray, np.ndarray]:
     """(origin in mm, rotation) of an AXIS2_PLACEMENT_3D, or of an AXIS1_PLACEMENT."""
     args = f[key][1]
-    at = np.array(f[args[1]][1][1], float) * scale
-    z = np.array(f[args[2]][1][1], float) if len(args) > 2 and args[2] else np.array([0, 0, 1.0])
-    size = np.linalg.norm(z)
+    ax, ay, az = f.triple(args[1])
+    zx, zy, zz = f.triple(args[2]) if len(args) > 2 and args[2] else (0.0, 0.0, 1.0)
+    size = math.sqrt(zx * zx + zy * zy + zz * zz)
     if not size > 0:
         raise damaged("a direction of no length")
-    z = z / size
-    x = np.array(f[args[3]][1][1], float) if len(args) > 3 and args[3] else None
-    if x is not None:
-        x = x - (x @ z) * z
-    if x is None or not np.linalg.norm(x) > 1e-9:
-        x = np.eye(3)[np.argmin(np.abs(z))]
-        x = x - (x @ z) * z
-    x = x / np.linalg.norm(x)
-    return at, np.column_stack([x, np.cross(z, x), z])
+    zx, zy, zz = zx / size, zy / size, zz / size
+    given = f.triple(args[3]) if len(args) > 3 and args[3] else None
+    for x, y, z in (*([given] if given else []), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)):
+        along = x * zx + y * zy + z * zz
+        x, y, z = x - along * zx, y - along * zy, z - along * zz
+        size = math.sqrt(x * x + y * y + z * z)
+        if size > 1e-6:
+            break
+    x, y, z = x / size, y / size, z / size
+    rot = np.array(
+        [[x, zy * z - zz * y, zx], [y, zz * x - zx * z, zy], [z, zx * y - zy * x, zz]]
+    )
+    return np.array([ax * scale, ay * scale, az * scale]), rot
 
 
 class _Reader:

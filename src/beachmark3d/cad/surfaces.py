@@ -450,7 +450,7 @@ def surface(f: File, key: int, scale: float, angle: float, chord: float, depth: 
         return offset(base[0], args[2] * scale * (1 if base[1] else -1)), base[1]
     if kind == "SURFACE_OF_LINEAR_EXTRUSION":
         curve = curves.curve(f, args[1], scale)
-        way = np.array(f[f[args[2]][1][1]][1][1], float)
+        way = np.array(f.triple(f[args[2]][1][1]))
         way = way / np.linalg.norm(way)
         made = _swept(curve, way)
         return made, _agrees(made, Swept(curve, way), curve)

@@ -171,11 +171,8 @@ class BSpline:
 
 
 def points(f: File, keys, scale: float) -> np.ndarray:
-    try:
-        out = np.array([f[k][1][1] for k in keys], float) * scale
-    except (TypeError, IndexError) as error:
-        raise damaged("a point") from error
-    if len(out) and (out.ndim != 2 or out.shape[1] != 3 or not (np.abs(out) < 1e7).all()):
+    out = np.array([f.triple(k) for k in keys], float).reshape(-1, 3) * scale
+    if not (np.abs(out) < 1e7).all():
         raise damaged("a point outside any machine")
     return out
 
@@ -207,7 +204,7 @@ def spline(f: File, kind: str, args, scale: float):
 def curve(f: File, key: int, scale: float, depth: int = 0):
     kind, args = f[key]
     if kind == "LINE":
-        way = np.array(f[f[args[2]][1][1]][1][1], float)
+        way = np.array(f.triple(f[args[2]][1][1]))
         return Line(points(f, [args[1]], scale)[0], way / np.linalg.norm(way))
     if kind == "CIRCLE" or kind == "ELLIPSE":
         origin, rot = frame(f, args[1], scale)

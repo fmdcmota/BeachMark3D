@@ -137,6 +137,12 @@ class _Mesher:
             self.blocks = [np.concatenate(self.blocks) if self.blocks else np.empty((0, 3))]
         return self.blocks[0]
 
+    def rewind(self, count: int):
+        """Forget the points made after the first `count`."""
+        if self.count != count:
+            self.blocks = [self.points()[:count]]
+            self.count = count
+
     # edges
 
     def gather(self, faces: list[_Face]):
@@ -394,11 +400,11 @@ class _Mesher:
             return flat.triangles(points, rings)
         if not isinstance(s, Ball):
             return _Curved(self, s, face.same).lay(loops)
-        # A ball is the same whichever way its axis points, so the axis is put where it is
-        # least in the way; what was written is the second choice.
+        # A ball is the same whichever way its axis points. Where the written axis is in the
+        # way of the face, it is put somewhere better.
         problem = None
-        for rot in [*self.axes(s, [loop for loop, _ in loops]), None]:
-            added = len(self.blocks), self.count
+        for rot in [None, *self.axes(s, [loop for loop, _ in loops])]:
+            added = self.count
             turned, mine = s, loops
             if rot is not None:
                 turned = Ball(s.at, rot, s.radius)
@@ -408,8 +414,7 @@ class _Mesher:
                 return _Curved(self, turned, face.same).lay(mine)
             except ValueError as error:
                 problem = error
-                del self.blocks[added[0] :]
-                self.count = added[1]
+                self.rewind(added)
         raise problem
 
     def axes(self, s, loops):
@@ -796,15 +801,14 @@ def _solid(f: File, body, chord: float, surfaces: dict, deadline: float):
             m.late()
         found = None
         if not face.why:
-            added = len(m.blocks), m.count
+            added = m.count
             try:
                 found = m.lay(face)
                 if not face.same:
                     found = [t[::-1] for t in found]
             except (ValueError, ArithmeticError, KeyError, IndexError, StopIteration) as error:
                 face.why = str(error) if isinstance(error, ValueError) else "its shape"
-                del m.blocks[added[0] :]
-                m.count = added[1]
+                m.rewind(added)
         if found is None:
             bad.append(face)
             found = m.cover(face.loops)
@@ -828,20 +832,42 @@ def _oriented(points, triangles, faces) -> tuple[np.ndarray, bool]:
 
 def _rounds(points, triangles, faces) -> list[Round]:
     """The cylinders of one solid, with the faces that are pieces of one put together."""
-    found = []
-    for face in faces:
-        s = face.surface
-        if face.why or not isinstance(s, Cone) or s.slope or face.end == face.start:
-            continue
-        corner = points[triangles[face.start : face.end]]
-        axis = s.rot[:, 2]
-        along = (corner - s.at) @ axis
-        normal = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
-        size = float(np.sqrt((normal * normal).sum(1)).sum()) / 2
-        out = corner.mean(1) - s.at
-        out -= np.outer(out @ axis, axis)
-        hole = float((normal * out).sum()) < 0
-        found.append([s.at, axis, s.radius, float(along.min()), float(along.max()), hole, size])
+    round_ = [
+        face
+        for face in faces
+        if not face.why
+        and isinstance(face.surface, Cone)
+        and not face.surface.slope
+        and face.end > face.start
+    ]
+    if not round_:
+        return []
+    sizes = np.array([face.end - face.start for face in round_])
+    first = np.r_[0, np.cumsum(sizes)[:-1]]
+    which = np.repeat(np.arange(len(round_)), sizes)
+    at = np.array([face.surface.at for face in round_])
+    axes = np.array([face.surface.rot[:, 2] for face in round_])
+    a, b, c = (
+        points[triangles[np.concatenate([np.arange(f.start, f.end) for f in round_])]]
+        - at[which, None]
+    ).transpose(1, 0, 2)
+    axis = axes[which]
+    along = np.stack([(p * axis).sum(1) for p in (a, b, c)])
+    u, v = b - a, c - a
+    normal = u[:, [1, 2, 0]] * v[:, [2, 0, 1]] - u[:, [2, 0, 1]] * v[:, [1, 2, 0]]
+    area = np.sqrt((normal * normal).sum(1)) / 2
+    out = (a + b + c) / 3
+    out -= (out * axis).sum(1)[:, None] * axis
+    outward = (normal * out).sum(1)
+    low = np.minimum.reduceat(along.min(0), first)
+    high = np.maximum.reduceat(along.max(0), first)
+    size = np.add.reduceat(area, first)
+    hole = np.add.reduceat(outward, first) < 0
+    found = [
+        [face.surface.at, axes[n], face.surface.radius, float(low[n]), float(high[n]),
+         bool(hole[n]), float(size[n])]  # fmt: skip
+        for n, face in enumerate(round_)
+    ]
     # Faces of one cylinder that overlap or touch along it are one.
     lines: list = []
     for at, axis, radius, low, high, hole, size in found:

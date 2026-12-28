@@ -154,6 +154,16 @@ class File:
             value = self.read[key] = arguments(source)
         return value
 
+    def triple(self, key: int) -> tuple[float, float, float]:
+        """The numbers of a point or a direction, without reading the rest of it."""
+        source = self.raw.get(key, "")
+        start = source.rfind("(") + 1
+        try:
+            x, y, z = source[start : source.index(")", start)].split(",")
+            return float(x), float(y), float(z)
+        except ValueError:
+            raise damaged(f"#{int(key)} is not a point or a direction") from None
+
     def kind(self, key: int) -> str:
         source = self.raw.get(key, "")
         return source[: source.find("(")].strip().upper()
