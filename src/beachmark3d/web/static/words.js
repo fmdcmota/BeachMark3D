@@ -24,6 +24,10 @@ const lower = (label) => label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()
  *  written "rod.thick". */
 export function fieldName(path, design = null, schema = {}, loadcase = {}) {
   const [head, name, key] = splitPath(path);
+  if (head === "proposal") {
+    const [a, b] = (design?.proposals?.find((p) => p.id === name)?.parts ?? []).map(nice);
+    return b ? `${cap(a)} and ${b}: is this a joint?` : "A joint nobody has settled";
+  }
   if (head === "no_external_load") return "Nothing pushes on it";
   if (head === "pair") return "What you found by experiment";
   if (Object.hasOwn(FIXED, head)) {
@@ -47,6 +51,12 @@ export function fieldName(path, design = null, schema = {}, loadcase = {}) {
   const word = label ? lower(label) : specs?.roles?.includes(key) ? `material of the ${key}` : END[key] ?? nice(key);
   return `${owner}, ${word}`;
 }
+
+/** The joints read from a STEP file that nobody has accepted or refused, as paths: they are asked
+ *  like a missing value, but a test runs without them. */
+export const openJoints = (design) => (design?.proposals ?? []).filter((p) => (p.state ?? "open") === "open")
+  .map((p) => joinPath(["proposal", p.id]));
+export const isJointQuestion = (path) => splitPath(path)[0] === "proposal";
 
 /** Every problem of the last answer as {path, label, text}; path is null if no field holds it. */
 export function problemList(app) {

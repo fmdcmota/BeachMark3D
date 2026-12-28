@@ -8,13 +8,38 @@ import { testWords, withoutMissing } from "./notices.js";
 import * as recent from "./recent.js";
 import { countOn, splitPath } from "./setup.js";
 import { cap, esc, nice } from "./text.js";
-import { fieldName, problemList } from "./words.js";
+import { fieldName, isJointQuestion, problemList } from "./words.js";
 
 const FEW = 6; // rows before "and 5 more"
 const KINDS = { typed: ["typed", ""], design: ["design", "="], assumed: ["assumed", "\u2248"], missing: ["missing", "!"] };
 const TITLES = { typed: "Typed", design: "From the design", assumed: "Assumed", missing: "Missing" };
 const values = (n) => `${n} value${n === 1 ? "" : "s"}`;
 const are = (n) => (n === 1 ? "is" : "are");
+
+/** The first line, and what is said under it: [words, words, how it stands]. */
+export function headline(app, needed, wrong, count) {
+  const { state } = app;
+  const { design, busy, error, errorIn } = state;
+  const joints = needed.filter(isJointQuestion).length;
+  const barred = needed.length - joints; // a test runs without an answer about a joint
+  if (busy === "Testing") return ["Testing", testWords(app.progress ?? state.progress, state.view.samples).replace(/^Testing, /, ""), "busy"];
+  if (busy) return [typeof busy === "string" ? busy : busy.text ?? "Working", "The values below may change.", "busy"];
+  if (error && errorIn === "test" && !barred && !wrong.length) return ["The test did not run", error, "fails"];
+  if (barred && joints) {
+    return [`${needed.length} answers are missing`,
+      `The test needs ${barred} of them before it can run. It leaves out ${joints === 1 ? "the joint" : `the ${joints} joints`} that nobody has settled.`, ""];
+  }
+  if (barred) return [`${values(barred)} ${are(barred)} missing`, `The test needs ${barred === 1 ? "it" : "them"} before it can run.`, ""];
+  if (wrong.length) return [`${values(wrong.length)} to correct`, `The test cannot run until ${wrong.length === 1 ? "it is" : "they are"} put right.`, ""];
+  if (error && errorIn !== "test") return ["The design cannot be read as it is", error, "fails"];
+  if (joints) {
+    return [joints === 1 ? "1 answer is missing" : `${joints} answers are missing`,
+      joints === 1 ? "Say whether it is a joint. Until then a test leaves it out." : "Say of each whether it is a joint. Until then a test leaves them out.", ""];
+  }
+  const gone = design.missing?.length;
+  return [gone ? "Part of it can be tested" : "Ready to be tested",
+    `${gone ? `${gone} file${gone > 1 ? "s are" : " is"} missing.` : "Nothing is missing."} ${count.assumed ? `${values(count.assumed)} ${are(count.assumed)} assumed.` : ""}`, ""];
+}
 
 export function mount(root, app) {
   const { state } = app;
@@ -45,22 +70,6 @@ export function mount(root, app) {
   ? `<button type="button" class="link small bf-more" data-more="${key}" aria-expanded="${!cut}">${cut ? `${rows.length - most} more` : "Show fewer"}</button>` : ""}</section>`;
   }
 
-  /** The first line, and what is said under it. */
-  function headline(needed, wrong, count) {
-    const { design, busy, error, errorIn } = state;
-    if (busy === "Testing") return ["Testing", testWords(app.progress ?? state.progress, state.view.samples).replace(/^Testing, /, ""), "busy"];
-    if (busy) return [typeof busy === "string" ? busy : busy.text ?? "Working", "The values below may change.", "busy"];
-    if (error && errorIn === "test" && !needed.length && !wrong.length) return ["The test did not run", error, "fails"];
-    if (needed.length) {
-      return [`${values(needed.length)} ${are(needed.length)} missing`, `The test needs ${needed.length === 1 ? "it" : "them"} before it can run.`, ""];
-    }
-    if (wrong.length) return [`${values(wrong.length)} to correct`, `The test cannot run until ${wrong.length === 1 ? "it is" : "they are"} put right.`, ""];
-    if (error && errorIn !== "test") return ["The design cannot be read as it is", error, "fails"];
-    const gone = design.missing?.length;
-    return [gone ? "Part of it can be tested" : "Ready to be tested",
-      `${gone ? `${gone} file${gone > 1 ? "s are" : " is"} missing.` : "Nothing is missing."} ${count.assumed ? `${values(count.assumed)} ${are(count.assumed)} assumed.` : ""}`, ""];
-  }
-
   /** What was refused, or was not used at all. */
   function troubles(wrong) {
     const at = wrong.filter((p) => p.path).map((p) => row("!", "wrong", p.path, p.label || name(p.path), p.text, "Go to it"));
@@ -86,7 +95,7 @@ export function mount(root, app) {
       const [table, key] = splitPath(one.path);
       const whole = name(one.path);
       const cut = whole.lastIndexOf(", ");
-      const owner = cut > 0 ? whole.slice(0, cut) : { drive: "Drive", duty: "Running time and room", gravity: "Running time and room", output: "What should move" }[table] ?? "Setup";
+      const owner = cut > 0 ? whole.slice(0, cut) : { proposal: "Joints to settle", drive: "Drive", duty: "Running time and room", gravity: "Running time and room", output: "What should move" }[table] ?? "Setup";
       const id = ["joint", "gear", "part", "load"].includes(table) ? `${table} ${key}` : owner;
       if (!groups.has(id)) groups.set(id, { owner: table === "gear" ? cap(nice(key)) : owner, rows: [] });
       groups.get(id).rows.push(`<li><button type="button" class="bf-value" data-ask="${esc(one.path)}" ${one.words ? `data-tip="${esc(one.words)}"` : ""}>
@@ -112,7 +121,7 @@ export function mount(root, app) {
     const needed = withoutMissing(app.open(), design);
     const wrong = problemList(app).filter((p) => !needed.includes(p.path));
     countOn(root, needed.length);
-    const [title, words, how] = headline(needed, wrong, count);
+    const [title, words, how] = headline(app, needed, wrong, count);
     const share = app.progress?.share ?? state.progress?.share;
     // Stop stands in the bar, right over this.
     const act = how === "fails" && state.errorIn === "test" ? '<button type="button" class="btn" data-do="run">Run again</button>' : "";
@@ -123,7 +132,7 @@ export function mount(root, app) {
     const { kept } = state;
     const left = leftOut(state, called);
     const body = list ? listed(all) : `${files()}
-      ${section("missing", "Missing", needed.map((p) => row("!", "missing", p, name(p), asked(p), "Add")), { count: needed.length, most: 8 })}
+      ${section("missing", "Missing", needed.map((p) => row("!", "missing", p, name(p), asked(p), isJointQuestion(p) ? "Open" : "Add")), { count: needed.length, most: 8 })}
       ${troubles(wrong)}
       ${section("worth", "Assumed, and worth knowing", worth(state, called).map((w) => row("\u2248", "assumed", w.path, w.title, w.said, "Set")), { most: app.layout?.tall ? 14 : FEW })}
       ${section("left", "Will not be assessed", left.map((w) => row("?", "", w.path, w.title, w.said, "Add")), { count: left.length, most: 12 })}`;
@@ -141,7 +150,7 @@ export function mount(root, app) {
     const el = event.target.closest("[data-ask], [data-kind], [data-more], [data-close]");
     if (!el) return;
     const { ask, kind, more } = el.dataset;
-    if (ask !== undefined) return app.emit("ask", { path: ask });
+    if (ask !== undefined) return app.toAnswer(ask);
     if (more !== undefined) open[open.has(more) ? "delete" : "add"](more);
     else list = kind === undefined || list === kind ? null : kind;
     render();

@@ -10,6 +10,7 @@ import { timeLeft } from "./notices.js";
 import { headline } from "./results.js";
 import { stateClass } from "./theme.js";
 import { cap, esc, nice, times } from "./text.js";
+import { isJointQuestion } from "./words.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -100,14 +101,15 @@ export function mountRibbon(app) {
     const testing = busy === "Testing";
     const go = testing ? "stop" : "run";
     const open = design ? app.open() : [];
+    const barred = open.some((path) => !isJointQuestion(path)); // a test runs without the others
     const box = $(".go", bar);
     if (box.dataset.shows !== go) {
       box.dataset.shows = go;
       box.innerHTML = button(app, go, "large");
     }
     if (testing) $(".words", box).textContent = app.stopping() ? "Stopping" : "Stop";
-    // Pale until nothing is missing: pressed early, it goes to the first missing answer.
-    box.firstChild.classList.toggle("wait", !testing && open.length > 0);
+    // Pale until it can run: pressed early, it goes to the first missing answer.
+    box.firstChild.classList.toggle("wait", !testing && barred);
 
     const share = app.progress?.share ?? null;
     const told = reading(app);
@@ -124,13 +126,15 @@ export function mountRibbon(app) {
     see.dataset.tip = told ? `Answer of test ${told.n}${told.stale ? ", before the last change" : ""}. Click for the results` : "The answer of the last test stays here, on every tab";
 
     const ready = $(".ready", bar);
-    const [mark, words, tip] = open.length ? ["warning", `${open.length} answer${open.length > 1 ? "s" : ""} needed`, "Go to the first"]
+    const [mark, words, tip] = barred || (open.length && !testing)
+      ? ["warning", barred ? `${open.length} answer${open.length > 1 ? "s" : ""} needed` : `${open.length} joint${open.length > 1 ? "s" : ""} undecided`,
+        barred ? "Go to the first" : `${app.tip("run")}. Click to go there`]
       : testing ? ["clock", timeLeft(app.progress ?? {}) || "Under way", "The test runs on while you look around"]
       : stale && result ? ["loop", "Changed since", `Something was changed since test ${told?.n}. Its answer is grey until the test is run again`]
       : result ? ["check", `Test ${told?.n}, up to date`, "Nothing was changed since this test"]
       : ["check", "Ready to test", "Every answer that is needed has been given. What nobody gave is assumed, and listed"];
     ready.innerHTML = `${icon(mark)}<span class="words">${words}</span>`;
-    ready.classList.toggle("near", open.length > 0);
+    ready.classList.toggle("near", mark === "warning");
     ready.dataset.tip = tip;
     $("[data-do=samples] .words", bar).textContent = `${view.samples.toLocaleString("en-GB")} samples`;
   }

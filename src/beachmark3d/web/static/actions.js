@@ -4,10 +4,11 @@
 import { copyText } from "./clipboard.js";
 import { showAbout, showKeys, area } from "./keys.js";
 import { failureText } from "./menus.js";
-import { isToothed, joinPath, KINDS, progress } from "./setup.js";
+import { isToothed, joinPath, KINDS, progress, splitPath } from "./setup.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import { cap, nice } from "./text.js";
 import { WORKSPACES } from "./commands.js";
+import { fieldName, isJointQuestion, openJoints } from "./words.js";
 
 const CHECKS = "https://github.com/fmdcmota/BeachMark3D/blob/main/docs/CHECKS.md";
 const $ = (selector) => document.querySelector(selector);
@@ -22,9 +23,18 @@ export function provideCommands(app, files) {
   const joint = () => state.design.joints.find((j) => j.name === chosen("joint"));
   const ask = (...path) => app.emit("ask", { path: joinPath(path) });
 
-  /** The paths of the answers that the test cannot do without. */
+  /** The paths of the answers that are missing: first the joints of an import that nobody has
+   *  settled, which a test leaves out, then what it cannot do without. */
   app.open = () => (state.design && state.schema
-    ? progress(state.asks, lc(), state.schema, undefined, state.design).open : []);
+    ? [...openJoints(state.design), ...progress(state.asks, lc(), state.schema, undefined, state.design).open] : []);
+  /** To the place where a missing answer is given. */
+  app.toAnswer = (path) => {
+    if (!isJointQuestion(path)) return app.emit("ask", { path });
+    app.do("readjoints");
+    // It opens at the step it was left at.
+    $('.im [data-step="joints"]')?.click();
+    $(`.im [data-row="${CSS.escape(splitPath(path)[1])}"]`)?.click();
+  };
 
   // ---------------------------------------------------------------- files
 
@@ -48,7 +58,12 @@ export function provideCommands(app, files) {
 
   provide("undo", { run: () => app.undo(), tip: () => app.undoName() ?? "" });
   provide("redo", { run: () => app.redo(), tip: () => app.redoName() ?? "" });
-  provide("run", () => app.run());
+  provide("run", { run: () => app.run(), tip() {
+    const joints = openJoints(state.design);
+    if (!joints.length) return undefined;
+    const more = joints.length > 1 ? ` And ${joints.length - 1} more like it.` : "";
+    return `${fieldName(joints[0], state.design)}${more} Until you say, a test leaves ${more ? "them" : "it"} out`;
+  } });
   provide("stop", { run: () => app.stop(), can: () => !app.stopping() || "Stopping" });
   const samples = (n) => ({
     text: `${n.toLocaleString("en-GB")} samples`, note: { 200: "quick", 400: "usual", 1500: "steady" }[n], checked: state.view.samples === n,
@@ -99,7 +114,7 @@ export function provideCommands(app, files) {
   provide("life", () => ask("duty", "life"));
   provide("room", () => ask("duty", "ambient"));
   provide("gravity", () => ask("gravity", "direction"));
-  provide("nextopen", () => app.emit("ask", { path: app.open()[0] }));
+  provide("nextopen", () => app.toAnswer(app.open()[0]));
   provide("load", () => {
     const loads = lc().load ?? [];
     let n = loads.length + 1;

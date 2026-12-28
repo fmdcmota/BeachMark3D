@@ -7,7 +7,7 @@ import {
   requiredPaths, resolveRef, said, spoken, splitPath,
 } from "./setup-fields.js";
 import { cap, nice } from "./text.js";
-import { fieldName, materialEdits } from "./words.js";
+import { fieldName, materialEdits, openJoints } from "./words.js";
 
 const filled = (v) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -251,7 +251,7 @@ export function inputs(state, sweep = isSweep(state.loadcase?.drive)) {
   if (!state.design || !state.schema) return [];
   const { loadcase = {}, schema, params = {} } = state;
   const open = new Set(progress(state.asks, loadcase, schema, sweep, state.design).open);
-  const out = [];
+  const out = openJoints(state.design).map((path) => ({ path, from: "missing", words: "", value: "" }));
   for (const path of new Set([...pathsOf(state, sweep), ...open])) {
     const [table, name, key] = splitPath(path);
     const unit = unitAt(state, path);
