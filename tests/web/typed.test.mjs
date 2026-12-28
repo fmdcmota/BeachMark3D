@@ -40,3 +40,14 @@ test("fractions of an inch are one number", () => {
   assert.equal(plain("1/0 in"), "1/0 in");
   assert.equal(plain("10 mm + 25.4/2"), "10 mm + 25.4/2");
 });
+
+test("weeks and hours a day are offered in hours of running", () => {
+  assert.deepEqual(offer("2 weeks", "h"), { says: "2 weeks day and night is 336 h", use: "336 h" });
+  assert.equal(offer("a day", "h").use, "24 h");
+  assert.equal(offer("1 week day and night", "h").says, "1 week day and night is 168 h");
+  assert.deepEqual(offer("2 h a day", "h"), { says: "2 h a day, for a year, is 730 h", use: "730 h" });
+  assert.equal(offer("2 h/day for 3 weeks", "h").use, "42 h");
+  assert.equal(offer("a week", "min").use, "10080 min");
+  assert.equal(offer("2 weeks", "N"), null);
+  assert.equal(offer("2 h", "h"), null);
+});

@@ -31,7 +31,8 @@ const same = (a, b) => String(unitDims(a)) === String(unitDims(b));
 const three = (x) => Number(x.toPrecision(3));
 
 /** `value` of `from`, as what to type into a field of `unit`. */
-const inField = (value, from, unit) => `${three(parseQuantity(`${value} ${from}`, unit).number)} ${unit}`;
+const inField = (value, from, unit, figures = 3) =>
+  `${Number(parseQuantity(`${value} ${from}`, unit).number.toPrecision(figures))} ${unit}`;
 
 /** A mass typed where a force belongs. Not taken as it is: 2 kg on a bench scale and 2 kg to be
  *  sped up are not the same. */
@@ -42,10 +43,40 @@ function weight(text, unit) {
   return { says: `${text} weighs ${quantity(three(newtons), "N")}`, use: inField(newtons, "N", unit) };
 }
 
+const DAYS = { day: 1, week: 7 };
+const COUNT = String.raw`(\d+(?:\.\d+)?|\.\d+|a|an|one)`;
+// "2 weeks", "a day", "2 weeks day and night".
+const SPAN = new RegExp(String.raw`^(?:${COUNT}\s*)?(day|week)s?(?: (?:of )?(?:day and night|non-?stop))?$`, "i");
+// "2 h a day", "2 h/day for 3 weeks".
+const EACH_DAY = new RegExp(String.raw`^${COUNT}\s*(?:h|hr|hrs|hours?)\s*(?:a|per|each|/)\s*day(?: for ${COUNT}\s*(day|week)s?)?$`, "i");
+
+const number = (text) => (text === undefined || /^[a-z]/i.test(text) ? 1 : Number(text));
+
+/** Running time given in weeks or by the day. The field takes hours of running, and how many of
+ *  a day's hours the machine runs is not for us to guess. */
+function span(text, unit) {
+  if (!same(unit, "h")) return null;
+  let says;
+  let hours;
+  const each = EACH_DAY.exec(text);
+  if (each) {
+    const [, a, count, word] = each;
+    const days = word ? number(count) * DAYS[word.toLowerCase()] : 365;
+    hours = number(a) * days;
+    says = word ? `${text} is` : `${text}, for a year, is`;
+  } else {
+    const found = SPAN.exec(text);
+    if (!found) return null;
+    hours = number(found[1]) * DAYS[found[2].toLowerCase()] * 24;
+    says = `${text.replace(/ (of )?(day and night|non-?stop)$/i, "")} day and night is`;
+  }
+  return { says: `${says} ${quantity(Number(hours.toPrecision(4)), "h")}`, use: inField(hours, "h", unit, 6) };
+}
+
 /** What to offer for `text`, typed into a field of `unit` that cannot read it: {says, use}, or
  *  null. `use` is what to put into the field if the user takes it. */
 export function offer(text, unit = "") {
   const typed = plain(String(text).trim().replace(/\s+/g, " "));
   if (!unit || !typed || parseQuantity(typed, unit).kind !== "bad") return null;
-  return weight(typed, unit);
+  return weight(typed, unit) ?? span(typed, unit);
 }

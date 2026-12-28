@@ -48,7 +48,8 @@ export function watchOffers(app) {
     // Below what the field itself says, so that both can be read.
     const said = document.getElementById(`${of}-said`)?.getBoundingClientRect();
     const under = Math.max(at.bottom, said?.height ? said.bottom : 0) + 4;
-    tip.style.top = `${Math.min(under, innerHeight - tip.offsetHeight - 4)}px`;
+    const room = under + tip.offsetHeight <= innerHeight - 4; // else above the field
+    tip.style.top = `${room ? under : at.top - tip.offsetHeight - 4}px`;
     tip.style.left = `${Math.max(4, Math.min(at.right - tip.offsetWidth, innerWidth - tip.offsetWidth - 4))}px`;
   }
 
