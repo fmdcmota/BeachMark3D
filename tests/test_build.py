@@ -164,3 +164,14 @@ def test_a_mesh_is_snapped_only_at_its_true_distance():
     moved = build.movement(plan)
     assert ["1", "2"] not in moved["meshes"]
     assert math.isclose(build.checked(plan)["points"]["B"]["x"], 43.0)
+
+
+@pytest.mark.parametrize(
+    "plan", ['"[" * 100_000', {"points": 5}, {"links": 5}, {"points": {"A": 5}}]
+)
+def test_a_stranger_s_drawing_is_refused_in_words(plan):
+    with pytest.raises(build.InputError, match="cannot be read"):
+        if isinstance(plan, str):
+            build.reopen(build._MARK + "[" * 100_000)
+        else:
+            build.checked(plan)

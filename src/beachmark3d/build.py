@@ -65,6 +65,14 @@ def _name(value, what: str) -> str:
 
 def checked(plan) -> dict:
     """The plan with every value looked at and the settings filled in."""
+    try:
+        return _checked(plan)
+    except (TypeError, ValueError, AttributeError, KeyError, IndexError, RecursionError) as error:
+        # A number or a list where a table belongs, from a file or a script.
+        raise InputError("the drawing is not as expected and cannot be read") from error
+
+
+def _checked(plan) -> dict:
     if not isinstance(plan, dict):
         raise InputError("there is no drawing")
     for key, most in _MOST.items():
@@ -1383,7 +1391,7 @@ def reopen(text: str) -> dict:
         if line.startswith(_MARK):
             try:
                 return checked(json.loads(line[len(_MARK) :]))
-            except (ValueError, TypeError, AttributeError) as error:
+            except (ValueError, TypeError, AttributeError, RecursionError) as error:
                 raise InputError("the drawing kept in this assembly cannot be read") from error
     raise InputError("this assembly was not drawn here")
 
