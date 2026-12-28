@@ -1,6 +1,6 @@
 /* The panel under the model: the transport, and one chart that is also the slider. */
 .tm { container-type: inline-size; font-variant-numeric: tabular-nums; }
-.tm-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; }
+.tm-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; background: var(--bar); }
 .tm-bar .seg { flex: none; }
 .tm-transport { display: flex; }
 .tm-back .icon { transform: scaleX(-1); }
@@ -48,8 +48,8 @@
 .tm-limit { stroke: var(--text-2); shape-rendering: crispEdges; }
 .tm-fill { fill: color-mix(in srgb, var(--text) 9%, transparent); }
 .tm-area .tm-line { stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
-.tm-over-fill { fill: color-mix(in srgb, var(--bad) 28%, transparent); }
-.tm-area .tm-over { stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; }
+.tm-over-fill { fill: color-mix(in srgb, var(--fail) 28%, transparent); }
+.tm-area .tm-over { stroke: var(--fail); stroke-width: 2; stroke-linejoin: round; }
 .tm-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--ink); pointer-events: none; }
 .tm-peak { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; box-shadow: 0 0 0 1px var(--text) inset; pointer-events: none; }
 .tm-peak.fails { box-shadow: 0 0 0 1px var(--bad) inset; }
@@ -76,7 +76,7 @@
 .tm-rank { flex: none; width: 2ch; text-align: right; color: var(--text-2); }
 .tm-lane { position: relative; min-width: 0; cursor: ew-resize; touch-action: pan-y; }
 .tm-lane::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--hair); }
-.tm-span { position: absolute; top: 50%; height: 8px; margin-top: -4px; border-radius: 2px; background: linear-gradient(to right, color-mix(in srgb, var(--text) 14%, transparent), var(--bad)); }
+.tm-span { position: absolute; top: 50%; height: 8px; margin-top: -4px; border-radius: 1px; background: linear-gradient(to right, color-mix(in srgb, var(--fail) 22%, var(--panel)), var(--fail)); }
 .tm-no { position: absolute; left: 8px; top: 50%; margin-top: -7px; padding-right: 8px; background: var(--panel); white-space: nowrap; }
 .tm-row:hover .tm-no, .tm-row.hovered .tm-no { background: var(--hover); }
 .tm-row.selected .tm-no { background: var(--selected); }
