@@ -33,7 +33,7 @@
 .tree-block .top { fill: color-mix(in srgb, var(--part) 76%, #fff); }
 .tree-block .side { fill: var(--part); }
 .tree-block .dark { fill: color-mix(in srgb, var(--part) 74%, #000); }
-.tree-block .line { fill: none; stroke: color-mix(in srgb, var(--part) 45%, #000); stroke-width: 0.9; stroke-linejoin: round; }
+.tree-block .line { fill: none; stroke: color-mix(in srgb, var(--part) 45%, var(--text)); stroke-width: 0.9; stroke-linejoin: round; }
 .tree-block.hollow .line { stroke: var(--text-2); stroke-dasharray: 1.5 1.5; }
 
 /* What is wrong there, at the corner of the icon, with a rim in the colour of its row. */
@@ -52,7 +52,12 @@
 .tree-times { color: var(--text-2); font-weight: 400; }
 .tree-count { color: var(--text-2); font-size: 12px; }
 .tree-note { flex: 1 1 44px; min-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.tree-row.root .tree-note { min-width: 80px; } /* a file name is all there or not at all */
 .tree-note.near { color: var(--warn); font-weight: 500; }
+/* What is wrong is always there, however long the name is. */
+.tree-words:has(> .near) { flex-wrap: nowrap; }
+.tree-words:has(> .near) .tree-name { flex: 0 1 auto; min-width: 0; }
+.tree-note.near { flex: 1 0 auto; max-width: calc(100% - 80px); }
 .tree-input { width: 100%; height: 20px; margin: 2px 0; padding: 0 4px; border: 0; border-radius: 2px; outline: 1.5px solid var(--ink); outline-offset: -1px; background: var(--field); font-weight: 500; line-height: 18px; }
 .tree-words:has(.tree-input) > :not(.tree-input) { display: none; }
 
