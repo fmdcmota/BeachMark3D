@@ -84,7 +84,6 @@
 #app.slim .group-name { display: none; }
 #app.slim .column { flex-direction: row; }
 #app.slim .cmd.small { height: 26px; padding: 0 5px; }
-#app.slim .column .words { display: none; }
 #app.slim .test { display: flex; align-items: center; gap: 6px; padding: 0 8px; }
 #app.slim .go .cmd { width: auto; height: 26px; padding: 0 10px 0 7px; }
 #app.slim .go .words { white-space: nowrap; }

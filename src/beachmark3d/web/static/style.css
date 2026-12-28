@@ -188,7 +188,7 @@ summary::-webkit-details-marker { display: none; }
 /* Where the tabs leave the controls too little room, they have a row of their own. */
 .dock.stacked { flex-direction: column; }
 .dock.stacked > .tabs { position: static; flex: none; background: var(--bar); box-shadow: inset 0 -1px 0 var(--hair-2); }
-.dock.stacked > .pane > .pane-head, .dock.stacked .tm-bar { padding-left: 12px; }
+.dock.stacked.stacked > .pane > .pane-head, .dock.stacked.stacked .tm-bar { padding-left: 12px; }
 #app:has(> .left-tabs:not([hidden])) > .left > .tree-pane > .pane-head, #app.low:has(> .left-tabs:not([hidden])) > .left > .pane > .pane-head,
 #app.narrow > .right > .pane > .pane-head { padding-left: calc(var(--left-tabs) + 8px); }
 #app:has(> .left-tabs:not([hidden])) > .left > .tree-pane > .pane-head > h2, #app.low:has(> .left-tabs:not([hidden])) > .left > .pane > .pane-head > h2,
