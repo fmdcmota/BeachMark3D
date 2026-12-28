@@ -1,6 +1,11 @@
 from beachmark3d import names
 
 
+def test_a_failure_does_not_repeat_a_name_written_with_underscores():
+    said = names.of_failure("rear_axle_r", "rear_axle_r cracks from fatigue")
+    assert said == "Rear axle r cracks from fatigue"
+
+
 def test_a_failure_says_each_word_once():
     assert names.of_failure("rod", "rod cracks from fatigue") == "Rod cracks from fatigue"
     assert names.of_failure("crank_pin", "pin bends") == "Crank pin bends"

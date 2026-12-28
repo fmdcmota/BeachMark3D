@@ -84,6 +84,8 @@ def of_failure(where: str, title: str, mode: str = "") -> str:
     """A failure with its place, each word said once: "Crank pin overheats"."""
     if mode.startswith("drive.") and mode != "drive.jam":
         return cap(title)
+    # A title may hold the name as the design writes it, as in "rear_axle_r cracks".
+    title = re.sub(rf"(?<![\w\[]){re.escape(where)}(?![\w\[])", lambda _: plain(where), title)
     place, what = plain(where).split(), title.removeprefix("bearing surface ").split()
     copy = [place.pop()] if len(place) > 1 and place[-1].isdigit() and "[" in where else []
     same = min(len(place), len(what))
