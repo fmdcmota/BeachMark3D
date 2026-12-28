@@ -324,3 +324,20 @@ def test_a_damaged_port_is_ignored(tmp_path, saved):
     state.save(tmp_path, {"port": saved})
     with desktop._serve_from(0, None, tmp_path) as server:
         assert server.server_address[1] != saved
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_a_done_test_flashes_the_taskbar_only_behind(tmp_path, monkeypatch):
+    from beachmark3d.desktop import window
+
+    flashed = []
+    front = [1]
+    monkeypatch.setattr(window.user32, "GetForegroundWindow", lambda: front[0])
+    monkeypatch.setattr(window.user32, "FlashWindowEx", flashed.append)
+    shown = window.Window("http://127.0.0.1:1/", tmp_path)
+    shown.hwnd = 1
+    shown._told('{"done": true}')
+    assert flashed == []
+    front[0] = 2
+    shown._told('{"done": true}')
+    assert len(flashed) == 1

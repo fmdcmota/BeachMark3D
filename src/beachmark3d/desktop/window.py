@@ -82,6 +82,16 @@ class PLACEMENT(ctypes.Structure):
     ]
 
 
+class FLASH(ctypes.Structure):
+    _fields_ = [
+        ("size", wintypes.UINT),
+        ("hwnd", wintypes.HWND),
+        ("flags", wintypes.DWORD),
+        ("count", wintypes.UINT),
+        ("timeout", wintypes.DWORD),
+    ]
+
+
 class MONITOR(ctypes.Structure):
     _fields_ = [
         ("size", wintypes.DWORD),
@@ -150,6 +160,8 @@ declare(user32, "TranslateMessage", B, c_void_p)
 declare(user32, "DispatchMessageW", wintypes.LPARAM, c_void_p)
 declare(user32, "ShowWindow", B, H, c_int)
 declare(user32, "IsIconic", B, H)
+declare(user32, "GetForegroundWindow", H)
+declare(user32, "FlashWindowEx", B, c_void_p)
 declare(user32, "SetForegroundWindow", B, H)
 declare(user32, "DestroyWindow", B, H)
 declare(user32, "SetWindowTextW", B, H, wintypes.LPCWSTR)
@@ -439,6 +451,12 @@ class Window:
         if user32.GetFocus() == self.hwnd:
             self.web.focus()
 
+    def flash(self) -> None:
+        """A test is done: flash the button in the taskbar once, if the window is not in front."""
+        if self.hwnd and user32.GetForegroundWindow() != self.hwnd:
+            taskbar_only = 0x2  # FLASHW_TRAY
+            user32.FlashWindowEx(byref(FLASH(sizeof(FLASH), self.hwnd, taskbar_only, 1, 0)))
+
     def come_forward(self, design: bool) -> None:
         """A second start: show this window, and let the page open the design it brought."""
         if not self.hwnd or not self.web:
@@ -454,6 +472,9 @@ class Window:
     def _told(self, said: str) -> None:
         try:
             told = json.loads(said)
+            if told == {"done": True}:
+                self.flash()
+                return
             colours = {name: told[name] for name in ("head", "text", "back")}
             theme, chosen = told["theme"], told["chosen"]
             if theme not in _COLOURS or not all(
