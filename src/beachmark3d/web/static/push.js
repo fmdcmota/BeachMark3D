@@ -148,7 +148,7 @@ export function mountPush(app, viewer, layer) {
     const choice = (how, words) => `<button type="button" data-how="${how}" aria-pressed="${is(how)}">${words}</button>`;
     const motion = state.design?.motion;
     const html = `<div class="seg" role="group" aria-label="Which way it pushes">${placed.normal ? choice("into", "Into the face") : ""}${
-      choice("against", "Against its motion")}${choice("down", "Straight down")}</div>${
+      choice("against", "Against the motion")}${choice("down", "Straight down")}</div>${
       chosen?.part ? `<p>Turns with the ${esc(nice(load.body))}</p>` : ""}${
       standsStill(state.design, motion, load) ? `<p class="still" role="status">${esc(STILL_WORDS)}</p>` : ""}`;
     if (card.dataset.now !== html) card.innerHTML = card.dataset.now = html;

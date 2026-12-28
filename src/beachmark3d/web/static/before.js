@@ -119,7 +119,7 @@ export function mount(root, app) {
     const four = Object.entries(KINDS).map(([kind, [word, mark]]) => `<button type="button" data-kind="${kind}" data-key="${kind}"
       aria-pressed="${list === kind}" ${count[kind] ? "" : "disabled"} class="${kind === "missing" && count.missing ? "near" : ""}">
       <b>${count[kind]}</b><span>${mark && (kind !== "missing" || count[kind]) ? `<i class="of-${kind}" aria-hidden="true">${mark}</i> ` : ""}${word}</span></button>`).join("");
-    const asked = (path) => (state.asks ?? []).find((a) => a.path === path)?.question ?? "";
+    const asked = (path) => nice((state.asks ?? []).find((a) => a.path === path)?.question ?? "");
     const { kept } = state;
     const left = leftOut(state, called);
     const body = list ? listed(all) : `${files()}
