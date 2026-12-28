@@ -1,5 +1,5 @@
-// Finds where parts run into each other anywhere in the motion. The search runs in a worker,
-// which is this same module, so that the view keeps moving. Lengths in mm.
+// Finds where parts run into each other anywhere in the motion. The search runs in workers,
+// which are this same module, so that the view keeps moving. Lengths in mm.
 
 import { post } from "./api.js";
 import { gapBetween, shrunk, tree } from "./near.js";
@@ -10,6 +10,7 @@ const SPACING = 0.5; // mm a part may move between two looks, so that no deeper 
 const MOST_LOOKS = 4000; // per pair: a shaft that spins many times is looked at more coarsely
 const NEAR = 20; // mm beyond which the distance between two parts is not measured
 const CLOSE = 0.002; // mm: what is asked of parts that were near, as the true gap is slow to find
+const MOST_WORKERS = 4; // the view needs a processor too
 const STEPS = 360; // of the motion that is asked for, so that poses between them are near enough
 
 // ---------------------------------------------------------------- what to test
@@ -281,21 +282,34 @@ function search(one, other, how, drive) {
 }
 
 /**
- * Every clash among `pairs` of `parts`, each {name, solid, rest, track}. `track` is
- * {pos, quat} for each step of the motion and `drive` the driven value at each.
+ * Searches pairs of `parts`, each {name, solid, rest, track}. `track` is {pos, quat} for each
+ * step of the motion and `drive` the driven value at each. A part is built when first needed.
  */
-export function findClashes({ parts, pairs, drive }) {
-  const built = parts.map((part) => {
-    const body = kernelSolid(part.solid);
+function searcher({ parts, drive }) {
+  const built = new Map();
+  const get = (i) => {
+    if (built.has(i)) return built.get(i);
+    const body = kernelSolid(parts[i].solid);
     const { numProp, vertProperties, triVerts } = body.getMesh64();
-    const verts = vertProperties.filter((_, i) => i % numProp < 3);
-    const mesh = { verts, tris: triVerts };
-    return { ...part, body, box: body.boundingBox(), tree: tree(mesh), inner: tree(shrunk(mesh)) };
-  });
+    const mesh = { verts: vertProperties.filter((_, k) => k % numProp < 3), tris: triVerts };
+    built.set(i, { ...parts[i], body, box: body.boundingBox(), tree: tree(mesh), inner: tree(shrunk(mesh)) });
+    return built.get(i);
+  };
+  return {
+    find: ([i, k, how]) => search(get(i), get(k), how, drive),
+    free() {
+      for (const { body } of built.values()) body.delete();
+    },
+  };
+}
+
+/** Every clash among `pairs`, as [a, b, how] of `plan`. */
+export function findClashes({ parts, pairs, drive }) {
+  const { find, free } = searcher({ parts, drive });
   try {
-    return pairs.flatMap(([i, k, how]) => search(built[i], built[k], how, drive));
+    return pairs.flatMap(find);
   } finally {
-    for (const { body } of built) body.delete();
+    free();
   }
 }
 
@@ -309,6 +323,35 @@ export function driveOf(design, loadcase) {
   const limit = found.limit?.map((x) => `${x} ${found.kind === "prismatic" ? "mm" : "deg"}`);
   if (sweep ?? limit) return { joint, sweep: sweep ?? limit, stroke_time: "2 s" };
   return found.kind === "revolute" ? { joint, speed: "20 rpm" } : null;
+}
+
+/** The search shared among workers, each taking the next pair when it is free: the findings,
+ *  or a rejection. `stop` is given what ends them all. */
+async function inWorkers({ parts, pairs, drive }, stop) {
+  const count = Math.max(1, Math.min(MOST_WORKERS, (navigator.hardwareConcurrency ?? 2) - 1, pairs.length));
+  const workers = Array.from({ length: count }, () => new Worker(new URL(import.meta.url), { type: "module" }));
+  const end = () => workers.forEach((worker) => worker.terminate());
+  stop(end);
+  // The pairs with the most triangles first, so that no long one is left to the end.
+  const size = ([i, k]) => parts[i].solid.triangles + parts[k].solid.triangles;
+  const waiting = [...pairs].sort((p, q) => size(q) - size(p));
+  const found = [];
+  try {
+    await Promise.all(workers.map((worker) => new Promise((yes, no) => {
+      const next = () => (waiting.length ? worker.postMessage({ pair: waiting.shift() }) : yes());
+      worker.onmessage = ({ data }) => {
+        if (!data.found) return no(new Error("the search failed"));
+        found.push(...data.found);
+        next();
+      };
+      worker.onerror = no;
+      worker.postMessage({ parts, drive });
+      next();
+    })));
+    return found;
+  } finally {
+    end();
+  }
 }
 
 /** Test a design after it is drawn and whenever its sizes or drive change, and go to the
@@ -327,14 +370,14 @@ export function watchClashes(app) {
     if (job?.key === key) return job.done;
     job?.stop();
     const { design, files, main, params, loadcase } = app.state;
-    let worker = null;
+    let end = () => {};
     let finish;
     const done = new Promise((yes) => (finish = yes));
     job = {
       key,
       done,
       stop() {
-        worker?.terminate();
+        end();
         finish(null);
       },
     };
@@ -346,13 +389,8 @@ export function watchClashes(app) {
       const { motion } = await post("move", { files, main, params, loadcase, drive, steps: STEPS });
       if (job !== mine) return;
       for (const part of parts) part.track = motion.bodies[part.name];
-      worker = new Worker(new URL(import.meta.url), { type: "module" });
-      worker.onmessage = ({ data }) => {
-        worker.terminate();
-        finish(data.found ? { ...data, untested, meshed } : { failed: true });
-      };
-      worker.onerror = () => finish({ failed: true });
-      worker.postMessage({ parts, pairs, drive: motion.drive.value });
+      const found = await inWorkers({ parts, pairs, drive: motion.drive.value }, (ends) => (end = ends));
+      finish({ found, untested, meshed });
     })().catch(() => finish({ failed: true }));
     return done;
   }
@@ -385,10 +423,13 @@ export function watchClashes(app) {
 }
 
 if (globalThis.WorkerGlobalScope && globalThis instanceof globalThis.WorkerGlobalScope) {
+  const loaded = ready();
+  let find = null;
   globalThis.onmessage = async ({ data }) => {
     try {
-      await ready();
-      globalThis.postMessage({ found: findClashes(data) });
+      await loaded;
+      if (data.parts) find = searcher(data).find;
+      else globalThis.postMessage({ found: find(data.pair) });
     } catch (error) {
       console.error(error);
       globalThis.postMessage({});
