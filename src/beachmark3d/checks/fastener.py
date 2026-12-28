@@ -686,16 +686,38 @@ def screw_backdrive(ctx: Context, item: Interface):
     """Screw is driven back by the load."""
     ctx = ctx.at_peaks()
     j = item.joint
-    if item.options.get("must_hold") != "yes":
+    wanted = item.options.get("must_hold")
+    if wanted not in ("yes", None):
         return None
     # A thread with no force in it, such as one beside the actuator, has nothing to hold.
     loaded = [n for n in _checked_here(ctx, item) if _peak(_force(ctx, n)[0]) > 1e-6]
     if not loaded:
         return None
-    threads = [_thread(ctx, item, n) for n in loaded]
-    screw = ctx.material(item.materials.get("screw"), j, "screw")
-    nut = ctx.material(item.materials.get("nut"), j, "nut")
-    mu, friction = ctx.friction(item, screw.name, nut.name)
+    try:
+        threads = [_thread(ctx, item, n) for n in loaded]
+        screw = ctx.material(item.materials.get("screw"), j, "screw")
+        nut = ctx.material(item.materials.get("nut"), j, "nut")
+        mu, friction = ctx.friction(item, screw.name, nut.name)
+    except MissingInput:
+        if wanted is None:
+            return None  # nobody asked for it to hold
+        raise
+    if wanted is None:
+        if all(mu[0] / _COS_FLANK >= t.lead[0] / (np.pi * t.dm[0]) for t in threads):
+            return None
+        note = (
+            f"The load can drive {plain(j)} backwards once the motor is off, as its thread does "
+            "not hold it."
+        )
+        return NotAssessed(
+            j,
+            "whether the screw has to hold with the motor off",
+            'the thread does not hold the load. Give must_hold = "yes" if it has to',
+            (f"{j}.must_hold",),
+            works=True,
+            minor=True,
+            note=note,
+        )
     one_lead = len({float(t.lead[0]) for t in threads}) == 1
     found = []
     for t in threads:

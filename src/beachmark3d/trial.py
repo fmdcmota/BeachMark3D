@@ -344,7 +344,7 @@ class _Trials:
         weakest = min(
             float(m.reserve[0]) for m in after.values() if m.kind != "works" or self._spoilt(m)
         )
-        floor = min((v for k, v in self.before.items() if k not in self.worked), default=np.inf)
+        floor = min((v for k, v in self.before.items() if k not in self.worked), default=0.0)
         if got < 1.1 * old or weakest < 0.99 * floor:
             return None
         short = ", not enough on its own" if got < NEAR else ""

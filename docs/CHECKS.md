@@ -106,7 +106,7 @@ For pins, sliders, PV and plastic teeth, "final" is not the cycle mean. The fric
 | `<joint>.thread_wear` | nut thread wears out | `power_screw` | wear | d, lead, length, screw, nut |
 | `<joint>.screw_buckling` | screw buckles | `power_screw` | overload | d, lead, free_length, screw |
 | `<joint>.screw_core` | screw yields in its core | `power_screw` | overload | d, lead, screw, nut |
-| `<joint>.drives_back` | screw is driven back by the load | `power_screw` with `must_hold = "yes"` | function | d, lead, screw, nut |
+| `<joint>.drives_back` | screw is driven back by the load | `power_screw` with `must_hold = "yes"`; without the key, a thread that does not hold is only said, after the verdict | function | d, lead, screw, nut |
 | `<joint>.screw_overload` | screw yields | `screw` | overload | d, screw |
 | `<joint>.thread_strip` | thread strips | `screw` | overload | d, length, nut |
 | `<joint>.screw_fatigue` | screw cracks in the thread | `screw` | fatigue | d, preload, screw |
@@ -176,6 +176,10 @@ All of these are optional. A drive is taken to be a **servo** if it has `motor_t
 **Locking.** Every friction coefficient in the loads is multiplied by 1.5; if the mechanism then locks at any step or end of a sweep, the factor at which it first does is found by halving, to 1%. The reserve is that factor, divided in each sample by how rough the joint with most friction in the effort is against its nominal value, and kept on the side of 1 that the sample itself shows. A lock beyond 1.5 is not reported (the 1.5 is judgement). It is not assessed where a joint that moves under load has no friction value. The exception is a driven turning joint with no `[joint]` table: that is taken to be the motor's own bearing, which the rated torque allows for, and the results say so. For a driven slider, a push more than L/(2 mu) beside it locks it at any force, so a sliding drive without `at` cannot be passed: it is a gap that says so, unless that distance is 10 times the length of the slide or more (judgement). A slider whose load is more than half from tilting (judgement) is offered a guide 1.5 / factor times as long, or a push within L/(3 mu).
 
 **Travel.** The motor is taken to be fitted so that its travel begins at one end of the sweep. A drive that turns on and on fails any travel.
+
+**Where it gives out before the wanted life** at the typical values, the first sentence of the verdict says that it works but not for long.
+
+**Too slow.** Where the speed takes more than half of the motor's torque where it falls short, the verdict says the motor is too slow, and offers a longer time or a faster motor, not a stronger one.
 
 **Overheating.** The effort asked all the time is the larger of the mean over the cycle and the torque to stand still at an end of a sweep, averaged over both ways of coming to rest so that friction cancels. It assumes the motor stays powered there. The time to fail is `-warm_up ln(1 - reserve^2)`, from a cold start. This is a rough guide: heating really goes with the mean of the torque squared, so a peaky load is flattered, and only the maker's continuous torque is reliable.
 

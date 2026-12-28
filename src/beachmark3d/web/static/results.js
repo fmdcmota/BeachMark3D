@@ -227,7 +227,8 @@ export function headline(report) {
     return { ...out, tone: "unknown", title: "Can't say whether it works", reason: why, ask };
   }
   const not = /^It (may not|probably won't|won't) (move|work)/.exec(works.verdict);
-  const title = !not ? "Only just works" : cap(`${not[1]} ${not[2]}`);
+  const brief = works.verdict.includes("but not for long") ? "Works, but not for long" : "Only just works";
+  const title = !not ? brief : cap(`${not[1]} ${not[2]}`);
   const assumed = works.verdict.includes("if friction at rest is as assumed") ? ", if friction at rest is as assumed" : "";
   return {
     ...out, ...firstChange(report), tone: works.state === "no" ? "bad" : "warn",

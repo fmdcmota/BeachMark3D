@@ -26,6 +26,7 @@ ORDER = (
     "clash",
     "mesh",
     "drive.jam",
+    "drive.speed",
     "drive.stall",
     "drive.start",
     "fit",
@@ -98,6 +99,7 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
     else:
         state = "yes" if checks else "unknown"
 
+    hot = _hot(ctx, modes)
     lead = checks[0] if checks else None
     if state == "no":
         lead = max((c for c in checks if not c.mode.guessed), key=lambda c: c.share)
@@ -112,10 +114,32 @@ def judge(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> Works:
         lead = min(finite, key=lambda c: c.mode.reserve[0], default=None)
     elif state == "unknown":
         lead = None
+    if hot and state in ("yes", "barely"):
+        mode, after = hot
+        check = replace(_check(mode, use), state="close", said=after)
+        checks = [*checks, check]
+        if state == "yes" or lead.mode.reserve[0] >= 1:
+            state, lead = "barely", check
     once = state in ("no", "barely") and lead.state == "fails" and _kind(lead.mode) in CURABLE
     return Works(
         state, _sentence(state, share, lead, checks, gaps), share, checks, lead, gaps, once
     )
+
+
+def _hot(ctx: Context, modes: list[Mode]) -> tuple[Mode, str] | None:
+    """The motor's heat, where it gives out before the wanted life at typical values."""
+    from .ranking import _length
+
+    mode = next((m for m in modes if m.id == "drive.heat"), None)
+    if mode is None or mode.reserve[0] >= 1:
+        return None
+    after = float(mode.cycles[0]) * ctx.motion.period
+    life = ctx.mech.duty.life.nominal
+    if not after < life:
+        return None
+    wanted = _length(life)
+    soon = "less than a minute" if after < 60 else f"about {_length(after)}"
+    return mode, f"the motor overheats after {soon}, of the {wanted} wanted"
 
 
 def _share(modes: list[Mode], use: slice) -> float:
@@ -231,11 +255,17 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
             text += f", {takes}." + (f" {names.cap(lead.said)}." if lead else "")
         else:
             text += f": {lead.said}." if lead else "."
-    elif state == "barely" and lead.mode.reserve[0] >= 1:
+    elif state == "barely" and (lead.mode.reserve[0] >= 1 or lead.mode.id == "drive.heat"):
         text = "It works, by this estimate, but only just"
-        text += f", {takes}. {names.cap(lead.said)}." if takes else f": {lead.said}."
+        if lead.mode.id == "drive.heat":
+            text = "It works, by this estimate, but not for long"
+            text += f", {takes}. {names.cap(lead.said)}." if takes else f": {lead.said}."
+        else:
+            text += f", {takes}. {names.cap(lead.said)}." if takes else f": {lead.said}."
     else:
-        verb = "move" if _kind(lead.mode) in STILL else "work"
+        # A motor that is only too slow moves it, more slowly than asked.
+        slow = lead.said.startswith("the motor is too slow")
+        verb = "move" if _kind(lead.mode) in STILL and not slow else "work"
         sure = {"barely": "It may not"}.get(state) or (
             "It won't" if share >= SURE else "It probably won't"
         )
@@ -246,6 +276,10 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
         text += "."
     if state in ("yes", "barely"):
         text += "".join(f" {c.mode.note}" for c in checks if c.mode.note and c is not lead)
+    for gap in gaps:
+        if gap.note:
+            text += f" {gap.note}"
+            open_ -= 1
     tries = [c for c in checks if c.state == "close" and c.mode.guessed and c is not lead]
     if state in ("yes", "barely") and tries:
         text += f" To try first: {tries[0].said}."

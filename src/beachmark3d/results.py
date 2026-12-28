@@ -285,6 +285,7 @@ class NotAssessed:
     # Set where something about the motor was not given: what a verdict that says it works
     # has to take for granted, "is fast enough".
     cond: str = ""
+    note: str = ""  # a sentence that the verdict adds, on what the gap is about
 
 
 Range = tuple[float, float, float]  # 5th percentile, median, 95th percentile

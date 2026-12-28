@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from beachmark3d import api
+from beachmark3d.loadcase import read
+
+SLIDE = Path(__file__).parent / "designs" / "motion" / "09_barely_slides"
+
+
+def slide(joint, **changed):
+    """The screw-driven carriage with these entries changed at one joint."""
+    data = read(SLIDE / "loadcase.toml")
+    data["joint"][joint] |= changed
+    mech = api.read_design(SLIDE / "main.asm.txt")
+    return api.analyse_mechanism(mech, data, samples=20)[1].works
 
 
 def analysed(folder, files, loadcase, samples=20):
@@ -240,3 +255,55 @@ def test_a_limit_that_could_not_be_read_is_not_passed(tmp_path):
     assert works.verdict.startswith(
         "Can't say whether it works: the limit at hinge could not be read"
     )
+
+
+def weighed(**drive):
+    """The arm with its weight given, and these lines in place of the drive's."""
+    case = ARM_CASE
+    for key, value in drive.items():
+        old = next((s for s in case.splitlines() if s.startswith(f"{key} =")), None)
+        case = case.replace(old, f"{key} = {value}") if old else case.replace(
+            "[duty]", f"{key} = {value}\n[duty]"
+        )
+    return case + (
+        '[part.arm]\nmass = "0.944 kg"\ncom = ["100 mm", "0 mm", "0 mm"]\n'
+        'inertia = ["1.02e-4 kg*m2", "3.178e-3 kg*m2", "3.217e-3 kg*m2"]\n'
+    )
+
+
+@pytest.mark.parametrize("stroke", ["0.3 s", "0.385 s"])
+def test_a_motor_that_is_too_slow_is_told_so_and_not_to_be_far_stronger(tmp_path, stroke):
+    case = weighed(
+        stroke_time=f'"{stroke}"', motor_torque='"4 N*m"', motor_speed='"0.16 s/60deg"'
+    )
+    ctx, ranking = analysed(tmp_path, arm(), case)
+    works = ranking.works
+    assert works.verdict.startswith("It won't work: the motor is too slow")
+    assert works.lead.mode.fixes[0].parameter in ("drive.motor_speed", "drive.stroke_time")
+    for check in works.checks:
+        torques = [f.to for f in check.mode.fixes if f.parameter == "drive.motor_torque"]
+        assert not any(to > 8 for to in torques)
+
+
+def test_a_servo_that_only_just_reaches_says_both_angles(tmp_path):
+    works = verdict(tmp_path, arm(), weighed(motor_torque='"4 N*m"', motor_travel='"100 deg"'))
+    assert "he motor goes 100 deg and the motion needs 90 deg" in works.verdict
+
+
+def test_a_motor_that_overheats_in_minutes_is_in_the_first_sentence(tmp_path):
+    works = verdict(tmp_path, arm(), weighed(motor_torque='"1.5 N*m"'))
+    assert works.state == "barely"
+    first = works.verdict.split(". ")[0]
+    assert "not for long" in first and "the motor overheats after" in works.verdict
+
+
+def test_a_screw_that_the_load_drives_back_is_said(tmp_path):
+    works = slide("turn", friction=0.04)
+    assert "can drive turn backwards once the motor is off" in works.verdict
+
+
+def test_a_longer_guide_is_offered_for_a_jam():
+    works = slide("rail", length="30 mm")
+    jam = next(c.mode for c in works.checks if c.mode.id == "drive.jam")
+    assert jam.reserve[0] < 1
+    assert [f.parameter for f in jam.fixes] == ["rail.length"]

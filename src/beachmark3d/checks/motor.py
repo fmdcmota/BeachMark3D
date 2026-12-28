@@ -197,6 +197,9 @@ def _travel(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
     if not forever:
         figures = {"travel asked": (float(asked), unit), **figures}
     at, say = None, "the motor can go as far as the motion needs"
+    if not forever and 1 <= reserve[0] < 1.3:
+        has = _said(drive.travel, unit)
+        say = f"the motor goes {has} and the motion needs {_said(asked, unit)}"
     if reserve[0] < 1:
         if forever:
             fraction = drive.travel / abs(drive.speed) / ctx.motion.period
@@ -411,11 +414,14 @@ class _Torque:
         else:
             limits.append(FLATTERS)
         need = (effort / derate).max(axis=1)
+        steps = effort[0] / derate[0]
+        # Where its speed takes over half the torque from the motor, speed is what stops it.
+        slow = bool(drive.no_load) and derate[0, int(np.argmax(steps))] < 0.5
         jammed = peaks.jammed.any(axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             # A jam is its own failure, so it is not counted as a stall as well.
             reserve = np.where(jammed | (need == 0), np.inf, self.have / need)
-        t = first_peak(effort[0] / derate[0])
+        t = int(np.argmax(steps))
         have, demand = self.have[0], effort[0].max()
         if drive.no_load:  # what is left at the speed there, against the need there
             have, demand = self.have[0] * derate[0, t], effort[0, t]
@@ -423,17 +429,27 @@ class _Torque:
         say = self._short(have, demand, "needs")
         if jammed[0]:
             say = "friction locks it, so the motor was not judged"
+        elif reserve[0] < 1 and slow:
+            left = _said(have, self.unit).split()[0]
+            say = (
+                f"the motor is too slow: at the speed it turns {there} it has {left} of the "
+                f"{_said(demand, self.unit)} it needs"
+            )
         elif reserve[0] < 1.3:
             say += f" {there}"
         figures["peak demand"] = (float(effort[0].max()), self.unit)
         figures["available"] = (self.have[0], self.unit)
-        t = first_peak(effort[0])
-        self.peak = self._parts(peaks, t, {name: v[t] for name, v in self.teeth.items()})
+        top_t = int(np.argmax(effort[0]))
+        teeth = {name: v[top_t] for name, v in self.teeth.items()}
+        self.peak = self._parts(peaks, top_t, teeth)
         figures |= self._part_figures(self.peak)
         method = "available motor effort / peak effort over one cycle (solver)"
         # A bigger motor does not free a jam, so none is suggested for one.
         why = f"gives the motor {WANTED} times the peak demand"
         fixes = [] if jammed[0] else self._bigger(reserve, need[0], why)
+        if slow and reserve[0] < 1:  # a torque that made up for the speed would be huge
+            strong = self.have[0] >= WANTED * effort[0].max()
+            fixes = [] if strong else self._bigger(reserve, effort[0].max(), why)
         if drive.no_load:
             method = "motor torque left at each speed / torque needed there, the least of them"
             figures |= {
@@ -442,12 +458,21 @@ class _Torque:
                 "speed there": (float(abs(velocity[t])), _units(self.ctx)[1]),
                 **_where(self.ctx, peaks.drive[t], peaks.time[t] / motion.period % 1),
             }
-            spare = 1 - WANTED * effort[0] / self.have[0]
-            if fixes and spare.min() > 0:
-                slow = np.where(pushing[0], np.abs(velocity) / (top[0] * spare), 0.0).max()
-                if slow > 1:
+            margin = WANTED if self.have[0] > WANTED * effort[0].max() else 1.1
+            spare = 1 - margin * effort[0] / self.have[0]
+            if reserve[0] < WANTED and not jammed[0] and spare.min() > 0 and not self._dead():
+                fast = float(np.where(pushing[0], np.abs(velocity) / spare, 0.0).max())
+                if fast > top[0]:
                     said = "leaves the motor more of its torque"
-                    fixes.append(_slower(drive, slow, self.linear, said))
+                    later = _slower(drive, fast / top[0], self.linear, said)
+                    if slow:
+                        unit = _units(self.ctx)[1]
+                        scale = parse_unit(unit)[0]
+                        now, to = float(top[0] / scale), _round_up(fast / scale)
+                        quick = Suggestion("drive.motor_speed", "increase", now, to, unit, said)
+                        fixes = [later, quick, *fixes]
+                    else:
+                        fixes.append(later)
         return self._mode(
             "stall",
             "motor stalls",
