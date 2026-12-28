@@ -2,7 +2,7 @@
 
 **What breaks first?** Give BeachMark3D a mechanism and the job it has to do. It works out the load on every joint through one full cycle, says whether the mechanism works at all, and ranks what is likely to fail first, how, when, and what to change.
 
-![The app after testing a small press: the model in the middle with the parts coloured by how near they are to failing, the setup on the left, and the ranked failures on the right, led by "Crank pin overheats first".](docs/images/app.webp)
+![The app after testing a small press: the model in the middle with the parts coloured by how near they are to failing, the design and its properties on the left, and the ranked failures on the right, led by "Crank pin overheats first".](docs/images/app.webp)
 
 Beach marks are the rings that a fatigue crack leaves on a broken part.
 
@@ -12,7 +12,7 @@ It opens assemblies from SolidWorks and other CAD programs, saved as STEP, and t
 
 ## Try it
 
-You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS. The package is about 1.1 MB, and the only thing it needs besides is numpy.
+You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS. The package is about 1.5 MB, and the only thing it needs besides is numpy.
 
 ```
 git clone https://github.com/fmdcmota/BeachMark3D
@@ -28,18 +28,19 @@ This opens the program in a window of its own. `beachmark shortcut` puts it in t
 For a first test, pick **Slider crank press** and press **Run test**. Then try the others, or drop in your own design:
 
 - **Watch it move**, cut it open, pull it apart, or look through it.
-- **Say what it does:** what drives it, what it works against, and how long it should last. Pins, bores, guides and gears are measured from the parts. Before the test you see what was typed, what is assumed and what will not be checked.
+- **Say what it does:** what drives it, what it works against, and how long it should last. Click the part where a load pushes. Pins, bores, guides and gears are measured from the parts. Before the test you see what was typed, what is assumed and what will not be checked.
 - **Test it.** It says first whether the mechanism moves at all: whether the motor can start it, whether friction locks it, whether parts run into each other. Then the parts take the colour of how near they are to failing, and the list says what goes first and why.
 - **Choose a motor** from a table of real motors and servos, with the makers' figures, each judged on your mechanism.
 - **Play its whole life** to see wear and heat build up until something gives.
 - **Apply a suggested change** and test again. Every suggestion was tried on the whole mechanism first.
 - **Study** one size over a range, two at once, or a part in every material, to find the value that holds.
 - **Find it by experiment.** Where friction or wear decides the answer, it says how to measure them at home, with a ramp or with kitchen scales and a calliper, and uses what you found.
-- **Save** a report, a picture or a short film.
+- **List the parts:** what to print and what to buy, with mass, size and cost from your price per kg.
+- **Save** a report, a picture, a short film, or the results as data.
 
-![Two panels of the app: a joint's setup, with the pin diameter and length taken from the design, beside the worst failure opened up, with its temperature against the limit.](docs/images/setup-results.webp)
+![The whole life of a planetary gearbox: the pins of the planets glow red on the model, and under it a time line from one second to beyond the wanted 100 hours shows when each failure comes.](docs/images/life.webp)
 
-![A planetary gearbox pulled apart, showing the ring, the three planets on their carrier and the base.](docs/images/exploded.webp)
+![A sweep of one size: the reserve of each failure drawn over the thickness of the rod, and the answer that from 11.5 mm everything checked holds, but the rod and the base run into each other there.](docs/images/study.webp)
 
 Everything runs on your computer, and no file leaves it.
 
@@ -88,7 +89,7 @@ In the app, drop the files on the page. From the command line:
 3. **Write a load case:** `beachmark init main.asm.txt` makes a draft with the sizes it could measure. Its guesses are commented out: remove the `#` from those you agree with. Then fill in the drive, the loads and how long it should last.
 4. **Run it:** `beachmark run main.asm.txt loadcase.toml --html report.html --json report.json`
 
-To try another size without editing a part, give it in the load case, as `thick = "10 mm"` under `[size.rod]`. **Save > Setup** in the app writes such a file, `<design> setup.toml`, with the sizes you changed there; its first lines give the command that repeats the test. Kept beside the design, it is the setup that the app opens. **Save > Changed parts** gives a zip of the design files with the new sizes written into them.
+To try another size without editing a part, give it in the load case, as `thick = "10 mm"` under `[size.rod]`. **File > Save the setup** in the app writes such a file, `<design> setup.toml`, with the sizes you changed there; its first lines give the command that repeats the test. Kept beside the design, it is the setup that the app opens. **File > Save the changed parts** gives a zip of the design files with the new sizes written into them.
 
 ### From SolidWorks and other CAD
 
