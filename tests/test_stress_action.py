@@ -77,3 +77,14 @@ def test_stress_refuses_a_part_that_is_not_solid():
     asked["loadcase"]["part"]["rod"]["infill"] = "15%"
     answer = service.handle("stress", asked)
     assert not answer["ok"] and "infill" in answer["error"]
+
+
+def test_stress_with_a_material_of_ones_own():
+    asked = request("rod", *shapes.box(0, 40, 0, 10, 0, 10))
+    asked["loadcase"]["material"] = [{"name": "My PLA", "copy_of": "PLA", "printed": True}]
+    for name, text in asked["files"].items():
+        if name.startswith("rod"):
+            assert 'material "PLA"' in text
+            asked["files"][name] = text.replace('material "PLA"', 'material "My PLA"')
+    answer = service.handle("stress", asked)
+    assert answer["ok"] and answer["stress"]["material"] == "My PLA", answer

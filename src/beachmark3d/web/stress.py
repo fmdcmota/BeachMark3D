@@ -46,6 +46,7 @@ def _motion(mech: Mechanism, loadcase: dict, folder: Path | None, masses: dict, 
         mech = loadcases.apply(mech, loadcase)
     except loadcases.LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
+    library.own(mech.own_materials)
     _fill_measured(mech, masses, library)
     if folder:
         partup.fill_mass(mech, folder, library)
