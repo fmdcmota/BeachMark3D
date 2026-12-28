@@ -501,12 +501,17 @@ function applies(loadcase, schema, path, sweep) {
   return key in (spec.dims ?? {}) || key in (spec.options ?? {}) || (spec.roles ?? []).includes(key);
 }
 
-/** {done, total, open}: the asks and the required fields, and which of them are still blank. */
+// The test runs without these, and checks less.
+const USEFUL = /^(drive\.motor_|joint\..*\.type$)/;
+
+/** {done, total, open, useful}: the asks and the required fields, which of them the test cannot
+ *  run without and are still blank, and which it could use. */
 export function progress(asks, loadcase, schema, sweep = isSweep(loadcase?.drive), design = null) {
   const asked = (asks ?? []).map((a) => a.path).filter((p) => applies(loadcase, schema, p, sweep));
   const all = [...new Set([...asked, ...requiredPaths(loadcase, schema, sweep, design)])];
-  const open = all.filter((p) => !isAnswered(loadcase, p));
-  return { done: all.length - open.length, total: all.length, open };
+  const blank = all.filter((p) => !isAnswered(loadcase, p));
+  const useful = blank.filter((p) => USEFUL.test(p));
+  return { done: all.length - blank.length, total: all.length, open: blank.filter((p) => !USEFUL.test(p)), useful };
 }
 
 /** The field a problem sentence names, as a path, or null. */
@@ -526,6 +531,7 @@ export { linkProblem as problemPath };
 
 // What the checks say in the words of a file, said in the words of the fields.
 const SAID = [
+  [/^give either speed, or sweep.*/, "give the speed"],
   [/^body is missing.*/, "choose the part it acts on"],
   [/^joint is missing.*/, "choose the joint the motor moves"],
   [/^type is missing.*/, "choose what is at this joint"],
@@ -538,9 +544,10 @@ const SAID = [
 ];
 
 /** What a problem sentence says, without the name of the table it starts with. */
-export function problemText(text) {
+export function problemText(text, sweep = false) {
   if (/\bno_external_load\b/.test(text)) return "No load given. Add one, or switch on Nothing pushes on it";
   const bare = text.replace(/^(?:\[\[load\]\](?: \d+)?(?: \([^)]*\))?(?:\.\w+)?|\[[^\]]*\](?:\.[\w.]+)?):\s*/, "");
+  if (sweep && /^give either speed/.test(bare)) return "Give both ends and the time for one stroke";
   const [pattern, words] = SAID.find(([p]) => p.test(bare)) ?? [];
   return cap(nice(pattern ? bare.replace(pattern, words) : bare));
 }
@@ -557,49 +564,6 @@ export const KINDS = {
   link: "Link or bar",
   shaft: "Shaft",
 };
-
-const GRAVITY = { direction: "Down", strength: "Strength" };
-const DRIVE = {
-  joint: "Driven joint", speed: "Speed", sweep: "Sweep", stroke_time: "Time for one stroke",
-  motor_torque: "Stall torque", motor_force: "Stall force", motor_speed: "Motor speed", motor_travel: "Travel",
-  static_friction: "Friction at rest", continuous_share: "Holding share", warm_up: "Warm-up time",
-};
-const DUTY = { life: "Time wanted", ambient: "Room temperature" };
-const LOAD = { body: "Acts on", at: "Where", force: "Force", moment: "Moment", direction: "Direction", name: "Name" };
-const END = { from: "Joint at one end", to: "Joint at the other", type: "Kind",
-  joint_a: "First gear turns with", joint_b: "Second gear turns with" };
-
-/** A field by the name the panel gives it, with what it belongs to: "Press force, Force". */
-export function fieldLabel(path, loadcase = {}, schema = {}) {
-  const [head, name, key] = splitPath(path);
-  const named = (...words) => words.filter(Boolean).join(", ");
-  if (head === "drive") return named("Drive", DRIVE[name]);
-  if (head === "duty") return named("Running time", DUTY[name]);
-  if (head === "gravity") return named("Gravity", GRAVITY[name]);
-  if (head === "load") {
-    if (name === undefined) return "Loads";
-    const load = loadcase.load?.[name]?.name ?? `load ${Number(name) + 1}`;
-    return named(cap(load), LOAD[key]);
-  }
-  const specs = head === "gear" ? schema?.gears
-    : head === "part" ? schema?.members?.[loadcase.part?.[name]?.type]
-    : schema?.interfaces?.[loadcase.joint?.[name]?.type];
-  const word = key && (specs?.dims?.[key]?.label ?? specs?.options?.[key]?.label ?? END[key] ??
-    (specs?.roles?.includes(key) || head === "gear" ? `${cap(nice(key))} material` : cap(nice(key))));
-  return named(head === "gear" ? "Gear pair" : cap(nice(name ?? head)), word);
-}
-
-/** Every problem of the last answer as {path, label, text}; path is null if no field holds it. */
-export function problemList(app) {
-  const { problems = [], loadcase, schema } = app.state;
-  return problems.map((text) => {
-    // A file that was not used says nothing about the fields as they are now.
-    const path = text.includes("was not used:") ? null : linkProblem(text);
-    return path
-      ? { path: quotePath(path), label: fieldLabel(quotePath(path), loadcase, schema), text: problemText(text) }
-      : { path, label: "", text };
-  });
-}
 
 // ---- A group in one line ----
 

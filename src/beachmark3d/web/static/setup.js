@@ -11,8 +11,10 @@ import {
 } from "./setup-fields.js";
 import { cap, esc, nice, unit as shownUnit } from "./text.js";
 import { sizeName } from "./tree.js";
+import { fieldName } from "./words.js";
 
 export * from "./setup-fields.js";
+export { fieldName, problemList } from "./words.js";
 
 const FROM = { design: "from the design", measured: "measured", guess: "guess, check it" };
 // Sizes that a check takes from the material table when they are left blank.
@@ -81,7 +83,7 @@ export function mount(root, app) {
   function fault(path, said = "") {
     const found = faults.get(path) ?? [];
     faults.delete(path);
-    return found.map(problemText).filter((text) => text !== said).map((text) => small(text, "su-error")).join("");
+    return found.map((text) => problemText(text, sweeping())).filter((text) => text !== said).map((text) => small(text, "su-error")).join("");
   }
 
   // Where the value comes from, and what the question says beyond the label.
@@ -385,7 +387,19 @@ export function mount(root, app) {
         ${seg("Force or moment", "load-kind", [["force", "Force"], ["moment", "Moment"]], kind, `data-load="${i}"`)}</div></div>
       ${quantity(`${p}.${kind}`, cap(kind), kind === "force" ? "N" : "N*m", { range: true })}
       ${directionRows(load, i)}
+      ${load.schedule ? courseRow(load, i) : ""}
     </div>`;
+  }
+
+  // A load that acts for part of the cycle only: the file says when, and here it can be seen.
+  function courseRow(load, i) {
+    const points = load.schedule.map(([at, scale]) => [Number(at), Number(scale)]);
+    const most = Math.max(...points.map(([, scale]) => Math.abs(scale)), 1);
+    const line = points.map(([at, scale]) => `${(100 * at).toFixed(1)},${(23 - (20 * Math.abs(scale)) / most).toFixed(1)}`);
+    return `<div class="su-row" data-key="load.${i}.schedule"><span class="su-label">Course</span><div class="su-val">
+      <span class="su-note">Changes through the cycle, ${points.length} points</span>
+      <svg class="su-course" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line.join(" ")}"/></svg>
+      ${button("steady", i, "Acts all the time", 'class="link su-note"')}</div></div>`;
   }
 
   function loadGroup() {
@@ -666,10 +680,13 @@ export function mount(root, app) {
     missing = new Set(open);
     placeFaults();
     wrong = new Set(faults.keys());
-    // A word where a number belongs counts as to be corrected, not as missing.
+    // An empty field is needed, not wrong; a word where a number belongs is to be corrected.
     for (const path of missing) {
       const value = path === "load" ? undefined : getPath(lc(), path);
-      if (filled(value) && !Array.isArray(value)) wrong.add(path);
+      if (!filled(value)) {
+        wrong.delete(path);
+        faults.delete(path);
+      } else if (!Array.isArray(value)) wrong.add(path);
     }
     const gears = toothed().length > 1 || Object.keys(lc().gear ?? {}).length > 0;
     const groups = [driveGroup(), loadGroup(), dutyGroup(), gravityGroup(), jointGroup(),
@@ -710,6 +727,16 @@ export function mount(root, app) {
     const first = root.querySelector("[data-missing]");
     if (first) goto(first.dataset.path);
   }
+
+  // With something still needed there is nothing to ask the server: go there instead.
+  const run = app.run;
+  app.run = () => {
+    const [first] = app.state.design && app.state.schema
+      ? progress(app.state.asks, lc(), schema(), sweeping(), design()).open : [];
+    if (!first) return run.call(app);
+    goto(first);
+    app.say(`${fieldName(first, design(), schema(), lc())}: needed before the test`);
+  };
 
   // ---- What a change from elsewhere changed ----
 
@@ -841,6 +868,7 @@ export function mount(root, app) {
       const path = el.dataset.value;
       if (!ui.ranges.delete(path)) ui.ranges.add(path);
     },
+    steady: (el) => editLoad(Number(el.dataset.value), ({ schedule, ...load }) => load),
     "add-load": () => {
       const loads = lc().load ?? [];
       let n = loads.length + 1;

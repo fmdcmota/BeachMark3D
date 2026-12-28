@@ -49,6 +49,9 @@
 .su-pick-button[aria-pressed="true"]:hover { background: var(--ink); }
 .su .seg > button { min-width: 0; padding: 0 4px; }
 .su-wide { display: grid; }
+.su-course { width: 100%; height: 24px; fill: none; stroke: var(--text-2); }
+.su-course polyline { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.su-val > button.su-note { align-self: start; }
 .su-motor { margin-top: 8px; }
 .su-axes { display: grid; gap: 4px; border-radius: 6px; }
 /* The six axes in two rows, each under its opposite. */

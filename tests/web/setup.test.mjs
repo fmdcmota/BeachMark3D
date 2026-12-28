@@ -305,7 +305,7 @@ test("problems are listed by the names and words of the fields", () => {
   } };
   const found = problemList(app);
   assert.deepEqual(found.map((p) => p.path), ["load.0.body", "load.0.force", "joint.crank_pin.d", null]);
-  assert.deepEqual(found.map((p) => p.label), ["Press force, Acts on", "Press force, Force", "Crank pin, D", ""]);
+  assert.deepEqual(found.map((p) => p.label), ["Press force, part it acts on", "Press force, force", "Crank pin, d", ""]);
   assert.deepEqual(found.slice(0, 2).map((p) => p.text), ["Choose the part it acts on", "'abc' is not a number"]);
 });
 
