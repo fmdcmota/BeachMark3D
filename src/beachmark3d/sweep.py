@@ -91,6 +91,7 @@ def variables(mech: Mechanism, data: dict) -> list[dict]:
             )
             if low is not None and high is not None:
                 entry["low"], entry["high"] = (_tidy((x - offset) / factor) for x in (low, high))
+                entry["stated"] = True  # the design says which range is meant
             out.append(entry)
     try:
         applied = loadcases.apply(copy.deepcopy(mech), copy.deepcopy(data))
@@ -301,12 +302,20 @@ def _tested(design, params, data, folder, masses, steps) -> dict:
 # Reading the points
 
 
+def _unnumbered(title: str) -> str:
+    """A title without the number of the copy: "Sun 1 sun teeth" is "Sun teeth"."""
+    bare = re.sub(r" \d+\b", "", title)
+    return re.sub(r"\b(\w+) \1\b", r"\1", bare, flags=re.IGNORECASE)
+
+
 def lines(points: list[dict]) -> list[dict]:
     """Each failure as one line: {id, ids, label, where, values: [reserve or None]}.
 
     Copies that come out the same everywhere are one line, so that three planet pins are not
     drawn on top of each other. Lowest first.
     """
+    # A point with a gap says nothing, whatever could still be looked at there.
+    points = [{} if p.get("gap") else p for p in points]
     ids: dict[str, dict] = {}
     for p in points:
         for ident, r in p.get("results", {}).items():
@@ -314,17 +323,18 @@ def lines(points: list[dict]) -> list[dict]:
     merged: dict = {}
     for ident, first in ids.items():
         values = [p.get("results", {}).get(ident, {}).get("reserve") for p in points]
-        alike = re.sub(r" \d+\b", "", first["title"])
+        alike = _unnumbered(first["title"])
         key = (alike, tuple(None if v is None else float(f"{v:.3g}") for v in values))
         if key in merged:
             merged[key]["ids"].append(ident)
         else:
             merged[key] = {"id": ident, "ids": [ident], "where": first["where"], "values": values}
             merged[key]["label"] = first["title"]
+            merged[key]["one"] = alike
     out = list(merged.values())
     for line in out:
+        one = line.pop("one")
         if len(line["ids"]) > 1:
-            one = re.sub(r" \d+\b", "", line["label"])
             line["label"] = f"{one}, all {len(line['ids'])}"
         line["label"] = line["label"].replace(" past its limit", " out")
     return sorted(
@@ -344,6 +354,8 @@ def chosen(all_lines: list[dict], count: int) -> list[int]:
     found: dict[int, tuple] = {}
     for i in range(count):
         for rank, (reserve, k) in enumerate(_lowest(all_lines, i)[:2]):
+            if reserve >= NO_LIMIT:  # nothing to draw
+                continue
             found[k] = min(found.get(k, (9, NO_LIMIT)), (rank, reserve))
     # A line that is the lowest somewhere goes before one that is only ever second.
     return sorted(sorted(found, key=lambda k: found[k])[:MOST_LINES])
@@ -378,6 +390,7 @@ def _xs(points: list[dict], key: str) -> list[float]:
 
 
 def _the(label: str) -> str:
+    label = re.sub(r", all \d+$", "", label)
     return "the " + label[:1].lower() + label[1:]
 
 
@@ -449,16 +462,18 @@ def sentence(points: list[dict], variable: dict) -> str:
     old, new = all_lines[a], all_lines[b]
     end = low[have[-1]]
     start = f"From {amount(x, unit)}"
-    if old["where"] != new["where"]:
+    elsewhere = old["where"] != new["where"] and old["where"] != "drive"
+    if elsewhere:
         gone = names.cap(names.plain(old["where"]))
         start += f" the {gone[:1].lower()}{gone[1:]} is no longer the weakest"
     else:
-        start += f" the weakest is {_the(new['label'])}"
+        start += f" {_the(new['label'])} first"
     if at_change and end is not None and end < at_change * 0.95:
-        return f"{first} {start} and more only lowers the reserve: {_the(last)} at {times(end)}."
+        return f"{first} {start} and more only lowers the reserve, to {times(end)}."
     if at_change and end is not None and end < at_change * 1.05:
-        return f"{first} {start} and more gains nothing: {_the(new['label'])} at {times(end)}."
-    if old["where"] != new["where"]:
+        named = f": {_the(new['label'])}" if elsewhere else ","
+        return f"{first} {start} and more gains nothing{named} at {times(end)}."
+    if elsewhere:
         start += f" and {_the(new['label'])} first"
     return f"{first} {start}."
 

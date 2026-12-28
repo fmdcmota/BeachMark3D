@@ -525,6 +525,15 @@ def _sweep_vars(payload: dict) -> dict:
         return {"variables": sweep.variables(mech, data)}
 
 
+def _sweep_shapes(payload: dict) -> dict:
+    """The drawn shape of every part at other sizes, for the page to weigh. Much quicker than
+    opening the design, which also measures a setup and moves the mechanism."""
+    with _design(payload, shapes=True) as (mech, _, main, mains):
+        bodies = scene.design(mech, main, mains, Library.load())["bodies"]
+    keep = ("name", "part", "shape", "shape_complete")
+    return scene.clean({"bodies": [{k: b[k] for k in keep} for b in bodies]})
+
+
 def _given_setup(payload: dict) -> dict:
     data = payload.get("loadcase")
     if not isinstance(data, dict):
@@ -887,6 +896,7 @@ _ACTIONS = {
     "toml": _toml,
     "changed_parts": _changed_parts,
     "sweep_vars": _sweep_vars,
+    "sweep_shapes": _sweep_shapes,
     "sweep_point": _sweep_point,
     "sweep_read": _sweep_read,
 }

@@ -1,0 +1,99 @@
+/* The Study workspace. It fits whatever element it is given: the fields stand beside the chart
+   where there is width for both, and above it where there is not. */
+.study { container-type: size; min-width: 0; min-height: 0; height: 100%; background: var(--panel); font-size: 12px; line-height: 16px; }
+.study .st-in { display: flex; height: 100%; min-height: 0; }
+.study .st-side { flex: none; width: 336px; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--hair); }
+.study .st-side:only-child { width: 100%; border: 0; }
+.study .st-head h2 { font-size: 15px; line-height: 20px; margin-bottom: 4px; }
+.study .st-head p { color: var(--text-2); }
+.study .st-head .st-problem { color: var(--warn); }
+.study .st-form { display: flex; flex-direction: column; gap: 4px; }
+.study .st-form .seg { margin-bottom: 6px; }
+.study .st-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; }
+.study .st-row > span:first-child { color: var(--text-2); }
+.study .st-row .select, .study .st-num { height: 24px; }
+.study .st-num { display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+.study .st-num input { flex: 1; width: 0; min-width: 0; border: 0; padding: 0; background: none; text-align: right; outline: 0; font-variant-numeric: tabular-nums; }
+.study .st-num i { font-style: normal; color: var(--text-2); min-width: 2.4em; }
+.study .st-go { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.study .st-go .btn { min-width: 96px; }
+.study .st-progress { flex: 1; display: grid; gap: 3px; color: var(--text-2); }
+.study progress { width: 100%; height: 3px; border: 0; appearance: none; background: var(--well); }
+.study progress::-webkit-progress-bar { background: var(--well); }
+.study progress::-webkit-progress-value { background: var(--ink); }
+.study progress::-moz-progress-bar { background: var(--ink); }
+.study .st-scroll { overflow-x: auto; margin: 0 -14px; }
+.study table { border-collapse: collapse; width: 100%; }
+.study .st-table th, .study .st-table td { height: 24px; padding: 0 6px; text-align: right; border-bottom: 1px solid var(--hair); white-space: nowrap; font-weight: 400; }
+.study .st-table thead th { white-space: normal; vertical-align: bottom; padding-bottom: 4px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.study .st-table tr > :first-child { text-align: left; padding-left: 14px; }
+.study .st-table tr > :last-child { padding-right: 14px; }
+.study .st-table tbody tr:hover { background: var(--hover); }
+.study .st-table tbody tr.now { background: var(--selected); }
+.study .st-table th button { border: 0; background: none; padding: 0; cursor: pointer; font-variant-numeric: tabular-nums; }
+.study .st-table .st-why { text-align: left; white-space: normal; }
+.study .fails { color: var(--bad); }
+.study .st-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+.study .st-plot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px 8px 6px; }
+.study.st-apart .st-plot { height: 100%; }
+.study .st-chart { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.study .st-chart:focus-visible { outline-offset: 0; }
+.study .st-draw { position: absolute; inset: 0; }
+.study .st-empty { position: absolute; inset: 0; display: grid; place-content: center; }
+.study .st-note { flex: none; color: var(--text-2); font-size: 11px; line-height: 14px; padding-top: 4px; max-height: 64px; overflow: auto; }
+.study .st-note details { display: inline; margin-left: 4px; }
+.study .st-note summary { display: inline; text-decoration: underline; text-underline-offset: 2px; }
+.study .st-old .st-draw { opacity: 0.4; }
+.study .st-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+
+.study .st-svg { display: block; user-select: none; cursor: crosshair; }
+.study .st-svg text { font-size: 11px; fill: var(--text-2); }
+.study .st-svg .st-strong { fill: var(--text); font-weight: 600; }
+.study .st-svg .st-label { fill: var(--text); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; font-weight: 500; }
+.study .st-svg .st-label:is(.st-s2, .st-s3) { fill: var(--text-2); }
+.study .st-svg .st-label.st-bad { fill: var(--bad); }
+.study .st-svg .st-label.st-strong { fill: var(--text); font-weight: 600; stroke-width: 3.5px; }
+.study .st-grid { stroke: var(--hair); }
+.study .st-one { stroke: var(--text); stroke-width: 1.5; }
+.study .st-now { stroke: var(--text-2); stroke-dasharray: 2 3; }
+.study .st-goal { fill: none; stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 6 4; }
+.study .st-found { stroke: var(--text); stroke-width: 1; }
+.study .st-gap { fill: var(--hair); }
+.study .st-line { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
+.study .st-lowest { fill: none; stroke: var(--text); stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; opacity: 0.24; }
+.study .st-lowest.st-bad { stroke: var(--fail); opacity: 0.32; }
+.study .st-dot { fill: var(--text); }
+.study .st-line.st-s2, .study .st-line.st-s3 { stroke: var(--text-2); }
+.study .st-line.st-s4, .study .st-line.st-s5 { stroke: var(--edge-2); }
+.study .st-dot.st-s2, .study .st-dot.st-s3 { fill: var(--text-2); }
+.study .st-dot.st-s4, .study .st-dot.st-s5 { fill: var(--edge-2); }
+.study .st-line.st-bad { stroke: var(--bad); }
+.study .st-dot.st-bad { fill: var(--bad); }
+.study .st-cross line { stroke: var(--text); stroke-width: 1; opacity: 0.55; }
+.study .st-cross circle { fill: var(--panel); stroke: var(--text); stroke-width: 1.5; }
+.study .st-cross circle.st-bad { stroke: var(--bad); }
+.study .st-contour { fill: none; stroke: var(--text); stroke-width: 1.75; stroke-linecap: round; }
+.study .st-border { fill: none; stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.6; }
+.study .st-frame { fill: none; stroke: var(--edge); }
+.study .st-here { stroke: var(--text); stroke-width: 2; }
+
+.study .st-read { position: absolute; z-index: 2; pointer-events: none; min-width: 150px; max-width: 300px; padding: 6px 9px; border-radius: 4px; background: var(--raised); box-shadow: var(--float); }
+.study .st-read b { font-weight: 600; }
+.study .st-read table { margin: 2px 0; width: auto; }
+.study .st-read :is(th, td) { padding: 1px 0; text-align: left; font-weight: 400; vertical-align: middle; }
+.study .st-read th { padding-right: 12px; }
+.study .st-read td:last-child { text-align: right; }
+.study .st-read td:first-child:not(:last-child) svg { display: block; margin-right: 6px; }
+.study .st-read p { margin: 0; font-size: 11px; }
+
+@container (max-width: 700px) {
+  .study:not(.st-apart) .st-in { flex-direction: column; overflow: auto; }
+  .study:not(.st-apart) .st-side { display: contents; }
+  .study:not(.st-apart) :is(.st-head, .st-form, .st-table) { flex: none; padding: 0 14px; }
+  .study:not(.st-apart) .st-head { order: -2; padding-top: 12px; }
+  .study:not(.st-apart) .st-form { order: -1; padding-block: 8px; }
+  .study:not(.st-apart) .st-plot { flex: 1 0 320px; }
+  .study:not(.st-apart) .st-table { order: 1; padding-bottom: 12px; }
+  .study:not(.st-apart) .st-table:empty { display: none; }
+}
