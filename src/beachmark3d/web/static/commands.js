@@ -45,7 +45,7 @@ export const COMMANDS = [
   ["about", "About", "About BeachMark3D", "info", { needs: "free" }],
 
   // What if
-  ["jam", "If it jams", "What breaks if it jams", "stall", { needs: "test", tip: "Something blocks the output: how hard the motor then pushes, and what gives way" }],
+  ["jam", "If it jams", "What breaks if it jams", "stall", { tip: "Something blocks the output: how hard the motor then pushes, and what gives way" }],
 
   // Design
   ["sizes", "Sizes", "Sizes of the part", "ruler", { needs: "part", tip: "What of the part can be changed, with the size it was drawn with" }],
@@ -175,6 +175,7 @@ export const BAR = {
     ["Read", 2, "works failures unassessed inputs how copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet"],
     ["What if", 2, "+jam"],
+    ["What if", 2, "jam"],
     ["Take away", 4, "+html picture film json"],
   ],
   study: [

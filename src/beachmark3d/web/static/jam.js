@@ -31,12 +31,16 @@ export function chart(found) {
   const line = (run) => `<polyline class="jam-line${run.capped ? " jam-over" : ""}" points="${run.points.join(" ")}"/>`;
   const tick = (value) => `<line class="jam-rule" x1="${LEFT}" x2="${WIDE - 6}" y1="${y(value)}" y2="${y(value)}"/>` +
     `<text x="${LEFT - 4}" y="${y(value) + 3}" text-anchor="end">${figure(Number((value).toPrecision(2)))}</text>`;
-  const over = capped.some(Boolean)
-    ? `<text x="${WIDE - 6}" y="14" text-anchor="end">dashed: more than 20 times the given load</text>` : "";
   return `<svg class="jam-chart" viewBox="0 0 ${WIDE} ${HIGH}" role="img" aria-label="Force the motor pushes with through the cycle, ${esc(unitOf(found))}">` +
-    tick(0) + tick(top / 2) + tick(top) + runs.map(line).join("") + over +
+    tick(0) + tick(top / 2) + tick(top) + runs.map(line).join("") +
     `<text x="${LEFT}" y="${HIGH - 4}">start of cycle</text><text x="${WIDE - 6}" y="${HIGH - 4}" text-anchor="end">end</text>` +
     `<line class="jam-now" x1="-9" x2="-9" y1="6" y2="${HIGH - FOOT}"/></svg>`;
+}
+
+/** A failure with its place, each said once. */
+function named({ where, title }) {
+  const place = nice(where);
+  return where === "drive" || title.toLowerCase().startsWith(`${place.toLowerCase()} `) ? title : `${place}: ${title}`;
 }
 
 /** The sentences that say what the figures do and do not count. */
@@ -48,16 +52,16 @@ export function limits(found) {
   if (found.friction === "low") out.push("Friction is taken at the low end of its range, as the better it is oiled the harder it jams.");
   if (found.given === null) out.push(`No load on the output was given, so the block stands against the motion at ${nice(found.output)}.`);
   out.push("A flexing frame, backlash and a motor's current limit make it kinder than shown. Wear, heat and cracking are not looked at.");
-  if (found.unlooked.length) out.push(`Not checked for strength: ${found.unlooked.map(nice).join(", ")}.`);
+  if (found.unlooked.length) out.push(`Not everything about strength is checked at: ${found.unlooked.map(nice).join(", ")}.`);
   return out;
 }
 
 export function page(found) {
   const rows = found.rows.slice(0, 12).map((row, i) =>
-    `<tr><th scope="row"><button type="button" class="link" data-row="${i}">${esc(nice(row.where))}: ${esc(row.title)}</button></th>` +
+    `<tr><th scope="row"><button type="button" class="link" data-row="${i}">${esc(named(row))}</button></th>` +
     `<td>${times(row.usual)}</td><td class="${failing(row.reserve) ? "jam-fail" : ""}">${times(row.reserve)}</td></tr>`).join("");
   return `<p class="jam-answer">${esc(found.sentence)}</p>` +
-    `<p class="jam-key">Force at the output when blocked there, ${esc(unitOf(found))}. Click to see the machine at that moment.</p>` +
+    `<p class="jam-key">Force at the output when blocked there, ${esc(unitOf(found))}. Click to see the machine at that moment.${found.capped.some(Boolean) ? " Dashed: more than 20 times the given load." : ""}</p>` +
     chart(found) +
     (rows ? `<table class="jam-table"><thead><tr><th>Failure</th><th>In use</th><th>Jammed</th></tr></thead><tbody>${rows}</tbody></table>` +
       `<p class="jam-key">Reserves: how many times more it would take. Below 1 it gives way.</p>` : "") +
@@ -80,7 +84,7 @@ function make(app) {
   let turn = 0;
 
   const show = (share) => {
-    if (app.state.result) app.clock.set({ mode: "cycle", playing: false, t: share });
+    app.clock.set({ mode: "cycle", playing: false, t: share });
     const mark = body.querySelector(".jam-now");
     const x = LEFT + share * (WIDE - LEFT - 6);
     mark?.setAttribute("x1", x);

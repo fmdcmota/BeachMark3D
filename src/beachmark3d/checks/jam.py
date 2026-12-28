@@ -316,7 +316,7 @@ def sentence(found: dict) -> str:
     broken = [r for r in rows if r["reserve"] < 1]
     first = (broken or rows)[0]
     said = first["title"]
-    if first["where"] != "drive":
+    if first["where"] != "drive" and not said.startswith(names.plain(first["where"]) + " "):
         said += f" at the {names.plain(first['where'])}"
     said += f", {first['reserve']:.2f}\u00d7"
     if broken:
