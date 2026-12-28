@@ -1,4 +1,4 @@
-"""Command line: import, init, show, run, ui and shortcut."""
+"""Command line: init, show, run, sweep, ui and shortcut."""
 
 from __future__ import annotations
 
@@ -239,6 +239,99 @@ def _run(args) -> int:
     return 0
 
 
+def _sweep(args) -> int:
+    """Test the machine at each value of a range, and print what that says."""
+    from . import loadcase as loadcases
+    from . import sweep
+    from .api import _still_fitting, size_params, sized
+
+    try:
+        data = loadcases.read(Path(args.loadcase))
+    except loadcases.LoadCaseError as error:
+        raise InputError(str(error), error.errors) from error
+    masses, notes = _still_fitting(args.design, data)
+    given = data.pop("size", None)
+    data.pop("measured", None)
+    mech = sized(args.design, given)
+    params = size_params(read_design(args.design), given) if given else {}
+
+    def design(sizes: dict, shapes: bool):
+        return read_design(args.design, shapes, sizes or None)
+
+    listed = sweep.variables(mech, data)
+    variable = sweep.find(listed, args.value)
+
+    def test(at: dict) -> dict:
+        return sweep.point(
+            design,
+            data,
+            at,
+            listed,
+            params=params,
+            folder=Path(args.design).parent,
+            masses=masses,
+            steps=args.steps,
+        )
+
+    low = variable["low"] if args.low is None else args.low
+    high = variable["high"] if args.high is None else args.high
+    key = variable["key"]
+    if args.against:
+        up = sweep.find(listed, args.against[0])
+        try:
+            bottom, top = float(args.against[1]), float(args.against[2])
+        except ValueError:
+            raise InputError("--against takes a value and two numbers") from None
+        side = sweep.SIDE if args.points is None else args.points
+        across_values = sweep.spaced(low, high, side, variable["now"])
+        up_values = sweep.spaced(bottom, top, side, up["now"])
+        points = [test({key: x, up["key"]: y}) for y in up_values for x in across_values]
+        rows = [[f"{variable['label']} ({variable['unit']})", f"{up['label']} ({up['unit']})"]]
+        rows[0] += ["Lowest reserve (×)", "Set by", "Note"]
+        for p in points:
+            found = sorted((r["reserve"], r["title"]) for r in p.get("results", {}).values())
+            first = [f"{found[0][0]:.3g}", found[0][1]] if found else ["", ""]
+            at = [f"{p['at'][k]:g}" for k in (key, up["key"])]
+            rows.append([*at, *first, p.get("gap", "")])
+        said = sweep.map_sentence(points, variable, up)
+    elif args.at_least is not None:
+        points = []
+        want = "largest" if args.largest else "smallest"
+        search = (low, high, args.at_least, want, args.only)
+        while (x := sweep.nearer(points, key, *search)) is not None:
+            points.append(test({key: x}))
+        answer = sweep.best(points, variable, *search)
+        said = " ".join([answer["headline"], *answer["sides"]])
+        rows = sweep.table(points, variable)
+    else:
+        count = sweep.POINTS if args.points is None else args.points
+        values = sweep.spaced(low, high, count, variable["now"])
+        points = [test({key: x}) for x in values]
+        said = sweep.sentence(points, variable)
+        rows = sweep.table(points, variable)
+
+    if args.csv:
+        try:
+            _write(args.csv, sweep.to_csv(rows))
+        except OSError as error:
+            raise InputError(f"cannot write {args.csv}: {error.strerror}") from error
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        print("  ".join(cell.ljust(w) for cell, w in zip(row, widths, strict=True)).rstrip())
+    print(f"\n{said}")
+    missed = sorted({m for p in points for m in p.get("missed", [])})
+    if missed:
+        print("Not assessed: " + "; ".join(missed) + ".")
+    print(f"{sweep.CAPTION} {sweep.NOBODY_LOOKED}")
+    if variable["group"] == "Sizes of the parts" and masses:
+        print(sweep.WEIGHTS_KEPT)
+    for note in notes:
+        print(f"Note: {note}.")
+    if args.csv:
+        print(f"Wrote {args.csv}")
+    return 0
+
+
 def _ui(args) -> int:
     if args.design and Path(args.design).suffix.lower() in (".step", ".stp", ".sldasm", ".sldprt"):
         raise InputError(
@@ -339,6 +432,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--seed", type=_at_least(0), default=1, help="same seed, same answer")
     run.set_defaults(do=_run)
+
+    sweeps = commands.add_parser("sweep", help="change one value over a range and test each")
+    sweeps.add_argument("design", help="the .asm.txt file, or a mechanism .json")
+    sweeps.add_argument("loadcase", help="the .toml file")
+    sweeps.add_argument("value", help="a size such as rod.thick, or a setting such as drive.speed")
+    sweeps.add_argument("low", nargs="?", type=float, help="default: the range of the design")
+    sweeps.add_argument("high", nargs="?", type=float)
+    sweeps.add_argument("--points", type=_at_least(2, 25), help="default 9, or 7 a side for a map")
+    sweeps.add_argument(
+        "--against", nargs=3, metavar=("VALUE", "LOW", "HIGH"), help="a second value: a map"
+    )
+    sweeps.add_argument("--at-least", type=float, metavar="RESERVE", help="find the best value")
+    sweeps.add_argument(
+        "--largest", action="store_true", help="the largest that does, not smallest"
+    )
+    sweeps.add_argument(
+        "--only", metavar="PLACE", help="judge one joint or part, such as crank_pin"
+    )
+    sweeps.add_argument("--csv", metavar="FILE", help="write the table")
+    sweeps.add_argument("--steps", type=_at_least(24), default=72, help="steps through one cycle")
+    sweeps.set_defaults(do=_sweep)
 
     ui = commands.add_parser("ui", aliases=["app"], help="open the app")
     ui.add_argument("design", nargs="?", help="a .asm.txt file to open straight away")

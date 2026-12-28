@@ -10,6 +10,7 @@ import base64
 import binascii
 import io
 import json
+import math
 import re
 import sys
 import tempfile
@@ -20,7 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .. import loadcase as loadcases
-from .. import measure, partdown, report
+from .. import measure, partdown, report, sweep
 from ..api import (
     InputError,
     SizeError,
@@ -517,6 +518,78 @@ def _tested(payload: dict, job: jobs.Job | None) -> dict:
     }
 
 
+def _sweep_vars(payload: dict) -> dict:
+    """What can be changed over a range in the design and setup given."""
+    data = _given_setup(payload)
+    with _design(payload) as (mech, *_):
+        return {"variables": sweep.variables(mech, data)}
+
+
+def _given_setup(payload: dict) -> dict:
+    data = payload.get("loadcase")
+    if not isinstance(data, dict):
+        raise InputError("there is no load case to test with; fill in the form first")
+    return data
+
+
+def _numbers(given) -> dict:
+    if not isinstance(given, dict) or not 1 <= len(given) <= 2:
+        raise InputError('at must look like {"rod.thick": 12}')
+    if not all(isinstance(v, int | float) and math.isfinite(v) for v in given.values()):
+        raise InputError("the values to test must be numbers")
+    return {str(k): float(v) for k, v in given.items()}
+
+
+def _sweep_point(payload: dict) -> dict:
+    """One point of a sweep: the machine tested at typical values with `at` put in."""
+    data, at = _given_setup(payload), _numbers(payload.get("at"))
+    masses = payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    files = _files(payload)
+    main, _ = _main(files, payload.get("main"))
+    params = _params(payload)
+    with _folder(files) as folder:
+
+        def design(sizes: dict, shapes: bool):
+            return _read(folder, main, sizes, shapes)
+
+        listed = sweep.variables(design(params, False), data)
+        found = sweep.point(
+            design, data, at, listed, params=params, folder=folder, masses=masses, steps=_STEPS
+        )
+    return {"point": found}
+
+
+def _sweep_read(payload: dict) -> dict:
+    """What the points of a sweep or a map say: nothing is tested here."""
+    points = payload.get("points")
+    variable = payload.get("variable")
+    try:
+        if payload.get("up"):
+            across, up = payload["across"], payload["up"]
+            return {"sentence": sweep.map_sentence(points, across, up)}
+        points = [p for p in points if variable["key"] in p["at"]]
+        out = sweep.summary(points, variable)
+        out["table"] = sweep.table(points, variable)
+        out["csv"] = sweep.to_csv(out["table"])
+        search = payload.get("search")
+        if search:
+            low, high = float(search["low"]), float(search["high"])
+            goal = float(search.get("goal", sweep.GOAL))
+            if not (low < high and goal > 0):
+                raise InputError("give two limits, the lower first, and a reserve above zero")
+            want = "largest" if search.get("want") == "largest" else "smallest"
+            only = search.get("only") or None
+            key = variable["key"]
+            out["next"] = sweep.nearer(points, key, low, high, goal, want, only)
+            if out["next"] is None:
+                out["answer"] = sweep.best(points, variable, low, high, goal, want, only)
+    except (KeyError, TypeError, ValueError) as error:
+        raise InputError(f"the points of the sweep cannot be read ({error})") from error
+    return out
+
+
 def _strict(result: dict) -> dict:
     """The report as it is, with null for any number that JSON cannot hold."""
     return json.loads(json.dumps(result), parse_constant=lambda _: None)
@@ -813,4 +886,7 @@ _ACTIONS = {
     "clashes": _found,
     "toml": _toml,
     "changed_parts": _changed_parts,
+    "sweep_vars": _sweep_vars,
+    "sweep_point": _sweep_point,
+    "sweep_read": _sweep_read,
 }
