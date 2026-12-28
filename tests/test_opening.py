@@ -37,3 +37,11 @@ def test_a_design_of_text_files_is_still_read_as_a_folder(tmp_path):
         "main.asm.txt",
         "a.part.txt",
     }
+
+
+@pytest.mark.parametrize("name", ["arm.mates.json", "arm.STEP.mates.json"])
+def test_the_mates_beside_a_step_file_go_with_it(tmp_path, name):
+    (tmp_path / "arm.STEP").write_text("x")
+    assert "mates" not in opening.start(tmp_path / "arm.STEP")
+    (tmp_path / name).write_text("{}")
+    assert opening.start(tmp_path / "arm.STEP")["mates"]["name"] == name

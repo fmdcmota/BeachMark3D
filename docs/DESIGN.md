@@ -298,7 +298,8 @@ downloaded to build or run it. It writes only below its own folder, the Start me
 the real ones.
 
 A `.step`, `.stp` or `.beach` file named at the start (a double click) reaches the page whole, in the
-answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`).
+answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`). The
+`.mates.json` beside a STEP file goes with it.
 
 `[case.<name>]` tables are the jobs of one machine (`cases.py`): each is a whole test of its own, and only the results are joined. See CHECKS.md.
 

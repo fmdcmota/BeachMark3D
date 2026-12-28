@@ -350,8 +350,8 @@ export function createApp() {
     },
     /** The design named on the command line, if there is one. */
     async openGiven() {
-      const { files, main, given } = await call("start", {});
-      if (given) return app.openFiles([fileOf(given)]);
+      const { files, main, given, mates } = await call("start", {});
+      if (given) return app.openFiles([given, mates].filter(Boolean).map(fileOf));
       if (!main) return;
       const job = begin(`Opening ${main}`);
       try {
