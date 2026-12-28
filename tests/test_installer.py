@@ -1,0 +1,87 @@
+"""The Windows installer. It is run with every place it writes to pointed at a test folder,
+and with a file in place of the registry."""
+
+import base64
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+spec = importlib.util.spec_from_file_location("installer_build", ROOT / "installer" / "build.py")
+build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build)
+
+
+def test_the_wheel_lists_its_files_and_their_hashes(tmp_path):
+    with zipfile.ZipFile(build.our_wheel(tmp_path)) as wheel:
+        names = wheel.namelist()
+        record = next(n for n in names if n.endswith("/RECORD"))
+        listed = [line.split(",") for line in wheel.read(record).decode().splitlines()]
+        assert sorted(names) == sorted(line[0] for line in listed)
+        for name, digest, size in listed:
+            if name != record:
+                data = wheel.read(name)
+                wanted = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=")
+                assert digest == f"sha256={wanted.decode()}" and int(size) == len(data)
+        points = wheel.read(record.replace("RECORD", "entry_points.txt")).decode()
+    assert "BeachMark3D = beachmark3d.desktop:main" in points
+    assert "beachmark3d/web/static/index.html" in names
+
+
+def test_a_folder_that_holds_something_is_left_alone(tmp_path):
+    (tmp_path / "mine.txt").write_text("mine")
+    with pytest.raises(SystemExit, match="not empty"):
+        build.build(tmp_path)
+
+
+# It makes an environment and installs into it, which takes some minutes.
+@pytest.mark.skipif(
+    sys.platform != "win32" or not os.environ.get("BEACHMARK3D_TRY_INSTALLER"),
+    reason="set BEACHMARK3D_TRY_INSTALLER=1 to install and remove for real, in a test folder",
+)
+def test_it_installs_and_removes_itself(tmp_path):
+    build.build(tmp_path / "setup", numpy=True)
+    at = {n: tmp_path / n for n in ("prog dir", "menu", "desk", "data", "reg.json")}
+    others = {
+        "Software\\Classes\\.step\\OpenWithProgids": {"SomeCad.step": ""},
+        "Software\\Classes\\.beach": {"(default)": "SomethingElse"},
+    }
+    at["reg.json"].write_text(json.dumps(others), encoding="utf-8")
+
+    def run(script, *arguments):
+        command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
+        places = ["-Dir", at["prog dir"], "-Data", at["data"], "-RegistryFile", at["reg.json"]]
+        done = subprocess.run(
+            [*command, *places, *arguments], capture_output=True, text=True, timeout=500
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        return json.loads(at["reg.json"].read_text(encoding="utf-8-sig"))
+
+    entries = run(
+        tmp_path / "setup" / "install.ps1", "-Offline", "-Desktop", "-Python",
+        sys._base_executable, "-MenuDir", at["menu"], "-DesktopDir", at["desk"],
+    )  # fmt: skip
+    links = [at["menu"] / "BeachMark3D.lnk", at["desk"] / "BeachMark3D.lnk"]
+    assert all(link.is_file() for link in links)
+    command = entries["Software\\Classes\\BeachMark3D.beach\\shell\\open\\command"]["(default)"]
+    program = Path(command.split('"')[1])
+    assert program.is_file() and command.endswith('"%1"')
+    # What another program had is still its own.
+    assert entries["Software\\Classes\\.beach"]["(default)"] == "SomethingElse"
+    assert set(entries["Software\\Classes\\.step\\OpenWithProgids"]) == {
+        "SomeCad.step",
+        "BeachMark3D.step",
+    }
+    apps = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BeachMark3D"
+    assert entries[apps]["DisplayName"] == "BeachMark3D" and entries[apps]["DisplayVersion"]
+
+    assert run(at["prog dir"] / "install.ps1", "-Remove") == others
+    assert not at["prog dir"].exists() and not any(link.exists() for link in links)
+    assert at["data"].is_dir()  # the settings stay unless -Everything is given

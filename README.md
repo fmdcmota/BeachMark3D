@@ -25,6 +25,29 @@ This opens the program in a window of its own. `beachmark shortcut` puts it in t
 
 If Windows doesn't recognise `beachmark`, Python's folder for commands is not on your PATH. `python -m beachmark3d ui` starts it all the same, and `python -m beachmark3d shortcut` makes the shortcut.
 
+### Installing on Windows
+
+To hand BeachMark3D to somebody without git, make a folder for them in this one:
+
+```
+python installer/build.py -o ../BeachMark3D-setup
+```
+
+They copy the folder and double click **Install.cmd**. It installs for that person only, with no
+administrator rights: the program, a Start menu entry, `.beach` files, "Open with" for `.step` and
+`.stp` (a CAD program that owns them keeps them), and an entry under **Settings > Apps** that removes
+it all. Settings and recent designs are kept; `install.ps1 -Remove -Everything` takes those too.
+
+| Built with | The other computer needs | Size, about |
+|---|---|---|
+| (nothing more) | 64-bit Python 3.11 or newer, and a network once, for numpy (it asks first) | 1.5 MB |
+| `--numpy` | the same Python version as yours, and no network | 14 MB |
+| `--python C:\path\to\Python311` | nothing | 63 MB, 21 MB zipped |
+
+`--python` takes a Python as python.org installs it, of the version your numpy is for, and puts the
+licences to pass on (Python's, numpy's and ours) in the folder's `licences`. Nothing is signed, so
+Windows may warn before the first run.
+
 ![The start page: a button for your own files, and six examples, among them a walking leg, a planetary gearbox and a scissor lift.](docs/images/start.webp)
 
 For a first test, pick **Slider crank press** and press **Run test**. Then try the others, or drop in your own design:

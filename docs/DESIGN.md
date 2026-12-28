@@ -291,6 +291,11 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 | Study | The curve in the lower pane | What to vary, limits and goal at the right; a point of the curve can be looked at and taken over |
 | Report | | The sheet as it will be printed, in the middle; its contents at the right |
 
+The Windows installer is a PowerShell script (`installer/install.ps1`), so that nothing has to be
+downloaded to build or run it. It writes only below its own folder, the Start menu and
+`HKEY_CURRENT_USER\Software`; `-RegistryFile` and the folder options let it be tried without touching
+the real ones.
+
 A `.step`, `.stp` or `.beach` file named at the start (a double click) reaches the page whole, in the
 answer to `start`, and is opened there as a dropped file is, so there is one way in (`web/opening.py`).
 
