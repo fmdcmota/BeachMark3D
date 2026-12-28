@@ -89,7 +89,7 @@ def test_a_belt_from_a_load_case():
         "load": [{"name": "work", "body": "b_wheel", "moment": "20 N*m",
                   "direction": "against_motion"}],
         "belt": {"b": {"type": "v", "joint_a": "ja", "joint_b": "jb", "diameter_a": "100 mm",
-                       "tension": "400 N", "strength": "2 kN"}},
+                       "tension": "400 N", "strength": "5 kN"}},
     }  # fmt: skip
     assert 'type = "v"' in loadcase.to_toml(case)
     loadcase.apply(mech, case)
@@ -99,3 +99,24 @@ def test_a_belt_from_a_load_case():
     found = {m.id: m for m in modes}
     assert found["b.slip"].reserve[0] > 1 and found["b.break"].reserve[0] > 1
     assert not [m for m in missed if m.where == "b"]
+
+
+def test_a_v_belt_grips_no_more_than_its_maker_says():
+    """By hand: 60 and 120 mm pulleys 300 mm apart, 5 N m on the large one, so 83.3 N. The wrap
+    is pi - 2 asin(0.1) = 2.9413 rad and 0.5123 makes T1/T2 = 4.513: 2*60*3.513/5.513 = 76.5 N,
+    which is 0.918 of what is wanted."""
+    mech = two_shafts((0.3, 0, 0), 5.0, ratio=0.5)
+    dims = {"diameter_a": 0.06, "tension": 60.0, "strength": 3000.0}
+    mech.belts["b"] = Belt("b", "ja", "jb", "v", {k: exact(v) for k, v in dims.items()})
+    lib = Library(steel())
+    motion = solve(mech, Sampler(0), lib)
+    ctx = Context(mech, motion, Sampler(0), lib)
+    assert CHECKS["slips"](ctx, mech.belts["b"]).reserve[0] == pytest.approx(0.918, rel=2e-3)
+
+
+def test_a_belt_close_to_its_breaking_load_is_not_passed():
+    mech, _, ctx = drive()
+    mech.belts["b"].dims["strength"] = exact(700.0)  # the tight run pulls 500 N
+    mode = CHECKS["breaks"](ctx, mech.belts["b"])
+    assert mode.reserve[0] == pytest.approx(1.4, rel=1e-3)
+    assert mode.partial is not None

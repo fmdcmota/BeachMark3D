@@ -768,6 +768,8 @@ The push along the shafts goes to the joints like any load, so the bearings and 
 
 Source: Shigley ch. 13, the helical forces and the virtual number of teeth, as set out in https://www.me.psu.edu/sommer/me360/n13_helical_gears.pdf .
 
+The flank radii are those across the shaft (transverse module). A part that runs in two meshes must be given one hand by both, or the teeth are said not to mesh. A thrust tilts the bearing it reaches; where that moment is more than the radial load at 5 mm (a judgement), the bearing is not passed: two spaced bearings, whose spacing is not known here, would take it.
+
 ### Tooth bending (yield)
 
 ```
@@ -1224,7 +1226,7 @@ reserve (break) = strength / T1
 reserve (teeth) = tooth_force / Fe
 ```
 
-Both runs pull on both shafts along their own lines, so the forces and moments close and follow the shafts if they move. Assumed where not given: mu 0.3 (0.25 to 0.5), a 38 degree groove, and no tension for a chain. A flat, V or toothed belt without `tension` is not assessed. A chain whose breaking load is under 7 times the tight pull is not passed: fatigue may decide there, and it is not worked out. Left out: the belt's weight at speed, its stretch, wear and flex cracking, chain wear, and the unevenness of a chain on few teeth. Idlers and tensioners are not modelled, so a drive with one has a different wrap.
+Both runs pull on both shafts along their own lines, so the forces and moments close and follow the shafts if they move. Assumed where not given: mu 0.3 (0.25 to 0.5) for a flat belt; for a V belt an effective 0.5123 (sampled 0.45 to 0.5123), the Gates figure used in Shigley ch. 17, which already holds the wedging in the groove (0.3 over sin 19 degrees would give 0.92, and is not taken); a 38 degree groove where a V belt's own friction is given; and no tension for a chain. A flat, V or toothed belt without `tension` is not assessed. A belt or chain whose breaking load is under 7 times the tight pull is not passed: fatigue may decide there, and it is not worked out (for belts the factor is this program's own choice, taken over from chains). Left out: the belt's weight at speed, its stretch, wear and flex cracking, chain wear, and the unevenness of a chain on few teeth. Idlers and tensioners are not modelled, so a drive with one has a different wrap.
 
 Sources: Shigley ch. 17; capstan rule and V grooves, https://mechanicsmap.psu.edu/websites/7_friction/7-7_belt_friction/beltfriction.html ; factor 7 for chains, https://www.iwis.com/en-en/expertise-technology/testing-analysis/drive-systems-testing/tensile-strength .
 

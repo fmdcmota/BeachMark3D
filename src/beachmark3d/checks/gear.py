@@ -509,6 +509,42 @@ def _cannot_go_in(ctx: Context, mesh: GearMesh) -> str | None:
     )
 
 
+def _hands_clash(mech, mesh: GearMesh) -> str | None:
+    """Why the helix of a gear that runs in this mesh and another cannot serve both.
+
+    The angle given for a mesh is that of its gear a. Gear b has the other hand, or the same
+    where one of the two is a ring.
+    """
+
+    def gears(one):
+        helix = one.dims.get("helix_angle")
+        helix = 0.0 if helix is None else helix.nominal
+        for side in "ab":
+            joint = mech.joints[getattr(one, f"joint_{side}")]
+            part = getattr(one, f"part_{side}") or joint.child
+            sizes = (one.dims.get(f"teeth_{side}"), one.dims.get("module"))
+            key = (part, *(None if v is None else v.nominal for v in sizes))
+            yield key, helix if side == "a" or one.internal else -helix
+
+    mine = dict(gears(mesh))
+    for other in mech.gears.values():
+        if other is mesh:
+            continue
+        for key, helix in gears(other):
+            if key not in mine or abs(mine[key] - helix) < 1e-3:
+                continue
+            part = key[0].replace("_", " ")
+            hands = ["spur" if not x else "right-handed" if x > 0 else "left-handed"
+                     for x in (mine[key], helix)]  # fmt: skip
+            if hands[0] == hands[1]:
+                hands = [f"{np.degrees(abs(x)):.3g} degrees" for x in (mine[key], helix)]
+            return (
+                f"{part} cannot run in both: {mesh.name} makes it {hands[0]} and "
+                f"{other.name} makes it {hands[1]}; check the signs of their helix angles"
+            )
+    return None
+
+
 def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
     """Whether the teeth mesh."""
     za = ctx.dim(mesh, "teeth_a", "the number of teeth of gear a")
@@ -552,7 +588,7 @@ def mesh_check(ctx: Context, mesh: GearMesh) -> Mode:
 
     past = mesh.drawn_overlap is not None and mesh.drawn_overlap[0] <= 0
     reserve = np.where(past, 0.0, reserve)
-    out_of_step = _cannot_go_in(ctx, mesh)
+    out_of_step = _hands_clash(ctx.mech, mesh) or _cannot_go_in(ctx, mesh)
     if out_of_step:
         reserve = np.zeros_like(reserve)
 
@@ -650,7 +686,7 @@ def flank_contact(ctx: Context, mesh: GearMesh, side: str):
             "No flank fatigue data for plastic teeth is built in",
             ("flank strength against cycles for this plastic, at the working temperature",),
         )
-    r1, r2 = g.za * g.m * np.sin(g.alpha) / 2, g.zb * g.m * np.sin(g.alpha) / 2
+    r1, r2 = g.za * g.mt * np.sin(g.alpha) / 2, g.zb * g.mt * np.sin(g.alpha) / 2
     r1 = -r1 if g.ring == "a" else r1
     r2 = -r2 if g.ring == "b" else r2
     load = np.max(np.abs(g.driven), axis=1)

@@ -18,7 +18,10 @@ from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from .base import Context, default, overload_cycles
 
 KINDS = ("flat", "v", "toothed", "chain")
-CHAIN_FACTOR = 7.0  # breaking load over the largest pull, below which fatigue may decide
+MARGIN = 7.0  # breaking load over the largest pull, below which fatigue may decide
+# Friction of a V belt as it sits in its groove, from the maker (Gates), as in Shigley ch. 17.
+# It is well under 0.3 / sin(19 degrees) = 0.92, which some rules of thumb give.
+V_GRIP = 0.5123
 _F = units.FORCE
 _L = units.LENGTH
 _N = units.NONE
@@ -180,17 +183,24 @@ def slips(ctx: Context, belt: Belt):
         return None
     pull = _pull(ctx, belt)
     tension = ctx.dim(belt, "tension", "the tension of the belt at rest")
-    why = "rubber belt on a steel or iron pulley, dry and clean"
-    mu = ctx.optional(belt, "friction", default(0.3, "", why, 0.25, 0.5))
     ra, rb, apart = _wheels(ctx, belt)
     wrap = np.pi - 2 * np.arcsin(abs(ra - rb) / apart)  # on the smaller pulley
-    grip = mu * wrap
     inputs = ["diameter_a", "tension", "friction"]
-    if belt.kind == "v":
-        why = "the usual groove of a V pulley"
-        groove = ctx.optional(belt, "groove_angle", default(np.radians(38), "deg", why))
-        grip = grip / np.sin(groove / 2)
-        inputs.append("groove_angle")
+    if belt.kind == "v" and "friction" not in belt.dims:
+        why = "a V belt in its groove, the maker's careful figure; 0.3 wedged in a 38 degree "
+        why += "groove would give 0.92"
+        mu = ctx.optional(belt, "friction", default(V_GRIP, "", why, 0.45, V_GRIP))
+        grip = mu * wrap  # the wedging is already in the figure
+    else:
+        why = "rubber belt on a steel or iron pulley, dry and clean"
+        mu = ctx.optional(belt, "friction", default(0.3, "", why, 0.25, 0.5))
+        grip = mu * wrap
+        if belt.kind == "v":
+            why = "the usual groove of a V pulley"
+            usual = default(np.radians(38), "deg", why)
+            groove = ctx.optional(belt, "groove_angle", usual)
+            grip = grip / np.sin(groove / 2)
+            inputs.append("groove_angle")
     ratio = np.exp(grip)
     with np.errstate(divide="ignore"):
         reserve = 2 * tension * (ratio - 1) / ((ratio + 1) * pull)
@@ -207,8 +217,8 @@ def slips(ctx: Context, belt: Belt):
         "function",
         "belt slips",
         reserve,
-        "capstan rule, T1/T2 = exp(mu wrap), over sin(half groove) for a V belt; the two "
-        "runs keep the sum they have at rest",
+        "capstan rule, T1/T2 = exp(mu wrap), over sin(half groove) for a V belt whose friction "
+        "is given; the two runs keep the sum they have at rest",
         {
             "driving force": (float(pull[0]), "N"),
             "tension at rest": (float(tension[0]), "N"),
@@ -249,13 +259,14 @@ def breaks(ctx: Context, belt: Belt):
         limits,
         ["diameter_a", "tension", "strength"],
     )
-    if belt.kind == "chain" and reserve[0] < CHAIN_FACTOR:
+    if reserve[0] < MARGIN:
+        what = _name(belt)
         mode.partial = NotAssessed(
             belt.name,
-            "chain fatigue",
-            f"the breaking load is under {CHAIN_FACTOR:g} times the pull, where the plates may "
-            "crack in time; that is not worked out, so choose a stronger chain",
-            (f"a chain with a breaking load of {CHAIN_FACTOR * tight[0]:.0f} N or more",),
+            f"{what} fatigue",
+            f"the breaking load is under {MARGIN:g} times the pull, where the {what} may give "
+            "way in time; that is not worked out, so choose a stronger one",
+            (f"a {what} with a breaking load of {MARGIN * tight[0]:.0f} N or more",),
         )
     return mode
 

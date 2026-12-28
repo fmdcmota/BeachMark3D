@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..results import MissingInput, Mode, Suggestion
+from ..results import MissingInput, Mode, NotAssessed, Suggestion
 from .base import Context, default, overload_cycles
 
 # Deep-groove ball bearing, normal clearance (SKF catalogue table).
@@ -27,9 +27,30 @@ def _loads(ctx: Context, item):
             "the joint has an axial load, which a cylindrical roller bearing is not rated for",
             [f"{item.joint}.element"],
         )
-    if np.hypot(reaction[0, :, 3], reaction[0, :, 4]).max() > 1e-3:
+    tilt = np.hypot(reaction[0, :, 3], reaction[0, :, 4]).max()
+    if tilt > 1e-3:
         notes.append("A tilting load on the bearing is not included. Two spaced bearings take it.")
     return radial, axial, roller, notes
+
+
+def _tilted(ctx: Context, item) -> NotAssessed | None:
+    """The gap where a thrust tilts the bearing hard enough to matter.
+
+    A push along the shaft that acts off the axis, as of a helical gear, tilts it. One
+    bearing is not rated for that, and no spacing of two is known here. Judged: it matters
+    where the moment is more than the radial load at 5 mm.
+    """
+    reaction = ctx.motion.reaction[item.joint][0]
+    radial = np.hypot(reaction[:, 0], reaction[:, 1]).max()
+    tilt = np.hypot(reaction[:, 3], reaction[:, 4]).max()
+    if np.abs(reaction[:, 2]).max() <= 0.01 * radial + 0.1 or tilt <= 0.005 * radial + 1e-3:
+        return None
+    return NotAssessed(
+        item.joint,
+        "bearing under a tilting load",
+        f"the thrust tilts this bearing with {tilt:.2g} N m, which its rating does not cover",
+        ("two bearings a known distance apart",),
+    )
 
 
 def _part(ctx: Context, item) -> str:
@@ -85,7 +106,7 @@ def fatigue_life(ctx: Context, item) -> Mode | None:
         notes.append("The load is very light for this bearing, so the balls may skid.")
     notes.append("Rating life assumes clean, greased, well aligned steel bearings.")
     hours = l10[0] / revs * ctx.motion.period / 3600
-    return Mode(
+    mode = Mode(
         f"{item.joint}.bearing_life",
         item.joint,
         _part(ctx, item),
@@ -100,6 +121,8 @@ def fatigue_life(ctx: Context, item) -> Mode | None:
         _rating(item, reserve[0], "C", float(c[0]), 1.0),
         exponent=exponent,
     )
+    mode.partial = _tilted(ctx, item)
+    return mode
 
 
 def static_load(ctx: Context, item) -> Mode:
@@ -110,7 +133,7 @@ def static_load(ctx: Context, item) -> Mode:
     peak = p0.max(axis=1)
     with np.errstate(divide="ignore"):
         reserve = c0 / peak
-    return Mode(
+    mode = Mode(
         f"{item.joint}.bearing_static",
         item.joint,
         _part(ctx, item),
@@ -124,6 +147,8 @@ def static_load(ctx: Context, item) -> Mode:
         [f"{item.joint}.C0"],
         _rating(item, reserve[0], "C0", float(c0[0]), 1.0),
     )
+    mode.partial = _tilted(ctx, item)
+    return mode
 
 
 ROLLING_BEARING = [fatigue_life, static_load]
