@@ -802,7 +802,11 @@ def _box3(node: dict) -> np.ndarray:
         pts = [_apply(s["frame"], [(x, y, 0) for x, y in s["loops"][0]]) for s in node["sections"]]
         return _bounds(np.vstack(pts))
     if op == "mesh":
-        return _bounds(np.array(node["vertices"]))
+        if "v" not in node:
+            return _bounds(np.array(node["vertices"]))
+        from ..cad.meshfile import unpack
+
+        return _bounds(unpack(node)[0])
     if op == "sphere":
         centre = np.array(node["frame"])[[3, 7, 11]]
         return np.array([centre - node["r"], centre + node["r"]])

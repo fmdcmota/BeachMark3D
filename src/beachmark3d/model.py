@@ -76,6 +76,8 @@ class Body:
     frames: dict[str, Frame] = field(default_factory=dict)
     params: dict[str, Value] = field(default_factory=dict)
     source: str = ""
+    # The mesh file of an imported part, beside the design file.
+    drawing: str = ""
     # Its sizes were changed, and a mass written in the design cannot follow them.
     resized: bool = field(default=False, metadata={"drawn": True})
     # What the part looks like, for drawing it. No check reads these, and the JSON form
@@ -266,6 +268,25 @@ class Gap:
 
 
 @dataclass
+class Proposal:
+    """A joint that the shapes of an imported assembly suggest. It is part of the mechanism
+    only once a person has accepted it."""
+
+    id: str
+    parts: list[str]  # the side with the pin first
+    kind: str  # "" where the shapes do not say
+    trust: str  # likely, check or ask
+    why: str
+    state: str = "open"  # open, accepted, changed or rejected
+    at: np.ndarray | None = None  # a point on its axis as drawn, m
+    axis: np.ndarray | None = None
+    holders: list[str] = field(default_factory=list)  # who else could hold a loose pin
+    holder: str = ""  # the part that holds it
+    like: str = ""  # the id of the first proposal that is a copy of this one
+    bearing: str = ""  # the size of the ball bearing that turns here
+
+
+@dataclass
 class Mechanism:
     name: str
     bodies: dict[str, Body] = field(default_factory=dict)
@@ -287,6 +308,9 @@ class Mechanism:
     open_joints: list[str] = field(default_factory=list)
     open_parts: list[str] = field(default_factory=list)
     source: str = ""
+    # Of a design read from another CAD: file, writer, sha1, left_out, remarks, ground.
+    imported: dict = field(default_factory=dict)
+    proposals: list[Proposal] = field(default_factory=list)
     schema: int = SCHEMA_VERSION
 
     def fixed_to(self, body: str, through_fits: bool = False) -> dict[str, Joint]:

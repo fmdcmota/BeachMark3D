@@ -43,16 +43,27 @@ def read_design(path: str | Path, shapes: bool = False, params: dict | None = No
     """
     from . import jsonio, partdown
 
+    from .cad import design
+
     path = Path(path)
     if not path.is_file():
         raise InputError(f"there is no file {path}")
     if path.suffix == ".json":
-        if params:
-            raise InputError(f"the parameters of {path.name} cannot be changed")
         try:
-            return jsonio.load(json.loads(path.read_text(encoding="utf-8")))
+            mech = jsonio.load(json.loads(path.read_text(encoding="utf-8")))
         except (ValueError, KeyError, TypeError) as error:
             raise InputError(f"{path} is not a mechanism file: {error}") from error
+        if params:
+            said = f"the parameters of {path.name} cannot be changed"
+            raise InputError(design.RESIZE if mech.imported else said)
+        design.attach(mech, path.parent, shapes)
+        return mech
+    if path.suffix.lower() in design.NATIVE:
+        raise InputError(design.SAVE_AS)
+    if path.suffix.lower() in design.STEP:
+        raise InputError(
+            f"{path.name} has to be imported first: beachmark import {path.name} -o a-folder"
+        )
     if ".asm" not in path.name:
         raise InputError(f"{path.name} is not an assembly. Give the .asm.txt file, or a .json file")
     try:
@@ -168,8 +179,13 @@ def analyse(
     except LoadCaseError as error:
         raise InputError(str(error), error.errors) from error
     measured, notes = _still_fitting(design, data)
+    mech = sized(design, data.get("size"))
+    if mech.imported:
+        from .cad.design import weigh
+
+        measured = {**weigh(mech, Path(design).parent), **measured}
     return analyse_mechanism(
-        sized(design, data.get("size")),
+        mech,
         Path(loadcase),
         samples=samples,
         steps=steps,
@@ -212,6 +228,7 @@ def analyse_mechanism(
     from .solver import SolveError, Stuck, Undriven, blocked, solve
     from .trial import try_changes
 
+    _refuse_loose(mech)
     designed = {name: body.material for name, body in mech.bodies.items()}
     try:
         mech = loadcases.apply(mech, loadcase)
@@ -239,6 +256,7 @@ def analyse_mechanism(
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)
         _say_open(mech, missed)
+        _say_unconfirmed(mech, motion.notes, missed)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
@@ -401,6 +419,41 @@ def _drawn_clearances(mech: Mechanism, shapes: Callable[[], Mechanism]) -> None:
         return
     for name, gap in measure.clearances(shapes(), list(bare)).items():
         bare[name].drawn_clearance = Value(gap, "mm", Origin.DESIGN, "the drawing")
+
+
+def _refuse_loose(mech: Mechanism) -> None:
+    """An imported part that no accepted joint holds would be tested as if it stood still."""
+    if not mech.imported:
+        return
+    from .cad.design import loose
+
+    if names := loose(mech):
+        shown = ", ".join(names[:6]) + (f" and {len(names) - 6} more" * (len(names) > 6))
+        why = "no part stands still yet" if not mech.imported.get("ground") else "nothing holds"
+        raise InputError(
+            f"{why}: {shown}. Say what stands still, and accept or change the joints that hold "
+            "each part, or leave the part out when the STEP file is opened"
+        )
+
+
+def _say_unconfirmed(mech: Mechanism, notes: list[str], missed: list[NotAssessed]) -> None:
+    """Joints that the shapes suggest and nobody has said yes or no to are not in the test."""
+    if not mech.proposals:
+        return
+    from .cad.design import said, unconfirmed
+
+    open_ = unconfirmed(mech)
+    if not open_:
+        return
+    listed = "; ".join(said(p) for p in open_[:8])
+    listed += f"; and {len(open_) - 8} more" * (len(open_) > 8)
+    count = f"{len(open_)} proposed joint{'s' * (len(open_) > 1)}"
+    reason = f"nobody has confirmed {count}, so the test is without them: {listed}"
+    notes.append(reason[0].upper() + reason[1:] + ".")
+    names = tuple(dict.fromkeys(n for p in open_ for n in p.parts))
+    missed.append(
+        NotAssessed("joints", "whether every joint is there", reason, names=names, works=True)
+    )
 
 
 def _say_open(mech: Mechanism, missed: list[NotAssessed]) -> None:

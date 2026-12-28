@@ -13,6 +13,19 @@ _TABLES = {"joint": "interfaces", "gear": "gears", "contact": "contacts", "part"
 
 
 def edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
+    """What `_edits` says, in words that fit a part imported from STEP: it has no files to
+    change here, and what is typed into the setup does not alter its drawing."""
+    found = _edits(change, loadcase, mech)
+    if not mech.imported:
+        return found
+    if found.get("manual"):
+        found["manual"] = "Change this in SolidWorks, save the STEP file again and open it."
+    elif any(e.get("path", [""])[0] in ("joint", "part", "gear") for e in found.get("edits", [])):
+        found["remark"] = "This changes the calculation only. The drawing keeps its size."
+    return found
+
+
+def _edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
     """{"edits": [...]} that make a change from the report, or {"manual": why not}.
 
     An edit is {"path": [table, name, key], "value"} in the load case, or
@@ -20,7 +33,7 @@ def edits(change: dict, loadcase: dict, mech: Mechanism) -> dict:
     """
     if change.get("also"):  # one change for several inputs: all of them or none
         keys = [change["parameter"], *change["also"]]
-        found = [edits({**change, "parameter": k, "also": []}, loadcase, mech) for k in keys]
+        found = [_edits({**change, "parameter": k, "also": []}, loadcase, mech) for k in keys]
         manual = next((one for one in found if "edits" not in one), None)
         return manual or {"edits": [edit for one in found for edit in one["edits"]]}
     if change["to"] is None:

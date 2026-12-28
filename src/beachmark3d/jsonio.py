@@ -8,11 +8,16 @@ members (each an object keyed by name; interfaces by joint name, members by body
 drive, loads (list), duty, gravity ([x, y, z] in m/s2), gaps (list), fits (list of
 [kind, body, body]), source.
 
+An assembly read from STEP also has imported (an object) and proposals (a list): the joints
+that its shapes suggest. `joints` holds only those a person accepted. A body's drawing is
+its mesh file, beside this one.
+
 A value is {nominal, unit, origin, source, low, high, note}: `unit` is only used to
 print it, `origin` is one of user, design, geometry, table, default.
 
 body: name, material, mass (value), com [x, y, z], inertia (3 by 3, about the com),
-made_by, build_dir, placement (frame), frames, params (values), source.
+made_by, build_dir, placement (frame), frames, params (values), source, drawing.
+proposal: id, parts, kind, trust, why, state, at, axis, holders, holder, like, bearing.
 frame: origin [x, y, z], rot (3 by 3, columns are the x, y, z axes).
 joint: name, kind, parent, child, frame_parent, frame_child, closure, turn, slide,
 limit [low, high], follows, ratio, lead, free, source.
@@ -132,6 +137,11 @@ def _references(mech: Mechanism) -> None:
         body(load.body, f"loads.{load.name}.body")
     if mech.drive:
         joint(mech.drive.joint, "drive.joint")
+    for found in mech.proposals:
+        if len(found.parts) != 2:
+            raise ValueError(f"proposals.{found.id}: must name two parts")
+        for name in found.parts:
+            body(name, f"proposals.{found.id}")
 
 
 def dump(mech: Mechanism) -> dict:

@@ -37,6 +37,7 @@ _LOOSE = 1.0 * _MM  # most that a hole may be larger than the shaft in it
 _SAME_HOLE = 0.5 * _MM
 _EQUAL = 0.1 * _MM  # fits this close cannot be told apart
 _SKIN = 0.01  # mm either side of a surface that is sampled
+_MESH_SKIN = 0.03  # mm: the flat facets of a mesh stand this much off the true surface
 _STEP = 0.5  # mm between samples along a part
 # A bore or shaft counts where it goes this far round: past a keyway or an oil hole, but
 # not where it is half open.
@@ -188,7 +189,8 @@ def _wall(body: Body, axis: Frame, c) -> list | None:
     start = start - way * float((start - axis.origin) @ z) / float(way @ z)
     origin, direction = _to_body(body, start, way)
     radius = c.radius / _MM
-    rings = [_ring(direction, radius + side * _SKIN, _ANGLES) for side in (-1, 1)]
+    skin = _MESH_SKIN if body.shape["op"] == "mesh" else _SKIN
+    rings = [_ring(direction, radius + side * skin, _ANGLES) for side in (-1, 1)]
     if not c.hole:
         rings.reverse()
     empty, full = rings
@@ -558,6 +560,11 @@ class _Builder:
         if joint.kind == "prismatic":
             self.slider(name, joint)
             return
+        if joint.source.startswith("ball bearing "):
+            code = joint.source.split()[2].rstrip(",")
+            if code in BEARINGS:
+                self.stated_bearing(name, joint, code)
+                return
         surfaces = _surfaces(self.mech, joint)
         pairs = _best(surfaces)
         if not pairs and self.bearing(name, joint, surfaces):
@@ -680,6 +687,17 @@ class _Builder:
             self.draft.ask(f"joint.{name}.C0", question)
             return True
         return False
+
+    def stated_bearing(self, name: str, joint: Joint, code: str) -> None:
+        """A ball bearing that is drawn as one, so its size is known."""
+        d, outside, width = BEARINGS[code]
+        table = ("joint", name)
+        why = f"a {code} ball bearing is drawn there ({d} x {outside} x {width} mm)"
+        self.draft.put((*table, "type"), "rolling_bearing", "measured", why)
+        self.draft.put((*table, "d"), f"{d} mm", "measured", why)
+        for key, what in (("C", "dynamic"), ("C0", "static")):
+            question = f"What is the {what} load rating {key} of the bearing at {name}?"
+            self.draft.ask(f"joint.{name}.{key}", question)
 
     def slider(self, name: str, joint: Joint) -> None:
         table = ("joint", name)

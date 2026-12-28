@@ -1,4 +1,4 @@
-"""Command line: init, show, run, ui and shortcut."""
+"""Command line: import, init, show, run, ui and shortcut."""
 
 from __future__ import annotations
 
@@ -71,8 +71,54 @@ def _init(args) -> int:
     return 0
 
 
+def _step(path: str):
+    """A STEP file read and not yet saved: (mechanism, files, parts)."""
+    from .cad import design
+
+    file = Path(path)
+    if file.suffix.lower() in design.NATIVE:
+        raise InputError(design.SAVE_AS)
+    try:
+        text = file.read_bytes().decode("utf-8", "replace")
+    except OSError as error:
+        raise InputError(f"cannot read {file}: {error.strerror}") from error
+    return design.read_step(file.name, text, tell=None)
+
+
+def _say_proposals(mech) -> None:
+    from .cad.design import said, unconfirmed
+
+    if not mech.proposals:
+        return
+    open_ = len(unconfirmed(mech))
+    print(f"Proposed joints: {len(mech.proposals)}, {open_} not confirmed by anybody.")
+    for found in sorted(mech.proposals, key=lambda p: ("ask", "check", "likely").index(p.trust)):
+        state = found.trust if found.state == "open" else found.state
+        print(f"  [{state}] {said(found)}: {found.why}")
+
+
+def _import(args) -> int:
+    out = Path(args.output or Path(args.design).with_suffix(""))
+    mech, files, _ = _step(args.design)
+    there = [n for n in files if (out / n).exists()]
+    if there and not args.force:
+        raise InputError(f"{out / there[0]} exists already. Use --force to replace it")
+    try:
+        for name, text in files.items():
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            _write(out / name, text)
+    except OSError as error:
+        raise InputError(f"cannot write in {out}: {error.strerror}") from error
+    main = out / next(iter(files))
+    print(f"Wrote {main} and {len(files) - 1} mesh files. No joint is confirmed yet.")
+    _say_proposals(mech)
+    print(f"Confirm them in the app:\n  beachmark ui {_quoted(main)}")
+    return 0
+
+
 def _show(args) -> int:
-    mech = read_design(args.design)
+    step = Path(args.design).suffix.lower() in (".step", ".stp", ".sldasm", ".sldprt")
+    mech = _step(args.design)[0] if step else read_design(args.design)
     print(f"{mech.name}: {len(mech.bodies)} parts, {len(mech.joints)} joints")
     for joint in mech.joints.values():
         ends = f"{joint.parent} -> {joint.child}"
@@ -87,6 +133,9 @@ def _show(args) -> int:
         print(_gap(gap))
     for said in open_loops(mech):
         print(f"  ! {said}")
+    for remark in mech.imported.get("remarks", []):
+        print(f"  ! {remark}")
+    _say_proposals(mech)
     return 0
 
 
@@ -195,6 +244,12 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("-o", "--output", help="default: loadcase.toml beside the design")
     init.add_argument("--force", action="store_true", help="replace an existing file")
     init.set_defaults(do=_init)
+
+    step = commands.add_parser("import", help="make a design from an assembly saved as STEP")
+    step.add_argument("design", help="the .step or .stp file")
+    step.add_argument("-o", "--output", help="the folder; default: the file's name")
+    step.add_argument("--force", action="store_true", help="replace existing files")
+    step.set_defaults(do=_import)
 
     show = commands.add_parser("show", help="list the parts and joints that were read")
     show.add_argument("design")

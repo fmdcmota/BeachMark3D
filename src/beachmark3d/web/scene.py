@@ -90,6 +90,27 @@ def design(mech: Mechanism, main: str, mains: list[str], library) -> dict:
     }
 
 
+def imported(mech: Mechanism) -> dict:
+    """What the page needs of an imported design besides its parts: lengths in mm."""
+    proposals = [
+        {
+            "id": p.id,
+            "parts": p.parts,
+            "kind": p.kind,
+            "trust": p.trust,
+            "why": p.why,
+            "state": p.state,
+            "at": None if p.at is None else p.at * MM,
+            "axis": p.axis,
+            "holder": p.holder,
+            "holders": p.holders,
+            "like": p.like,
+        }
+        for p in mech.proposals
+    ]
+    return {"imported": mech.imported, "proposals": proposals}
+
+
 def _body(body, library) -> dict:
     density = body.params.get("density")
     if density is None and body.material:
@@ -119,6 +140,7 @@ def _body(body, library) -> dict:
         "density": density.nominal if density else None,
         "mass_g": body.mass.nominal * 1000 if body.mass else None,
         "resized": body.resized,
+        "imported": bool(body.drawing),
         "com": None if body.com is None else body.com * MM,
         "build_dir": body.build_dir,
         "placement": _pose(body.placement),

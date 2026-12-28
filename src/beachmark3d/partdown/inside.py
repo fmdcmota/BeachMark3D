@@ -1,8 +1,9 @@
 """Where a part's shape tree is solid, worked out without a geometry kernel.
 
-Lengths are mm, in the part's own axes. Meshes and lofts are not evaluated, but for a plain
-cone such as a countersink: a point inside the box round one is unknown, and an answer that
-would depend on it is None.
+Lengths are mm, in the part's own axes. A closed mesh is answered by counting how often a
+line from the point crosses it. Open meshes and lofts are not evaluated, but for a plain cone
+such as a countersink: a point inside the box round one is unknown, and an answer that would
+depend on it is None.
 
 Inside this module a solid is a pair of flags for each point: surely in it, and possibly in it.
 """
@@ -10,9 +11,11 @@ Inside this module a solid is a pair of flags for each point: surely in it, and 
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import numpy as np
 
+from ..cad.meshfile import unpack
 from .shape import _box2, _box3, _outlines
 
 _CHUNK = 200_000  # most point-edge pairs compared at once
@@ -177,11 +180,92 @@ def _solid(node: dict, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         return _solid(node["of"], flipped)
     if op == "loft" and (taper := round_taper(node)):
         return _cone(taper, points)
+    if op == "mesh" and (mesh := _mesh(node)):
+        hit = mesh.holds(points)
+        return hit, hit
     none = np.zeros(len(points), bool)
     if op not in ("loft", "mesh"):
         return none, ~none
     low, high = _box3(node)
     return none, ((points >= low - 1e-6) & (points <= high + 1e-6)).all(axis=1)
+
+
+# A closed mesh
+
+# The line that is followed from a point is +z of these axes, at a slant to anything that was
+# drawn square, so that it does not run along an edge or a face.
+_SLANT = np.linalg.qr(np.array([[1.0, 0.0131, 0.0072], [0.0093, 1.0, 0.0117], [0.0151, 0.0089, 1.0]]))[0]
+
+
+class _Mesh:
+    """Triangles with a grid across the slanted line, to find those a line can cross."""
+
+    def __init__(self, points: np.ndarray, triangles: np.ndarray):
+        t = (points @ _SLANT)[triangles]
+        self.a, self.u, self.v = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        self.low, self.high = t[..., :2].min((0, 1)), t[..., :2].max((0, 1))
+        self.n = max(1, min(256, int(math.sqrt(len(t)))))
+        self.size = np.maximum((self.high - self.low) / self.n, 1e-9)
+        first, last = self.cell(t[..., :2].min(1)), self.cell(t[..., :2].max(1))
+        wide, tall = (last - first + 1).T
+        each = wide * tall
+        which = np.repeat(np.arange(len(t)), each)
+        k = np.arange(each.sum()) - np.repeat(np.cumsum(each) - each, each)
+        x, y = first[which, 0] + k % wide[which], first[which, 1] + k // wide[which]
+        order = np.argsort(x * self.n + y, kind="stable")
+        self.triangle = which[order]
+        self.start = np.searchsorted((x * self.n + y)[order], np.arange(self.n**2 + 1))
+
+    def cell(self, flat: np.ndarray) -> np.ndarray:
+        return np.clip((flat - self.low) / self.size, 0, self.n - 1).astype(int)
+
+    def holds(self, points: np.ndarray) -> np.ndarray:
+        p = points @ _SLANT
+        out = np.zeros(len(p), bool)
+        near = np.flatnonzero(((p[:, :2] >= self.low) & (p[:, :2] <= self.high)).all(axis=1))
+        key = self.cell(p[near, :2]) @ [self.n, 1]
+        count = self.start[key + 1] - self.start[key]
+        for chunk in np.array_split(np.arange(len(near)), int(count.sum() // _CHUNK) + 1):
+            each = count[chunk]
+            point = np.repeat(np.arange(len(chunk)), each)
+            offset = np.arange(each.sum()) - np.repeat(np.cumsum(each) - each, each)
+            t = self.triangle[np.repeat(self.start[key[chunk]], each) + offset]
+            d = p[near[chunk]][point] - self.a[t]
+            u, v = self.u[t], self.v[t]
+            det = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+            flat = np.abs(det) < 1e-12
+            det[flat] = 1
+            s = (d[:, 0] * v[:, 1] - d[:, 1] * v[:, 0]) / det
+            r = (u[:, 0] * d[:, 1] - u[:, 1] * d[:, 0]) / det
+            above = s * u[:, 2] + r * v[:, 2] > d[:, 2]
+            crossed = ~flat & (s >= 0) & (r >= 0) & (s + r <= 1) & above
+            out[near[chunk]] = np.bincount(point[crossed], minlength=len(chunk)) % 2 == 1
+        return out
+
+
+def _mesh(node: dict) -> _Mesh | None:
+    """The mesh of a node, or None where it is not closed and so has no inside."""
+    if "v" in node:
+        return _packed_mesh(node["v"], node["t"])
+    return _closed_mesh(*unpack(node))
+
+
+@lru_cache(maxsize=64)
+def _packed_mesh(v: str, t: str) -> _Mesh | None:
+    return _closed_mesh(*unpack({"v": v, "t": t}))
+
+
+def _closed_mesh(points: np.ndarray, triangles: np.ndarray) -> _Mesh | None:
+    if not len(triangles):
+        return None
+    edges = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+    n = len(points)
+    there = np.sort(edges[:, 0] * n + edges[:, 1])
+    back = np.sort(edges[:, 1] * n + edges[:, 0])
+    # Every edge once each way.
+    if not np.array_equal(there, back) or (np.diff(there) == 0).any():
+        return None
+    return _Mesh(points, triangles)
 
 
 def _combine(op: str, nodes: list, points: np.ndarray, of) -> tuple[np.ndarray, np.ndarray]:

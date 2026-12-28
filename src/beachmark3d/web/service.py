@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .. import loadcase as loadcases
 from .. import measure, partdown, report
+from ..cad import design as cad
 from ..api import (
     InputError,
     SizeError,
@@ -69,7 +70,7 @@ _STEPS = 72
 _PREVIEW_STEPS = 64  # positions only; fewer would need two solver strides for each step
 _MOST_FILES = 500
 _MOST_TEXT = 32 * 1024 * 1024  # characters, all files of one design
-_DESIGN_FILE = re.compile(r"\.(asm|part)(\.txt)?$|\.(json|toml)$", re.IGNORECASE)
+_DESIGN_FILE = re.compile(r"\.(asm|part)(\.txt)?$|\.(json|toml|mesh)$", re.IGNORECASE)
 _ASSEMBLY = re.compile(r"\.asm(\.txt)?$", re.IGNORECASE)
 _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
 _RESERVED |= {f"{p}{i}" for p in ("COM", "LPT") for i in "0123456789¹²³"}
@@ -222,9 +223,7 @@ def _params(payload: dict) -> dict:
 def _read(folder: Path, main: str, params: dict, shapes: bool) -> Mechanism:
     if _ASSEMBLY.search(main):
         return partdown.read(folder / main, params=params, shapes=shapes)
-    if params:
-        raise InputError(f"the parameters of {main} cannot be changed")
-    return read_design(folder / main)
+    return read_design(folder / main, shapes, params)
 
 
 @contextmanager
@@ -369,6 +368,8 @@ def _open(payload: dict) -> dict:
         mech.gears.update(loadcases.gear_meshes(mech, draft))
         motion = _preview(mech, draft)
         design = scene.design(mech, main, mains, Library.load())
+        if mech.imported:
+            design.update(scene.imported(mech))
         design["motion"] = motion
         design["missing"] = _missing(mech, main)
         sizes = loadcases.joint_sizes(mech, draft)
@@ -580,13 +581,9 @@ def _changed_parts(payload: dict) -> dict:
             "The new values cannot be put into the files without changing something else"
             f"{why}. Change them by hand."
         )
-    held = io.BytesIO()
-    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, text in new.items():
-            # A setup that changes sizes would change them a second time.
-            if not (name.lower().endswith(".toml") and _sets_sizes(text)):
-                archive.writestr(name, text.encode("utf-8"))
-    return {"data": base64.b64encode(held.getvalue()).decode("ascii")}
+    # A setup that changes sizes would change them a second time.
+    kept = {n: t for n, t in new.items() if not (n.lower().endswith(".toml") and _sets_sizes(t))}
+    return {"data": _zipped(kept)}
 
 
 def _drawn(mech: Mechanism, main: str) -> dict:
@@ -619,7 +616,7 @@ def folder_files(design: Path) -> tuple[dict[str, str], str]:
     files = {}
     for path in found:
         try:
-            if path.stat().st_size <= 2 * 1024 * 1024:
+            if path.stat().st_size <= (16 if path.suffix == ".mesh" else 2) * 1024 * 1024:
                 # Line ends are kept, so that changed parts differ only in their values.
                 files[path.relative_to(root).as_posix()] = path.read_bytes().decode("utf-8-sig")
         except (OSError, UnicodeError) as error:
@@ -677,7 +674,75 @@ def _unpack(payload: dict) -> dict:
     return {"files": files}
 
 
+def _text(payload: dict) -> tuple[str, str]:
+    name, text = payload.get("name"), payload.get("text")
+    if not isinstance(name, str) or not name:
+        raise InputError("give the name of the file")
+    if name.lower().endswith(cad.NATIVE):
+        raise InputError(cad.SAVE_AS)
+    if not isinstance(text, str) or not text:
+        raise InputError(f"{name} is empty")
+    return name, text
+
+
+def _import_list(payload: dict) -> dict:
+    return scene.clean(cad.list_step(*_text(payload)))
+
+
+def _import(payload: dict) -> dict:
+    name, text = _text(payload)
+    leave_out = payload.get("leave_out") or []
+    if not isinstance(leave_out, list) or not all(isinstance(n, str) for n in leave_out):
+        raise InputError("leave_out must be a list of the names of parts")
+    job = _named(payload)
+    try:
+        mech, files, parts = cad.read_step(
+            name, text, leave_out, jobs.job(job).tell if job else None
+        )
+    finally:
+        if job:
+            jobs.done(job)
+    if len(files) > _MOST_FILES or sum(map(len, files.values())) > _MOST_TEXT:
+        raise InputError("the assembly is too large; leave out parts that do not matter")
+    return {
+        "files": files,
+        "main": next(iter(files)),
+        "notes": mech.imported["remarks"],
+        "parts": parts,
+    }
+
+
+def _decide(payload: dict) -> dict:
+    files = _files(payload)
+    main, _ = _main(files, payload.get("main"))
+    ground = payload.get("ground") or ""
+    if not isinstance(ground, str):
+        raise InputError("ground must be the name of a part")
+    with _folder(files) as folder:
+        mech = read_design(folder / main)
+    if not mech.imported:
+        raise InputError(f"{main} was not imported from a STEP file")
+    cad.settle(mech, ground, payload.get("answers") or {})
+    return {"files": {**files, main: cad.to_text(mech)}, "loose": cad.loose(mech)}
+
+
+def _design_zip(payload: dict) -> dict:
+    return {"data": _zipped(_files(payload))}
+
+
+def _zipped(files: dict[str, str]) -> str:
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in files.items():
+            archive.writestr(name, text.encode("utf-8"))
+    return base64.b64encode(held.getvalue()).decode("ascii")
+
+
 _ACTIONS = {
+    "import_list": _import_list,
+    "import": _import,
+    "decide": _decide,
+    "design_zip": _design_zip,
     "samples": _samples,
     "unpack": _unpack,
     "open": _open,
