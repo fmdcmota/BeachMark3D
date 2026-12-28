@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from .checks import helical
 from .checks.base import Context
 from .checks.fastener import COARSE
 from .checks.gear import _wheel
@@ -270,13 +271,16 @@ class _Trials:
             mesh = gears[name]
             za, zb = (mesh.dims[k].nominal for k in ("teeth_a", "teeth_b"))
             count = abs(zb - za) if mesh.internal else za + zb
-            base = module.nominal * za / 2 * np.cos(mesh.dims["pressure_angle"].nominal)
+            mt, at = helical.transverse(
+                module.nominal, mesh.dims["pressure_angle"].nominal, helical.nominal(mesh)
+            )
+            base = mt * za / 2 * np.cos(at)
             for force in forces:
                 force[name] = force[name] * (gear["ra"] * np.cos(gear["alpha"]) / base)
             gears[name] = replace(mesh, dims={**mesh.dims, "module": module})
             now = gear["ra"] * count / za * 1000
             apart.append(
-                f"The shafts of {name} must then be {module.nominal * count * 500:.4g} mm "
+                f"The shafts of {name} must then be {mt * count * 500:.4g} mm "
                 f"apart, not {now:.4g} mm."
             )
         said = [

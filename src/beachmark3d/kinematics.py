@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from .checks import helical
 from .model import GROUND, Drive, Frame, Mechanism, Origin, Value
 
 _EYE = np.eye(3)
@@ -486,6 +487,8 @@ class Linkage:
             # The part with the teeth may be pressed onto the one that the joint carries.
             part_a = mesh.part_a or self.joints[a].child
             part_b = mesh.part_b or self.joints[b].child
+            psi = helical.nominal(mesh)
+            module, alpha = helical.transverse(module, alpha, psi)
             z = self._frames(self.start, a)[0][:, 2]
             if abs(z @ self._frames(self.start, b)[0][:, 2]) < 0.9998:  # 1 degree
                 raise SolveError(
@@ -517,6 +520,7 @@ class Linkage:
                 ra=apart * teeth_a / count,
                 rb=apart * teeth_b / count,
                 alpha=math.acos(lean) if lean < 1 else 0.0,
+                lean=-math.tan(psi),
                 level=self._level(mesh, a, b),
                 sign=-1.0 if mesh.internal else 1.0,
                 # Which way the pitch point lies from a, seen towards b, and which way the

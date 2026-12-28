@@ -714,6 +714,22 @@ W is the normal tooth force from the solver, Wt = W cos α with α the pressure 
 
 Friction between the teeth is not in the load solver. It is added to the motor's load in the motor checks; where the load drives the motor (effort against speed), it is taken off instead, as the teeth then take some of the load. It heats plastic teeth either way. The bearings do not see it. Gear friction and wear use the table values for dry running, unless you give `friction` or `wear_rate` on the mesh. The gear may be the part that turns on the joint or, as on a shaft, a part fixed to it; `part_a` and `part_b` name it when there is a choice. The teeth meet level with that part. Standard full-depth teeth with addendum m and no profile shift are assumed.
 
+### Helical teeth (`helix_angle`)
+
+A helix angle ψ above zero is a right-hand helix on gear a, below zero a left-hand one; the mate has the other hand, or the same in a ring gear. `module` and `pressure_angle` are then the normal ones, square to the tooth.
+
+```
+mt = module / cos psi,   tan at = tan an / cos psi     across the shaft
+apart = mt (za + zb) / 2
+Wt = W cos an cos psi,   Wr = Wt tan at,   Wa = Wt tan psi
+zv = z / cos(psi)^3                                     for the form factor Y
+contact ratio = that across the shaft + b sin|psi| / (pi module)
+```
+
+The push along the shafts goes to the joints like any load, so the bearings and shafts see it, with the tilting moment from its arm. Seen along the shaft a right-hand driver turning anticlockwise is pushed towards the viewer. Bending is that of the equivalent spur gear of zv teeth with no credit for the load being shared along the slanted teeth; flank stress, wear and heat are those of the spur gear across the shaft. Both are cautious and neither is the AGMA rating. Over 45 degrees the report says the formulas are not for it.
+
+Source: Shigley ch. 13, the helical forces and the virtual number of teeth, as set out in https://www.me.psu.edu/sommer/me360/n13_helical_gears.pdf .
+
 ### Tooth bending (yield)
 
 ```

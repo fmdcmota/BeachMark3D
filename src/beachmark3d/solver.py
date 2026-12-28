@@ -15,6 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from .checks import helical
 from .checks.base import SLIDING, drawn_face, end_forces, face_radius
 from .checks.base import friction as friction_of
 from .kinematics import (
@@ -975,6 +976,7 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
         spin=np.zeros((steps, nj, size)),  # rows giving the relative velocity about z
         slip=np.zeros((steps, nj, size)),  # and along z
         radial=np.zeros((steps, ng, size)),  # rows along each gear's line of centres
+        axial=np.zeros((steps, ng, size)),  # and along gear a's shaft
         pitch=np.zeros((steps, ng, 3)),  # where the teeth meet
         toward=np.zeros((steps, ng, 2, 3)),  # unit vectors along the pitch line and centres
     )
@@ -1011,6 +1013,8 @@ def _states(link: Linkage, time, period, q, qd, qdd, fraction) -> dict:
             out["pitch"][t, g] = point
             out["toward"][t, g] = np.cross(out["joint_rot"][t, gear["a"]][:, 2], u), u
             out["radial"][t, g] = link._between(x, gear["ga"], gear["gb"], u, point)[:size]
+            shaft = out["joint_rot"][t, gear["a"]][:, 2]
+            out["axial"][t, g] = link._between(x, gear["ga"], gear["gb"], shaft, point)[:size]
     if drive.mode == "continuous" and steps > 1:
         x = link.advance(x, q[0] + drive.speed * period)
         gap = [np.abs(a - out[k][0]).max() for k, a in zip(("origin", "rot"), x, strict=True)]
@@ -1704,9 +1708,8 @@ def _tilted(link, cycle, sigma):
     """The Jacobian with each gear row along the tooth normal, tilted by `sigma`."""
     jac = cycle["jac"].copy()
     for g, gear in enumerate(link.gears):
-        jac[:, cycle["gear_rows"][g]] = (
-            math.cos(gear["alpha"]) * cycle["tangent"][:, g]
-            + sigma[g] * math.sin(gear["alpha"]) * cycle["radial"][:, g]
+        jac[:, cycle["gear_rows"][g]] = helical.column(
+            gear, sigma[g], *(cycle[k][:, g] for k in ("tangent", "radial", "axial"))
         )
     return jac
 
@@ -1827,8 +1830,9 @@ def _dynamics(
 
     for i, gear in enumerate(link.gears):
         along, centres = cycle["toward"][:, i, 0], cycle["toward"][:, i, 1]
-        cos, sin = math.cos(gear["alpha"]), math.sin(gear["alpha"])
-        force = lam[:, :, gear_rows[i], None] * (cos * along + sin * sigma[:, :, i, None] * centres)
+        shaft = cycle["joint_rot"][:, gear["a"], :, 2]
+        normal = helical.column(gear, sigma[:, :, i, None], along, centres, shaft)
+        force = lam[:, :, gear_rows[i], None] * normal
         for joint, part, way in ((gear["a"], "part_a", force), (gear["b"], "part_b", -force)):
             shaft = link.joints[joint].child
             pressed = link.group[gear[part]] != link.group[shaft]

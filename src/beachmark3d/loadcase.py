@@ -242,6 +242,7 @@ GEAR_SIZES = {
     "module": (_L, "+", "gear module"),
     "pressure_angle": (units.ANGLE, "+", "pressure angle"),
     "face_width": (_L, "+", "face width"),
+    "helix_angle": (units.ANGLE, "any", "helix of gear a: 0 spur, + right hand, - left hand"),
     "backlash": (_L, "0+", "how much thinner than standard the two teeth are together"),
     "fillet_factor": (_N, "1+", "stress concentration at the tooth root"),
     "h": _COOL,
@@ -1313,6 +1314,7 @@ LABELS = {
     "module": "Gear module (tooth size)",
     "pressure_angle": "Pressure angle",
     "face_width": "Width of the teeth",
+    "helix_angle": "Helix angle (right hand +, left -)",
     "fillet_factor": "Stress factor at the tooth root",
     "force": "Force on the cam",
     "r1": "Radius of the cam at the contact",
@@ -1360,6 +1362,7 @@ _DEFAULTS = {
     "lubrication": "none",
     "clearance_of": "drawing",
     "backlash": "0",
+    "helix_angle": "0",
 }
 _UNITS = {
     _L: "mm",
