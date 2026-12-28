@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from beachmark3d import units
@@ -41,3 +44,14 @@ def test_torques_as_servo_makers_write_them(text, newton_metres):
             units.parse(text, units.TORQUE)
     else:
         assert units.parse(text, units.TORQUE).si == pytest.approx(newton_metres, rel=1e-5)
+
+
+def test_every_unit_that_is_shown_can_be_typed():
+    text = (Path(units.__file__).parent / "web" / "static" / "text.js").read_text(encoding="utf-8")
+    table = re.search(r"const UNITS = \{(.*?)\};", text, re.DOTALL)[1]
+    found = re.findall(r'(?:"([^"]*)"|(\w+)): "([^"]*)"', table)
+    pairs = [(quoted or bare, shown) for quoted, bare, shown in found]
+    assert len(pairs) > 10
+    for stored, shown in pairs:
+        if stored:
+            assert units.parse(f"2 {shown}") == units.parse(f"2 {stored}"), shown

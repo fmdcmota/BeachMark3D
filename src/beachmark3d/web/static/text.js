@@ -44,7 +44,7 @@ export function duration(hours) {
   return `${fmt(hours)} h`;
 }
 
-const UNITS = {
+export const UNITS = {
   "": "", "N*m": "N·m", "N*mm": "N·mm", um: "µm", degC: "°C", deg: "°", "mm3/N/m": "mm³/(N·m)",
   "mm2": "mm²", "mm3": "mm³", "kg/m3": "kg/m³", "g/cm3": "g/cm³", "W/m/K": "W/(m·K)", "W/m2K": "W/(m²·K)", "MPa m/s": "MPa·m/s",
 };

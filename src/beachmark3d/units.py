@@ -112,13 +112,28 @@ def _lookup(name: str) -> tuple[float, Dims]:
     raise UnitError(f"unknown unit {name!r}{hint}")
 
 
+# What the program prints and nobody can easily type, or types as it is printed.
+_PRINTED = (("²", "2"), ("³", "3"), ("°C", "degC"), ("°F", "degF"), ("°", "deg"))
+_UNDER = r"[A-Za-zµ]+[23]?"
+_BRACKET = rf"/\s*\(\s*({_UNDER}(?:(?:\s*[·*]\s*|\s+){_UNDER})*)\s*\)"
+
+
+def _as_typed(unit: str) -> str:
+    """A unit as it is printed, such as `mm³/(N·m)`, spelled as `mm3/N/m`."""
+    for printed, typed in _PRINTED:
+        unit = unit.replace(printed, typed)
+    # "W/m2K" is how the program stores watts per square metre and kelvin.
+    unit = unit.replace("W/m2K", "W/m2/K")
+    return re.sub(_BRACKET, lambda m: "".join(f"/{p}" for p in re.split(r"[·*\s]+", m[1])), unit)
+
+
 def parse_unit(text: str) -> tuple[float, Dims]:
     """Read a unit such as `mm`, `N*m`, `N·m`, `kg/m3`, `mm3/N/m` or `kgf-cm`."""
+    text = _as_typed(text)
     token = r"([*/·-]?)\s*([A-Za-zµ%]+)(?:\^?(\d))?"
     # The whole text must be units, or a stray number in it would be dropped unnoticed.
     if not re.fullmatch(rf"(?:\s*{token})+", text.strip()):
-        hint = " (write 'degC' or 'deg', without the degree sign)" if "°" in text else ""
-        raise UnitError(f"cannot read the unit {text!r}{hint}")
+        raise UnitError(f"cannot read the unit {text!r}")
     parts = re.findall(token, text.strip())
     scale, dims = 1.0, NONE
     for op, name, power in parts:
@@ -211,9 +226,10 @@ def parse(text: str, dims: Dims | None = None, what: str = "value") -> Quantity:
     if m[3][:1].isdigit() or m[3][:1] in (",", "_"):
         hint = _number_slip(m[1], m[3]) or "write one number, then the unit"
         raise UnitError(f"{what}: cannot read {text!r}: {hint}")
+    unit = _as_typed(m[3])
     try:
-        if m[3] in ("degC", "degF"):
-            kelvin = number + 273.15 if m[3] == "degC" else (number - 32) * 5 / 9 + 273.15
+        if unit in ("degC", "degF"):
+            kelvin = number + 273.15 if unit == "degC" else (number - 32) * 5 / 9 + 273.15
             q = Quantity(kelvin, TEMPERATURE)
         elif m[3]:
             scale, d = parse_unit(m[3])
