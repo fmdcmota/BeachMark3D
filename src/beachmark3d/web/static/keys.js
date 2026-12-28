@@ -195,13 +195,13 @@ export function keyList() {
   const others = (name) => OTHERS[name].map(([keys, words]) => ({ keys, words }));
   return {
     Program: lines(rest), "Setup and results": lines(work), Model: [...lines(view), ...others("Model")], "What is chosen": lines(item),
-    Playing: [...lines(of("play")), ...others("Playing")], "Lists and fields": [...lines(of("filter")), ...others("Lists and fields")],
+    Measuring: others("Measuring"), Playing: [...lines(of("play")), ...others("Playing")], "Lists and fields": [...lines(of("filter")), ...others("Lists and fields")],
   };
 }
 
 export function showKeys(app) {
   const all = keyList();
-  const columns = [["Program", "Setup and results"], ["Model", "What is chosen"], ["Playing", "Lists and fields"]];
+  const columns = [["Program", "Setup and results"], ["Model", "What is chosen"], ["Measuring", "Playing", "Lists and fields"]];
   const list = (name) => `<h3>${name}</h3><dl>${all[name].filter((k) => !k.id || app.has(k.id)).map((k) =>
     `<div><dt>${k.words}</dt><dd>${k.keys}</dd></div>`).join("")}</dl>`;
   dialog("Keyboard shortcuts",

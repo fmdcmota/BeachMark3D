@@ -306,7 +306,7 @@ export function mount(root, app, { chart }) {
     let words = "";
     if (s.mode === "materials") words = done ? `${done.part.words}, ${done.points.length} of ${done.total} materials` : "";
     else if (done?.variable) {
-      const span = (v, list) => `${v.label.toLowerCase()}, ${valueText(list[0], "")} to ${valueText(list.at(-1), v.unit)}`;
+      const span = (v, list) => `${v.label}, ${valueText(list[0], "")} to ${valueText(list.at(-1), v.unit)}`;
       words = done.up ? `${span(done.variable, done.xs)}, against ${span(done.up, done.ys)}` : span(done.variable, done.range);
     }
     const at = values ?? done?.chosen;
@@ -614,7 +614,7 @@ export function mount(root, app, { chart }) {
     const [first, ...more] = headline(done);
     morph(head, s.problem ? `<p class="st-problem" role="alert">${esc(s.problem)}</p>`
       : old ? `<p class="st-problem">The setup has changed since this was worked out. ${esc(RUN[s.mode])} again.</p>`
-      : first ? `<h2>${esc(first)}</h2>${more.map((t) => `<p>${esc(t)}</p>`).join("")}${unassessed(done)}`
+      : first ? `<h2>${esc(first.replace(/\.$/, ""))}</h2>${more.map((t) => `<p>${esc(t)}</p>`).join("")}${unassessed(done)}`
       : `<p class="quiet">${!app.state.design ? "Open a design first."
         : s.mode === "sweep" ? "Change one value over a range and see how near each failure comes."
         : s.mode === "best" ? "Find the smallest or largest value that keeps the reserve you ask for."

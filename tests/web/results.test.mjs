@@ -14,7 +14,7 @@ import {
   askPath, changedSince, checksHtml, deciding, editedSizes, fieldPath, firstTime, foremost, headline, inputName,
   modeName, moment,
   merged, isAbout, newOverlaps, places, rowFacts, unassessed, settle, testedBeyondSetup, timeText, collisionText, changeText,
-  appliedHtml, detailHtml,
+  alikeGroups, appliedHtml, detailHtml, holds, offers, onRow,
 } from "../../src/beachmark3d/web/static/results.js";
 import { compare } from "../../src/beachmark3d/web/static/compare.js";
 import {
@@ -566,4 +566,11 @@ test("a comparison breaks between words only, and keeps a figure with its unit",
   const css = readFileSync(join(root, "src/beachmark3d/web/static/results.css"), "utf8");
   assert.match(css, /\.compare td \{[^}]*overflow-wrap: break-word/);
   assert.match(css, /\.compare tr:not\(\.names\) td \{[^}]*white-space: nowrap/);
+});
+
+test("a machine that fails too soon is not said to work, and a long name is cut to what a row holds", () => {
+  const row = (median, unlimited = false) => ({ name: "crank pin bush is past its pressure \u00d7 speed rating", reserve: { median, unlimited: { median: unlimited } } });
+  assert.ok(holds({ ranking: [row(1.2), row(0, true)] }));
+  assert.ok(!holds({ ranking: [row(1.2), row(0.85)] }));
+  assert.equal(onRow(row(1)), "crank pin bush over its rating");
 });

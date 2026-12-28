@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { explodeShifts } from "../../src/beachmark3d/web/static/marks.js";
+import { crosses, explodeShifts } from "../../src/beachmark3d/web/static/marks.js";
 import { finishOf, roughen } from "../../src/beachmark3d/web/static/material.js";
 import { FACES, directionOf, faceMatrix } from "../../src/beachmark3d/web/static/viewcube.js";
 
@@ -83,4 +83,12 @@ test("a fracture face is roughened inside its outline only", () => {
     if (y === 0 || y === 10 || z === 0 || z === 10) assert.equal(x, 0, "the outline moved");
   }
   assert.ok(deepest > 0.1 && deepest <= 1);
+});
+
+test("a line is known to run through a label, or to pass by it", () => {
+  const box = [10, 10, 50, 26];
+  assert.ok(crosses([0, 0, 60, 40], ...box));
+  assert.ok(crosses([20, 15, 25, 18], ...box), "from inside");
+  assert.ok(!crosses([0, 30, 60, 30], ...box), "under it");
+  assert.ok(!crosses([0, 0, 5, 5], ...box), "ends before it");
 });
