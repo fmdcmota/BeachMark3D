@@ -77,7 +77,8 @@ export function valuesOf(app) {
       now: typeof shown === "number" ? fmt(shown) : String(shown), unit: p.unit ?? "", ref: { kind: "body", name: body.name },
       edit(text) {
         const read = parseQuantity(text, p.unit ?? "");
-        return read.kind === "number" ? { part: use, param: p.name, value: storedText(text, p.unit ?? "") } : { bad: read.message ?? "Needs a number" };
+        // In the size's own unit, as the design has it, whatever unit was typed.
+        return read.kind === "number" ? { part: use, param: p.name, value: `${read.number} ${p.unit ?? ""}`.trim() } : { bad: read.message ?? "Needs a number" };
       },
     }];
   }));
