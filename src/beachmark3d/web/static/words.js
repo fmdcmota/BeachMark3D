@@ -66,7 +66,7 @@ export function problemList(app) {
 export const materialOf = (loadcase, body) => getPath(loadcase, joinPath(["part", body.name, "material"])) ?? body.material;
 
 /** The materials in joints and gear pairs that stand for this part: [{path, name}]. */
-function sidesOf(design, loadcase, part) {
+export function sidesOf(design, loadcase, part) {
   const out = [];
   const add = (table, name, key, owner, words) => {
     if (owner === part) out.push({ path: [table, name, key], name: words });

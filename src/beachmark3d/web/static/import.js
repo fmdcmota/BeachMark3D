@@ -5,7 +5,8 @@ import { post } from "./api.js";
 import { morph } from "./dom.js";
 import { unpack } from "./solid.js";
 import { cap, esc, nice } from "./text.js";
-import { materialEdits, materialOf } from "./words.js";
+import { joinPath } from "./setup-fields.js";
+import { materialEdits, materialOf, sidesOf } from "./words.js";
 
 // The part that holds, and the part that moves. Nothing green.
 export const COLOURS = ["#3f7fd6", "#ef8d22"];
@@ -29,6 +30,18 @@ const TRUST = {
 };
 
 // ---------------------------------------------------------------- what follows from the answers
+
+/** The sides of joints and gear pairs that have no material and whose part has one: {path, value}.
+ *  A joint is made of what its parts are made of until the person says otherwise. */
+export function fromParts(design, loadcase) {
+  return (design?.bodies ?? []).flatMap((body) => {
+    const material = materialOf(loadcase, body);
+    if (!material) return [];
+    return sidesOf(design, loadcase, body.name)
+      .filter(({ path }) => !loadcase[path[0]][path[1]][path[2]])
+      .map(({ path }) => ({ path, value: material }));
+  });
+}
 
 /** The proposals as listed: those that a newer file left in doubt (`look`), then those that must
  *  be asked, then those to check. */
@@ -861,7 +874,13 @@ export function createImport(app, root) {
     add: () => edit(null),
     join: (button) => edit(null, button.dataset.part),
     leave: (button) => decide({}, `Left out ${nice(button.dataset.part)}`, { leave_out: [button.dataset.part] }),
-    drive: () => app.setLoadcase("drive.joint", driven()),
+    // The joint offered is the one already set, so what confirms it is the mark that a
+    // person gave it.
+    drive() {
+      app.setLoadcase("drive.joint", driven());
+      app.state.typed.add("drive.joint");
+      app.emit("loadcase");
+    },
     cancel: () => (stopPick(), (ui.edit = null), render(), focusRow()),
     save,
     same,
@@ -977,13 +996,27 @@ export function createImport(app, root) {
       if (design()?.imported) queueMicrotask(reveal);
     }
     ui.edit = null;
-    render();
+    if (!design()?.imported || !follow()) render();
   });
   app.on("solids", () => {
     shown = ""; // the model was drawn anew, without what was shown
     view();
   });
-  app.on("loadcase", () => design()?.imported && render());
+  // Filled in without a step of its own: it belongs to the choice of material or of joint.
+  function follow() {
+    const edits = fromParts(design(), app.state.loadcase);
+    if (!edits.length) return false;
+    const loadcase = structuredClone(app.state.loadcase);
+    for (const { path: [table, name, key], value } of edits) {
+      loadcase[table][name][key] = value;
+      app.state.typed.add(joinPath([table, name, key]));
+    }
+    app.state.loadcase = loadcase;
+    app.emit("loadcase");
+    return true;
+  }
+
+  app.on("loadcase", () => design()?.imported && !follow() && render());
   app.on("history", () => {
     if (ui.said && !app.canUndo()) ui.said = null;
   });

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 
 import {
+  fromParts,
   alike, cylinders, drawings, groundOf, likelyOpen, looseParts, moverOf, nearest, orderRows, sentence, sameAssembly
 } from "../../src/beachmark3d/web/static/import.js";
 import { createApp, NATIVE_WORDS } from "../../src/beachmark3d/web/static/store.js";
@@ -144,4 +145,18 @@ test("a design with parts that nothing holds is not tested", async () => {
   await app.run();
   assert.equal(said, "Say what stands still first");
   assert.ok(!calls.some(([action]) => action === "run"));
+});
+
+test("a joint takes the materials of its parts where none is given for it", () => {
+  const made = {
+    bodies: [{ name: "base" }, { name: "pin" }],
+    joints: [{ name: "pin on base", parent: "base", child: "pin" }],
+  };
+  const loadcase = {
+    part: { base: { material: "PLA" }, pin: { material: "PETG" } },
+    joint: { "pin on base": { type: "plain_pin" } },
+  };
+  assert.deepEqual(fromParts(made, loadcase).map((e) => [e.path[2], e.value]).sort(), [["bush", "PLA"], ["pin", "PETG"]]);
+  loadcase.joint["pin on base"] = { type: "plain_pin", pin: "stainless 304", bush: "PLA" };
+  assert.deepEqual(fromParts(made, loadcase), []); // what was said stays
 });
