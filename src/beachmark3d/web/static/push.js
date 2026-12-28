@@ -112,6 +112,11 @@ export function mountPush(app, viewer, layer) {
   function start({ index }) {
     if (viewer.canvas.hidden || !loads()[index]) return; // nothing to click on: the fields are there
     if (app.isOn("measure")) app.do("measure");
+    // Another load was being placed: that ends without a word, or its page would come back.
+    if (picking && picking.index !== index) {
+      picking.ask.quiet = true;
+      picking.ask.end(null);
+    }
     close();
     const ask = {
       want: "place", key: `push ${index}`, words: WORDS, tool,
@@ -120,7 +125,7 @@ export function mountPush(app, viewer, layer) {
         viewer.invalidate();
         const load = loads()[index];
         if (!load) return;
-        if (!found) return app.emit("ask", { path: `load.${index}.at` }); // to be typed instead
+        if (!found) return ask.quiet || app.emit("ask", { path: `load.${index}.at` }); // to be typed instead
         const { name, place } = found;
         const next = placedLoad(load, name, place);
         placed = { index, name, at: String(next.at), point: place.at, normal: place.normal };
