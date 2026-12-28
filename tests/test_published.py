@@ -353,7 +353,7 @@ S355 = steel(E=210e9, yield_strength=355e6)
 # ---- press fits -------------------------------------------------------------------------
 
 
-def press(check, interference, d=0.06, od=0.118, length=0.04, hub=(210e9, 0.3)):
+def press(check, interference, d=0.06, od=0.118, length=0.04, hub=(210e9, 0.3), rz=(0, 0)):
     library = Library(steel(E=210e9, nu=0.3), steel("hub", E=hub[0], nu=hub[1]), mu=0.15)
     ctx, item = at_joint(
         "press_fit",
@@ -364,6 +364,8 @@ def press(check, interference, d=0.06, od=0.118, length=0.04, hub=(210e9, 0.3)):
         hub_od=od,
         interference=interference,
         length=length,
+        roughness_shaft=rz[0],
+        roughness_hub=rz[1],
     )
     return check(ctx, item)
 
@@ -678,14 +680,8 @@ CASES = (
          lambda: fit_figure(fastener.press_split, "hoop stress", 72e-6) / 1e6, 0.005),
     Case("Press fits", "Von Mises stress at the bore", FITS, 221, "MPa",
          lambda: fit_figure(fastener.press_split, "bore stress", 72e-6) / 1e6, 0.005),
-    Case("Press fits", "Torque before it slips, 23 um before fitting, mu 0.15, 40 mm long", FITS,
-         650, "N m", lambda: fit_torque(23e-6), 0.005,
-         "Pressing the parts together flattens the roughness and loses interference: by DIN "
-         "7190, as the page gives it, 0.8 times the sum of the two roughness depths, here 8.2 "
-         "of the 23 um. The page's answer with that loss is 650 N m; 1010 without it. The "
-         "program does not take the loss off, so it says 56 % more grip than there is: not on "
-         "the safe side. Type the interference with the loss already taken off.",
-         1012.6, unsafe="unsafe"),
+    Case("Press fits", "Torque before it slips, 23 um before fitting, Rz 4 and 6.3 um", FITS,
+         650, "N m", lambda: fit_torque(23e-6, rz=(4e-6, 6.3e-6)), 0.005),
     Case("Press fits", "Contact pressure, aluminium pulley, 27 um left after smoothing", FITS,
          28.3, "MPa",
          lambda: fit_figure(fastener.press_slip, "pressure", 27e-6, **PULLEY) / 1e6, 0.003),

@@ -47,7 +47,7 @@ const SHORT = {
   h: "Cooling", friction: "Friction", wear_limit: "Worn out at", support: "Held at", pin_fixed_to: "Pin fixed in", element: "Rolls on",
   thrust_od: "Thrust face", thrust_id: "Its hole", C: "Dynamic rating", C0: "Static rating", f0: "Factor f0", lead: "Travel per turn", free_length: "Free length", end_factor: "End factor",
   must_hold: "Holds unpowered", preload: "Tightened to", count: "Screws", thread_factor: "Thread factor", thread_friction: "Thread friction",
-  clamp_friction: "Face friction", pull: "Pulled along", hub_od: "Hub outside", interference: "Too big by", relaxation: "Grip kept",
+  clamp_friction: "Face friction", pull: "Pulled along", hub_od: "Hub outside", interference: "Too big by", relaxation: "Grip kept", roughness_shaft: "Shaft Rz", roughness_hub: "Bore Rz",
   teeth_a: "First teeth", teeth_b: "Second teeth", module: "Module", face_width: "Tooth width", fillet_factor: "Root factor",
   eye_width: "Width at hole", edge: "Beyond the hole", k_across: "Buckling factor", eye_stress_factor: "Hole factor",
   surface_factor: "Finish factor", layer_factor: "Layer factor", finish: "Finish", stress_factor: "Step factor",

@@ -727,14 +727,14 @@ These are reported as not assessed, never calculated. Loosening is reported when
 
 ## Press fit (`type = "press_fit"`)
 
-Sizes: d fit diameter, `hub_od` D, `interference` δ (diametral), `length` L, `relaxation`. Roles: `shaft`, `hub`. Solid shaft, uniform thick hub.
+Sizes: d fit diameter, `hub_od` D, `interference` δ (diametral), `length` L, `relaxation`, `roughness_shaft` Rz_s, `roughness_hub` Rz_h. Roles: `shaft`, `hub`. Solid shaft, uniform thick hub.
 
 ```
 s = (D^2 + d^2) / (D^2 - d^2)
 p = δ / ( d [ (s + ν_hub) / E_hub + (1 - ν_shaft) / E_shaft ] )
 ```
 
-Both parts must stay elastic. Surface roughness, centrifugal force and temperature change are left out. Creep uses one factor, not a time-dependent modulus.
+Both parts must stay elastic. Centrifugal force and temperature change are left out. Creep uses one factor, not a time-dependent modulus.
 
 Source: Shigley ch. 7, eq. 7-39 to 7-49, https://highered.mheducation.com/sites/dl/free/0070668612/365766/chapter07.pdf .
 
@@ -742,6 +742,7 @@ Source: Shigley ch. 7, eq. 7-39 to 7-49, https://highered.mheducation.com/sites/
 
 ```
 demand = sqrt( (2 T / d)^2 + Fa^2 )        largest over the cycle
+δ_left = max(δ - 0.8 (Rz_s + Rz_h), 0), and p is worked out with it
 capacity = mu p π d L
 reserve = capacity / demand
 ```
@@ -749,6 +750,16 @@ reserve = capacity / demand
 | Assumed value | Default | Range |
 |---|---|---|
 | `relaxation` (plastic hub only) | 0.5 of the pressure remains | 0.25 to 0.8 |
+| `roughness_shaft`, `roughness_hub`, metal | Rz 6.3 um | 1.6 to 16 um |
+| `roughness_shaft`, `roughness_hub`, printed | Rz 40 um | 20 to 100 um |
+
+The loss of 0.8 (Rz_s + Rz_h) is DIN 7190 as given at https://mechanics.ju.se/MachineElements/shaft-hub.html ,
+whose example uses Rz 4 and 6.3 um. The 2017 edition of the standard takes half as much; the older,
+larger figure is kept. The metal values are an assumption around that example. The printed value
+is an assumption with no measured source: about four times (as Autodesk's help takes Rz to Ra,
+https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-Help/files/GUID-F9D0D733-9283-4004-A87E-EA6810FA9D37.htm )
+an average roughness near 10 um. Measure yours if the fit matters. With nothing left there is no
+grip, and the result says so. The stresses in hub and shaft use the whole interference.
 
 Radial and tilting loads are left out, though they can work a fit loose. Creep of a plastic shaft is not included. The default relaxation is an engineering guess with no source.
 
@@ -771,10 +782,6 @@ reserve = Sy(shaft) / p
 ```
 
 A solid shaft is squeezed by p from all sides, so its von Mises stress is p. Nothing in it is in tension, so a printed shaft keeps its full strength however it was printed, as links do in compression. Without the yield strength of the shaft it is not assessed. Once the shaft yields, the pressure and the grip are less than the formula says.
-
-Not subtracted: the interference lost as the roughness is flattened, about 0.8 times the sum of the two
-roughness depths (DIN 7190). Type the interference with that already taken off, or the grip is
-too high; see the case in [PROOF.md](PROOF.md).
 
 ## Clutches and gears (`[clutch.<name>]`, `[shift]`)
 

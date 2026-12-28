@@ -211,6 +211,7 @@ def test_press_fit_lame_by_hand():
     lib = Library(pin, pom, mu=0.2)
     mats = {"shaft": "steel", "hub": "pom"}
     size = dict(d=0.008, hub_od=0.016, length=0.010, interference=0.05e-3)
+    size |= dict(roughness_shaft=0, roughness_hub=0)  # smoothing has its own test
     # (do^2+d^2)/(do^2-d^2) = 5/3; p = 0.05 / (8 * ((5/3+0.38)/2800 + 0.7/210000)) = 8.51 MPa;
     # hoop 14.19 MPa; torque 1.71 N m; axial 428 N.
     item = iface("press_fit", mats, relaxation=1.0, **size)
@@ -419,3 +420,24 @@ def test_starts_take_the_thread_factor_too():
     ctx = ctx_for(item, [0, 0, 8000, 0, 0, 0], life=360000)
     ctx.mech.duty.starts = 3600.0
     assert screw_fatigue(ctx, item).reserve[0] == pytest.approx(0.528, rel=2e-3)
+
+
+def test_press_fit_loses_interference_to_roughness():
+    # Jönköping, shaft-hub joints: 60 mm, 23 um, Rz 4 and 6.3 um leaves 14.8 um and 650 N m
+    # (DIN 7190: 0.8 times the sum). https://mechanics.ju.se/MachineElements/shaft-hub.html
+    lib = Library(steel(E=210e9, nu=0.3), mu=0.15)
+    mats = {"shaft": "steel", "hub": "steel"}
+    size = dict(d=0.06, hub_od=0.118, length=0.04, interference=23e-6)
+    item = iface("press_fit", mats, roughness_shaft=4e-6, roughness_hub=6.3e-6, **size)
+    ctx = ctx_for(item, [0, 0, 0, 0, 0, 650], library=lib)
+    assert press_slip(ctx, item).reserve[0] == pytest.approx(1.0, rel=2e-3)
+    # not typed: it is assumed, listed among the inputs, and takes some grip away
+    plain = iface("press_fit", mats, **size)
+    mode = press_slip(ctx_for(plain, [0, 0, 0, 0, 0, 650], library=lib), plain)
+    assert {"j.roughness_shaft", "j.roughness_hub"} <= set(mode.inputs)
+    assert mode.reserve[0] == pytest.approx(1012.6 * (23 - 0.8 * 12.6) / 23 / 650, rel=2e-3)
+    # all of it lost is no grip, in words, even where nothing tries to turn it
+    rough = iface("press_fit", mats, roughness_shaft=20e-6, roughness_hub=20e-6, **size)
+    mode = press_slip(ctx_for(rough, [0] * 6, library=lib), rough)
+    assert mode.reserve[0] == 0
+    assert any("no grip" in line for line in mode.limits)

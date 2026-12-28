@@ -793,6 +793,17 @@ def _press(ctx: Context, item: Interface):
     return d, od, delta, spread, pressure, shaft, hub, list(dict.fromkeys(keys))
 
 
+def _roughness(ctx: Context, item: Interface, side: str, material) -> np.ndarray:
+    """Roughness depth Rz of one side of a press fit, assumed where it is not given."""
+    if material.kind == "polymer":
+        why = "roughness depth Rz taken for a printed surface, not measured"
+        value = default(40e-6, "um", why, 20e-6, 100e-6)
+    else:
+        why = "roughness depth Rz taken for a turned or ground metal surface"
+        value = default(6.3e-6, "um", why, 1.6e-6, 16e-6)
+    return ctx.optional(item, f"roughness_{side}", value)
+
+
 def press_slip(ctx: Context, item: Interface):
     ctx = ctx.at_peaks()
     j = item.joint
@@ -800,6 +811,19 @@ def press_slip(ctx: Context, item: Interface):
     length = ctx.dim(item, "length", "the length of the fit")
     mu, friction = ctx.friction(item, shaft.name, hub.name)
     limits = ["Radial and tilting loads, which can also work the fit loose, are not included."]
+    # DIN 7190: pressing flattens the peaks of the roughness, and that much is lost.
+    loss = 0.8 * (_roughness(ctx, item, "shaft", shaft) + _roughness(ctx, item, "hub", hub))
+    left = np.maximum(delta - loss, 0)
+    pressure = pressure * np.divide(left, delta, out=np.zeros_like(left), where=delta > 0)
+    keys += [f"{j}.roughness_shaft", f"{j}.roughness_hub"]
+    said = f"{loss[0] * 1e6:.3g} um of the {delta[0] * 1e6:.3g} um of interference"
+    if left[0] > 0:
+        limits.append(f"Flattening the roughness takes {said}; the grip is worked out on the rest.")
+    else:
+        limits.append(
+            f"Flattening the roughness takes all of the interference ({loss[0] * 1e6:.3g} um "
+            f"against {delta[0] * 1e6:.3g} um): there is no grip."
+        )
     if hub.kind == "polymer":
         relax = ctx.optional(
             item,
@@ -821,7 +845,13 @@ def press_slip(ctx: Context, item: Interface):
     react = ctx.motion.reaction[j]
     demand = np.hypot(2 * react[..., 5] / d[:, None], react[..., 2]).max(axis=-1)
     capacity = mu * pressure * np.pi * d * length
-    reserve = _ratio(capacity, demand)
+    reserve = np.where(pressure > 0, _ratio(capacity, demand), 0.0)
+    if pressure[0] > 0:
+        to = length[0] * _TARGET / max(reserve[0], 1e-9)
+        fixes = _fix(reserve, f"{j}.length", length[0], to, "grip rises with length")
+    else:
+        why = "the roughness takes all of the present interference"
+        fixes = _fix(reserve, f"{j}.interference", delta[0], 2 * loss[0], why)
     return Mode(
         f"{j}.press_slip",
         j,
@@ -834,13 +864,7 @@ def press_slip(ctx: Context, item: Interface):
         {"pressure": (pressure[0], "MPa"), "grip": (capacity[0], "N")},
         limits,
         keys + [f"{j}.length", friction],
-        _fix(
-            reserve,
-            f"{j}.length",
-            length[0],
-            length[0] * _TARGET / max(reserve[0], 1e-9),
-            "grip rises with length",
-        ),
+        fixes,
     )
 
 
