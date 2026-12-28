@@ -1,5 +1,6 @@
 // What the app knows, and the calls that change it. The panels only read it and call these.
 
+import { fileName, nameWithTest } from "./file-names.js";
 import { post } from "./api.js";
 import * as recent from "./recent.js";
 import { fieldName, gravitySummary, joinPath, quotePath, splitPath } from "./setup.js";
@@ -703,7 +704,7 @@ export function createApp() {
           app.state.remark = notes;
           keepRecent(app.state.files, { remark: notes, sample: app.state.sample });
         }
-        const saved = await save(`${fileName(title || designName)}.html`, page, "text/html");
+        const saved = await save(`${nameWithTest(app.state, title || designName)} report.html`, page, "text/html");
         if (saved) app.say(`Saved ${saved.name}`);
       } catch (error) {
         fail(error);
@@ -728,7 +729,7 @@ export function createApp() {
         const film = await make(progress, stop.signal);
         if (stop.signal.aborted) return app.say("Film stopped");
         const kind = film.type.includes("mp4") ? "mp4" : "webm";
-        await save(`${fileName(app.state.design.name)}.${kind}`, film, film.type);
+        await save(`${nameWithTest(app.state)}.${kind}`, film, film.type);
       } catch (error) {
         if (stop.signal.aborted) app.say("Film stopped");
         else fail(error);
@@ -1470,9 +1471,6 @@ const withSizes = (params, more) =>
     ...Object.entries(params),
     ...Object.entries(more).map(([use, sizes]) => [use, { ...own(params, use), ...sizes }]),
   ]);
-
-/** A design's name as part of a file name. */
-const fileName = (name) => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim() || "design";
 
 const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path) }));
 

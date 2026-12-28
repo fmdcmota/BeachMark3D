@@ -125,7 +125,7 @@ test("the saved report is the test on the screen, or none", async () => {
   calls.length = 0;
   app.state.view.samples = 1500;
   app.exportHtml();
-  assert.deepEqual(saved, ["Thing.html"]);
+  assert.deepEqual(saved, ["Thing, test 1 report.html"]);
   assert.equal(calls.length, 0);
   app.setLoadcase("joint.pin.d", "9 mm");
   app.exportHtml();
