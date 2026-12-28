@@ -230,3 +230,21 @@ def test_the_value_the_sentence_names_is_given_to_look_at():
     found = sweep.recommended(points, SIZE)
     assert f"From {found:g} mm" in sweep.sentence(points, SIZE)
     assert sweep.recommended(made([10, 14], pin=[1.1, 1.5], teeth=[1.2, 1.2]), SIZE) is None
+
+
+def test_a_size_named_after_its_part_is_not_said_twice():
+    variable = {"key": "crank.throw", "label": "Crank, crank throw", "unit": "mm", "now": 15.0}
+    points = [{"at": {"crank.throw": x}, "results": {}, "missed": []} for x in (8.0, 25.0)]
+    points[0]["results"]["pin.wear"] = {"reserve": 0.5, "title": "Pin wears", "where": "pin"}
+    points[1]["results"]["pin.wear"] = {"reserve": 0.6, "title": "Pin wears", "where": "pin"}
+    head = sweep.best(points, variable, 8.0, 25.0)["headline"]
+    assert head == "No crank throw from 8 mm to 25 mm gives a reserve of at least 1.5."
+
+
+def test_a_map_says_so_where_the_present_values_were_not_tried():
+    across = {"key": "a", "label": "a", "unit": "N", "now": 15.0}
+    up = {"key": "b", "label": "b", "unit": "rpm", "now": 45.0}
+    points = [{"at": {"a": x, "b": y}, "results": {}} for x in (10.0, 20.0) for y in (30.0, 60.0)]
+    said = sweep.map_sentence(points, across, up)
+    now = "The values now, 15 N and 45 rpm, lie between those tried."
+    assert said == f"{now} Draw the map again to see them."

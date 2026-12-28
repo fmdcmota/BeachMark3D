@@ -562,7 +562,10 @@ def best(
     judged = _judged(points, key, only)
     order = judged if want == "smallest" else judged[::-1]
     passing = next((i for i, (_, r, _) in enumerate(order) if r is not None and r >= goal), None)
-    label = variable["label"][:1].lower() + variable["label"][1:].replace(", ", " ")
+    label = variable["label"][:1].lower() + variable["label"][1:]
+    part, _, size = label.partition(", ")
+    # "Crank, crank throw" is the crank throw, not the crank crank throw.
+    label = size if size.startswith(f"{part} ") else label.replace(", ", " ")
     of = f" for {_the(names.plain(only))}" if only else ""
     wanted = f"a reserve of at least {goal:g}{of}"
     if passing is None:
@@ -619,6 +622,9 @@ def map_sentence(points: list[dict], across: dict, up: dict) -> str:
                 out.append(f"{at} it takes {amount(x, moving['unit'])}, then {first}.")
             else:
                 out.append(f"{at}, from {amount(x, moving['unit'])} {HOLDS}; below, {first}.")
+    if not out and points:
+        now = " and ".join(amount(v["now"], v["unit"]) for v in (across, up))
+        return f"The values now, {now}, lie between those tried. Draw the map again to see them."
     return " ".join(out)
 
 

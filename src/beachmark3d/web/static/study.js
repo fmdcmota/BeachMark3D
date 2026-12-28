@@ -16,6 +16,7 @@ import { morph } from "./dom.js";
 import { build, fromMesh, ready } from "./solid.js";
 import { esc, nice } from "./text.js";
 import { barsDrawing, mapDrawing, sweepDrawing, valueText } from "./study-chart.js";
+import { besideTest, follow } from "./study-now.js";
 
 const SIZES = "Sizes of the parts";
 const NAMES = { sweep: "Sweep", best: "Best value", map: "Two at once", materials: "Materials" };
@@ -116,11 +117,22 @@ export function mount(root, app, { chart }) {
       if (turn !== asked) return;
       Object.assign(s, { variables, problem: "" });
       if (!variable(s.form.key)) choose(suggested());
+      await catchUp();
+      if (turn !== asked) return;
     } catch (error) {
       if (turn !== asked) return;
       s.problem = error.message;
     }
     render();
+  }
+
+  /** After a value has been taken over, "now" and what is said of it are of the new one. */
+  async function catchUp() {
+    for (const done of Object.values(s.done)) {
+      const material = done.part && materialOf(done.part.name);
+      if (s.running?.done === done || !follow(done, s.variables, material) || !done.points.length || outdated(done)) continue;
+      done.read = await read(done);
+    }
   }
 
   /** What to sweep if nobody has said: what the last test proposes to change, else the first size
@@ -420,6 +432,9 @@ export function mount(root, app, { chart }) {
 
   const hitsAt = (done, values) => (values && lookAt(done, values)?.pairs?.length ? lookAt(done, values).pairs : null);
 
+  /** Two bad things are joined by "and", a good one and a bad one by "but". */
+  const joint = (first) => (first.startsWith("No ") ? "and" : "but");
+
   /** The headline and what follows it, with what was seen of parts that run into each other. */
   function checked(done, said) {
     if (!said.length || !done.read || done.stopped) return said;
@@ -433,20 +448,20 @@ export function mount(root, app, { chart }) {
     if (!sizes || done.up) {
       const now = sizes ? lookAt(done, { [done.variable.group === SIZES ? done.variable.key : done.up.key]: (done.variable.group === SIZES ? done.variable : done.up).now }) : lookAt(done, {});
       if (!now) return [`${bare}. Looking whether parts run into each other.`, ...more];
-      if (now.pairs?.length) return [`${bare}, but ${now.pairs[0]} run into each other.`, ...more];
+      if (now.pairs?.length) return [`${bare}, ${joint(bare)} ${now.pairs[0]} run into each other.`, ...more];
       return [first, ...more, now.failed ? "Whether parts run into each other could not be found out."
         : "Parts do not run into each other as they are now."];
     }
     if (at) {
       const seen = lookAt(done, at);
       if (!seen) return [`${bare}. Looking whether parts run into each other there.`, ...more];
-      if (seen.pairs?.length) return [`${bare}, but ${seen.pairs[0]} run into each other${there}.`, ...more];
+      if (seen.pairs?.length) return [`${bare}, ${joint(bare)} ${seen.pairs[0]} run into each other${there}.`, ...more];
       return [first, ...more, seen.failed ? `Whether parts run into each other${there} could not be found out.`
         : `Parts do not run into each other${there}. ${toLook(done).every((v) => lookAt(done, v)) ? "" : "Looking at other values."}`];
     }
     if (elsewhere.length) {
       const { pairs, values } = elsewhere[0];
-      return [`${bare}, but ${pairs[0]} run into each other at ${valueText(values[done.variable.key], done.variable.unit)}.`, ...more];
+      return [`${bare}, ${joint(bare)} ${pairs[0]} run into each other at ${valueText(values[done.variable.key], done.variable.unit)}.`, ...more];
     }
     if (!toLook(done).every((v) => lookAt(done, v))) return [`${bare}. Looking whether parts run into each other.`, ...more];
     return said;
@@ -763,6 +778,9 @@ export function mount(root, app, { chart }) {
     const done = shown();
     const old = outdated(done);
     const [first, ...more] = done ? checked(done, headline(done)) : [];
+    const tested = app.state.stale ? null : app.state.result?.report;
+    const beside = first && !s.running ? besideTest(done, tested) : "";
+    if (beside) more.push(beside);
     morph(head, s.problem ? `<p class="st-problem" role="alert">${esc(s.problem)}</p>`
       : old ? `<p class="st-problem">The setup has changed since this was worked out. ${esc(RUN[s.mode])} again.</p>`
       : first ? `<h2>${esc(first.replace(/\.$/, ""))}</h2>${more.map((t) => `<p>${esc(t)}</p>`).join("")}${unassessed(done)}`
@@ -831,7 +849,7 @@ export function mount(root, app, { chart }) {
 
   function notes(done, unnamed) {
     const out = [`${CAPTION} ${lookedAt(done)}`];
-    if (done.stopped) out.unshift(`Stopped after ${done.points.length} values.`);
+    if (done.stopped) out.unshift(`Stopped after ${done.points.length === 1 ? "1 value" : `${done.points.length} values`}.`);
     if (unnamed.length) out.push(`No room to name on the chart: ${unnamed.join(", ")}.`);
     const v = [done.variable, done.up].filter(Boolean);
     if (v.some((x) => x.group === SIZES)) out.push("Parts are weighed again at each size.");
