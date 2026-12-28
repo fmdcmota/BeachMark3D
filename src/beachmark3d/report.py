@@ -625,8 +625,15 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
     said = [works["verdict"], works["change"]] if works else []
     fails_mostly = ranking.survive_share is not None and ranking.survive_share <= 0.5
     found = getattr(ctx, "jobs", None)  # several jobs for one machine, see cases.py
+    # Last, so that nothing it looks up is taken for an input of the test.
+    from . import working
+
+    worked = working.every(ctx, list({m.id: m for m in modes}.values()))
     return {
         **({"jobs": found} if found else {}),
+        "working": worked,
+        "why": dict(ctx.mech.why),
+        "by": dict(ctx.mech.title),
         "schema": 1,
         "tool": "beachmark3d",
         "version": __version__,
@@ -1161,7 +1168,8 @@ td{border:0;padding:1px 0}td.num{text-align:left}
 .ranking thead th{display:none}
 .ranking thead th.scale{display:block;width:auto;border:0}
 .ranking td.scale{width:auto;height:16px}}
-@page{size:A4;margin:14mm 14mm 16mm;@bottom-right{content:counter(page) " / " counter(pages);
+.contents{columns:2;margin:12px 0 8px;padding-left:20px;font-size:13px;line-height:18px}
+@page{margin:14mm 14mm 16mm;@bottom-right{content:counter(page) " / " counter(pages);
 font:8pt system-ui,sans-serif}}
 @media print{:root{color-scheme:light;--panel:#fff;--line:#999;--text:#000;--text-2:#333;
 --bad:#a81e14;--warn:#000}
@@ -1242,12 +1250,39 @@ def dated(page: str, day: datetime.date) -> str:
     return re.sub(r"<!--(changed|picture|notes|clash \d+)-->", "", page)
 
 
+# Who a report is by: the keys of [report] in a setup, all optional, and what each is called.
+BY = (
+    ("project", "Project"),
+    ("author", "Author"),
+    ("date", "Date of issue"),
+    ("revision", "Revision"),
+    ("checked_by", "Checked by"),
+)
+
+
+def _by(d: dict) -> str:
+    rows = "".join(
+        f'<tr><th scope="row">{label}</th><td colspan="3">{_e(d["by"][key])}</td></tr>'
+        for key, label in BY
+        if d.get("by", {}).get(key)
+    )
+    return f"<!--by-->{rows}<!--/by-->"
+
+
+# The one page: smaller, so that a whole design fits one side of A4 or Letter.
+_ONE_CSS = """
+@media print{body{font-size:9pt;line-height:12pt}h2{margin:8px 0 4px;padding-top:6px}
+img{max-height:60mm;object-fit:contain}p{margin:0 0 4px}ul{margin:0;padding-left:14px}}
+"""
+
+
 def _title_block(d: dict) -> str:
     def pair(label: str, value: str, span: int = 1) -> str:
         wide = f' colspan="{span}"' if span > 1 else ""
         return f'<th scope="row">{label}</th><td{wide}>{value}</td>'
 
-    rows = [pair("Design", f"<h1>{_e(d['design'])}</h1>", 3) + "</tr><!--date--><!--changed--><tr>"]
+    head = pair("Design", f"<h1>{_e(d['design'])}</h1>", 3)
+    rows = [f"{head}</tr>{_by(d)}<!--date--><!--changed--><tr>"]
     drive, tested = d["loads"]["drive"], d["test"]
     if drive:
         unit = drive["unit"]
@@ -1659,8 +1694,142 @@ def _jobs_section(d: dict) -> list[str]:
     ]
 
 
+def _sub(text: str) -> str:
+    """A symbol, or a formula in symbols: what follows an underscore goes below the line."""
+    return re.sub(r"([^\W\d_])_(\w+)", r"\1<sub>\2</sub>", _e(text))
+
+
+def _working_section(d: dict) -> list[str]:
+    """Each result written out by hand, folded away. The order is that of the report."""
+    if not d.get("working"):
+        return []
+    out = [
+        "<h2>The working</h2>",
+        _p(
+            "Each sum with its own numbers, typical values only. Every last line is the "
+            "reserve that the program found.",
+            "lead",
+        ),
+    ]
+    for sheet in d["working"].values():
+        given = [
+            [
+                f"{_sub(i['symbol'])}, {_e(i['words'])}",
+                _e(i["value"]),
+                _e(i["range"]),
+                _e(names.cap(_words(i["from"]))),
+            ]
+            for i in sheet["inputs"]
+        ]
+        steps = []
+        for s in sheet["steps"]:
+            sum_ = (
+                f"{_sub(s['symbol'])} = {_sub(s['symbols'])}<br>"
+                f"{_sub(s['symbol'])} = {_e(s['numbers'])} = <b>{_e(s['result'])}</b>"
+                if s["formula"]
+                else f"{_sub(s['symbol'])} = <b>{_e(s['result'])}</b>"
+            )
+            steps.append([_e(names.cap(_words(s["words"]))), sum_])
+        out.append(
+            f'<details class="failure"><summary>{_e(sheet["name"])}</summary>'
+            f"{_p(_words(sheet['question']))}"
+        )
+        if given:
+            out.append(_html_table(["Goes in", "Value", "Range", "Comes from"], given))
+        out.append(_html_table(["Step", "Sum"], steps))
+        for limit in sheet["leaves_out"]:
+            out.append(_p(_words(f"Leaves out or assumes: {limit}"), "quiet"))
+        out.append(f'<p class="quiet">Formulas and sources: {_e(sheet["source"])}</p></details>')
+    return out
+
+
+def _numbers_section(d: dict) -> list[str]:
+    """Every number, its range, where it is from and why the person thinks it is right."""
+    inputs = [i for i in d["inputs"] if i["value"] is not None]
+    if not inputs:
+        return []
+    why = d.get("why", {})
+    rows = []
+    for i in inputs:
+        given = why.get(i["key"])
+        said = _e(given) if given else '<span class="quiet">no reason given</span>'
+        rows.append([*_input_cells(i), f'<span data-why="{_e(i["key"])}">{said}</span>'])
+    out = ["<h2>Numbers and reasons</h2>"]
+    gone = [key for key in why if key not in {i["key"] for i in inputs}]
+    if gone:
+        out.append(_p(f"Reasons given for values that this test did not use: {', '.join(gone)}."))
+    head = ["Number", "Value", "Comes from", "Why this value"]
+    out.append(_html_table(head, rows, kind="rests"))
+    return out
+
+
+def _contents(body: list[str]) -> str:
+    """A list of the sections. No links: a saved report has none."""
+    names = [found[1] for found in (re.fullmatch(r"<h2>(.*)</h2>", p) for p in body) if found]
+    return f'<ol class="contents">{"".join(f"<li>{name}</li>" for name in names)}</ol>'
+
+
+def one_page(d: dict) -> str:
+    """One side of paper for a meeting. What was not looked at is never cut."""
+    top = d["ranking"][:3]
+    failures = [
+        [
+            _e(r["name"]),
+            _e(_bound(r["reserve"], "median")),
+            _e(_tight(_life(r["life"]))),
+        ]
+        for r in top
+    ]
+    assumed = [i for i in d["inputs"] if i["assumed"]]
+    assumed.sort(key=lambda i: -(i["shift"] or 0))
+    told = [f"{names.of_input(i['key'])} {_quantity(i['value'], i['unit'])}" for i in assumed[:6]]
+    if len(assumed) > 6:
+        told.append(f"and {len(assumed) - 6} more, listed in the full report")
+    missed = [
+        f"{_words(n['where'])}: {_words(n['title'])}. {names.cap(_words(n['reason']))}."
+        for n in d["not_assessed"]
+    ]
+    out = [
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f"<title>{_e(d['design'])}: one page</title>",
+        f"<style>{_CSS}{_ONE_CSS}</style></head><body>",
+        _title_block(d),
+        "<!--picture--><!--notes-->",
+        _answer(d),
+    ]
+    if failures:
+        out.append("<h2>Nearest to failing</h2>")
+        out.append(_html_table(["Failure", "Reserve", "Time to failure"], failures))
+    out.append("<h2>Assumed</h2>")
+    out.append(_p(f"{'; '.join(told)}." if told else "No input was assumed."))
+    out.append("<h2>Not looked at</h2>")
+    if missed:
+        out.append(_p("None of these has passed."))
+        out.append("<ul>" + "".join(f"<li>{_e(line)}</li>" for line in missed) + "</ul>")
+    else:
+        out.append(_p("Nothing was reported as not assessed."))
+    out.append("</body></html>")
+    return "\n".join(out) + "\n"
+
+
 def to_html(d: dict) -> str:
     failures = {r["mode"]: r["name"] for r in d["ranking"]} | _check_names(d)
+    body = [
+        *_works_section(d),
+        *_ranking(d),
+        *_jobs_section(d),
+        *_missing_section(d),
+        *_change_section(d, failures),
+        *_inputs_section(d, failures),
+        *_numbers_section(d),
+        *_experiments_section(d),
+        *_print_section(d),
+        *_loads_section(d),
+        *_limits_section(d),
+        *_method_section(d, failures),
+        *_working_section(d),
+    ]
     out = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -1669,17 +1838,8 @@ def to_html(d: dict) -> str:
         _title_block(d),
         "<!--picture--><!--notes-->",  # the app puts them here
         _answer(d),
-        *_works_section(d),
-        *_ranking(d),
-        *_jobs_section(d),
-        *_missing_section(d),
-        *_change_section(d, failures),
-        *_inputs_section(d, failures),
-        *_experiments_section(d),
-        *_print_section(d),
-        *_loads_section(d),
-        *_limits_section(d),
-        *_method_section(d, failures),
+        _contents(body),
+        *body,
         "</body></html>",
     ]
     return "\n".join(out) + "\n"

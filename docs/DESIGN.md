@@ -342,6 +342,12 @@ Balloons are numbered as the parts list numbers its lines, one for each kind of 
 
 The drawing sheet (Report, Drawing) is one SVG in mm, A4 or A3, in first or third angle. Its lines are the drawn solids’ sharp edges and the outlines of their round sides; what lies behind something is found on a picture of depths at 8 pixels to a mm of paper and left out, so a line may end up to 0.2 mm early or late. Overall sizes are those of the solids in the position shown. Diameters are of the circles of edges that share a joint’s axis. No tolerances are given.
 
+**Numbers and reasons.** In Report: one table of every input with its value, range and source, the lowest reserve with it at each end, and a line for the person's own reason, kept in the setup.
+
+**The report.** A title block that the person fills in (all optional), a list of contents, page numbers where the browser gives them, A4 or Letter as the printer is set, Ctrl+P, and a one-page form that never leaves out what was not looked at.
+
+**The working.** From an opened failure, or "Show the working": a dialog that sets out one result as a calculation, with a list to go to any other, a way from each input to its field, and a copy as text. `working.py` writes it from the same loads as the check and leaves it out where it does not come to the same reserve.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

@@ -373,7 +373,6 @@ def assess(one, mech, loadcase, sampler, steps: int, tell=None, **rest) -> tuple
     """`one` (see `api.assess`) for every job, joined into one (ctx, modes, missed)."""
     from .api import InputError
     from .loadcase import LoadCaseError
-    from .sampling import Sampler
 
     data = given(loadcase)
     jobs, errors, note = split(data)
@@ -387,7 +386,7 @@ def assess(one, mech, loadcase, sampler, steps: int, tell=None, **rest) -> tuple
         def told(share, words, k=k, name=job.name):
             tell(0.57 * (k + share / 0.57) / len(jobs), f"{words}, job {name}")
 
-        own = Sampler(sampler.n - 1, sampler.seed)
+        own = sampler.fresh()
         notes = list(rest.get("notes") or [])
         again = {**rest, "notes": notes, "tell": told}
         try:

@@ -330,6 +330,14 @@ class _Reader:
         self.error(where, "must be a table")
         return {}
 
+    def words(self, data: dict, name: str) -> dict[str, str]:
+        """A table of the person's own words, [why] or [report]. No check reads them."""
+        table = self.table(data.get(name, {}), f"[{name}]")
+        for key, value in table.items():
+            if not isinstance(value, str) or len(value) > 200:
+                self.error(f"[{name}] {key}", "must be text in quotes, of 200 characters at most")
+        return {k: v for k, v in table.items() if isinstance(v, str)}
+
     def text(self, table: dict, key: str, where: str) -> str | None:
         raw = table.get(key)
         if raw is None or (isinstance(raw, str) and raw):
@@ -1208,7 +1216,8 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "clutch",
         "shift",
     )
-    r.keys(data, [*top, "part", "size", "measured", "case", "target"], "top level")
+    r.keys(data, [*top, "part", "size", "measured", "case", "target", "why", "report"], "top level")
+    why, title = r.words(data, "why"), r.words(data, "report")
     library = Library.load()
     r.errors.extend(library.own(data.get("material", [])))
     printer = r.printer(data.get("printer", {}))
@@ -1261,6 +1270,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     if static and drive and "static_friction" not in (data.get("drive") or {}):
         drive.static = static
     mech.output = output
+    mech.why, mech.title = why, title
     mech.gaps.extend(r.gaps)
     if gravity is not None:
         mech.gravity, mech.down_given = gravity, True

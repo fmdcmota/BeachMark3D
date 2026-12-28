@@ -150,7 +150,9 @@ def test_order_and_same_figures_everywhere():
     ]
     # On the page the answer names what is missing too, so look for the section's heading.
     headed = [f">{s}" if s == "could not be assessed" else s for s in order]
-    for out, wanted in ((text.lower(), order), (page.lower(), headed)):
+    # The list of contents names the sections ahead of them.
+    sections = re.sub(r'<ol class="contents">.*?</ol>', "", page)
+    for out, wanted in ((text.lower(), order), (sections.lower(), headed)):
         at = [out.index(s) for s in wanted]
         assert at == sorted(at)
     html = _read(page)

@@ -121,10 +121,12 @@ export const COMMANDS = [
 
   // Report
   ["html", "Report", "Save the report as a web page", "report", { needs: "fresh", tip: "One file that opens anywhere: the answer, what was assumed, and a picture" }],
+  ["working", "Working", "Show the working", "report", { needs: "failures", tip: "Each sum of a result, with its numbers, its formulas and where they come from" }],
+  ["numbers", "Numbers", "Numbers and reasons", "table", { needs: "fresh", tip: "Every number the test used, what the answer becomes at each end of its range, and why you think it is right" }],
   ["contents", "Contents", "What the report holds", "list", { needs: "sheet fresh" }],
   ["notes", "Title and notes", "Title and notes of the report", "text", { needs: "sheet fresh" }],
   ["reportagainst", "Compare with", "Put an earlier test beside it in the report", "compare", { needs: "sheet two-tests fresh" }],
-  ["print", "Print", "Print, or save as PDF", "print", { key: "Ctrl+P", needs: "sheet fresh" }],
+  ["print", "Print", "Print, or save as PDF", "print", { key: "Ctrl+P", needs: "fresh", tip: "The report, on A4 or Letter as the printer is set" }],
   ["json", "Results as data", "Save the results as data", "data", { needs: "fresh", tip: "JSON, as the command line writes it" }],
   ["drawing", "Drawing", "Drawing sheet", "drawing", { needs: "drawn", tip: "Views to scale with sizes, balloons and the parts list, to print or save" }],
   ["picture", "Picture", "Save a picture", "picture", { needs: "drawn", tip: "As on screen, square, wide or 4K. The background can go" }],
@@ -202,7 +204,7 @@ export const BAR = {
   results: [
     ["Show", 1, "+reserve +stress +first"],
     ["Play", 2, "+cycle +wholelife +runup ~plot"],
-    ["Read", 4, "works failures unassessed inputs how copytext"],
+    ["Read", 4, "works failures unassessed inputs how working copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet targets"],
     ["What if", 3, "slack jam broke"],
     ["Report", 4, "+html"],
@@ -214,7 +216,7 @@ export const BAR = {
     ["Tests", 3, "+against goback"],
   ],
   report: [
-    ["Report", 1, "+html contents notes reportagainst"],
+    ["Report", 1, "+html numbers contents notes reportagainst"],
     ["Pictures", 2, "drawing +picture +film apart balloons"],
     ["Files", 3, "+print save savedparts json"],
     ["Mark up", 2, "saveview pinnote viewsnotes"],

@@ -1,0 +1,21 @@
+.working-dialog { width: min(760px, calc(100vw - 24px)); height: min(680px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.working-dialog[open] { display: flex; flex-direction: column; }
+.working-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.working-dialog .pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+.working-dialog .pane-head h2 { flex: 1; font-size: 13px; line-height: 20px; }
+.working-dialog .pane-head .select { width: auto; max-width: 60%; height: 24px; }
+.working-dialog > form { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; background: var(--bar); box-shadow: inset 0 1px 0 var(--hair); }
+.wk-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; font-size: 13px; line-height: 18px; user-select: text; }
+.wk-body h3 { margin: 16px 0 4px; font-size: 12px; line-height: 16px; color: var(--text-2); font-weight: 600; }
+.wk-body p { margin: 0 0 6px; }
+.wk-question { font-size: 15px; line-height: 20px; font-weight: 600; }
+.wk-body table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
+.wk-body th, .wk-body td { padding: 3px 8px 3px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hair); }
+.wk-body thead th { color: var(--text-2); font-weight: 400; }
+.wk-body .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-body ol, .wk-body ul { margin: 0; padding-left: 20px; }
+.wk-body ol li { margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.wk-body ol li p { margin: 0; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.wk-answer { margin-top: 12px; font-weight: 600; }
+.wk-fails { color: var(--bad); }
+.wk-stale { color: var(--warn); }

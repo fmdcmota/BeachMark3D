@@ -33,6 +33,7 @@ from .. import (
     experiments,
     measure,
     motors,
+    numbers,
     partdown,
     play,
     project,
@@ -719,6 +720,7 @@ def _tested(payload: dict, job: jobs.Job | None) -> dict:
         "report": result,
         # Written now, so that the saved report is this test and not another one.
         "html": report.to_html(found),
+        "page": report.one_page(found),
         "edits": [edits(c, payload["loadcase"], mech) for c in result["changes"]],
         **scene.clean(
             {
@@ -817,6 +819,26 @@ def _sweep_point(payload: dict) -> dict:
             design, data, at, listed, params=params, folder=folder, masses=masses, steps=_STEPS
         )
     return {"point": found}
+
+
+def _number_ends(payload: dict) -> dict:
+    """The lowest reserve with one input at each end of its range."""
+    data, key = _given_setup(payload), str(payload.get("key", ""))
+    masses = payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    files = _files(payload)
+    main, _ = _main(files, payload.get("main"))
+    params = _params(payload)
+    with _folder(files) as folder:
+        given = {"steps": _STEPS, "folder": folder, "masses": masses}
+        return numbers.ends(
+            lambda: _read(folder, main, params, False),
+            data,
+            key,
+            shapes=lambda: _read(folder, main, params, True),
+            **given,
+        )
 
 
 def _sweep_read(payload: dict) -> dict:
@@ -1225,6 +1247,7 @@ _ACTIONS = {
     "sweep_vars": _sweep_vars,
     "sweep_shapes": _sweep_shapes,
     "sweep_point": _sweep_point,
+    "number_ends": _number_ends,
     "sweep_read": _sweep_read,
     "stress": _stress,
 }

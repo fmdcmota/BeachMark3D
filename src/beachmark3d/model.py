@@ -375,6 +375,9 @@ class Mechanism:
     # Joints and parts that the load case has a table for but has not given a type.
     open_joints: list[str] = field(default_factory=list)
     open_parts: list[str] = field(default_factory=list)
+    # The person's own words, read by no check: a reason for each input, and who the report is by.
+    why: dict[str, str] = field(default_factory=dict)
+    title: dict[str, str] = field(default_factory=dict)
     source: str = ""
     # Of a design read from another CAD: file, writer, sha1, left_out, remarks, ground.
     imported: dict = field(default_factory=dict)

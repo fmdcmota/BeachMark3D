@@ -50,6 +50,16 @@ A small gap (no clearance given for a joint, a part whose shape cannot be tested
 
 Answers printed by others, beside what these formulas give here, are in [PROOF.md](PROOF.md).
 
+## The working
+
+A result in the report and in the app can be written out: what goes in and from where, each formula with its numbers, and the reserve. It uses the typical values. A figure that hides a sum or a peak over the cycle is one line "from the solver", with no formula. The formulas are worked out from the printed symbols, and a working whose last line is not the reserve to 0.5% is not shown.
+
+Not written out yet: whether the motion is reached, whether teeth mesh, shaft fatigue, parts checked from their shape, press fits, contacts, a preloaded screw, screw fatigue and sideways load, and whether a screw is driven back.
+
+## Numbers and reasons
+
+For each input with a range, the whole machine is tested twice with it at the low and the high end and every other input typical, and the lowest reserve is shown, guessed results left out. It can change the answer if that reserve is on the other side of 1 from the typical one, or another failure has it. Inputs that act together are missed. A reason in `[why]`, keyed by the input, and the names in `[report]` (`project`, `author`, `date`, `revision`, `checked_by`) are text of 200 characters at most; no check reads them.
+
 ## Found by experiment
 
 Friction and wear of a dry pair can be found at home and put into the setup as a `[[pair]]`

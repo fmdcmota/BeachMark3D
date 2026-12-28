@@ -501,6 +501,13 @@ export function createApp() {
     gearsProgress: (job) => call("progress", { job }),
     stopGears: (job) => call("stop", { job }).catch(() => {}),
 
+    /** The lowest reserve with one input at each end of its range, at typical values. */
+    async numberEnds(key) {
+      await read();
+      const { loadcase } = app.state;
+      return call("number_ends", { ...design(), loadcase, masses: masses(), key });
+    },
+
     /** The table of motors, each judged on this design where the setup allows it. */
     /** The machine followed through time, as `asked`: see dynamics.js. */
     dynamics(asked, job) {
@@ -822,7 +829,7 @@ export function createApp() {
     },
     /** The report of the test on the screen, as it was written when the test ran, with what the
      *  user adds: {title, notes, picture (a data: URL), against (n of a test)}. */
-    async exportHtml({ title, notes = "", picture = null, against = null } = {}) {
+    async exportHtml({ title, notes = "", picture = null, against = null, one = false, print = false } = {}) {
       const { result, stale, params, tests, design: { name: designName } = {} } = app.state;
       if (!result) return;
       if (stale) {
@@ -832,7 +839,9 @@ export function createApp() {
         const loadcase = {};
         // Saved views and pinned notes go at the end of the report (notes.js).
         const extra = app.reportExtra ? await app.reportExtra() : "";
-        const page = filled(result.html, {
+        const page = filled(one ? result.page : result.html, {
+          by: app.state.loadcase?.report ?? {},
+          why: app.state.loadcase?.why ?? {},
           title: title && title !== result.report.design ? title : null,
           day: new Date(),
           changed: changesBetween({ loadcase, params: {} }, { loadcase, params }),
@@ -845,7 +854,8 @@ export function createApp() {
           app.state.remark = notes;
           keepRecent(app.state.files, { remark: notes, sample: app.state.sample });
         }
-        const saved = await save(`${nameWithTest(app.state, title || designName)} report.html`, htmlPage(page), "text/html");
+        if (print) return printPage(htmlPage(page));
+        const saved = await save(`${nameWithTest(app.state, title || designName)} report${one ? " one page" : ""}.html`, htmlPage(page), "text/html");
         if (saved) app.say(`Saved ${saved.name}`);
       } catch (error) {
         fail(error);
@@ -1084,7 +1094,8 @@ export function createApp() {
 
   /** A design and setup, known by what is in them: two that say the same give the same text,
    *  however they were arrived at. A result belongs to the one it was tested with. */
-  function contentOf({ files, meshes, main, params, loadcase }) {
+  function contentOf({ files, meshes, main, params, loadcase: setup }) {
+    const { why, report, ...loadcase } = setup ?? {};
     const sizes = {};
     for (const [part, of] of Object.entries(params)) {
       for (const [name, value] of Object.entries(of)) {
@@ -1489,10 +1500,33 @@ export function createApp() {
 }
 
 const escaped = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const unescaped = (text) => text.replace(/&(amp|lt|gt|quot|#x27);/g,
+  (_, name) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#x27": "'" })[name]);
+
+/** Who the report is by, as rows of its title block: the keys of [report] that were typed. */
+export const BY = [["project", "Project"], ["author", "Author"], ["date", "Date of issue"],
+  ["revision", "Revision"], ["checked_by", "Checked by"]];
+const byRows = (by) => BY.filter(([key]) => by[key]).map(([key, label]) => titleRow(label, by[key])).join("");
+
+/** The browser's own printing, of the page alone, from a frame that nobody sees. */
+function printPage(page) {
+  document.querySelector("iframe.to-print")?.remove();
+  const frame = document.createElement("iframe");
+  frame.className = "to-print";
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  frame.addEventListener("load", () => {
+    for (const fold of frame.contentDocument.querySelectorAll("details")) fold.open = true;
+    frame.contentWindow.print();
+  });
+  frame.srcdoc = page;
+  document.body.append(frame);
+}
+
 const titleRow = (label, text) => `<tr><th scope="row">${label}</th><td colspan="3">${escaped(text)}</td></tr>`;
 
 /** The report with its marks filled. Everything that was typed or named is escaped. */
-export function filled(html, { title, day, changed, compared, picture, notes, changes = [] }) {
+export function filled(html, { title, day, changed, compared, picture, notes, changes = [], by, why }) {
   const places = {
     date: titleRow("Date", day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })),
     changed: (changed.length ? titleRow("Changed from the design", changed.join("; ")) : "") +
@@ -1500,12 +1534,19 @@ export function filled(html, { title, day, changed, compared, picture, notes, ch
     picture: picture ? `<p><img src="${escaped(picture)}" alt="The mechanism, painted by reserve" style="width:100%"></p>` : "",
     notes: notes.trim() ? `<p style="white-space:pre-wrap">${escaped(notes.trim())}</p>` : "",
   };
-  const page = html.replace(/<!--(date|changed|picture|notes)-->/g, (_, mark) => places[mark])
+  let page = html.replace(/<!--(date|changed|picture|notes)-->/g, (_, mark) => places[mark])
     .replace("<!--clashes-->", "")
     .replace(/<!--clash (\d+)-->/g, (_, n) => {
       const said = clashOf(changes[n]);
       return said && `<strong>${escaped(said)}</strong> `;
     });
+  if (by) page = page.replace(/<!--by-->.*?<!--\/by-->/s, () => byRows(by));
+  if (why) {
+    page = page.replace(/<span data-why="([^"]*)">.*?<\/span>(?=<\/div>)/gs, (all, key) => {
+      const given = why[unescaped(key)];
+      return `<span data-why="${key}">${given ? escaped(given) : `<span class="quiet">no reason given</span>`}</span>`;
+    });
+  }
   if (!title) return page;
   return page.replace(/<h1>[^<]*<\/h1>/, () => `<h1>${escaped(title)}</h1>`)
     .replace(/<title>[^<]*<\/title>/, () => `<title>${escaped(title)}: what breaks first</title>`);

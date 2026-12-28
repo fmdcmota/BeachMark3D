@@ -1,0 +1,19 @@
+.numbers-dialog { width: min(1180px, calc(100vw - 24px)); height: min(720px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.numbers-dialog[open] { display: flex; flex-direction: column; }
+.numbers-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.numbers-dialog .pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+.numbers-dialog .pane-head h2 { flex: 1; font-size: 13px; line-height: 20px; }
+.numbers-dialog .pane-head .select { width: auto; height: 24px; }
+.nu-count { margin: 0; padding: 8px 12px; font-size: 13px; line-height: 18px; }
+.numbers-dialog .scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px; }
+.numbers-dialog table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
+.numbers-dialog th, .numbers-dialog td { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hair); }
+.numbers-dialog thead th { position: sticky; top: 0; background: var(--raised); color: var(--text-2); font-weight: 400; }
+.numbers-dialog tbody th { font-weight: 400; }
+.numbers-dialog .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.numbers-dialog td:last-child { width: 26%; }
+.numbers-dialog td .input { width: 100%; }
+.nu-mark { display: block; color: var(--warn); }
+.nu-note { margin: 0; padding: 6px 12px; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.numbers-dialog > form { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; background: var(--bar); box-shadow: inset 0 1px 0 var(--hair); }
+.numbers-dialog .nu-said { flex: 1; color: var(--text-2); font-size: 12px; }

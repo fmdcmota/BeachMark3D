@@ -24,7 +24,7 @@ import { open as openMotors } from "./motors.js";
 import { mountStress } from "./stress.js";
 import * as messages from "./messages.js";
 import * as recent from "./recent.js";
-import { createApp } from "./store.js";
+import { BY, createApp } from "./store.js";
 import { chosenTheme, setTheme } from "./theme.js";
 import * as results from "./results.js";
 import * as duty from "./duty.js";
@@ -47,6 +47,8 @@ import { mountRoundTrip } from "./roundtrip.js";
 import { mountWeigh } from "./weigh.js";
 import { mountShift } from "./shift.js";
 import { mountProject } from "./project.js";
+import * as working from "./working.js";
+import * as numbers from "./numbers.js";
 import * as timeline from "./timeline.js";
 import * as dynamics from "./dynamics.js";
 import { andList } from "./notices.js";
@@ -238,6 +240,12 @@ async function reportPicture() {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
+/** Ctrl+P: the whole report with its picture, to the printer. */
+async function printReport() {
+  const picture = await reportPicture().catch(() => null);
+  app.exportHtml({ notes: app.state.remark, picture, print: true });
+}
+
 function reportDialog() {
   const { design, result, tests, against, remark } = app.state;
   const older = tests.length > 1 ? tests.find((t) => t.n === against && t.result !== result) : null;
@@ -249,16 +257,26 @@ function reportDialog() {
   box.innerHTML = `<form method="dialog"><h2>Save a report</h2>
     <label>Title<input class="input" name="title"></label>
     <label>Notes<textarea class="input" name="notes" rows="3"></textarea></label>
+    <fieldset><legend>On the title block, all optional</legend>${BY.map(([key, label]) =>
+      `<label class="save-labels"><span>${label}</span><input class="input" name="by-${key}" maxlength="200"></label>`).join("")}</fieldset>
     ${toggle("picture", "Picture of the mechanism", true)}
+    ${toggle("one", "One page, for a meeting", false)}
     ${older ? toggle("against", `Compared with test ${older.n}`, false) : ""}
     <div class="actions"><button class="btn plain" value="" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></div></form>`;
   const form = $("form", box).elements;
   form.title.value = design.name;
   form.notes.value = remark;
+  for (const [key] of BY) form[`by-${key}`].value = app.state.loadcase?.report?.[key] ?? "";
   box.addEventListener("close", async () => {
     box.remove();
     if (box.returnValue !== "save") return;
+    // Kept in the setup, so that the next report has them.
+    for (const [key] of BY) {
+      const typed = form[`by-${key}`].value.trim();
+      if (typed !== (app.state.loadcase?.report?.[key] ?? "")) app.setLoadcase(`report.${key}`, typed || undefined);
+    }
     app.exportHtml({
+      one: form.one.checked,
       title: form.title.value.trim(),
       notes: form.notes.value,
       picture: form.picture.checked ? await reportPicture().catch(() => null) : null,
@@ -423,7 +441,7 @@ startControls(app);
 mountLayout(app);
 provideCommands(app, {
   pick: () => picker.click(), recentItems, exampleItems, clearRecent,
-  report: reportDialog, picture: pictureDialog, film: filmDialog, apart: apartDialog,
+  report: reportDialog, picture: pictureDialog, film: filmDialog, apart: apartDialog, print: printReport,
 });
 mountButtons(app);
 mountRibbon(app);
@@ -435,6 +453,8 @@ messages.mount($(".messages-pane"), app);
 properties.mount($(".setup-pane"), app);
 before.mount($(".before-pane"), app);
 results.mount($(".right-in"), app);
+working.mount(app);
+numbers.mount(app);
 createImport(app, $(".import-pane"));
 mountRoundTrip(app);
 mountWeigh(app);

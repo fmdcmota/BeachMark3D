@@ -598,6 +598,8 @@ export function detailHtml(app, report, row, was, open) {
       ? `<h4>What to change</h4><ul class="entries">${changes.map((g) => offerHtml(app, report, g, row.mode)).join("")}</ul>`
       : "") +
     (used.length ? `<h4>What it rests on</h4>${inputRows(app, report, used)}` : "") +
+    (report.working?.[row.mode]
+      ? `<p><button type="button" class="btn" data-working="${esc(row.mode)}">Show the working</button></p>` : "") +
     (mode ? fold("method", open, "How it is calculated", `<p>${esc(cap(prose(mode.method)))}</p>`) : "") +
     (mode?.limits.length
       ? fold("mode-limits", open, "Limits of this check", list(mode.limits.map(prose)))

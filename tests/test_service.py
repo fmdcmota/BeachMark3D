@@ -191,7 +191,7 @@ def test_the_pin_pushes_against_the_press(ran):
 
 
 def test_run_report_and_places(sample, ran):
-    assert set(ran) == {"ok", "report", "edits", "motion", "loads", "places", "html"}
+    assert set(ran) == {"ok", "report", "edits", "motion", "loads", "places", "html", "page"}
     assert ran["report"]["design"] == "Slider crank press"
     assert set(ran["places"]) == {m["mode"] for m in ran["report"]["modes"]}
     stall = ran["places"]["drive.stall"]

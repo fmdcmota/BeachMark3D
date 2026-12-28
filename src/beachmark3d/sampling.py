@@ -34,6 +34,10 @@ class Sampler:
         self.seed = seed
         self.records: dict[str, Record] = {}
 
+    def fresh(self) -> Sampler:
+        """One like this with nothing drawn yet, for another job of the same machine."""
+        return Sampler(self.n - 1, self.seed)
+
     def _rng(self, key: str) -> np.random.Generator:
         return np.random.default_rng([self.seed, zlib.crc32(key.encode())])
 
