@@ -22,6 +22,7 @@ _UNTESTED = {
     "not_drawn": "it has no drawn shape",
     "open_mesh": "its mesh is not closed",
     "incomplete": "not all of its shape can be drawn",
+    "too_long": "the search took too long, so whether it hits {} is not known",
 }
 _SCOPE = (
     "Parts were tested against each other as drawn, over one cycle. Not tested: parts fixed "
@@ -51,11 +52,14 @@ def judge(
         return [], [gap], []
     try:
         found = [_record(mech, r) for r in _list(data["found"])]
-        untested = [(_part(mech, r["part"]), _UNTESTED[r["why"]]) for r in _list(data["untested"])]
+        untested = [_unlooked(mech, r) for r in _list(data["untested"])]
         meshed = int(data["meshed"])
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise ValueError(f"the clashes sent with the test cannot be read ({error!r})") from None
-    missed = [NotAssessed(part, TITLE, why, works=True, minor=True) for part, why in untested]
+    # A pair that was given up counts against the verdict; a part with no shape is a remark.
+    missed = [
+        NotAssessed(part, TITLE, why, works=True, minor=not late) for part, why, late in untested
+    ]
     notes = [_SCOPE]
     if meshed:
         notes.append("Teeth that mesh were not tested against each other for how they fit.")
@@ -80,6 +84,13 @@ def _part(mech: Mechanism, name) -> str:
     if name not in mech.bodies:
         raise ValueError(f"there is no part {name}")
     return name
+
+
+def _unlooked(mech: Mechanism, r: dict) -> tuple[str, str, bool]:
+    """(part, why, whether it was one pair given up) for what the search did not look at."""
+    late = r["why"] == "too_long"
+    why = _UNTESTED[r["why"]]
+    return _part(mech, r["part"]), why.format(_part(mech, r["other"])) if late else why, late
 
 
 def _number(value) -> float:

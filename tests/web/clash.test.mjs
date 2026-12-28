@@ -152,3 +152,10 @@ test("a search that nothing answers is given up, and made again", async () => {
   await app.clashes();
   assert.equal(asked(), 2);
 });
+
+test("a pair that takes too long is named, not taken for clear", () => {
+  const post = part("post", extrude(circle(4, [0, 40]), 16));
+  const found = findClashes({ parts: [post, bar()], pairs: [[0, 1, "free"]], drive: degrees, limit: -1 });
+  assert.deepEqual([...found], []);
+  assert.deepEqual(found.slow, [["post", "bar"]]);
+});

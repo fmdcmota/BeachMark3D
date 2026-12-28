@@ -355,10 +355,14 @@ export function mount(root, app, { chart }) {
       const { parts, pairs } = plan(design, solids);
       const { motion } = await call("move", { files, main, params: sizes, loadcase, drive, steps: 360 });
       for (const part of parts) part.track = motion.bodies[part.name];
-      answer = { found: await inWorker(parts, pairs, motion.drive.value) };
+      const found = await inWorker(parts, pairs, motion.drive.value);
+      answer = { found, slow: found.slow };
     }
     if (!answer?.found) return { failed: true };
+    // A pair that was not looked at is no answer that nothing hits.
+    const late = answer.slow || answer.untested?.some((r) => r.why === "too_long");
     const hits = answer.found.filter((r) => r.kind !== "fixed" && r.depth_mm - r.fit_mm > DEEP);
+    if (late && !hits.length) return { failed: true };
     return { pairs: [...new Set(hits.map((r) => `${nice(r.a)} and ${nice(r.b)}`))] };
   }
 
@@ -371,8 +375,10 @@ export function mount(root, app, { chart }) {
     return new Promise((yes, no) => {
       const next = () => (waiting.length ? worker.postMessage({ pair: waiting.shift() }) : yes(found));
       worker.onmessage = ({ data }) => {
+        if (data.alive) return;
         if (!data.found) return no(new Error("the search failed"));
         found.push(...data.found);
+        if (data.slow) found.slow = true;
         next();
       };
       worker.onerror = no;

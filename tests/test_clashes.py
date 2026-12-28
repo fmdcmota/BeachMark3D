@@ -77,6 +77,13 @@ def test_what_was_not_tested_is_listed(mech):
     assert "open the design in the app" in command_line.reason
 
 
+def test_a_pair_that_was_given_up_counts_against_the_verdict(mech):
+    late = {"part": "rod", "other": "crank", "why": "too_long"}
+    _, (gap,), _ = judge(mech, sent(untested=[late]))
+    assert "whether it hits crank is not known" in gap.reason
+    assert not gap.minor
+
+
 @pytest.mark.parametrize(
     "bad",
     [

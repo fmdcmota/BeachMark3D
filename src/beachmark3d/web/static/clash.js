@@ -13,6 +13,10 @@ const CLOSE = 0.002; // mm: what is asked of parts that were near, as the true g
 const MOST_WORKERS = 4; // the view needs a processor too
 const STEPS = 360; // of the motion that is asked for, so that poses between them are near enough
 const PATIENCE = 60000; // ms without a word from the search before it is given up
+const ALIVE = 2000; // ms between words from a search that is still busy with one pair
+const PER_PAIR = 30000; // ms for one pair, after which it is named as not looked at
+const WHOLE = 150000; // ms after which no further pair is begun
+const SLOW = Symbol("too long");
 
 // ---------------------------------------------------------------- what to test
 
@@ -201,7 +205,7 @@ const travelled = ({ track }) =>
   (track?.pos ?? []).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - track.pos[0][k]),
     ...track.quat[i].map((v, k) => 10 * (v - track.quat[0][k]))), 0);
 
-function search(one, other, how, drive) {
+function search(one, other, how, drive, tick) {
   // The one that moves more is said to hit the other.
   const [a, b] = travelled(other) > travelled(one) ? [other, one] : [one, other];
   const look = pair(a, b);
@@ -234,6 +238,7 @@ function search(one, other, how, drive) {
   const reach = Math.hypot(...[0, 1, 2].map((k) => Math.max(Math.abs(b.box.min[k]), Math.abs(b.box.max[k]))));
   const seenBefore = new Map();
   const hits = (s) => {
+    tick();
     const pose = rel(s);
     const sign = pose.quat.find((q) => Math.abs(q) > 0.5) < 0 ? -1 : 1;
     const key = [...pose.pos, ...pose.quat.map((q) => sign * 2 * reach * q)].map((v) => Math.round(v / FLOOR)).join();
@@ -287,8 +292,10 @@ function search(one, other, how, drive) {
 /**
  * Searches pairs of `parts`, each {name, solid, rest, track}. `track` is {pos, quat} for each
  * step of the motion and `drive` the driven value at each. A part is built when first needed.
+ * A pair that takes longer than `limit` is given up, and is the `slow` of what `find` returns.
+ * `alive` is called now and then while a long pair is searched.
  */
-function searcher({ parts, drive }) {
+function searcher({ parts, drive, limit = PER_PAIR }, alive) {
   const built = new Map();
   const get = (i) => {
     if (built.has(i)) return built.get(i);
@@ -299,7 +306,24 @@ function searcher({ parts, drive }) {
     return built.get(i);
   };
   return {
-    find: ([i, k, how]) => search(get(i), get(k), how, drive),
+    find([i, k, how]) {
+      const began = Date.now();
+      let said = began;
+      const tick = () => {
+        const now = Date.now();
+        if (now - began > limit) throw SLOW;
+        if (now - said > ALIVE) {
+          said = now;
+          alive?.();
+        }
+      };
+      try {
+        return search(get(i), get(k), how, drive, tick);
+      } catch (error) {
+        if (error !== SLOW) throw error;
+        return Object.assign([], { slow: [parts[i].name, parts[k].name] });
+      }
+    },
     free() {
       for (const { body } of built.values()) body.delete();
     },
@@ -307,10 +331,12 @@ function searcher({ parts, drive }) {
 }
 
 /** Every clash among `pairs`, as [a, b, how] of `plan`. */
-export function findClashes({ parts, pairs, drive }) {
-  const { find, free } = searcher({ parts, drive });
+export function findClashes({ parts, pairs, drive, limit }) {
+  const { find, free } = searcher({ parts, drive, limit });
   try {
-    return pairs.flatMap(find);
+    const each = pairs.map(find);
+    const slow = each.flatMap((one) => (one.slow ? [one.slow] : []));
+    return slow.length ? Object.assign(each.flat(), { slow }) : each.flat();
   } finally {
     free();
   }
@@ -328,31 +354,39 @@ export function driveOf(design, loadcase) {
   return found.kind === "revolute" ? { joint, speed: "20 rpm" } : null;
 }
 
-/** The search shared among workers, each taking the next pair when it is free: the findings,
- *  or a rejection. `stop` is given what ends them all. */
+/** The search shared among workers, each taking the next pair when it is free: {found, slow},
+ *  `slow` being the pairs of names that took too long to be looked at, or a rejection. `stop` is given what ends them all. */
 async function inWorkers({ parts, pairs, drive }, stop, heard) {
   const count = Math.max(1, Math.min(MOST_WORKERS, (navigator.hardwareConcurrency ?? 2) - 1, pairs.length));
   const workers = Array.from({ length: count }, () => new Worker(new URL(import.meta.url), { type: "module" }));
   const end = () => workers.forEach((worker) => worker.terminate());
   stop(end);
-  // The pairs with the most triangles first, so that no long one is left to the end.
+  // The quickest pairs first, so that as few as can be are left when the time is up.
   const size = ([i, k]) => parts[i].solid.triangles + parts[k].solid.triangles;
-  const waiting = [...pairs].sort((p, q) => size(q) - size(p));
+  const waiting = [...pairs].sort((p, q) => size(p) - size(q));
   const found = [];
+  const slow = [];
+  const began = Date.now();
   try {
     await Promise.all(workers.map((worker) => new Promise((yes, no) => {
-      const next = () => (waiting.length ? worker.postMessage({ pair: waiting.shift() }) : yes());
+      const next = () => {
+        if (Date.now() - began > WHOLE) slow.push(...waiting.splice(0).map(([i, k]) => [parts[i].name, parts[k].name]));
+        if (waiting.length) worker.postMessage({ pair: waiting.shift() });
+        else yes();
+      };
       worker.onmessage = ({ data }) => {
+        if (data.alive) return heard();
         if (!data.found) return no(new Error("the search failed"));
         heard();
         found.push(...data.found);
+        if (data.slow) slow.push(data.slow);
         next();
       };
       worker.onerror = no;
       worker.postMessage({ parts, drive });
       next();
     })));
-    return found;
+    return { found, slow };
   } finally {
     end();
   }
@@ -411,8 +445,9 @@ export function watchClashes(app, { patience = PATIENCE } = {}) {
       if (job !== mine || mine.over) return;
       heard();
       for (const part of parts) part.track = motion.bodies[part.name];
-      const found = await inWorkers({ parts, pairs, drive: motion.drive.value }, (ends) => (end = ends), heard);
-      finish({ found, untested, meshed });
+      const { found, slow } = await inWorkers({ parts, pairs, drive: motion.drive.value }, (ends) => (end = ends), heard);
+      const late = slow.map(([a, b]) => ({ part: a, other: b, why: "too_long" }));
+      finish({ found, untested: [...untested, ...late], meshed });
     })().catch(() => finish({ failed: true }));
     return done;
   }
@@ -462,8 +497,11 @@ if (globalThis.WorkerGlobalScope && globalThis instanceof globalThis.WorkerGloba
   globalThis.onmessage = async ({ data }) => {
     try {
       await loaded;
-      if (data.parts) find = searcher(data).find;
-      else globalThis.postMessage({ found: find(data.pair) });
+      if (data.parts) find = searcher(data, () => globalThis.postMessage({ alive: true })).find;
+      else {
+        const found = find(data.pair);
+        globalThis.postMessage({ found, slow: found.slow });
+      }
     } catch (error) {
       console.error(error);
       globalThis.postMessage({});
