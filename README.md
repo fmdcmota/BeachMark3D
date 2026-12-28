@@ -58,7 +58,7 @@ The sample is a small press: a motor turns a crank, and a rod pushes a ram. It t
 
 ```
 Slider crank press: It works, by this estimate, if no parts run into each other, which only the
-app checks. The motor's gearbox takes 2.5 times what it is asked for. [...] Most likely to fail
+app checks. The motor's gearbox takes 2.6 times what it is asked for. [...] Most likely to fail
 first: crank pin overheats, typically after about 3.3 minutes (first in 53% of samples).
 Something fails within the wanted 200 hours in 82% of samples. 4 things could not be assessed,
 and any of them could fail earlier.
