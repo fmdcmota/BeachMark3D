@@ -225,6 +225,12 @@ def problem(mech: Mechanism) -> str | None:
             f"{_titled(mech.gear_engaged)} gear engages too much: with {_names(held)} all "
             "holding, the input cannot turn. Let one of them go"
         )
+    if name := _locking_one_way(mech, link, x, jac, v, held):
+        return (
+            f"{_titled(mech.gear_engaged)} gear cannot run: the one-way clutch {name} is not "
+            "engaged in it, but it is still there, and this gear turns it the way it locks. "
+            "Change which way it stops or what the gear engages"
+        )
     out = mech.output and link.index.get(mech.output.joint)
     if out is not None:
         _, s, vt = np.linalg.svd(jac)
@@ -234,6 +240,37 @@ def problem(mech: Mechanism) -> str | None:
                 f"nothing drives the output in {mech.gear_engaged} gear: {_names(held)} "
                 "alone leaves it free. Engage one more"
             )
+    return None
+
+
+def _locking_one_way(mech, link, x, jac, v, held) -> str | None:
+    """A one-way clutch that the gear does not list, and that would be turned the way it
+    locks: it would hold as well, so the gear would not move as it was tested."""
+    drive = mech.drive
+    listed = [n for n, c in mech.clutches.items() if c.kind == "one_way" and n not in held]
+    if not listed or (drive.mode == "continuous" and not drive.speed):
+        return None
+    _, s, vt = np.linalg.svd(jac)
+    free = vt[int((s > 1e-9 * s[0]).sum()) :]
+    shaft = link._frames(x, link.driven)[0][:, 2]
+    for name in listed:
+        clutch = mech.clutches[name]
+        axis = _axis(mech, clutch.a, clutch.b).rot[:, 2]
+        row = np.zeros(6 * link.n + 6)
+        for body, sign in ((clutch.b, 1.0), (clutch.a, -1.0)):
+            g = link.group[body]
+            row[6 * g + 3 : 6 * g + 6] += sign * axis
+        if len(free) and np.abs(free @ row[: len(v)]).max() > 1e-6:
+            continue  # how it turns is not settled by the input
+        # more than 0: b turns against a the same way round as the input does
+        turns = float(row[: len(v)] @ v) * np.sign(axis @ shaft)
+        if drive.mode == "continuous":
+            turns *= np.sign(drive.speed)
+            turns = turns if clutch.stops == "with_input" else -turns
+        else:
+            turns = abs(turns)  # a motor that swings turns it both ways
+        if turns > 1e-6:
+            return name
     return None
 
 

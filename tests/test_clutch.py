@@ -158,3 +158,23 @@ def test_a_saved_setup_reads_back():
     data = case("second")
     data["load"][0]["gear"] = ["first", "second"]
     assert loadcases.tomllib.loads(loadcases.to_toml(data)) == data
+
+
+def test_a_one_way_left_out_of_a_gear_still_holds_its_way():
+    # Second gear turns the rear carrier with the input (at 0.47 of its speed), and first
+    # gear is where it would be held. A one-way clutch is there in every gear.
+    data = case("second")
+    data["clutch"]["roller"] = {"type": "one_way", "a": "world", "b": "rear", "rating": "50 N*m"}
+    data["clutch"]["roller"]["stops"] = "with_input"
+    with pytest.raises(InputError, match="cannot run.*one-way clutch roller"):
+        run(data)
+    data["clutch"]["roller"]["stops"] = "against_input"  # it overruns here
+    assert run(data)[1]
+    data["drive"] = {
+        "joint": "in",
+        "sweep": ["0 deg", "90 deg"],
+        "stroke_time": "1 s",
+        "gear": "second",
+    }
+    with pytest.raises(InputError, match="one-way clutch roller"):
+        run(data)

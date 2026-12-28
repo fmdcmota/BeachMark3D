@@ -797,7 +797,7 @@ A solid shaft is squeezed by p from all sides, so its von Mises stress is p. Not
 
 ## Clutches and gears (`[clutch.<name>]`, `[shift]`)
 
-A clutch holds part `b` to part `a` in turning, about the axis both turn on (`a = "world"` makes it a brake). `[shift]` lists what each gear engages, and `[drive] gear` says which gear a test runs in; a `[[load]]` with `gear = "first"` acts in that gear only. An engaged clutch is solved as a joint that holds that one turn and carries a torque; a free one is left out and carries none. A gear whose clutches leave the input unable to turn, or the output undriven, is refused by name. The ratios and clutch torques are held against the Willis equation on a Simpson set in `tests/test_clutch.py`.
+A clutch holds part `b` to part `a` in turning, about the axis both turn on (`a = "world"` makes it a brake). `[shift]` lists what each gear engages, and `[drive] gear` says which gear a test runs in; a `[[load]]` with `gear = "first"` acts in that gear only. An engaged clutch is solved as a joint that holds that one turn and carries a torque; a free one is left out and carries none. A gear whose clutches leave the input unable to turn, or the output undriven, is refused by name. So is a gear that leaves out a one-way clutch but turns it the way it locks, since that clutch is there in every gear. The ratios and clutch torques are held against the Willis equation on a Simpson set in `tests/test_clutch.py`.
 
 | Check | Reserve | Needs |
 |---|---|---|
