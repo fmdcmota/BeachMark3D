@@ -125,6 +125,7 @@ export class Viewer {
     this.tool = null; // {move, press, leave}: takes the pointer instead of choosing, as measuring does
     this.painters = new Set(); // paint(pen, onScreen) draws lines over the model, after the joints
     this.after = new Set(); // called when all is drawn, for what stands beside the model on the page
+    this.prints = new Set(); // painters that are drawn into pictures as well
     this.pace = 0; // px a second that the model moves across the screen as the view turns
     this.#listen();
     this.setTheme();
@@ -531,6 +532,14 @@ export class Viewer {
     this.contact.mesh.material.uniforms.strength.value = this.stage.contact * (xray ? 0.45 : 1);
     if ("explode" in change) this.#takeApart(change.explode);
     this.stale = true;
+    this.setPhase(this.phase);
+  }
+
+  /** Have parts that are on their way apart or together arrive at once, as before a picture. */
+  settle() {
+    if (!this.slide) return;
+    this.apart = this.slide.to;
+    this.slide = null;
     this.setPhase(this.phase);
   }
 
@@ -1083,7 +1092,8 @@ export class Viewer {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
     if (this.options.joints) this.#paintJoints();
-    if (this.frame) return; // a picture is of the model, not of what is being done to it
+    // A picture is of the model, not of what is being done to it.
+    if (this.frame) return this.prints.forEach((paint) => paint(this.pen, (point) => this.#onScreen(point)));
     for (const paint of this.painters) paint(this.pen, (point) => this.#onScreen(point));
   }
 

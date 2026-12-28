@@ -333,3 +333,16 @@ many hours, with a chart through the cycle and what each joint adds.
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.
 2. Most first users print in PLA or PETG and run small, slow mechanisms.
 3. The motor holds its speed. A motor that slows under load changes the inertia forces, which are small at these speeds.
+
+## The project file
+
+`name.beach` is a zip (`project.py`): `project.json` with the setup, sizes, views and notes, the design
+files under `files/`, one JSON file for each of the last ten tests, and the STL shapes. `beachmark ui
+name.beach` opens it. A file from somebody else is untrusted: the sizes are capped, names are checked as
+those of any design, nothing is written to disk, and the report of a stored test is built again from the
+tags a report uses. A test keeps the version that worked it out; a test made with other design files
+shows as out of date. Unsaved work is copied to the data folder every few seconds and offered at the
+next start. Double click on a `.beach` file does not open it yet: that needs a file association.
+
+Views and notes (`notes.js`) are in the lower pane. A note's place is kept in its part's own frame, so
+it moves with the part. Views and notes marked "In the report" are drawn at its end.

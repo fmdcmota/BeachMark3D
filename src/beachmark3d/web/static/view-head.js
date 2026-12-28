@@ -111,6 +111,17 @@ export function viewHead(strip, root, app, viewer, placesOf) {
   app.provide("look", { can: () => placesOf(app.state.selected).length > 0 || "Its place is not known",
     run: () => viewer.focus(placesOf(app.state.selected), { always: true }) });
 
+  // A saved view or a project put the model this way (project.js).
+  app.on("restored-view", () => {
+    if (o.section) {
+      Object.assign(cut, { axis: o.section.axis, flip: o.section.flip });
+      at.value = o.section.at;
+    }
+    if (o.explode) apart.value = o.explode;
+    update();
+    app.emit("shown");
+  });
+
   update();
   return { update, show };
 }

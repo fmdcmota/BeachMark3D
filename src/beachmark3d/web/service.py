@@ -35,6 +35,7 @@ from .. import (
     motors,
     partdown,
     play,
+    project,
     report,
     shifting,
     standard,
@@ -1117,6 +1118,22 @@ def _zipped(files: dict[str, str]) -> str:
     return base64.b64encode(held.getvalue()).decode("ascii")
 
 
+def _project_save(payload: dict) -> dict:
+    try:
+        data = project.save(payload, _files(payload))
+    except project.ProjectError as error:
+        raise InputError(str(error)) from error
+    return {"data": base64.b64encode(data).decode("ascii")}
+
+
+def _project_open(payload: dict) -> dict:
+    try:
+        held, files = project.unpack(project.from_base64(payload.get("data")), _safe)
+    except project.ProjectError as error:
+        raise InputError(str(error)) from error
+    return {"project": held, "files": _files({"files": files})}
+
+
 def _experiment(payload: dict) -> dict:
     """What the readings of an experiment at home say (see experiments.py)."""
     kind, readings = payload.get("kind"), payload.get("readings")
@@ -1148,6 +1165,8 @@ _ACTIONS = {
     "decide": _decide,
     "reimport": _reimport,
     "design_zip": _design_zip,
+    "project_save": _project_save,
+    "project_open": _project_open,
     "samples": _samples,
     "unpack": _unpack,
     "open": _open,

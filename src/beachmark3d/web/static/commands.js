@@ -20,8 +20,15 @@ export const COMMANDS = [
   ["clearrecent", "Clear", "Clear the recent list", "close", { needs: "free recent", tip: "Asks first where a setup is not in a file" }],
   ["addfile", "Add a part", "Add a missing file, or swap a shape", "plus", { tip: "A part file that is missing, or an STL that takes the place of one drawing" }],
   ["kept", "Earlier work", "Earlier work on this design", "loop", { needs: "kept idle", tip: "Where this design was changed here before" }],
-  ["save", "Save setup", "Save the setup", "save", { key: "Ctrl+S", tip: "Writes the setup to its .toml file" }],
-  ["saveas", "Save setup as", "Save the setup as", "save", { key: "Ctrl+Shift+S", tip: "Under another name" }],
+  ["save", "Save setup", "Save the setup", "save", { tip: "Writes the setup to its .toml file" }],
+  ["saveas", "Save setup as", "Save the setup as", "save", { tip: "Under another name" }],
+  ["newproject", "New", "New project", "plus", { needs: "free", tip: "Closes what is open and goes back to the start" }],
+  ["openproject", "Open project", "Open a project", "open", { needs: "free", tip: "A .beach file: design, setup, tests, views and notes" }],
+  ["saveproject", "Save project", "Save the project", "save", { key: "Ctrl+S", needs: "free" }],
+  ["saveview", "Save view", "Save this view", "home", { needs: "drawn", tip: "The camera, the cut and the hidden parts, under a name" }],
+  ["pinnote", "Pin note", "Pin a note on a part", "callout", { needs: "drawn", tip: "Click the place, then type" }],
+  ["viewsnotes", "Views and notes", "Saved views and notes", "list", {}],
+  ["saveprojectas", "Save project as", "Save the project as", "save", { key: "Ctrl+Shift+S", needs: "free", tip: "Under another name" }],
   ["savedparts", "Changed parts", "Save the changed parts", "part", { needs: "changes", tip: "A zip of the design with the sizes you changed" }],
   ["undo", "Undo", "Undo", "undo", { key: "Ctrl+Z", needs: "idle undo", tip: "Right click for the list of steps" }],
   ["redo", "Redo", "Redo", "redo", { key: "Ctrl+Y", also: "Ctrl+Shift+Z", needs: "idle redo" }],
@@ -168,7 +175,7 @@ export const WORKSPACES = [
  *  commands]. "+" is a large button, "~" one in a wide window; the others stand three in a column. */
 export const BAR = {
   design: [
-    ["Files", 2, "+open +newmech +solidworks ~example ~addfile changehere savedparts"],
+    ["Files", 2, "+open +newmech +solidworks +saveproject ~example ~addfile changehere openproject newproject savedparts"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
     ["Look into", 3, "+measure mass weigh clashes move"],
     ["Data", 4, "+library stdparts parts filter resetall rename units"],
@@ -198,13 +205,14 @@ export const BAR = {
     ["Report", 1, "+html contents notes reportagainst"],
     ["Pictures", 2, "+picture +film apart"],
     ["Files", 3, "+print save savedparts json"],
+    ["Mark up", 2, "saveview pinnote viewsnotes"],
   ],
 };
 
 /** The menus. "-" is a line; "recent:" puts the items of that command in place, under its name. */
 export const MENUS = {
-  file: "newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
-  view: "solid reserve clear stress - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
+  file: "newproject openproject saveproject saveprojectas - newmech changehere - open solidworks readjoints changesheet weigh - recent: - example: - kept save saveas savedparts export - html print picture film json",
+  view: "saveview pinnote viewsnotes - solid reserve clear stress - forces joints paths labels grid - section exploded measure - fit home look axis - left right bottom slim usual - theme:",
   help: "help tour keys checksdoc about",
   body: "sizes material look itsfail - hide hideothers showall - check uncheck rename",
   joint: "props look axis itsfail - drivethis alike rename uncheck",

@@ -13,7 +13,8 @@ const LIMITS = { left: [240, 620], right: [280, 700], dock: [100, 640] };
 /** The panes of each place, in the order of their tabs: [name, words on the tab, the only workspace it is for]. */
 const LEFT = [["design", "Design"], ["properties", "Properties"], ["right", "Results"]];
 const DOCK = [["motion", "Motion"], ["sweep", "Sweep", "study"], ["messages", "Messages"], ["tests", "Tests"],
-  ["dynamics", "Run-up and impact", "results"], ["shift", "Clutches", "setup"], ["everygear", "Every gear", "results"]];
+  ["dynamics", "Run-up and impact", "results"], ["shift", "Clutches", "setup"], ["everygear", "Every gear", "results"],
+  ["notes", "Views and notes"]];
 
 const $ = (selector) => document.querySelector(selector);
 const pane = (name) => $(`[data-pane="${name}"]`);

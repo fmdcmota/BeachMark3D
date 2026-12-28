@@ -159,7 +159,9 @@ export function mountRibbon(app) {
     const differs = design && app.fileDiffers();
     $("[data-do=save]", top)?.classList.toggle("unsaved", Boolean(differs));
     const share = app.progress?.share ?? null;
-    document.title = design ? `${share === null ? "" : `${Math.round(100 * share)}% `}${design.name}${differs ? "*" : ""} - BeachMark3D` : "BeachMark3D";
+    const project = app.project?.name;
+    const unsaved = project ? app.project.dirty() : differs;
+    document.title = design ? `${share === null ? "" : `${Math.round(100 * share)}% `}${project ?? design.name}${unsaved ? "*" : ""} - BeachMark3D` : "BeachMark3D";
     page.dataset.main = main ?? "";
   }
   // Study has "Compare" from Results; that alone does not make a tab.

@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .. import crash
+from .. import crash, project
 from ..api import InputError
 from . import kept, opening, service
 
@@ -191,6 +191,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(200, {"ok": True})
         elif action == "kept":
             self._kept(payload)
+        elif action == "recovery":
+            self._answer(200, {"ok": True, **project.recovery(self.server.settings, payload)})
         elif action == "fault":
             self._answer(200, {"ok": True, **_fault(payload)})
         elif action == "start":

@@ -682,6 +682,30 @@ export function createApp() {
       preview();
     },
 
+    /** What a project file holds beside what `openDesign` takes, put in after it (project.js).
+     *  `tests` are as `state.tests`, and one with `otherFiles` was made with other files. */
+    async adopt({ tests, current, params, typed, names, remark, sample, samples }) {
+      if (ordered(params) !== ordered(app.state.params)) {
+        app.state.params = params;
+        changed = true;
+        await read();
+      }
+      for (const t of tests) {
+        madeFrom.set(t.result, t.otherFiles ? "" : contentOf({ ...app.state, loadcase: t.loadcase, params: t.params }));
+      }
+      Object.assign(app.state, { tests, typed: new Set(typed), names, remark, sample, against: tests.at(-2)?.n ?? null });
+      app.state.view.samples = samples ?? app.state.view.samples;
+      app.emit("view", app.state.view);
+      app.emit("names");
+      const now = tests.find((t) => t.n === current);
+      if (!now) return;
+      const before = tests[tests.indexOf(now) - 1];
+      Object.assign(app.state, { result: now.result, before: before?.result ?? null });
+      app.state.stale = outdated();
+      app.emit("result", { stale: app.state.stale });
+      app.emit("loadcase");
+    },
+
     /** Put back the setup, the sizes and the result of test `n`, as one step of undo. The files
      *  stay as they are, so a test of other files is shown as out of date. Whether it went back. */
     backTo(n) {
@@ -804,6 +828,8 @@ export function createApp() {
       }
       try {
         const loadcase = {};
+        // Saved views and pinned notes go at the end of the report (notes.js).
+        const extra = (await app.reportExtra?.()) ?? "";
         const page = filled(result.html, {
           title: title && title !== result.report.design ? title : null,
           day: new Date(),
@@ -812,7 +838,7 @@ export function createApp() {
           picture,
           notes,
           changes: result.report.changes,
-        });
+        }).replace("</body>", (end) => extra + end);
         if (notes !== app.state.remark) {
           app.state.remark = notes;
           keepRecent(app.state.files, { remark: notes, sample: app.state.sample });
