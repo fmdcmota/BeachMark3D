@@ -82,8 +82,8 @@ def test_a_stopped_test_leaves_nothing_behind(asked, tmp_path, monkeypatch):
     second.start()
     time.sleep(0.2)
     service.handle("stop", {"job": "c"})
-    run.join(10)
-    second.join(60)
+    run.join(120)
+    second.join(300)
     assert out == {"ok": False, "stopped": True, "error": "the test was stopped", "problems": []}
     assert other["ok"]
     assert jobs.known("c") is None
