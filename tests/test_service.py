@@ -11,12 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from beachmark3d.library import Library
 from beachmark3d.model import Body, Joint, Mechanism
 from beachmark3d.web import service
 from beachmark3d.web.edits import edits
 
 ROOT = Path(__file__).parent.parent
 SAMPLES = (
+    "skateboard",
     "automatic_gearbox",
     "walking_leg",
     "planetary_gearbox",
@@ -93,8 +95,8 @@ def test_packaged_samples_match_the_examples(name):
     assert texts(service.SAMPLES / name) == texts(ROOT / "examples" / name)
 
 
-# Too big to be tested here every time; test_the_gearbox_changes_gear looks at it instead.
-_BIG = ("automatic_gearbox",)
+# Too big to be tested here every time.
+_BIG = ("automatic_gearbox", "skateboard")
 
 
 def test_the_gearbox_changes_gear():
@@ -117,6 +119,16 @@ def test_the_gearbox_changes_gear():
             turned[name] = math.acos(min(dot, 1))
         assert turned["input"] / turned["output"] == pytest.approx(ratio, rel=1e-3)
     assert (service.SAMPLES.parent / "static" / "samples" / "automatic_gearbox.webp").is_file()
+
+
+def test_the_skateboard_has_its_jobs_and_materials():
+    chosen = shipped("skateboard")
+    cases = chosen["loadcase"]["case"]
+    assert len(cases) == 10
+    assert sum(c["share"] for c in cases.values()) == pytest.approx(1)
+    steel = Library.load().get("4140")
+    assert steel.name == "4140 steel"
+    assert (service.SAMPLES.parent / "static" / "samples" / "skateboard.webp").is_file()
 
 
 @pytest.mark.parametrize("name", [n for n in SAMPLES if n not in _BIG])

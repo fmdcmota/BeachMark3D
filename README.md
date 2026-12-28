@@ -84,6 +84,10 @@ Press **F1** on anything to have it explained.
 
 The **Automatic gearbox** example has three clutch packs and a band. **Test every gear** shows that first to third hold and that the low brake slips in reverse.
 
+![A skateboard with its two trucks and four wheels taken apart along their axles, the bearings and spacers in a row.](docs/images/skateboard-exploded.webp)
+
+The **Skateboard** example gives each thing a rider does its share of the time. With 8 mm axles of 4140 steel, see which part gives first.
+
 Everything runs on your computer, and no file leaves it.
 
 The window on Windows is drawn by WebView2, which comes with Windows 11 and with Edge. On Linux it uses WebKitGTK if Python can reach it. Without these the app opens in an Edge, Chrome or Chromium window, or else in your web browser, which `beachmark ui --browser` asks for directly.

@@ -1,0 +1,17 @@
+// A 54 x 32 mm urethane wheel with a seat for a 608 bearing in each face.
+partdown 3
+part "Wheel" {
+  material "cast polyurethane 95A"
+  mass 70 g
+  com [0 mm, 0 mm, 0 mm]
+  color "#e9e3d5"
+  sketch s_body on xy { outline = polygon([[9 mm, -12 mm], [11.05 mm, -12 mm], [11.05 mm, -16 mm], [19 mm, -16 mm], [23.5 mm, -15 mm], [26 mm, -12.5 mm], [27 mm, -9 mm], [27 mm, 9 mm], [26 mm, 12.5 mm], [23.5 mm, 15 mm], [19 mm, 16 mm], [11.05 mm, 16 mm], [11.05 mm, 12 mm], [9 mm, 12 mm]]) }
+  body = revolve(s_body, axis: y)
+  sketch s_ring_a on xy { outline = polygon([[14 mm, 15.2 mm], [15 mm, 16.5 mm], [17 mm, 16.5 mm], [18 mm, 15.2 mm]]) }
+  ring_a = revolve(s_ring_a, axis: y)
+  sketch s_ring_b on xy { outline = polygon([[14 mm, -15.2 mm], [15 mm, -16.5 mm], [17 mm, -16.5 mm], [18 mm, -15.2 mm]]) }
+  ring_b = revolve(s_ring_b, axis: y)
+  frame in_ = place(origin: [0 mm, -12.5 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame out_ = place(origin: [0 mm, 12.5 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame hub = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+}

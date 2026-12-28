@@ -1,0 +1,20 @@
+// Baseplate of a truck: screwed to the deck, it holds the kingpin at a slant and the cup of the pivot.
+partdown 3
+part "Baseplate" {
+  material "6061-T6"
+  mass 91 g
+  com [0 mm, 0 mm, 46 mm]
+  color "#9aa5b1"
+  sketch s_plate on xy(47 mm) { outline = rect(76 mm, 56 mm, corner: 9 mm) }
+  plate = extrude(s_plate, 7 mm)
+  sketch s_holes on xy(45 mm) { outline = circle(d: 5.4 mm, center: [-27 mm, -20.5 mm]) + circle(d: 5.4 mm, center: [-27 mm, 20.5 mm]) + circle(d: 5.4 mm, center: [27 mm, -20.5 mm]) + circle(d: 5.4 mm, center: [27 mm, 20.5 mm]) }
+  holes = cut(s_holes)
+  sketch s_lighten on xy(45 mm) { outline = slot(from: [-12 mm, 14 mm], to: [8 mm, 14 mm], width: 8 mm) + slot(from: [-12 mm, -14 mm], to: [8 mm, -14 mm], width: 8 mm) }
+  lighten = cut(s_lighten)
+  sketch s_cup on xz { outline = polygon([[-34 mm, 47.5 mm], [-10 mm, 47.5 mm], [-13 mm, 34 mm], [-20 mm, 25 mm], [-29 mm, 28 mm]]) }
+  cup = extrude(s_cup, 12 mm, both: true)
+  sketch s_boss on xz { outline = polygon([[6 mm, 47.5 mm], [36 mm, 47.5 mm], [35 mm, 41 mm], [23 mm, 34 mm], [13 mm, 38 mm]]) }
+  boss = extrude(s_boss, 13 mm, both: true)
+  frame deck = place(origin: [0 mm, 0 mm, 54 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame hanger = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 0, 1], x: [1, 0, 0])
+}

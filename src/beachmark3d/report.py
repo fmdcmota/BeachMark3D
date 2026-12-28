@@ -934,13 +934,13 @@ def _wrap(text: str, indent: str = "  ", hang: str = "    ") -> list[str]:
     return textwrap.wrap(_clean(text), 96, initial_indent=indent, subsequent_indent=hang)
 
 
-def _table(rows: list[tuple[str, ...]]) -> list[str]:
+def _table(rows: list[tuple[str, ...]], widths=_COLUMNS) -> list[str]:
     out = []
     for row in rows:
-        cells = [textwrap.wrap(_clean(c), w) for c, w in zip(row, _COLUMNS, strict=True)]
+        cells = [textwrap.wrap(_clean(c), w) for c, w in zip(row, widths, strict=True)]
         for i in range(max(len(c) for c in cells)):
             line = " ".join(
-                (c[i] if i < len(c) else "").ljust(w) for c, w in zip(cells, _COLUMNS, strict=True)
+                (c[i] if i < len(c) else "").ljust(w) for c, w in zip(cells, widths, strict=True)
             )
             out.append(line.rstrip())
     return out
@@ -1037,7 +1037,9 @@ def to_text(d: dict) -> str:
         out += _text_rows(d["ranking"][SHOWN:])
 
     if d.get("jobs"):
-        out += ["", "FAILURES AGAINST JOBS", *_wrap(cases.SAID), *_table(cases.table(d["jobs"]))]
+        rows = cases.table(d["jobs"])
+        widths = (35, *[9] * (len(rows[0]) - 2), 25)
+        out += ["", "FAILURES AGAINST JOBS", *_wrap(cases.SAID), *_table(rows, widths)]
 
     out += ["", "COULD NOT BE ASSESSED (these have not passed)"]
     for n in d["not_assessed"]:

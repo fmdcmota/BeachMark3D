@@ -1,0 +1,12 @@
+// Tube between the two bearings of a wheel.
+partdown 3
+part "Bearing spacer" {
+  material "6061-T6"
+  bought
+  mass 2 g
+  com [0 mm, 0 mm, 0 mm]
+  color "#8a949e"
+  sketch s_tube on xy { outline = polygon([[4.4 mm, -8.9 mm], [5.2 mm, -8.9 mm], [5.5 mm, -8.6 mm], [5.5 mm, 8.6 mm], [5.2 mm, 8.9 mm], [4.4 mm, 8.9 mm], [4.1 mm, 8.6 mm], [4.1 mm, -8.6 mm]]) }
+  tube = revolve(s_tube, axis: y)
+  frame seat = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+}

@@ -1,0 +1,20 @@
+// One end of the 8 mm steel axle moulded through a hanger, with the washers and nut outside the wheel.
+partdown 3
+part "Axle end, left" {
+  material "4140 steel"
+  bought
+  mass 26 g
+  com [0 mm, -72 mm, 0 mm]
+  color "#d0d6dc"
+  sketch s_rod on xy { outline = polygon([[0 mm, -106 mm], [3.4 mm, -106 mm], [4 mm, -105 mm], [4 mm, -51 mm], [3.4 mm, -50 mm], [0 mm, -50 mm]]) }
+  rod = revolve(s_rod, axis: y)
+  sketch s_washer_in on xy { outline = polygon([[4.05 mm, -69.9 mm], [5.85 mm, -69.9 mm], [6 mm, -69.75 mm], [6 mm, -69.15 mm], [5.85 mm, -69 mm], [4.05 mm, -69 mm], [3.9 mm, -69.15 mm], [3.9 mm, -69.75 mm]]) }
+  washer_in = revolve(s_washer_in, axis: y)
+  sketch s_washer_out on xy { outline = polygon([[4.05 mm, -103 mm], [6.85 mm, -103 mm], [7 mm, -102.85 mm], [7 mm, -102.35 mm], [6.85 mm, -102.2 mm], [4.05 mm, -102.2 mm], [3.9 mm, -102.35 mm], [3.9 mm, -102.85 mm]]) }
+  washer_out = revolve(s_washer_out, axis: y)
+  sketch s_nut on xz(103 mm) { outline = polygon([[6.9 mm, 0], [3.45 mm, 6 mm], [-3.45 mm, 6 mm], [-6.9 mm, 0], [-3.45 mm, -6 mm], [3.45 mm, -6 mm]]) - circle(d: 8 mm) }
+  nut = extrude(s_nut, 5.5 mm)
+  frame seat = place(origin: [0 mm, -69 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame in = place(origin: [0 mm, -73.5 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame out = place(origin: [0 mm, -98.5 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+}

@@ -1,0 +1,25 @@
+// Hanger of a truck: the T shaped casting that carries the axle and pivots on two urethane rings.
+partdown 3
+part "Hanger" {
+  material "6061-T6"
+  mass 113 g
+  com [0 mm, 0 mm, 2 mm]
+  color "#b9c2cc"
+  sketch s_tube on xy { outline = polygon([[4 mm, -69 mm], [9 mm, -69 mm], [10.5 mm, -67 mm], [10.5 mm, -42 mm], [9 mm, -30 mm], [9 mm, 30 mm], [10.5 mm, 42 mm], [10.5 mm, 67 mm], [9 mm, 69 mm], [4 mm, 69 mm]]) }
+  tube = revolve(s_tube, axis: y)
+  sketch s_web on xz { outline = polygon([[-6 mm, 6 mm], [9 mm, 6 mm], [23 mm, 16 mm], [24 mm, 22 mm], [12 mm, 24 mm], [-2 mm, 20 mm], [-20 mm, 28 mm], [-25 mm, 25 mm], [-10 mm, 7 mm]]) }
+  web = extrude(s_web, 9 mm, both: true)
+  sketch s_wings on yz(-5 mm) { outline = polygon([[-44 mm, 2 mm], [44 mm, 2 mm], [12 mm, 18 mm], [-12 mm, 18 mm]]) - circle(d: 8.2 mm) }
+  wings = extrude(s_wings, 10 mm)
+  sketch s_bore on xz { outline = circle(d: 8 mm) }
+  bore = cut(s_bore)
+  sketch s_seat_low on xz { outline = polygon([[19.487 mm, 4.65 mm], [38.373 mm, 13.386 mm], [33.459 mm, 24.01 mm], [14.573 mm, 15.274 mm]]) }
+  seat_low = cut(s_seat_low, depth: 24 mm, both: true)
+  sketch s_seat_high on xz { outline = polygon([[10.473 mm, 21.754 mm], [31.175 mm, 31.33 mm], [19.331 mm, 56.936 mm], [-1.371 mm, 47.36 mm]]) }
+  seat_high = cut(s_seat_high, depth: 24 mm, both: true)
+  sketch s_bolt_hole on xz { outline = polygon([[25.656 mm, 5.85 mm], [33.464 mm, 9.462 mm], [12.884 mm, 53.954 mm], [5.076 mm, 50.342 mm]]) }
+  bolt_hole = cut(s_bolt_hole, depth: 24 mm, both: true)
+  frame base = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 0, 1], x: [1, 0, 0])
+  frame left = place(origin: [0 mm, -69 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame right = place(origin: [0 mm, 69 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+}

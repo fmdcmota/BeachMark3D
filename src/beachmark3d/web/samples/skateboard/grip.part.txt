@@ -1,0 +1,13 @@
+// The grit sheet stuck on top of the deck, over the flat part.
+partdown 3
+part "Grip tape" {
+  material "ABS"
+  mass 78 g
+  com [0 mm, 0 mm, 92.4 mm]
+  color "#2f3237"
+  sketch s_sheet on xy(92 mm) { outline = slot(from: [-145 mm, 0], to: [145 mm, 0], width: 199 mm) }
+  sheet = extrude(s_sheet, 0.8 mm)
+  sketch s_heads on xy(91 mm) { outline = circle(d: 10.2 mm, center: [153 mm, -20.5 mm]) + circle(d: 10.2 mm, center: [153 mm, 20.5 mm]) + circle(d: 10.2 mm, center: [-153 mm, -20.5 mm]) + circle(d: 10.2 mm, center: [-153 mm, 20.5 mm]) + circle(d: 10.2 mm, center: [207 mm, -20.5 mm]) + circle(d: 10.2 mm, center: [207 mm, 20.5 mm]) + circle(d: 10.2 mm, center: [-207 mm, -20.5 mm]) + circle(d: 10.2 mm, center: [-207 mm, 20.5 mm]) }
+  heads = cut(s_heads)
+  frame seat = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 0, 1], x: [1, 0, 0])
+}

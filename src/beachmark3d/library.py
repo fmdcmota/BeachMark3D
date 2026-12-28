@@ -96,7 +96,7 @@ class Library:
             name = self._main(entry["name"])
             old = self._materials.get(name)
             kind = entry.get("kind", old.kind if old else None)
-            if kind not in ("polymer", "metal"):
+            if kind not in ("polymer", "metal", "wood"):
                 raise ValueError(f"{name}: kind must be polymer or metal")
             props = dict(old.props) if old else {}
             for prop, raw in entry.items():

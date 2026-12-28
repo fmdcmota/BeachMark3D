@@ -1,0 +1,18 @@
+// The kingpin bolt with its two urethane rings, washers and nut, that the hanger rocks on.
+partdown 3
+part "Kingpin and bushings" {
+  material "1018 steel"
+  bought
+  mass 35 g
+  com [12 mm, 0 mm, 28 mm]
+  color "#c4553d"
+  sketch s_bolt on xz { outline = polygon([[24.668 mm, 8.7 mm], [31.932 mm, 12.06 mm], [13.032 mm, 52.92 mm], [5.768 mm, 49.56 mm]]) }
+  bolt = extrude(s_bolt, 4 mm, both: true)
+  sketch s_nut on xz { outline = polygon([[22.364 mm, 6.532 mm], [35.076 mm, 12.412 mm], [32.556 mm, 17.86 mm], [19.844 mm, 11.98 mm]]) }
+  nut = extrude(s_nut, 7 mm, both: true)
+  sketch s_ring_low on xz { outline = polygon([[17.12 mm, 10.72 mm], [35.28 mm, 19.12 mm], [33.18 mm, 23.66 mm], [15.02 mm, 15.26 mm]]) }
+  ring_low = extrude(s_ring_low, 10 mm, both: true)
+  sketch s_ring_high on xz { outline = polygon([[10.752 mm, 22.104 mm], [30.728 mm, 31.344 mm], [27.368 mm, 38.608 mm], [7.392 mm, 29.368 mm]]) }
+  ring_high = extrude(s_ring_high, 11 mm, both: true)
+  frame seat = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 0, 1], x: [1, 0, 0])
+}

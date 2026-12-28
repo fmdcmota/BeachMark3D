@@ -4,6 +4,8 @@ Newest first. One line for each thing that a person using the program would noti
 
 - The report kept in a project file cannot fetch anything from outside, however the address is spelled.
 - Projects no longer lose work: a file that fails to open leaves what was there, Save asks where after another design was opened, Cancel changes nothing, and the copy of unsaved work is kept for each window and offered at every start until recovered or discarded.
+- A new example: a skateboard, with ten jobs for what the rider does. New materials: 4140 steel, maple plywood, cast polyurethane.
+- A test with other than three jobs no longer stops the command line report.
 - A drawing sheet (Report, Drawing): front, top, side and isometric views to scale with hidden lines left out, overall and hole sizes, balloons and the parts list, saved as SVG or printed to PDF.
 - Balloons (View, or Report): each kind of part is numbered on the model as in the parts list, assembled or exploded.
 - A press fit now loses interference to the roughness of its surfaces, so its grip is less than before; give the roughness if you know it.

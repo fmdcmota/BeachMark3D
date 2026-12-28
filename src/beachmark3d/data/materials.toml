@@ -6,6 +6,11 @@
 # surfaces together. In a pair, "steel" stands for any steel.
 
 [sources]
+azom-4140 = "AZoM, AISI 4140, https://www.azom.com/article.aspx?ArticleID=6769"
+wiki-41xx = "Wikipedia, 41xx steel, https://en.wikipedia.org/wiki/41xx_steel"
+mfma = "Maple Flooring Manufacturers Association, sugar maple, https://mfma.growthzoneapp.com/ap/CloudFile/Download/P7vn5Mjp, figures as a search quoted them"
+boedeker = "Boedeker, polyurethane guide, 95A, https://www.boedeker.com/Portals/0/Documents/Boedeker%20Plastics%20Polyurethane%20-%20Technical%20Guide.pdf, figures as a search quoted them"
+huntsman = "Huntsman, Daltocast VTER 30131, 95A, https://products.huntsman.com/products/daltocast-vter30131, figures as a search quoted them"
 prusa-pla = "Prusament PLA data sheet, printed, https://www.matterhackers.com/r/xFvGl8"
 prusa-petg = "Prusament PETG data sheet, printed, https://cdn.shopify.com/s/files/1/1745/6181/files/PETG_TechSheet_ENG.pdf"
 um-abs = "Ultimaker ABS data sheet, printed, https://www.alloys.com.au/Documents/Ultimaker-ABS-TDS-v5.00.pdf"
@@ -206,6 +211,45 @@ conductivity = { low = "20 W/m/K", nominal = "30 W/m/K", high = "60 W/m/K", sour
 pv_limit = { low = "1.2 MPa m/s", nominal = "1.75 MPa m/s", high = "1.8 MPa m/s", source = "catalogue rating, oiled, {anchor}; range is judgement" }
 pressure_limit = { low = "10 MPa", nominal = "13.8 MPa", high = "14 MPa", source = "catalogue rating, {anchor}; range is judgement" }
 speed_limit = { low = "4.5 m/s", nominal = "6.1 m/s", high = "6.5 m/s", source = "catalogue rating, {anchor}; range is judgement" }
+
+[[material]]
+name = "4140 steel"
+kind = "metal"
+counterface = "steel"
+aliases = ["4140", "AISI 4140", "42CrMo4", "chromoly"]
+density = { low = "7800 kg/m3", nominal = "7850 kg/m3", high = "7870 kg/m3", source = "{azom-4140}; range is judgement" }
+E = { low = "190 GPa", nominal = "205 GPa", high = "210 GPa", source = "{azom-4140}" }
+nu = { low = "0.27", nominal = "0.29", high = "0.3", source = "{azom-4140}" }
+yield_strength = { low = "900 MPa", nominal = "950 MPa", high = "1050 MPa", source = "quenched and tempered, up to 16 mm across: 900 MPa is the least in {wiki-41xx}; nominal and high are judgement" }
+ultimate = { low = "1100 MPa", nominal = "1200 MPa", high = "1300 MPa", source = "quenched and tempered, up to 16 mm across, {wiki-41xx}" }
+fatigue_1e6 = { low = "450 MPa", nominal = "520 MPa", high = "600 MPa", source = "judgement, under half of ultimate, no measurement found" }
+fatigue_slope = { low = "10", nominal = "11.8", high = "14", source = "judgement, no measurement found" }
+max_temp = { low = "300 degC", nominal = "400 degC", high = "450 degC", source = "judgement, no measurement found" }
+conductivity = { low = "38 W/m/K", nominal = "42 W/m/K", high = "46 W/m/K", source = "judgement, common handbook value" }
+
+[[material]]
+name = "maple plywood"
+kind = "wood"
+aliases = ["maple", "hard maple", "hard maple plywood", "sugar maple"]
+density = { low = "560 kg/m3", nominal = "700 kg/m3", high = "750 kg/m3", source = "judgement: pressed and glued veneer; solid sugar maple is 560 to 630 kg/m3, {mfma}" }
+E = { low = "8 GPa", nominal = "10 GPa", high = "12.6 GPa", source = "judgement: solid sugar maple is 11.4 to 13 GPa along the grain, {mfma}, less for the cross plies" }
+nu = { low = "0.3", nominal = "0.37", high = "0.45", source = "judgement, no measurement found" }
+yield_strength = { low = "35 MPa", nominal = "50 MPa", high = "65 MPa", source = "judgement, under the bending strength of solid sugar maple, {mfma}" }
+ultimate = { low = "55 MPa", nominal = "80 MPa", high = "100 MPa", source = "judgement: solid sugar maple breaks in bending at 65 to 109 MPa, {mfma}, less for the cross plies" }
+fatigue_1e6 = { low = "15 MPa", nominal = "24 MPa", high = "30 MPa", source = "judgement, about 0.3 of bending strength, no measurement found" }
+fatigue_slope = { low = "15", nominal = "22", high = "30", source = "judgement, no measurement found" }
+max_temp = { low = "60 degC", nominal = "70 degC", high = "90 degC", source = "judgement, limited by the glue" }
+
+[[material]]
+name = "cast polyurethane 95A"
+kind = "polymer"
+aliases = ["polyurethane", "urethane", "PU 95A"]
+density = { low = "1100 kg/m3", nominal = "1170 kg/m3", high = "1220 kg/m3", source = "{huntsman}; range is judgement" }
+E = { low = "25 MPa", nominal = "40 MPa", high = "60 MPa", source = "judgement, from a 100% modulus near 12 MPa, {boedeker}" }
+nu = { low = "0.45", nominal = "0.48", high = "0.49", source = "judgement, no measurement found" }
+yield_strength = { low = "10 MPa", nominal = "12 MPa", high = "14 MPa", source = "the stress at 100% stretch, {boedeker}; it has no true yield" }
+ultimate = { low = "34 MPa", nominal = "40 MPa", high = "44 MPa", source = "{boedeker} and {huntsman}" }
+max_temp = { low = "60 degC", nominal = "70 degC", high = "80 degC", source = "judgement, no measurement found" }
 
 [[pair]]
 a = "PLA"

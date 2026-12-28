@@ -1,0 +1,61 @@
+// Eight countersunk M5 bolts and nuts that hold the two baseplates.
+partdown 3
+part "Truck bolts" {
+  material "1018 steel"
+  bought
+  mass 49 g
+  com [0 mm, 0 mm, 81 mm]
+  color "#d0d6dc"
+  sketch s_head0 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [153 mm, -20.5 mm]) - rect(4 mm, 1.2 mm, center: [153 mm, -20.5 mm]) }
+  head0 = extrude(s_head0, 2.6 mm)
+  sketch s_shank0 on xy(70 mm) { outline = circle(d: 5 mm, center: [153 mm, -20.5 mm]) }
+  shank0 = extrude(s_shank0, 21 mm)
+  sketch s_nut0 on xy(70 mm) { outline = circle(d: 9 mm, center: [153 mm, -20.5 mm]) }
+  nut0 = extrude(s_nut0, 4.5 mm)
+  sketch s_head1 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [153 mm, 20.5 mm]) - rect(4 mm, 1.2 mm, center: [153 mm, 20.5 mm]) }
+  head1 = extrude(s_head1, 2.6 mm)
+  sketch s_shank1 on xy(70 mm) { outline = circle(d: 5 mm, center: [153 mm, 20.5 mm]) }
+  shank1 = extrude(s_shank1, 21 mm)
+  sketch s_nut1 on xy(70 mm) { outline = circle(d: 9 mm, center: [153 mm, 20.5 mm]) }
+  nut1 = extrude(s_nut1, 4.5 mm)
+  sketch s_head2 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [-153 mm, -20.5 mm]) - rect(4 mm, 1.2 mm, center: [-153 mm, -20.5 mm]) }
+  head2 = extrude(s_head2, 2.6 mm)
+  sketch s_shank2 on xy(70 mm) { outline = circle(d: 5 mm, center: [-153 mm, -20.5 mm]) }
+  shank2 = extrude(s_shank2, 21 mm)
+  sketch s_nut2 on xy(70 mm) { outline = circle(d: 9 mm, center: [-153 mm, -20.5 mm]) }
+  nut2 = extrude(s_nut2, 4.5 mm)
+  sketch s_head3 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [-153 mm, 20.5 mm]) - rect(4 mm, 1.2 mm, center: [-153 mm, 20.5 mm]) }
+  head3 = extrude(s_head3, 2.6 mm)
+  sketch s_shank3 on xy(70 mm) { outline = circle(d: 5 mm, center: [-153 mm, 20.5 mm]) }
+  shank3 = extrude(s_shank3, 21 mm)
+  sketch s_nut3 on xy(70 mm) { outline = circle(d: 9 mm, center: [-153 mm, 20.5 mm]) }
+  nut3 = extrude(s_nut3, 4.5 mm)
+  sketch s_head4 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [207 mm, -20.5 mm]) - rect(4 mm, 1.2 mm, center: [207 mm, -20.5 mm]) }
+  head4 = extrude(s_head4, 2.6 mm)
+  sketch s_shank4 on xy(70 mm) { outline = circle(d: 5 mm, center: [207 mm, -20.5 mm]) }
+  shank4 = extrude(s_shank4, 21 mm)
+  sketch s_nut4 on xy(70 mm) { outline = circle(d: 9 mm, center: [207 mm, -20.5 mm]) }
+  nut4 = extrude(s_nut4, 4.5 mm)
+  sketch s_head5 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [207 mm, 20.5 mm]) - rect(4 mm, 1.2 mm, center: [207 mm, 20.5 mm]) }
+  head5 = extrude(s_head5, 2.6 mm)
+  sketch s_shank5 on xy(70 mm) { outline = circle(d: 5 mm, center: [207 mm, 20.5 mm]) }
+  shank5 = extrude(s_shank5, 21 mm)
+  sketch s_nut5 on xy(70 mm) { outline = circle(d: 9 mm, center: [207 mm, 20.5 mm]) }
+  nut5 = extrude(s_nut5, 4.5 mm)
+  sketch s_head6 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [-207 mm, -20.5 mm]) - rect(4 mm, 1.2 mm, center: [-207 mm, -20.5 mm]) }
+  head6 = extrude(s_head6, 2.6 mm)
+  sketch s_shank6 on xy(70 mm) { outline = circle(d: 5 mm, center: [-207 mm, -20.5 mm]) }
+  shank6 = extrude(s_shank6, 21 mm)
+  sketch s_nut6 on xy(70 mm) { outline = circle(d: 9 mm, center: [-207 mm, -20.5 mm]) }
+  nut6 = extrude(s_nut6, 4.5 mm)
+  sketch s_head7 on xy(90.5 mm) { outline = circle(d: 9.5 mm, center: [-207 mm, 20.5 mm]) - rect(4 mm, 1.2 mm, center: [-207 mm, 20.5 mm]) }
+  head7 = extrude(s_head7, 2.6 mm)
+  sketch s_shank7 on xy(70 mm) { outline = circle(d: 5 mm, center: [-207 mm, 20.5 mm]) }
+  shank7 = extrude(s_shank7, 21 mm)
+  sketch s_nut7 on xy(70 mm) { outline = circle(d: 9 mm, center: [-207 mm, 20.5 mm]) }
+  nut7 = extrude(s_nut7, 4.5 mm)
+  frame front = place(origin: [180 mm, 0, 27 mm], z: [0, 0, 1], x: [-1, 0, 0])
+  frame front_deck = place(origin: [180 mm, 0 mm, 81 mm], z: [0, 1, 0], x: [1, 0, 0])
+  frame rear = place(origin: [-180 mm, 0, 27 mm], z: [0, 0, 1], x: [1, 0, 0])
+  frame rear_deck = place(origin: [-180 mm, 0 mm, 81 mm], z: [0, 1, 0], x: [1, 0, 0])
+}

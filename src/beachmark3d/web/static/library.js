@@ -300,7 +300,7 @@ export function mountLibrary(app) {
       if (copying) return form(list.find((x) => x.name === copying));
       const row = (p) => `<tr><th scope="row">${esc(p.label)}</th><td class="lib-value">${p.value} ${esc(p.unit)}</td>
         <td>${p.low} to ${p.high}</td><td class="lib-source">${linked(p.source)}</td></tr>`;
-      scroll.innerHTML = `<p class="lib-kind">${m.kind === "metal" ? "Metal" : "Plastic"}, ${m.printed ? "values of printed pieces" : "not printed"}</p>
+      scroll.innerHTML = `<p class="lib-kind">${{ metal: "Metal", wood: "Wood" }[m.kind] ?? "Plastic"}, ${m.printed ? "values of printed pieces" : "not printed"}</p>
         <table class="lib-table"><thead><tr><th>Property</th><th>Value</th><th>Likely range</th><th>Source</th></tr></thead>
         <tbody>${[...m.props, ...m.pairs].map(row).join("")}</tbody></table>`;
     }

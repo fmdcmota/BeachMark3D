@@ -1,0 +1,17 @@
+// Deep groove ball bearing 608: 8 mm bore, 22 mm outside, 7 mm wide.
+partdown 3
+part "608 ball bearing" {
+  material "1018 steel"
+  bought
+  mass 12 g
+  com [0 mm, 0 mm, 0 mm]
+  color "#aab4be"
+  sketch s_inner on xy { outline = polygon([[4.3 mm, -3.5 mm], [5.7 mm, -3.5 mm], [6 mm, -3.2 mm], [6 mm, 3.2 mm], [5.7 mm, 3.5 mm], [4.3 mm, 3.5 mm], [4 mm, 3.2 mm], [4 mm, -3.2 mm]]) }
+  inner = revolve(s_inner, axis: y)
+  sketch s_outer on xy { outline = polygon([[9.3 mm, -3.5 mm], [10.7 mm, -3.5 mm], [11 mm, -3.2 mm], [11 mm, 3.2 mm], [10.7 mm, 3.5 mm], [9.3 mm, 3.5 mm], [9 mm, 3.2 mm], [9 mm, -3.2 mm]]) }
+  outer = revolve(s_outer, axis: y)
+  sketch s_ball on xy { outline = circle(d: 3.9 mm, center: [7.5 mm, 0]) }
+  ball = revolve(s_ball, axis: y, at: 7.5 mm)
+  balls = spin(ball, count: 7, about: y)
+  frame seat = place(origin: [0 mm, 0 mm, 0 mm], z: [0, 1, 0], x: [1, 0, 0])
+}
