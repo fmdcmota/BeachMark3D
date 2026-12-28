@@ -24,6 +24,18 @@ $classes = 'Software\Classes'
 $env:PYTHONPATH = $null
 $env:PYTHONHOME = $null
 
+# Folders are made full here, as removing moves to TEMP before it deletes: a name like "My App"
+# would then mean another folder. A backslash at the end would eat the quote after it in the
+# command that the list of apps runs.
+function Get-Full([string]$folder) {
+    if (-not $folder) { return $folder }
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($folder)
+    if ($full.Length -gt 3) { $full = $full.TrimEnd('\') }
+    return $full
+}
+$Dir = Get-Full $Dir
+$Data = Get-Full $Data
+
 function Stop-Install([string]$why) {
     Write-Host ''
     Write-Host $why

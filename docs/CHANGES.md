@@ -46,6 +46,7 @@ Newest first. One line for each thing that a person using the program would noti
 - A shaft check that starts or ends at a fixed joint no longer stops the test.
 - The search for parts that hit each other no longer fails on a slow pair: after 30 s the pair is named as not looked at and the others are searched.
 - A second fixed joint between two parts that already move as one is refused in words, not given no load.
+- The Windows remover deletes the folder it was given and no other of the same name, and works from the list of apps for a folder typed with a backslash at the end.
 
 - "If it jams" says how hard the motor pushes when something blocks the output, and what that breaks.
 - Standard parts to choose from, a search for the bearing that lasts, materials of your own, and a gauge that finds your printer's fit.

@@ -85,3 +85,26 @@ def test_it_installs_and_removes_itself(tmp_path):
     assert run(at["prog dir"] / "install.ps1", "-Remove") == others
     assert not at["prog dir"].exists() and not any(link.exists() for link in links)
     assert at["data"].is_dir()  # the settings stay unless -Everything is given
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="it runs the Windows remover")
+def test_removing_a_folder_named_from_here_leaves_others_of_that_name_alone(tmp_path):
+    """It moved to TEMP and then deleted whatever had the same name there."""
+    ours, theirs = tmp_path / "here" / "My App", tmp_path / "temp" / "My App"
+    for folder in (ours, theirs):
+        folder.mkdir(parents=True)
+    (ours / "installed.json").write_text('{"shortcuts": []}', encoding="utf-8")
+    (theirs / "mine.txt").write_text("mine", encoding="utf-8")
+    script = Path(__file__).parents[1] / "installer" / "install.ps1"
+    command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
+    places = ["-Remove", "-Dir", "My App\\", "-RegistryFile", tmp_path / "reg.json"]
+    done = subprocess.run(
+        [*command, *places, "-Data", tmp_path / "data"],
+        cwd=ours.parent,
+        env={**os.environ, "TEMP": str(theirs.parent), "TMP": str(theirs.parent)},
+        capture_output=True,
+        text=True,
+        timeout=200,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (theirs / "mine.txt").is_file() and not ours.exists()
