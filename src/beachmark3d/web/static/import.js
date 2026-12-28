@@ -625,6 +625,7 @@ export function createImport(app, root) {
     const is = done();
     if (!ui.open) return empty();
     const following = next(ui.step);
+    if (ui.newer && !newer() && ui.said === `Updated from ${ui.newer.name}`) ui.said = null; // undone
     morph(el, `
       <div class="pane-head"><h2 class="grow clip">Joints from SolidWorks</h2>
         <button type="button" class="btn plain" data-im="close">Close</button></div>
