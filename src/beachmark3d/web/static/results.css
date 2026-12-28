@@ -75,8 +75,8 @@ button.aspect.selected { background: var(--selected); }
 .results .note { margin-top: -8px; }
 .results .part > .seg { justify-self: start; }
 .results h4 { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--hair); }
-.results .inputs { display: grid; gap: 6px; }
-.inputs li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 84px) minmax(0, 88px); gap: 0 12px; align-items: baseline; }
+.results .inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(48px, max-content) minmax(0, max-content); gap: 6px 12px; }
+.inputs li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 .inputs li > :not(:first-child) { text-align: right; }
 .assumed { display: inline-block; width: 5px; height: 5px; margin-right: 6px; border: 1px solid var(--text-2); border-radius: 50%; vertical-align: 1px; }
 .results .bare { display: grid; gap: 8px; }

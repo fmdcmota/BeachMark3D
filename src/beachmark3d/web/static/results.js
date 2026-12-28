@@ -1163,7 +1163,8 @@ export function mount(root, app) {
       const id = row.dataset.mode;
       const chosen = selected?.kind === "mode" && selected.name === id;
       row.classList.toggle("selected", chosen);
-      row.classList.toggle("related", !chosen && touches(selected, id));
+      // In a part's own list every row is related, so none is marked.
+      row.classList.toggle("related", !chosen && !(about && !about.all) && touches(selected, id));
       row.classList.toggle("hovered", touches(hovered, id));
     }
   }
