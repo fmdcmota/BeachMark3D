@@ -16,7 +16,15 @@ from .. import eyes, infill, names, starts
 from ..cad.cuts import Section, Solid
 from ..model import Member
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
-from .base import Context, default, goodman, overload_cycles, stress_cycles
+from .base import (
+    Context,
+    column_stress,
+    default,
+    goodman,
+    imperfection,
+    overload_cycles,
+    stress_cycles,
+)
 
 POINTS = np.arange(36) * 2 * np.pi / 36  # round the surface of a round section
 TARGET = 1.5  # the nominal reserve that suggested sizes aim for
@@ -448,9 +456,9 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
         # The radius of gyration goes as the root of second moment over area.
         radius = radius * np.sqrt(f.axial / np.stack([f.across, f.through]))
     slender = np.stack([np.ones_like(k_across), k_across]) * loads.length / radius  # (2, n)
-    euler = slender >= np.sqrt(2 * np.pi**2 * E / Sy)
-    johnson = Sy - (Sy * slender / (2 * np.pi)) ** 2 / E
-    critical = np.where(euler, np.pi**2 * E / slender**2, johnson)
+    euler = slender > np.pi * np.sqrt(E / Sy)  # long: the size that bends counts most
+    critical = column_stress(slender, E, Sy, imperfection(ctx, member, material))
+    keys.append(f"{member.body}.imperfection")
     weak = int(np.argmin(critical[:, 0]))
     critical = critical.min(axis=0) * area
     with np.errstate(divide="ignore"):
@@ -463,7 +471,7 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
     if reserve[0] < TARGET:
         name = "d" if "d" in member.dims else ("width", "thickness")[weak]
         now = member.dims[name].nominal
-        # Euler load goes as the cube of the size that bends; Johnson roughly as the size.
+        # A long bar goes as the cube of the size that bends, a short one roughly as the size.
         power = (1 / 4 if name == "d" else 1 / 3) if euler[weak, 0] else 1.0
         why = "this is the size that sets how easily the link bows"
         fixes = [_fix(member, name, now, now * (TARGET / reserve[0]) ** power, why)]
@@ -476,8 +484,7 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
         f"{member.body} buckles",
         reserve,
         overload_cycles(reserve),
-        ("Euler" if euler[weak, 0] else "Johnson")
-        + " column, K = 1 in the plane of motion (Shigley ch. 4)",
+        "Eurocode 3 column curve, K = 1 in the plane of motion",
         figures={
             "peak compression": (float(push[0]), "N"),
             "critical load": (float(critical[0]), "N"),
@@ -1520,8 +1527,8 @@ def shape_buckling(ctx: Context, member: Member) -> Mode | None:
         area = area / np.array([h[2] for h in shape.hollow])
         least = least / np.array([h[1][0] for h in shape.hollow])
     slender = loads.length / np.sqrt(least / area) * np.ones_like(E)  # (k, n)
-    euler = slender >= np.sqrt(2 * np.pi**2 * E / Sy)
-    stress = np.where(euler, np.pi**2 * E / slender**2, Sy - (Sy * slender / (2 * np.pi)) ** 2 / E)
+    stress = column_stress(slender, E, Sy, imperfection(ctx, member, material))
+    keys.append(f"{member.body}.imperfection")
     critical = stress * area
     i = int(critical[:, 0].argmin())
     critical = critical.min(axis=0)
@@ -1541,8 +1548,7 @@ def shape_buckling(ctx: Context, member: Member) -> Mode | None:
         f"{member.body} buckles",
         reserve,
         overload_cycles(reserve),
-        ("Euler" if euler[i, 0] else "Johnson")
-        + " column with the least second moment of any cut, K = 1 (Shigley ch. 4)",
+        "Eurocode 3 column curve with the least second moment of any cut, K = 1",
         figures={
             "peak compression": (float(push[0]), "N"),
             "critical load": (float(critical[0]), "N"),

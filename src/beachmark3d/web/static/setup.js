@@ -50,7 +50,7 @@ const SHORT = {
   must_hold: "Holds unpowered", preload: "Tightened to", count: "Screws", thread_factor: "Thread factor", thread_friction: "Thread friction",
   clamp_friction: "Face friction", pull: "Pulled along", hub_od: "Hub outside", interference: "Too big by", relaxation: "Grip kept", roughness_shaft: "Shaft Rz", roughness_hub: "Bore Rz",
   teeth_a: "First teeth", teeth_b: "Second teeth", module: "Module", face_width: "Tooth width", fillet_factor: "Root factor",
-  eye_width: "Width at hole", edge: "Beyond the hole", k_across: "Buckling factor", eye_stress_factor: "Hole factor",
+  eye_width: "Width at hole", edge: "Beyond the hole", k_across: "Buckling factor", imperfection: "Crookedness", eye_stress_factor: "Hole factor",
   surface_factor: "Finish factor", layer_factor: "Layer factor", finish: "Finish", stress_factor: "Step factor",
 };
 const WORDS = {

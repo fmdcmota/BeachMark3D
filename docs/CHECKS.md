@@ -607,18 +607,24 @@ All wear is put on the nut. Table wear rates can be wrong tenfold. Heat is not c
 ```
 core = d - 1.226869 pitch
 slenderness s = K Lf / (core / 4)
-Euler   sigma = π^2 E / s^2                      if s >= sqrt(2 π^2 E / Sy)
-Johnson sigma = Sy - (Sy s / (2 π))^2 / E        otherwise
+λ = s / (π sqrt(E / Sy)),  Φ = (1 + α (λ - 0.2) + λ^2) / 2
+sigma = Sy min(1, 1 / (Φ + sqrt(Φ^2 - λ^2)))
 reserve = sigma * π core^2 / 4 / peak F
 ```
 
 | Assumed value | Default | Range |
 |---|---|---|
 | `end_factor` K | 1.0 (both ends pinned) | exact |
+| `imperfection` α | 0.49, a printed screw 0.76 | exact |
 
 Without `free_length` it is not assessed. The whole axial load is treated as compression. Eccentricity, bent screws, whirling and torque are left out. The core diameter is that of a metric V thread; it is a close but not exact value for trapezoidal threads.
 
-Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://mechanicalc.com/reference/column-buckling .
+The curve is that of Eurocode 3 for a column that is not quite straight, as given with its
+factors at https://mechanics.ju.se/SolidMechanics/Buckling.html . 0.49 is its curve c, which EN
+1993-1-1 table 6.2 gives to solid sections (the table itself was not read). For a printed or
+plastic column curve d, 0.76, is taken: the most careful one, with no source for printed
+columns. Type `imperfection` for another section, such as 0.21 for a hot-finished tube. The
+curves were fitted to steel; for other materials this is an assumption.
 
 ### Screw core
 
@@ -641,9 +647,6 @@ reserve = (mu / cos 15°) / (lead / (π dm))
 ```
 
 Below 1 the load turns the screw. Collar friction is not counted. Vibration can turn a screw that holds at rest. Source: https://edshare.gcu.ac.uk/3249/2/files_w11/EDA2_Power_Screws_Tut.pdf .
-
-Buckling is Euler's and Johnson's for a straight column, with no allowance for crookedness: against
-the Eurocode 3 design resistance of a tube it is about 12 % high (PROOF.md).
 
 ## Screw (`type = "screw"`)
 
@@ -1118,7 +1121,7 @@ Only if the link is in compression at some time.
 slenderness s = K L / r
 in the plane of motion:  K = 1,         r = width / sqrt(12)     (round: d/4)
 across it:               K = k_across,  r = thickness / sqrt(12)
-Euler or Johnson as for the screw; the weaker direction governs
+the column curve of the screw check, with its imperfection factor; the weaker direction governs
 reserve = critical load / peak compression
 ```
 
@@ -1128,7 +1131,7 @@ reserve = critical load / peak compression
 
 The link is taken as straight and loaded through its joint centres. Initial bend, eccentric loads, lateral-torsional buckling, layer strength and creep are left out.
 
-Source: https://en.wikipedia.org/wiki/Johnson%27s_parabolic_formula , https://mechanicalc.com/reference/column-buckling .
+Source: see Screw buckling.
 
 ### Width of a measured link
 
@@ -1201,7 +1204,7 @@ The stress is taken at the outermost corners of every cut at every step. The mov
 
 - **Bends or yields** (`<part>.yield`): as for a link, shear 1.5 V/A and twist added by von Mises, the layer factor on tension.
 - **Cracks from repeated load** (`<part>.fatigue`): Goodman as for a link, on the normal stress alone.
-- **Buckles** (`<part>.buckling`): Euler or Johnson with the smallest principal second moment of any cut, K = 1, the length between the joints.
+- **Buckles** (`<part>.buckling`): the Eurocode 3 column curve (see Screw buckling) with the smallest principal second moment of any cut, K = 1, the length between the joints.
 - **Eyes**: as for a link, if `eye_width`, `edge` and `thickness` are given; otherwise listed as not assessed.
 
 Twist is worked out only for a cut that is near a solid rectangle: in one piece with no hollow, sides at most 3 to 1, filling at least 0.8 of the rectangle with the same moments of area. Then `tau = |T'| (3 + 1.8 short/long) / (long short^2)`.

@@ -10,6 +10,7 @@ Newest first. One line for each thing that a person using the program would noti
 - Play at the output now counts a slide's tilt both ways, and If it jams no longer says nothing breaks where it had to cut the force short.
 - Tooth forces act where the teeth of a part are drawn, not where the gear is keyed, so shafts and pins beside them are no longer given false bending.
 - A gear that would turn a one-way clutch the way it locks is now refused and names it; before, the clutch was taken as free and the gear passed.
+- Buckling now allows for a column that is not quite straight (the Eurocode 3 curve), so links and screws carry less than before.
 - A drawing sheet (Report, Drawing): front, top, side and isometric views to scale with hidden lines left out, overall and hole sizes, balloons and the parts list, saved as SVG or printed to PDF.
 - Balloons (View, or Report): each kind of part is numbered on the model as in the parts list, assembled or exploded.
 - A press fit now loses interference to the roughness of its surfaces, so its grip is less than before; give the roughness if you know it.

@@ -77,8 +77,9 @@ def test_imbalance_is_reported():
     assert "out by 10%" in link_yield(ctx, member).limits[0]
 
 
-# Al 2024 (Wikipedia, Johnson's parabolic formula): transition slenderness 66.7.
-@pytest.mark.parametrize(("slender", "stress"), [(100, 72.1e6), (40, 265.8e6)])
+# Al 2024, Sy 324 MPa, E 73.1 GPa, on the Eurocode 3 curve c (0.49). At slenderness 100 the
+# relative slenderness is 2.119, phi 3.215, chi 0.1775; at 40 it is 0.848, 1.018 and 0.633.
+@pytest.mark.parametrize(("slender", "stress"), [(100, 57.5e6), (40, 204.9e6)])
 def test_column(slender, stress):
     alloy = steel("al", yield_strength=324e6, E=73.1e9)
     d = 0.01

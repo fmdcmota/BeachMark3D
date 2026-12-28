@@ -12,7 +12,15 @@ from ..kinematics import CORE_PITCHES, nut_lead, own_nuts, screw_nuts, thread_pr
 from ..model import Interface
 from ..names import plain
 from ..results import MissingInput, Mode, NotAssessed, Suggestion, first_peak
-from .base import Context, default, goodman, overload_cycles, stress_cycles
+from .base import (
+    Context,
+    column_stress,
+    default,
+    goodman,
+    imperfection,
+    overload_cycles,
+    stress_cycles,
+)
 
 # ISO 261 coarse series: nominal diameter and pitch, mm.
 COARSE = {
@@ -615,9 +623,8 @@ def screw_buckling(ctx: Context, item: Interface):
     sy = ctx.prop(mat, "yield_strength")
     core = np.min([t.core for t in threads], axis=0)
     slender = k * free / (core / 4)
-    euler = np.pi**2 * e / slender**2
-    johnson = sy - (sy * slender / (2 * np.pi)) ** 2 / e
-    critical = np.where(slender >= np.sqrt(2 * np.pi**2 * e / sy), euler, johnson)
+    alpha = imperfection(ctx, item, mat)
+    critical = column_stress(slender, e, sy, alpha)
     load = _peak(_section_force(ctx, nuts))
     reserve = _ratio(critical * np.pi / 4 * core**2, load)
     return Mode(
@@ -628,11 +635,11 @@ def screw_buckling(ctx: Context, item: Interface):
         "screw buckles",
         reserve,
         overload_cycles(reserve),
-        "Euler or Johnson column on the core diameter",
+        "Eurocode 3 column curve on the core diameter",
         {"critical stress": (critical[0], "MPa")},
         ["The whole axial load is treated as compression, whichever way it acts."],
         list(dict.fromkeys(k for t in threads for k in t.keys))
-        + [f"{j}.free_length", f"{j}.end_factor", f"{mat.name}.E"]
+        + [f"{j}.free_length", f"{j}.end_factor", f"{j}.imperfection", f"{mat.name}.E"]
         + [f"{mat.name}.yield_strength"],
         _fix(
             reserve,

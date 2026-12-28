@@ -13,6 +13,7 @@ from beachmark3d.checks.fastener import (
     press_split,
     screw_backdrive,
     screw_bending,
+    screw_buckling,
     screw_core,
     screw_fatigue,
     screw_loosening,
@@ -146,11 +147,10 @@ def test_power_screw_pressure_wear_and_buckling():
     assert thread_wear(sliding, item).cycles[0] == pytest.approx(m.cycles[0])
     assert isinstance(POWER_SCREW[2](ctx, item), NotAssessed)
     long = power(d=0.010, lead=0.002, length=0.015, free_length=0.3)
-    # Core 7.546 mm, K = 1: Euler pi^2 E I / L^2.
-    core = 0.010 - 1.226869 * 0.002
-    euler = np.pi**2 * 205e9 * np.pi * core**4 / 64 / 0.3**2
+    # Core 7.546 mm, K = 1, L = 0.3 m: slenderness 159.0. Steel 205 GPa and Sy 350 MPa give
+    # lambda = 2.09, and curve c (0.49) Phi = 3.15, chi = 0.182: 63.9 MPa on 44.7 mm2.
     ctx = ctx_for(long, [0, 0, 500, 0, 0, 0])
-    assert POWER_SCREW[2](ctx, long).reserve[0] == pytest.approx(euler / 500)
+    assert POWER_SCREW[2](ctx, long).reserve[0] == pytest.approx(2843 / 500, rel=2e-3)
 
 
 def lift(where, lead_from="load case"):
@@ -441,3 +441,22 @@ def test_press_fit_loses_interference_to_roughness():
     mode = press_slip(ctx_for(rough, [0] * 6, library=lib), rough)
     assert mode.reserve[0] == 0
     assert any("no grip" in line for line in mode.limits)
+
+
+def test_a_column_is_not_taken_as_straight():
+    # Jönköping, buckling, example 1: a pinned S355 tube of 707.5 mm2 carries 170 kN at
+    # slenderness 75 and 58 kN at 150 (Eurocode 3, curve a, 0.21; Euler gives 260 and 65).
+    # https://mechanics.ju.se/SolidMechanics/Buckling.html
+    lib = Library(steel(E=210e9, yield_strength=355e6))
+    core = 0.012 - 1.226869 * 0.00175
+    for slender, load in ((75, 170.5e3), (150, 57.9e3)):
+        size = dict(d=0.012, lead=0.00175, length=0.02, free_length=slender * core / 4)
+        for typed, factor in (({"imperfection": 0.21}, 1.0), ({}, 0.9)):
+            item = power(**size, **typed)
+            item.dims["pitch"] = exact(0.00175)
+            mode = screw_buckling(ctx_for(item, [0, 0, 1000, 0, 0, 0], library=lib), item)
+            stress = mode.figures["critical stress"][0]
+            if typed:
+                assert stress * 707.5e-6 == pytest.approx(load, rel=3e-3)
+            else:  # not typed: a solid section, which is taken more carefully
+                assert stress * 707.5e-6 < factor * load

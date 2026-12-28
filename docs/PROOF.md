@@ -2,7 +2,7 @@
 
 **No physical test has been done.** Nothing here compares a prediction with a part that broke or wore. It shows that the program computes what textbooks and published examples compute, and where it does not. Friction, wear and printed strength are uncertain far beyond the last digit below. There is a [wear test you can run](../experiments/bush_wear/README.md).
 
-50 cases: 43 agree to within 0.5 %, 7 differ, and each of those says why. In 3 of those the program is on the unsafe side, and the row says so.
+50 cases: 43 agree to within 0.5 %, 7 differ, and each of those says why. In 1 of those the program is on the unsafe side, and the row says so.
 
 The third column comes from outside the program (pages read 28 December 2026), the fourth from the program's own code. † marks a figure that no page printed: the test works it out from the source's formula or counts, with a wear rate (2e-14 m2/N) or a fatigue slope (5) chosen here. ‡ marks the 6 cases that agree although the last digit printed is not the same. `tests/test_published.py` writes this page and fails if it drifts.
 
@@ -33,10 +33,10 @@ The third column comes from outside the program (pages read 28 December 2026), t
 | Screws | Thread torque tightening an M12 to 37.8 kN (52 % of the printed 89.1 N m) [7] | 46.3 N m † | 46.31 N m | 0.0 % |
 | Screws | Torque to raise 6 kN on a two-start screw [8] | 20.22 N m | 12.74 N m | -37.0 %, unsafe with a collar **(2)** |
 | Screws | Stress swing in a preloaded M12 bolt, load 0 to 20 kN [7] | 30 MPa | 118.7 MPa | +295.6 % **(3)** |
-| Columns | Euler and Johnson meet: aluminium at slenderness 66.7 [9] | 162 MPa † | 162.2 MPa | +0.1 % |
-| Columns | Johnson column, aluminium at slenderness 40 (their formula) [9] | 265.8 MPa † | 265.8 MPa | 0.0 % |
-| Columns | What a pinned S355 tube of 707.5 mm2 can carry at slenderness 150 [10] | 58 kN | 65.17 kN | +12.4 %, unsafe **(4)** |
-| Columns | The same tube at slenderness 75 [10] | 170 kN | 190.7 kN | +12.2 %, unsafe **(5)** |
+| Columns | Euler and Johnson meet: aluminium at slenderness 66.7 [9] | 162 MPa † | 111.5 MPa | -31.1 % **(4)** |
+| Columns | Johnson column, aluminium at slenderness 40 (their formula) [9] | 265.8 MPa † | 204.9 MPa | -22.9 % **(5)** |
+| Columns | Pinned S355 tube, 707.5 mm2, slenderness 150, curve a typed [10] | 58 kN | 57.94 kN | -0.1 % |
+| Columns | The same tube at slenderness 75 [10] | 170 kN | 170.4 kN | +0.2 % |
 | Press fits | Contact pressure, 72 um on a 60 mm shaft, hub 118 mm [11] | 93.4 MPa | 93.42 MPa | 0.0 % |
 | Press fits | Hoop stress at the bore of that hub [11] | 159 MPa | 158.6 MPa | -0.3 % |
 | Press fits | Von Mises stress at the bore [11] | 221 MPa | 220.7 MPa | -0.2 % |
@@ -67,9 +67,9 @@ The third column comes from outside the program (pages read 28 December 2026), t
 
 **3. Stress swing in a preloaded M12 bolt, load 0 to 20 kN.** The program ignores the stiffness of the clamped plates and puts the whole load on the screw. On a stiff joint like this one that overstates the swing four times. It errs on the safe side, but it can call a good bolted joint a failing one.
 
-**4. What a pinned S355 tube of 707.5 mm2 can carry at slenderness 150.** The page gives two figures. Euler's load for a straight column is 65 kN, and the program's 65.17 agrees with that. The Eurocode 3 design resistance, which allows for a tube that is not quite straight, is 58 kN, and the program is 12 % above it: not on the safe side. It has no allowance for crookedness at any length.
+**4. Euler and Johnson meet: aluminium at slenderness 66.7.** Johnson's parabola is for a straight column. The program takes the Eurocode 3 curve with an imperfection factor of 0.49 (a solid metal section), which is lower: on the safe side.
 
-**5. The same tube at slenderness 75.** The page gives the Eurocode 3 design resistance, which allows for a tube that is not quite straight. The program uses Johnson's parabola for a straight column, which is 12 % higher here: not on the safe side. Keep a reserve on a mid-length column.
+**5. Johnson column, aluminium at slenderness 40 (their formula).** Johnson's parabola is for a straight column. The program takes the Eurocode 3 curve with an imperfection factor of 0.49 (a solid metal section), which is lower: on the safe side.
 
 **6. Rainflow count of the ASTM E1049 history.** ASTM's example counts the history once, with half cycles at the ends. A mechanism repeats its cycle, so the program counts it as repeating, where the halves close into whole cycles.
 

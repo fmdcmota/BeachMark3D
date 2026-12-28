@@ -217,6 +217,24 @@ def time_to(duty, share, tau):
     return np.where(share < f, time, np.inf)
 
 
+def column_stress(slender, E, Sy, alpha) -> np.ndarray:
+    """Stress at which a column that is not quite straight gives way: the buckling curve of
+    Eurocode 3 (EN 1993-1-1, 6.3.1) with the imperfection factor `alpha`."""
+    lam = slender / (np.pi * np.sqrt(E / Sy))
+    phi = 0.5 * (1 + alpha * (lam - 0.2) + lam**2)
+    chi = 1 / (phi + np.sqrt(np.maximum(phi**2 - lam**2, 0)))
+    return Sy * np.minimum(chi, 1)
+
+
+def imperfection(ctx: Context, item, material) -> np.ndarray:
+    """The imperfection factor of a column: the one given, or a curve for a solid section."""
+    if material.kind == "polymer":
+        value = default(0.76, "", "a printed column, taken on the most careful curve, d")
+    else:
+        value = default(0.49, "", "a solid section, curve c of Eurocode 3")
+    return ctx.optional(item, "imperfection", value)
+
+
 def goodman(
     low: np.ndarray, high: np.ndarray, fatigue_1e6, slope, ultimate, cycles_wanted: float
 ) -> tuple[np.ndarray, np.ndarray]:

@@ -329,7 +329,7 @@ def bolt_swing():
     return fastener.screw_fatigue(ctx, item).figures["alternating stress"][0] / 1e6
 
 
-def column(slender, grade):
+def column(slender, grade, **typed):
     """Critical stress in MPa of a screw whose core has this slenderness."""
     core = 0.012 - 1.226869 * 0.00175
     ctx, item = at_joint(
@@ -342,12 +342,19 @@ def column(slender, grade):
         lead=0.00175,
         length=0.02,
         free_length=slender * core / 4,
+        **typed,
     )
     return fastener.screw_buckling(ctx, item).figures["critical stress"][0] / 1e6
 
 
 ALUMINIUM = steel(E=73.1e9, yield_strength=324e6)
 S355 = steel(E=210e9, yield_strength=355e6)
+
+
+CURVE = (
+    "Johnson's parabola is for a straight column. The program takes the Eurocode 3 curve with "
+    "an imperfection factor of 0.49 (a solid metal section), which is lower: on the safe side."
+)
 
 
 # ---- press fits -------------------------------------------------------------------------
@@ -656,23 +663,14 @@ CASES = (
          "the screw. On a stiff joint like this one that overstates the swing four times. It "
          "errs on the safe side, but it can call a good bolted joint a failing one.", 118.64),
     Case("Columns", "Euler and Johnson meet: aluminium at slenderness 66.7", JOHNSON, 162, "MPa",
-         lambda: column(66.7, ALUMINIUM), 0.002, made=True),
+         lambda: column(66.7, ALUMINIUM), 0.002, CURVE, 111.54, made=True),
     Case("Columns", "Johnson column, aluminium at slenderness 40 (their formula)", JOHNSON,
          324 - (324 / (2 * math.pi)) ** 2 * 40**2 / 73100, "MPa",
-         lambda: column(40, ALUMINIUM), 0.001, made=True),
-    Case("Columns", "What a pinned S355 tube of 707.5 mm2 can carry at slenderness 150", STRUTS,
-         58, "kN", lambda: column(150, S355) * 707.5 / 1000, 0.01,
-         "The page gives two figures. Euler's load for a straight column is 65 kN, and the "
-         "program's 65.17 agrees with that. The Eurocode 3 design resistance, which allows for "
-         "a tube that is not quite straight, is 58 kN, and the program is 12 % above it: not on "
-         "the safe side. It has no allowance for crookedness at any length.",
-         65.17, unsafe="unsafe"),
+         lambda: column(40, ALUMINIUM), 0.001, CURVE, 204.86, made=True),
+    Case("Columns", "Pinned S355 tube, 707.5 mm2, slenderness 150, curve a typed", STRUTS,
+         58, "kN", lambda: column(150, S355, imperfection=0.21) * 707.5 / 1000, 0.005),
     Case("Columns", "The same tube at slenderness 75", STRUTS, 170, "kN",
-         lambda: column(75, S355) * 707.5 / 1000, 0.01,
-         "The page gives the Eurocode 3 design resistance, which allows for a tube that is not "
-         "quite straight. The program uses Johnson's parabola for a straight column, which is "
-         "12 % higher here: not on the safe side. Keep a reserve on a mid-length column.",
-         190.8, unsafe="unsafe"),
+         lambda: column(75, S355, imperfection=0.21) * 707.5 / 1000, 0.005),
     Case("Press fits", "Contact pressure, 72 um on a 60 mm shaft, hub 118 mm", FITS, 93.4, "MPa",
          lambda: fit_figure(fastener.press_split, "hoop stress", 72e-6) / 1e6
          / ((118**2 + 60**2) / (118**2 - 60**2)), 0.001),
