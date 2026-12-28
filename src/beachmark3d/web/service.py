@@ -103,6 +103,7 @@ _STEPS = 72
 _PREVIEW_STEPS = 64  # positions only; fewer would need two solver strides for each step
 # What a mechanism is shown at before a speed is typed. The places are the same at any speed.
 _LOOK_SPEED, _LOOK_STROKE = "15 rpm", "4 s"
+_LOOK_MOST = 40  # moving joints: more take too long to follow just to look at
 _MOST_FILES = 500
 _MOST_TEXT = 32 * 1024 * 1024  # characters, all files of one design
 _DESIGN_FILE = re.compile(r"\.(asm|part)(\.txt)?$|\.(json|toml|mesh)$", re.IGNORECASE)
@@ -421,6 +422,8 @@ def _look(mech: Mechanism, table: dict) -> dict | None:
     joint = mech.joints.get(table["joint"]) if isinstance(table["joint"], str) else None
     if joint is None or joint.kind == "fixed":
         return None
+    if sum(j.kind != "fixed" for j in mech.joints.values()) > _LOOK_MOST:
+        return None  # opening a large assembly must not wait for it
     given, sweep = mech.drive, table.get("sweep")
     if sweep is None and joint.limit is not None:
         unit, scale = ("mm", 1e-3) if joint.kind == "prismatic" else ("deg", math.pi / 180)
