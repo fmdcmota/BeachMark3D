@@ -174,7 +174,6 @@ export const BAR = {
     ["Play", 3, "+cycle +wholelife ~plot"],
     ["Read", 2, "works failures unassessed inputs how copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet"],
-    ["What if", 2, "+jam"],
     ["What if", 2, "jam"],
     ["Take away", 4, "+html picture film json"],
   ],
