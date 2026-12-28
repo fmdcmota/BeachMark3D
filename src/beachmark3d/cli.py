@@ -1,4 +1,4 @@
-"""Command line: import, init, show, run, sweep, ui and shortcut."""
+"""Command line: import, init, show, run, check, sweep, compare-test, ui and shortcut."""
 
 from __future__ import annotations
 
@@ -251,7 +251,19 @@ def _run(args) -> int:
     if failed:
         print(f"beachmark: {'; '.join(failed)}", file=sys.stderr)
         return 1
-    return 0
+    if args.at_least is None:
+        return 0
+    return _asked(ctx, ranking, args, sys.stderr if piped else sys.stdout)
+
+
+def _asked(ctx, ranking, args, out) -> int:
+    from . import scripting
+
+    below, gaps = scripting.Result(ctx, ranking).problems(args.at_least, _allowed(args))
+    for label, lines in (("fails", below), ("not assessed", gaps)):
+        for line in lines:
+            print(f"{label}: {line}", file=out)
+    return scripting.BELOW if below else scripting.GAPS if gaps else scripting.PASSED
 
 
 def _sweep(args) -> int:
@@ -345,6 +357,39 @@ def _sweep(args) -> int:
     if args.csv:
         print(f"Wrote {args.csv}")
     return 0
+
+
+def _allowed(args) -> list[str]:
+    return ["all"] if args.allow_gaps else args.allow_gap
+
+
+def _check(args) -> int:
+    from . import scripting
+
+    run = {"samples": args.samples, "steps": args.steps, "seed": args.seed}
+    rows, code = scripting.table(args.designs, args.at_least, _allowed(args), **run)
+    if args.csv:
+        try:
+            _write(args.csv, scripting.to_csv(rows))
+        except OSError as error:
+            raise InputError(f"cannot write {args.csv}: {error.strerror}") from error
+    widths = [max(len(row[i]) for row in rows) for i in range(4)]
+    for row in rows:
+        print("  ".join(cell.ljust(w) for cell, w in zip(row, widths, strict=False)).rstrip())
+    for row in rows[1:]:
+        first = "why" if row[1] == "could not be run" else "fails or below"
+        for label, said in ((first, row[4]), ("not assessed", row[5])):
+            if said:
+                print(f"\n{row[0]}, {label}: {said}")
+    return code
+
+
+def _compare_test(args) -> int:
+    from .weartest import compare
+
+    said, inside = compare(args.results, args.design, args.loadcase)
+    print(said)
+    return 0 if inside else 1
 
 
 def _ui(args) -> int:
@@ -445,7 +490,27 @@ def _parser() -> argparse.ArgumentParser:
         "--steps", type=_at_least(24), default=72, help="steps through one cycle, default 72"
     )
     run.add_argument("--seed", type=_at_least(0), default=1, help="same seed, same answer")
+    run.add_argument(
+        "--at-least", type=float, metavar="RESERVE", help="end with an error code if below it"
+    )
+    run.add_argument("--allow-gaps", action="store_true", help="what was not assessed may pass")
+    run.add_argument(
+        "--allow-gap", action="append", default=[], metavar="KIND", help="one kind, such as parts"
+    )
     run.set_defaults(do=_run)
+
+    check = commands.add_parser("check", help="test many designs and give one table")
+    check.add_argument("designs", nargs="+", help="design files, or folders with main.asm.txt")
+    check.add_argument("--at-least", type=float, default=1.0, metavar="RESERVE", help="default 1")
+    check.add_argument("--allow-gaps", action="store_true", help="what was not assessed may pass")
+    check.add_argument(
+        "--allow-gap", action="append", default=[], metavar="KIND", help="one kind, such as parts"
+    )
+    check.add_argument("--csv", metavar="FILE", help="write the table")
+    check.add_argument("--samples", type=_at_least(100, MOST_SAMPLES), default=1000)
+    check.add_argument("--steps", type=_at_least(24), default=72)
+    check.add_argument("--seed", type=_at_least(0), default=1)
+    check.set_defaults(do=_check)
 
     sweeps = commands.add_parser("sweep", help="change one value over a range and test each")
     sweeps.add_argument("design", help="the .asm.txt file, or a mechanism .json")
@@ -467,6 +532,12 @@ def _parser() -> argparse.ArgumentParser:
     sweeps.add_argument("--csv", metavar="FILE", help="write the table")
     sweeps.add_argument("--steps", type=_at_least(24), default=72, help="steps through one cycle")
     sweeps.set_defaults(do=_sweep)
+
+    bench = commands.add_parser("compare-test", help="put a bench wear test beside its prediction")
+    bench.add_argument("results", help="the filled-in results.csv")
+    bench.add_argument("--design", help="default: main.asm.txt beside the results")
+    bench.add_argument("--loadcase", help="default: loadcase.toml beside the results")
+    bench.set_defaults(do=_compare_test)
 
     ui = commands.add_parser("ui", aliases=["app"], help="open the app")
     ui.add_argument("design", nargs="?", help="an .asm.txt, .step, .stp or .beach file to open")

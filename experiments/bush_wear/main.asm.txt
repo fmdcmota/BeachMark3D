@@ -1,0 +1,11 @@
+partdown 3
+assembly "Bush wear rig" {
+  use frame = part("frame.part")
+  use shaft = part("shaft.part")
+  use block = part("block.part")
+
+  joint drive = revolute(frame.bearing, shaft.axis, same_way: true, at: 0 deg, free: true)
+  joint bush = revolute(shaft.pin, block.bore, same_way: true, at: 0 deg, free: true)
+  // The tail of the block rests on a post, which only stops it going round.
+  close rest = pin_slot(frame.rest, block.tail, same_way: true)
+}

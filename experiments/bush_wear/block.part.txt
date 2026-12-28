@@ -1,0 +1,20 @@
+partdown 3
+part "Test block" {
+  material "PLA"
+  made by print
+  color "#d9763a"
+  param bore = 8.2 mm "Bore"
+  param thick = 12 mm "Length of the bore"
+
+  sketch side on yz(0) {
+    head = circle(d: 26 mm)
+    tail = slot(from: [0, 0], to: [80 mm, 0], width: 12 mm)
+    drop = slot(from: [0, 0], to: [0, -26 mm], width: 14 mm)
+    outline = head + tail + drop - circle(d: bore) - circle(d: 4 mm, center: [0, -26 mm])
+  }
+  body = extrude(side, thick)
+
+  frame bore = place(origin: [6 mm, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame tail = place(origin: [6 mm, 80 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame hook = place(origin: [6 mm, 0, -26 mm], z: [1, 0, 0], x: [0, 1, 0])
+}

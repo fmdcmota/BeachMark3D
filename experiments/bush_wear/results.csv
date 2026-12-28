@@ -1,0 +1,9 @@
+# Bush wear rig: one line for each time you measure. Bore of the test block, in mm.
+# vertical = up and down as it hangs on the rig; horizontal = across. Mark the block's top.
+# Fill in the line for 0 before the first run. Leave later lines empty until you get there.
+hours,vertical_mm,horizontal_mm
+0,,
+20,,
+40,,
+60,,
+90,,

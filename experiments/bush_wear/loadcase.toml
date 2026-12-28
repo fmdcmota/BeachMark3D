@@ -1,0 +1,33 @@
+# The wear rig. Change a figure here if your rig differs, and the prediction follows.
+
+[drive]
+joint = "drive"
+speed = "40 rpm"
+# A small gear motor, with its figures as its maker's page gave them.
+motor = "Pololu 37D 70:1 12 V"
+motor_source = "https://www.pololu.com/category/116/37d-metal-gearmotors read 2026-12-28"
+motor_torque = "27 kg*cm"
+motor_speed = "150 rpm"
+
+[output]
+joint = "drive"
+
+[duty]
+life = "90 h"
+
+[[load]]
+name = "water bottle"
+body = "block"
+at = "hook"
+force = "29.4 N"   # 3 kg
+direction = [0, 0, -1]
+
+[joint.bush]
+type = "plain_pin"
+d = "=shaft.d"
+length = "=block.thick"
+support = "single"
+pin_fixed_to = "parent"
+pin = "hardened steel"
+bush = "PLA"
+wear_limit = "0.5 mm"

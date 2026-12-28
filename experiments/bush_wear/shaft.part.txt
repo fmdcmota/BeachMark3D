@@ -1,0 +1,12 @@
+partdown 3
+part "Pin" {
+  material "hardened steel"
+  color "#c9ced4"
+  param d = 8 mm "Pin diameter"
+
+  sketch end on yz(-38 mm) { outline = circle(d: d) }
+  rod = extrude(end, 54 mm)
+
+  frame axis = place(origin: [-26 mm, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame pin = place(origin: [6 mm, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+}

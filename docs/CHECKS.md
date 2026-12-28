@@ -1224,6 +1224,14 @@ The file: `{"format": "beachmark3d-mates", "version": 1, "solidworks", "assembly
 - A material is taken only where its name means one material of the library. A mass is taken only where the part has a material in SolidWorks and its volume agrees within 1% with the STEP file.
 - Limits of a distance mate become the travel of a slide. Angle limits are named and not taken over, as their sense cannot be told from the mate.
 
+## The bench test of a bush (`compare-test`)
+
+`experiments/bush_wear/` is a rig to build; `weartest.py` puts the growth of the bore up and down
+beside the predicted 5, 50 and 95 % wear depth, taken as growing evenly with running time. No
+running-in, creep, moisture or out-of-round print is in the model. A reading is taken as good to
+0.03 mm; less wear than 0.06 mm is called too small to read. The wear rate that a result stands
+for is the table value scaled by measured over typical depth (Archard's law is linear in it).
+
 ## Ranking
 
 Results of the kind `works` are not ranked. A failure happens in a sample if its reserve is below 1. The first in a sample is the one with the fewest cycles, then the lowest reserve. In a sample where nothing fails, the one with the lowest reserve takes its place. The nominal case is left out of all shares, unless it is the only one.

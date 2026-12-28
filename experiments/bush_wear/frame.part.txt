@@ -1,0 +1,21 @@
+partdown 3
+part "Frame" {
+  material "PLA"
+  made by print
+  color "#56616d"
+  param shaft = 8.2 mm "Shaft hole"
+
+  // A board to clamp to the bench, with the motor wall at one end of it.
+  sketch floor on xy(-60 mm) { outline = rect(60 mm, 130 mm, center: [-12 mm, 30 mm], corner: 4 mm) }
+  base = extrude(floor, 8 mm)
+  sketch wall on yz(-30 mm) {
+    outline = rect(44 mm, 74 mm, center: [0, -15 mm], corner: 4 mm) - circle(d: shaft)
+  }
+  motor_wall = extrude(wall, 8 mm)
+  // The post under the tail of the block.
+  sketch stop on xy(-52 mm) { outline = rect(12 mm, 10 mm, center: [6 mm, 80 mm]) }
+  post = extrude(stop, 46 mm)
+
+  frame bearing = place(origin: [-26 mm, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  frame rest = place(origin: [6 mm, 80 mm, 0], z: [1, 0, 0], x: [0, 1, 0])
+}
