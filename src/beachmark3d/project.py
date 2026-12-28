@@ -157,7 +157,14 @@ _ATTRS = frozenset(
 )
 _VOID = frozenset("meta br hr img".split())
 _MARKS = re.compile(r"date|changed|picture|notes|clashes|clash \d+")
-_LOADS = re.compile(r"url\s*\(|@import|expression\s*\(|\\", re.IGNORECASE)
+# What in a style could fetch something, however it is spelled: the report's own has only the
+# rules for screens and paper, so any other @, an entity or an address is refused.
+_LOADS = re.compile(
+    r"url\s*\(|image(?:-set)?\s*\(|expression\s*\(|\\|&|//|https?:"
+    r"|@(?!(?:media|page|(?:top|bottom)-(?:left|center|right))\b)",
+    re.IGNORECASE,
+)
+_URL = re.compile(r"url\s*\(|\\", re.IGNORECASE)  # in an attribute such as fill
 
 
 class _Rebuilt(HTMLParser):
@@ -182,6 +189,8 @@ class _Rebuilt(HTMLParser):
             if name == "src" and not value.startswith("data:image/"):
                 continue
             if name == "style" and _LOADS.search(value):
+                continue
+            if name not in ("src", "alt", "content", "d") and _URL.search(value):
                 continue
             kept.append(f'{name}="{escape(value)}"')
         self.out.append(f"<{' '.join(kept)}>")

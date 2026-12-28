@@ -2,6 +2,7 @@
 
 Newest first. One line for each thing that a person using the program would notice.
 
+- The report kept in a project file cannot fetch anything from outside, however the address is spelled.
 - A drawing sheet (Report, Drawing): front, top, side and isometric views to scale with hidden lines left out, overall and hole sizes, balloons and the parts list, saved as SVG or printed to PDF.
 - Balloons (View, or Report): each kind of part is numbered on the model as in the parts list, assembled or exploded.
 - A press fit now loses interference to the roughness of its surfaces, so its grip is less than before; give the roughness if you know it.

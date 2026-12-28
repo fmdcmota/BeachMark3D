@@ -59,6 +59,25 @@ def test_a_report_from_a_file_runs_and_fetches_nothing():
         assert word not in page, word
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        '<svg><style>@&#105;mport "https://e.example/a.css";</style></svg>',
+        '<svg><rect fill="url(https://e.example/a.svg#p)"/></svg>',
+        "<p style=\"background:image-set('https://e.example/a.png' 1x)\">x</p>",
+        '<style>p{background:image-set("https:e.example/a.png" 1x)}</style>',
+    ],
+)
+def test_no_spelling_of_an_address_gets_through(bad):
+    assert "e.example" not in project.clean_report(bad)
+
+
+def test_the_report_s_own_style_is_kept():
+    from beachmark3d.report import _CSS
+
+    assert _CSS in project.clean_report(f"<style>{_CSS}</style>")
+
+
 def zipped(entries):
     held = io.BytesIO()
     with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
