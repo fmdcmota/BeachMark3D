@@ -26,8 +26,8 @@ function stored() {
 }
 
 /** Gives the app `app.layout`, `app.go(workspace)` and `app.state.workspace`:
- *  layout.open(name)      bring a pane forward and into sight: design, properties, before, results,
- *                         study, contents, motion, sweep, messages, tests
+ *  layout.open(name)      bring a pane forward and into sight: design, properties, import, before,
+ *                         results, study, contents, motion, sweep, messages, tests
  *  layout.isOpen(name)    whether it can be seen now
  *  layout.toggle(side)    left, right or bottom; layout.shown(side) says whether it is there
  *  layout.usual()         every pane as it was at first
@@ -62,8 +62,8 @@ export function mountLayout(app) {
   /** What the right pane is about: the answer, unless the workspace has something of its own. */
   function rightPage() {
     const { workspace, result, design } = app.state;
-    const wanted = asked ?? { study: "study", report: "contents" }[workspace] ?? (design && !result ? "before" : "results");
-    return filled(wanted) ? wanted : "results";
+    const wanted = [asked, { design: "import", study: "study", report: "contents" }[workspace], design && !result && "before"];
+    return wanted.find((name) => name && filled(name)) ?? "results";
   }
 
   const dockTabs = () => DOCK.filter(([name, , only]) =>
@@ -77,6 +77,7 @@ export function mountLayout(app) {
   const leftTabs = () => LEFT.filter(([name]) =>
     name === "design" || (name === "properties" ? layout.low : layout.narrow));
 
+  const drawn = new Map(); // the HTML of each row of tabs, as it stands
   /** Tabs lie over the head of the pane they open, which leaves them room (see style.css). */
   function drawTabs(bar, tabs, open, place) {
     const html = tabs.length < 2 ? "" : tabs.map(([name, words]) => {
@@ -86,10 +87,10 @@ export function mountLayout(app) {
           count ? ` <span class="num">${esc(count)}</span>` : ""}</button>`;
     }).join("");
     bar.hidden = !html;
-    if (bar.dataset.html !== html) {
+    if (drawn.get(bar) !== html) {
       const had = bar.contains(document.activeElement);
       bar.innerHTML = html;
-      bar.dataset.html = html;
+      drawn.set(bar, html);
       if (had) bar.querySelector("[aria-selected=true]")?.focus();
     }
     page.style.setProperty(place, html ? `${bar.offsetWidth}px` : "0px");
@@ -115,7 +116,7 @@ export function mountLayout(app) {
     for (const name of ["design", "properties"]) pane(name).classList.toggle("closed", tabs.length > 1 && (layout.low
       ? name !== leftTab : leftTab === "right"));
     const right = rightPage();
-    for (const name of ["before", "results", "study", "contents"]) pane(name).classList.toggle("closed", name !== right);
+    for (const name of ["import", "before", "results", "study", "contents"]) pane(name).classList.toggle("closed", name !== right);
     $(".right").setAttribute("aria-label", pane(right).getAttribute("aria-label"));
     const dock = dockTab();
     for (const [name] of DOCK) pane(name).classList.toggle("closed", name !== dock && pane(name).parentElement !== $(".foot"));

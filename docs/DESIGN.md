@@ -243,6 +243,7 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 | Sweep, its chart | `.sweep-pane` | lower pane | Sweep, in Study only |
 | Messages | `.messages-pane` | lower pane | Messages |
 | Tests | `.tests-pane` | lower pane; in a window of 1200 px or more, a strip 57 px high along the whole bottom (`root.closest(".foot")`) | Tests |
+| Joints read from SolidWorks | `.import-pane` | right | Design, for as long as something is drawn in it. Before the other two |
 | Before the test | `.before-pane` | right | Design and Set up, until there is a result |
 | Results | `.results-pane`; `results.js` still mounts in `.right-in` inside it | right | whenever nothing else is |
 | Study, its settings and answer | `.study-pane` | right | Study |
@@ -255,7 +256,7 @@ The sizes are put into the design before anything is read from it, so `=rod.thic
 
 - Workspace: `app.state.workspace` is `design`, `setup`, `results`, `study` or `report`; `app.go(id)` opens one; the event `workspace` brings `{from, to}`. A workspace is an arrangement of panes and commands and never a mode: nothing chosen, typed or shown changes with it. Only the first test of a design opens Results by itself.
 - What is chosen: `app.state.selected` is `{kind, name}` or null, with `kind` one of `body`, `joint`, `gear`, `mesh`, `mode`; `app.select(ref)` and the event `select`; `app.hover(ref)` and `hover` for the pointer.
-- Layout: `app.layout.open(name)` brings a pane into sight, by its `data-pane` name (`design`, `properties`, `motion`, `sweep`, `messages`, `tests`, `before`, `results`, `study`, `contents`); `app.layout.isOpen(name)`; `app.layout.low`, `.narrow` and `.tall` say what the window has room for; the event `layout` follows every change. A pane that is not open keeps drawing into its hidden `root`, or waits for `layout`.
+- Layout: `app.layout.open(name)` brings a pane into sight, by its `data-pane` name (`design`, `properties`, `import`, `motion`, `sweep`, `messages`, `tests`, `before`, `results`, `study`, `contents`); `app.layout.isOpen(name)`; `app.layout.low`, `.narrow` and `.tall` say what the window has room for; the event `layout` follows every change. A pane that is not open keeps drawing into its hidden `root`, or waits for `layout`.
 - `app.emit("ask", {path})` opens Properties at that field, from anywhere.
 - `app.open()` lists the paths of the answers that are still needed.
 
