@@ -82,6 +82,7 @@ export const COMMANDS = [
   ["unassessed", "Not assessed", "What could not be assessed", "question", { needs: "test", tip: "And what each needs from you. It never counts as a pass" }],
   ["inputs", "Inputs that matter", "Inputs that matter most", "settings", { needs: "test", tip: "The assumed values that would change the answer" }],
   ["how", "How it was tested", "How it was tested", "info", { needs: "test", tip: "Samples, method and limits" }],
+  ["runup", "Run-up", "Run-up and impact", "motor", { needs: "design", tip: "Speed from rest, stalls, landings and end stops, followed through time" }],
   ["changes", "Changes", "What to change", "changes", { needs: "test", tip: "Each one was tried on the whole mechanism. Apply it from the list" }],
   ["cycle", "One cycle", "Play one cycle", "loop", { needs: "motion", tip: "The motion, with forces as they come and go" }],
   ["wholelife", "Whole life", "Play the whole life", "life", { needs: "test", tip: "How far each failure has got, hour by hour. An illustration of the median estimate" }],
@@ -171,7 +172,7 @@ export const BAR = {
   ],
   results: [
     ["Show", 1, "+reserve +first ~forces ~joints labels"],
-    ["Play", 3, "+cycle +wholelife ~plot"],
+    ["Play", 3, "+cycle +wholelife +runup ~plot"],
     ["Read", 2, "works failures unassessed inputs how copytext"],
     ["Improve", 1, "+changes +against ~goback changesheet"],
     ["What if", 2, "jam"],

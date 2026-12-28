@@ -82,6 +82,8 @@ Without the motor torque the tool still runs, and lists stalling under "could no
 **Strongest alternative:** Project Chrono. It reports joint reactions [[C]](https://api.projectchrono.org/classchrono_1_1_ch_link_base.html), but its Python package comes through conda, and `pip install pychrono` fetches an unrelated scheduling package [[C]](https://pypi.org/project/pychrono/).
 **What would change this:** needing impact, backlash or a motor that slows under load. Then the motion is an unknown and Chrono earns its place.
 
+**Through time:** a second solver (`dynamics.py`) takes the loads as given and finds the motion, for run-ups, landings and end stops, on the same constraint rows. The screen is `static/dynamics.js`, in the lower pane of Results. See [CHECKS.md](CHECKS.md).
+
 ### 6. Failure checks
 
 **Choice:** closed-form checks for each kind of interface. Formulas, limits and sources are in [CHECKS.md](CHECKS.md).

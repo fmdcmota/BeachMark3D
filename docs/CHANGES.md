@@ -2,6 +2,7 @@
 
 Newest first. One line for each thing that a person using the program would notice.
 
+- Run-up and impact (Results): how fast it gets going, whether it stalls, and what a landing or an end stop does to each joint.
 - The program needs about 80 MB of memory where it took nearly 600.
 - A [wear test you can run](../experiments/bush_wear/README.md): a printed bush under a weight, and `beachmark compare-test results.csv` puts your measurement beside the prediction.
 - For SolidWorks: a sheet of the changes a test asks for, ticked off when the newer STEP file gives the new size, and an offer to read a watched file again once it is saved.

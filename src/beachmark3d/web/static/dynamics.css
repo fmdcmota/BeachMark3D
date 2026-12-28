@@ -1,0 +1,37 @@
+/* Run-up and impact, in the lower pane: the form at the left, what was found beside it. */
+.dyn { font-size: 12px; line-height: 16px; min-width: 0; min-height: 0; }
+#app[data-workspace="results"]:has(.dyn:not(.closed)) { --dock: var(--dock-size, 48vh); }
+.dy-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); }
+.dy-form { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 12px; border-right: 1px solid var(--hair); }
+.dy-kinds { display: flex; gap: 4px; margin-bottom: 2px; }
+.dy-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 26px; }
+.dy-row > span { color: var(--text-2); }
+.dy-row > .select { grid-column: 2 / -1; }
+.dy-row > .input, .dy-row > .select { height: 24px; }
+.dy-row > i { font-style: normal; color: var(--text-2); font-size: 11px; min-width: 44px; }
+.dy-form details summary { padding: 4px 0; cursor: pointer; }
+.dy-go { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.dy-go progress { flex: 1; height: 3px; border: 0; appearance: none; background: var(--well); }
+.dy-go progress::-webkit-progress-bar { background: var(--well); }
+.dy-go progress::-webkit-progress-value { background: var(--ink); }
+.dy-go progress::-moz-progress-bar { background: var(--ink); }
+.dy-out { padding: 8px 12px 16px; min-width: 0; }
+.dy-says p { font-size: 13px; line-height: 18px; font-weight: 500; margin-bottom: 2px; }
+.dy-problem { color: var(--warn); margin-bottom: 6px; }
+.dy-read { color: var(--text-2); white-space: pre; overflow: hidden; margin-top: 4px; }
+.dy-charts { max-width: 900px; }
+.dy-strip { display: block; width: 100%; height: auto; }
+.dy-strip text { font-size: 11px; fill: var(--text-2); }
+.dy-strip .dy-title { fill: var(--text); font-weight: 600; }
+.dy-strip .dy-num { text-anchor: end; }
+.dy-axis { stroke: var(--hair); stroke-width: 1; }
+.dy-mark { stroke: var(--edge-2); stroke-width: 1; stroke-dasharray: 2 2; }
+.dy-line { fill: none; stroke: var(--text); stroke-width: 1.3; stroke-linejoin: round; }
+.dy-tables { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 8px 0; }
+.dy-tables table { border-collapse: collapse; }
+.dy-tables :is(th, td) { height: 22px; padding: 0 8px; text-align: right; border-bottom: 1px solid var(--hair); font-weight: 400; font-variant-numeric: tabular-nums; }
+.dy-tables :is(th, td):first-child { text-align: left; padding-left: 0; }
+.dy-tables thead th { color: var(--text-2); font-size: 11px; vertical-align: bottom; }
+.dy-tables .dy-fail { color: var(--bad); }
+.dy-notes { color: var(--text-2); font-size: 11px; line-height: 15px; padding-left: 14px; max-width: 80ch; }
+@media (max-width: 720px) { .dy-body { grid-template-columns: minmax(0, 1fr); overflow: auto; } }

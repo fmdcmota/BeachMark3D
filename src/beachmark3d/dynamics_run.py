@@ -215,9 +215,8 @@ def answer(ctx, machine: dyn.Machine, found: dict, change: float, steady: list) 
     failing = [c for c in out["checks"] if c["reserve"] < 1]
     if failing:
         c = failing[0]
-        lines.append(
-            f"At the peak {c['part']} {c['name']}: it holds {c['reserve']:.2g} of that load."
-        )
+        said = c["name"].removeprefix(f"{c['part']} ")
+        lines.append(f"At the peak {c['part']} {said}: it holds {c['reserve']:.2g} of that load.")
     out["says"] = lines
     out["step"] = {"seconds": found["h"], "change": None if math.isinf(change) else change}
     out["notes"] = _notes(machine, change, found["from"])

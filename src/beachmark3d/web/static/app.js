@@ -33,6 +33,7 @@ import { mountThumbs } from "./thumbs.js";
 import { mountPartsList } from "./parts-list.js";
 import { mountRoundTrip } from "./roundtrip.js";
 import * as timeline from "./timeline.js";
+import * as dynamics from "./dynamics.js";
 import { andList } from "./notices.js";
 import { esc, nice } from "./text.js";
 import * as tree from "./tree.js";
@@ -423,6 +424,7 @@ app.provide("export", { run: () => app.exportDesign(), can: () => Boolean(app.st
 app.provide("readjoints", { run: () => app.showJoints(), can: () => Boolean(app.state.design?.imported) || "Only for a design from SolidWorks" });
 watchClashes(app);
 timeline.mount($(".bottom"), app);
+dynamics.mount($(".dynamics-pane"), app);
 study.mount($(".study-pane"), app, { chart: $(".sweep-pane") });
 keptBar();
 holdStill();

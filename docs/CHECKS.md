@@ -1215,6 +1215,16 @@ Both runs pull on both shafts along their own lines, so the forces and moments c
 
 Sources: Shigley ch. 17; capstan rule and V grooves, https://mechanicsmap.psu.edu/websites/7_friction/7-7_belt_friction/beltfriction.html ; factor 7 for chains, https://www.iwis.com/en-en/expertise-technology/testing-analysis/drive-systems-testing/tensile-strength .
 
+## Run-up and impact
+
+`dynamics.py` follows the same mechanism through time: the loads are given and the motion is found. The solver above is not changed by it. Typical values only; parts and joints are stiff, with no play.
+
+- **Steps.** [Semi-implicit Euler](https://en.wikipedia.org/wiki/Semi-implicit_Euler_method). The free motions are those the joints allow; friction and loads against the motion are impulses no larger than they can be, so a joint sticks until overcome. The run is repeated with half the step, and the report says how far the peaks moved. Above 2% it says they are rough.
+- **Motor.** Torque falls [in a straight line](https://hades.mech.northwestern.edu/index.php/Brushed_DC_Motor_Theory) from stall to nothing at the no-load speed; driven backwards it gives no more than at stall. A servo or a sweep has no run-up of its own. The rotor's inertia is counted only if given. Without it, the first jolt of a motor far stronger than its load is left out of the peaks, as its size cannot be known.
+- **What arrives.** A weight meets a part along gravity on a spring and damper that only pushes, while the drive is held. For a part that is held still and no damping the peak is [1 + sqrt(1 + 2h/δ)](https://www.mechref.org/mf/Impact) times the weight, δ being the sag under the weight at rest, and the program is tested against this. The stiffness of a part itself is not worked out.
+- **End stop.** A spring and damper on one joint's angle or travel.
+- **Checks at the peak.** The strength checks for a single overload are run again at the steps where a force, moment or push is largest. No fatigue or wear is taken from them.
+
 ## Belts, chains and racks without their sizes
 
 A `follows` between two turning joints, or between a turning joint and a slide that runs across its axis, passes a torque on but says nothing of pulleys or a pinion. The force that carries it, and the pre-tension of a belt, load the bearings on both sides and cannot be worked out. On each side the bearing or guide in line with the tied joint, and a shaft or link there, is listed as not assessed. A result there that fails in more than 5% of samples all the same is kept, with a note. So is the motor's stall check where those bearings add friction. The confidence is then never "clear". Joints in line that turn alike (ratio 1) count as one shaft, and need no force.

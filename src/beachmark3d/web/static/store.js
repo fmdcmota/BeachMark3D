@@ -492,6 +492,12 @@ export function createApp() {
     },
 
     /** The table of motors, each judged on this design where the setup allows it. */
+    /** The machine followed through time, as `asked`: see dynamics.js. */
+    dynamics(asked, job) {
+      const { loadcase } = app.state;
+      return call("dynamics", { ...design(), loadcase, masses: masses(), dynamics: asked, job });
+    },
+
     motors() {
       const { design: drawn, loadcase } = app.state;
       if (!drawn) return call("motors", {});
