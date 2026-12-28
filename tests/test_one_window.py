@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from beachmark3d.desktop import one
-from beachmark3d.web import server
+from beachmark3d.web import kept, server
 
 DESIGN = Path(__file__).parent.parent / "examples" / "slider_crank" / "main.asm.txt"
 
@@ -69,3 +69,10 @@ def test_what_must_last_is_kept_with_the_key_only(running, tmp_path):
     script = connection.getresponse().read().decode()
     connection.close()
     assert 'localStorage.setItem("beachmark-layout", "{\\"slim\\":true}")' in script
+
+
+def test_the_number_of_samples_is_there_on_another_port(tmp_path):
+    # The page keeps it with its layout; early.js of a server on any port puts that back.
+    layout = '{"samples":1500}'
+    assert kept.put(tmp_path, "layout", layout)
+    assert f'setItem("beachmark-layout", {json.dumps(layout)})' in kept.script(tmp_path)
