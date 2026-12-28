@@ -202,7 +202,7 @@ export function mountStage({ strip, view: root }, app, start) {
   let picking = null;
   const picked = (ref) => {
     const ask = picking;
-    picking = null;
+    picking = viewer.wanted = null;
     messages.pick(null);
     if (ask?.tool && viewer.tool === ask.tool) {
       viewer.tool = null;
@@ -221,10 +221,8 @@ export function mountStage({ strip, view: root }, app, start) {
       if (again) return; // asked again: the button was pressed to stop
     }
     picking = ask;
-    if (ask.tool) {
-      viewer.tool = ask.tool; // it takes the clicks itself, and says when it has what it wants
-      ask.end = picked;
-    } else tools.show({ joints: true });
+    viewer.wanted = ask.want; // a joint does not stand in the way of a part that is asked for
+    tools.show({ joints: true });
     messages.pick(ask.words ? ask.words : ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
       () => picked(null));
   });

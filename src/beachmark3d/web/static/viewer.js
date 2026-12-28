@@ -341,6 +341,7 @@ export class Viewer {
     this.loads = this.turn = this.paths = this.hovered = null;
     this.selected = [];
     this.broken = null;
+    this.lastHit = null; // the last place pointed at on a part, in mm
     this.showAxis(null);
     this.pair = this.hatched = null;
   }
@@ -1292,7 +1293,9 @@ export class Viewer {
     for (const entry of this.bodies.values()) {
       entry.faded = false;
       if (entry.plain) entry.material.color.copy(entry.plain);
-      if (entry.mesh) entry.mesh.castShadow = this.options.mode !== "xray";
+      if (!entry.mesh) continue;
+      entry.mesh.castShadow = this.options.mode !== "xray";
+      entry.mesh.layers.enable(2);
     }
     this.#pose(this.phase);
   }
@@ -1316,10 +1319,14 @@ export class Viewer {
       material.depthWrite = !faded;
       material.needsUpdate = true;
       mesh.castShadow = !faded;
+      // A faded part darkens neither the floor under it nor the corners of what is seen through it.
+      if (faded) mesh.layers.disable(2);
+      else mesh.layers.enable(2);
       pen.color.set(this.stage.ink);
       pen.opacity = faded ? 0.16 : 0.75;
-      pen.linewidth = faded ? 1 : 1.4;
+      pen.linewidth = (faded ? 1 : 1.4) * this.thick;
     }
+    if (this.hatched) this.hatched.material.clippingPlanes = this.options.section ? [this.clip] : null;
   }
 
   /** A small to and fro of the moving parts, on top of the pose they are in. */
@@ -1353,13 +1360,22 @@ export class Viewer {
     geometry.setAttribute("position", new T.Float32BufferAttribute(out, 3));
     const material = new T.ShaderMaterial({
       side: T.DoubleSide,
+      clipping: true,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
       uniforms: { ink: { value: new T.Color("#141517") }, paper: { value: new T.Color("#ffb627") } },
-      vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      vertexShader: `#include <clipping_planes_pars_vertex>
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          #include <clipping_planes_vertex>
+        }`,
       fragmentShader: `uniform vec3 ink; uniform vec3 paper;
-        void main() { gl_FragColor = vec4(mod(gl_FragCoord.x + gl_FragCoord.y, 9.0) < 3.0 ? ink : paper, 1.0); }`,
+        #include <clipping_planes_pars_fragment>
+        void main() {
+          #include <clipping_planes_fragment>
+          gl_FragColor = vec4(mod(gl_FragCoord.x + gl_FragCoord.y, 9.0) < 3.0 ? ink : paper, 1.0); }`,
     });
     this.hatched = new T.Mesh(geometry, material);
     entry.group.add(this.hatched);
@@ -1392,7 +1408,8 @@ export class Viewer {
     };
     const pick = (event) => {
       const [x, y] = spot(event);
-      if (this.options.joints) {
+      this.lastHit = null;
+      if (this.options.joints && this.wanted !== "body") {
         let [best, found] = [12, null]; // px
         for (const [name, { mark }] of this.joints) {
           const at = this.#cutAway(mark.position) ? null : this.#onScreen(mark.position);
@@ -1402,6 +1419,12 @@ export class Viewer {
         if (found) return { kind: "joint", name: found };
       }
       const found = this.hit(x, y);
+      if (found) {
+        // For whoever asked for a place on a part: where it is with the part as the design has it, and
+        // not as the part has been carried by its motion or by the to and fro of a pair.
+        const { group, rest } = this.bodies.get(found.name);
+        this.lastHit = group.worldToLocal(found.point.clone()).applyMatrix4(matrixOf(rest));
+      }
       return found && { kind: "body", name: found.name };
     };
     this.canvas.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
