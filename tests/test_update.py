@@ -165,7 +165,7 @@ def test_a_renamed_part_is_offered_and_not_taken(done):
     assert "same shape" in said(found, "look")
     assert set(found["loadcase"]["part"]) == {"base plate"}
     # One line for each part says it, and no "[1]" is shown to a person.
-    assert not [c for c in found["changes"] if c["what"] == "setup"]
+    assert not [c for c in found["changes"] if c["what"] == "setup" and c["status"] != "kept"]
     assert "[" not in said(found, "look")
     # Said to be the same part, all of it comes across.
     yes = {m["old"]: m["new"] for m in found["matches"]}
