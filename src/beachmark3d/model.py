@@ -200,6 +200,7 @@ class Drive:
     no_load: Value | None = None  # speed with nothing to push, where `effort` falls to nothing
     travel: float | None = None  # how far a servo can turn or push, rad or m
     servo: bool = False
+    at: np.ndarray | None = None  # where a sliding drive pushes, on the part; None: on the axis
     static: Value = STATIC_FRICTION
     share: Value = CONTINUOUS_SHARE
     warm_up: Value = WARM_UP

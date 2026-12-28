@@ -458,7 +458,7 @@ class _Reader:
             self.error(where, "is missing: give the driven joint and its speed or sweep")
             return None
         t = self.table(raw, where)
-        keys = ("joint", "speed", "sweep", "stroke_time", "motor_torque", "motor_force")
+        keys = ("joint", "at", "speed", "sweep", "stroke_time", "motor_torque", "motor_force")
         keys += ("motor_speed", "motor_travel", "static_friction", "continuous_share", "warm_up")
         self.keys(t, keys, where)
         joints = self.mech.joints
@@ -511,7 +511,29 @@ class _Reader:
             dims = units.TORQUE if turns else units.FORCE
             out.effort = self.load_value(t[right], f"{where}.{right}", dims, 10)
         self._motor(t, out, turns)
+        self._push(t, out, turns)
         return out
+
+    def _push(self, t: dict, out: Drive, turns: bool) -> None:
+        """Where a sliding drive pushes, on the part that it moves."""
+        joint = self.mech.joints[out.joint]
+        body = joint.parent if joint.child in self.grounded() else joint.child
+        at = t.get("at")
+        if turns:
+            if at is not None:
+                self.error(
+                    "[drive].at",
+                    f"only a sliding drive pushes somewhere: remove at, as {joint.name} turns",
+                )
+        elif at is None:
+            why = f"no `at`, so the drive is taken to push {body} on the axis of {joint.name}"
+            self.gaps.append(Gap("drive", why))
+        elif isinstance(at, str):
+            frames = self.mech.bodies[body].frames
+            if self.known(at, frames, "[drive].at", f"frame of {body}"):
+                out.at = frames[at].origin.copy()
+        else:
+            out.at = self.vector(at, "[drive].at", units.LENGTH)
 
     def _motor(self, t: dict, out: Drive, turns: bool) -> None:
         """What is known of the motor or servo beyond its torque."""
@@ -1294,6 +1316,7 @@ def schema() -> dict:
         "contacts": {"label": "Cam and follower", **_form("cam", CONTACT_SIZES, {})},
         "drive": {
             "joint": _field("Driven joint", required=True),
+            "at": _field("Where a sliding drive pushes", default="on the joint's axis"),
             "speed": _field("Speed", "rpm"),
             "sweep": _field("Swings or slides from and to", "deg or mm"),
             "stroke_time": _field("Time for one stroke", "s"),

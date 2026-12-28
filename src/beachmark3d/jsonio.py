@@ -20,7 +20,7 @@ interface: joint, kind, dims (values), materials, options, source.
 gear: name, joint_a, joint_b, dims, materials, internal, source, part_a, part_b.
 contact: name, dims, materials, source.
 member: body, kind, start, end, dims, options, source.
-drive: joint, mode, speed, start, stop, stroke_time, effort (value).
+drive: joint, mode, speed, start, stop, stroke_time, effort (value), at.
 load: name, body, size (value), point, kind, direction, vector, schedule, source.
 duty: life (value), ambient (value).
 gap: where, reason, effect, source.

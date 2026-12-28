@@ -556,6 +556,20 @@ class Linkage:
             p[gc] + rot[gc] @ fc.origin,
         )
 
+    def pushed(self) -> str:
+        """The part that a sliding drive pushes: the driven joint's child, unless it is still."""
+        joint = self.mech.joints[self.mech.drive.joint]
+        return joint.child if self.group[joint.child] < self.n else joint.parent
+
+    def push_point(self, x):
+        """Where the drive acts: `[drive] at`, or else on the driven joint's axis."""
+        at = self.mech.drive.at
+        if at is None:
+            return self._frames(x, self.driven)[3]
+        body = self.pushed()
+        g, frame = self.group[body], self.within[body]
+        return x[0][g] + x[1][g] @ (frame.origin + frame.rot @ at)
+
     def _coordinate(self, x, i):
         ep, pa, ec, pb = self._frames(x, i)
         if self.linear(i):
@@ -722,7 +736,10 @@ class Linkage:
                 q = self._coordinate(x, i) - ratio * self._coordinate(x, h)
                 r[k] = q - self.const[k]
             else:  # drive
-                jac[k] = self.coordinate_row(x, i)
+                if self.linear(i):
+                    jac[k] = self.line(x, i, ep[:, 2], self.push_point(x))
+                else:
+                    jac[k] = self.turn(i, ep[:, 2])
                 off = self._coordinate(x, i) - self.target
                 r[k] = off if self.linear(i) else _wrap(off)
         return r, jac[:, : 6 * self.n]
