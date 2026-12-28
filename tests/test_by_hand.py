@@ -351,8 +351,7 @@ def test_a_load_that_drives_the_motor_is_helped_by_the_tooth_friction(tmp_path):
     example = Path(__file__).parents[1] / "examples/geared_winch"
     for file in example.iterdir():
         text = file.read_text()
-        lowered = 'speed = "-60 rpm"\nmotor_speed = "300 rpm"'
-        (tmp_path / file.name).write_text(text.replace('speed = "60 rpm"', lowered))
+        (tmp_path / file.name).write_text(text.replace('\nspeed = "60 rpm"', '\nspeed = "-60 rpm"'))
     args = tmp_path / "main.asm.txt", tmp_path / "loadcase.toml"
     ctx, ranking = api.analyse(*args, samples=20)
     heat = next(s.mode for s in ranking.standings if s.mode.id == "drive.heat")

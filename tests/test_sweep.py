@@ -71,8 +71,10 @@ def test_the_crank_throw(press):
     points = [press[0](crank__throw=x) for x in throws]
     for point, wear in zip(points, (0.76, 0.75, 0.72, 0.69, 0.66), strict=True):
         assert reserve(point, "crank_pin.bush_wear") == pytest.approx(wear, rel=0.01)
-    assert reserve(points[3], "drive.start") == pytest.approx(0.88, rel=0.01)
-    assert reserve(points[4], "drive.start") == pytest.approx(0.66, rel=0.01)
+    # By hand with a motor of 0.8 N m: 0.88 and 0.66. This one stalls at 27 kg cm.
+    stronger = 27 * 0.0980665 / 0.8
+    assert reserve(points[3], "drive.start") == pytest.approx(0.88 * stronger, rel=0.01)
+    assert reserve(points[4], "drive.start") == pytest.approx(0.66 * stronger, rel=0.01)
     said = sweep.sentence(points, sweep.find(press[1], "crank.throw"))
     assert said.startswith("No size in this range is enough.")
 
