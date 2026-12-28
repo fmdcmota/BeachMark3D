@@ -672,7 +672,9 @@ def compare(points: list[dict], part: str) -> dict:
     common = set.intersection(*everywhere) if everywhere else set()
     rows = []
     for p in points:
-        found = sorted((r["reserve"], _unnumbered(r["title"])) for r in p.get("results", {}).values())
+        found = sorted(
+            (r["reserve"], _unnumbered(r["title"])) for r in p.get("results", {}).values()
+        )
         whole = found and not p.get("gap")
         missed = sorted(set(p.get("missed", [])) - common)
         rows.append(
@@ -696,14 +698,15 @@ def compare(points: list[dict], part: str) -> dict:
     alike = {(times(r["reserve"]), r["by"]) for r in fair}
     if len(fair) > 1 and len(alike) == 1:
         low, by = alike.pop()
-        said = [f"The material of the {part} does not change the weakest: {_the(by)}, at {low} with each."]
+        said = [f"The {part}'s material changes nothing here: {_the(by)}, at {low} with each."]
     elif fair and fair[0]["reserve"] < 1:
         said = [f"No material tried for the {part} keeps every failure that was checked above 1×."]
     elif fair:
         best = fair[0]
         tied = [r["material"] for r in fair if times(r["reserve"]) == times(best["reserve"])]
         if len(tied) > 2:
-            said = [f"For the {part}, {len(tied)} materials come out the same, at {times(best['reserve'])}."]
+            low = times(best["reserve"])
+            said = [f"For the {part}, {len(tied)} materials come out the same, at {low}."]
         else:
             who = " and ".join(tied)
             said = [f"For the {part}, {who} keeps the most: {times(best['reserve'])}."]
