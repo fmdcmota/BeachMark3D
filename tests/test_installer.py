@@ -6,6 +6,8 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -68,6 +70,12 @@ def test_it_installs_and_removes_itself(tmp_path):
         tmp_path / "setup" / "install.ps1", "-Offline", "-Desktop", "-Python",
         sys._base_executable, "-MenuDir", at["menu"], "-DesktopDir", at["desk"],
     )  # fmt: skip
+    # Over itself, as an update.
+    run(
+        tmp_path / "setup" / "install.ps1", "-Offline", "-Python",
+        sys._base_executable, "-MenuDir", at["menu"], "-DesktopDir", at["desk"],
+    )  # fmt: skip
+    assert not (at["prog dir"] / "python.old").exists()
     links = [at["menu"] / "BeachMark3D.lnk", at["desk"] / "BeachMark3D.lnk"]
     assert all(link.is_file() for link in links)
     command = entries["Software\\Classes\\BeachMark3D.beach\\shell\\open\\command"]["(default)"]
@@ -151,3 +159,39 @@ def test_removing_a_folder_named_from_here_leaves_others_of_that_name_alone(tmp_
     )
     assert done.returncode == 0, done.stdout + done.stderr
     assert (theirs / "mine.txt").is_file() and not ours.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="it runs the Windows installer")
+def test_an_update_that_fails_leaves_the_version_that_worked(tmp_path):
+    setup, folder = tmp_path / "setup", tmp_path / "BeachMark3D"
+    (setup / "python").mkdir(parents=True)
+    shutil.copy2(ROOT / "installer" / "install.ps1", setup)
+    (setup / "python" / "python.exe").write_text("not a program", encoding="utf-8")
+    (folder / "python").mkdir(parents=True)
+    (folder / "python" / "worked.txt").write_text("x", encoding="utf-8")
+    (folder / "installed.json").write_text(RECORD, encoding="utf-8")
+    command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+    places = ["-Dir", folder, "-RegistryFile", tmp_path / "reg.json", "-Data", tmp_path / "data"]
+    menus = ["-MenuDir", tmp_path / "menu", "-DesktopDir", tmp_path / "desk"]
+    done = subprocess.run(
+        [*command, setup / "install.ps1", *places, *menus],
+        capture_output=True,
+        text=True,
+        timeout=200,
+    )
+    assert done.returncode != 0, done.stdout
+    assert files_in(folder / "python") == ["worked.txt"]
+    assert not (folder / "python.old").exists()
+
+
+def test_python_is_found_in_a_folder_with_letters_outside_the_code_page():
+    script = (ROOT / "installer" / "install.ps1").read_text(encoding="utf-8")
+    code = re.search(r'\$code = "(import sys,struct.*)"', script).group(1)
+    named = "import sys; sys.base_prefix = 'D:/people/' + chr(0x141) + 'ukasz'; " + code
+    done = subprocess.run(
+        [sys.executable, "-c", named],
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr

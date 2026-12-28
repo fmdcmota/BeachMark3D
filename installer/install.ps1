@@ -173,7 +173,7 @@ function Remove-BeachMark {
     Send-Changed
     Set-Location ([IO.Path]::GetTempPath())
     # Only what was written here, by name, and the record last so that a second try can finish.
-    foreach ($name in 'python', 'install.ps1', 'icon.ico', $marker) {
+    foreach ($name in 'python', 'python.old', 'install.ps1', 'icon.ico', $marker) {
         $written = Join-Path $Dir $name
         if (Test-Path -LiteralPath $written) { Remove-Item -LiteralPath $written -Recurse -Force }
     }
@@ -191,7 +191,7 @@ function Remove-BeachMark {
 # ------------------------------------------------------------- finding Python
 
 function Test-Python([string]$exe) {
-    $code = "import sys,struct,venv,ensurepip; print(sys.version_info[0], sys.version_info[1], struct.calcsize('P') * 8, sys.base_prefix, sep='|')"
+    $code = "import sys,struct,venv,ensurepip; print(sys.version_info[0], sys.version_info[1], struct.calcsize('P') * 8, ascii(sys.base_prefix), sep='|')"
     $before = $ErrorActionPreference
     $ErrorActionPreference = 'SilentlyContinue'
     try { $said = & $exe -c $code 2>$null; $ok = $LASTEXITCODE -eq 0 } catch { $ok = $false }
@@ -283,41 +283,59 @@ function Install-BeachMark {
     Write-Record $links
     Copy-Item -LiteralPath $PSCommandPath (Join-Path $Dir 'install.ps1') -Force
     $env_dir = Join-Path $Dir 'python'
-    if (Test-Path -LiteralPath $env_dir) { Remove-Item -LiteralPath $env_dir -Recurse -Force }
+    # The environment cannot be moved once it is made, so the one that works steps aside and
+    # comes back if any step fails. One already aside is from a run that was cut off.
+    $aside = Join-Path $Dir 'python.old'
+    if (Test-Path -LiteralPath $aside) {
+        if (Test-Path -LiteralPath $env_dir) { Remove-Item -LiteralPath $env_dir -Recurse -Force }
+        Rename-Item -LiteralPath $aside 'python'
+    }
+    if (Test-Path -LiteralPath $env_dir) { Rename-Item -LiteralPath $env_dir 'python.old' }
+    $done = $false
+    try {
 
-    if ($carried) {
-        Copy-Item -LiteralPath $bundled -Destination $env_dir -Recurse
-        $py = Join-Path $env_dir 'python.exe'
-        $start = Join-Path $env_dir 'pythonw.exe'
-        $module = '-m beachmark3d.desktop '
-    } else {
-        Invoke-Python $chosen.Exe @('-m', 'venv', $env_dir) 'Python could not make its environment.'
-        $py = Join-Path $env_dir 'Scripts\python.exe'
-        $start = Join-Path $env_dir 'Scripts\BeachMark3D.exe'
-        $module = ''
-        $pip = @('-m', 'pip', 'install', '--disable-pip-version-check', '--quiet')
-        if ($numpy) {
-            Invoke-Python $py ($pip + @('--no-index', '--no-deps', $numpy.FullName)) 'numpy could not be installed.'
+        if ($carried) {
+            Copy-Item -LiteralPath $bundled -Destination $env_dir -Recurse
+            $py = Join-Path $env_dir 'python.exe'
+            $start = Join-Path $env_dir 'pythonw.exe'
+            $module = '-m beachmark3d.desktop '
         } else {
-            Invoke-Python $py ($pip + @('--only-binary=:all:', 'numpy>=1.26')) 'numpy could not be downloaded.'
+            Invoke-Python $chosen.Exe @('-m', 'venv', $env_dir) 'Python could not make its environment.'
+            $py = Join-Path $env_dir 'Scripts\python.exe'
+            $start = Join-Path $env_dir 'Scripts\BeachMark3D.exe'
+            $module = ''
+            $pip = @('-m', 'pip', 'install', '--disable-pip-version-check', '--quiet')
+            if ($numpy) {
+                Invoke-Python $py ($pip + @('--no-index', '--no-deps', $numpy.FullName)) 'numpy could not be installed.'
+            } else {
+                Invoke-Python $py ($pip + @('--only-binary=:all:', 'numpy>=1.26')) 'numpy could not be downloaded.'
+            }
+            Invoke-Python $py ($pip + @('--no-index', '--no-deps', $wheel.FullName)) 'BeachMark3D could not be installed.'
         }
-        Invoke-Python $py ($pip + @('--no-index', '--no-deps', $wheel.FullName)) 'BeachMark3D could not be installed.'
-    }
 
-    # The icon and the shortcuts are made by the program itself, which gives them the id of
-    # its window, so that the taskbar takes them for one program.
-    $make = "import sys; from pathlib import Path; from beachmark3d.desktop import icon, shortcut; " +
-        "icon.write(Path(sys.argv[1]), 'icon.ico'); " +
-        "shortcut.install(where={'menu': Path(sys.argv[2]), 'desktop': Path(sys.argv[3])}, desktop=sys.argv[4] == '1')"
-    $before = $env:BEACHMARK3D_HOME
-    $env:BEACHMARK3D_HOME = $Data
-    $wanted = if ($Desktop) { '1' } else { '0' }
-    Invoke-Python $py @('-c', $make, $Dir, $MenuDir, $DesktopDir, $wanted) 'The Start menu entry could not be made.'
-    $env:BEACHMARK3D_HOME = $before
-    $links = @(Join-Path $MenuDir 'BeachMark3D.lnk')
-    if ($Desktop -or (Test-Path -LiteralPath (Join-Path $DesktopDir 'BeachMark3D.lnk'))) {
-        $links += Join-Path $DesktopDir 'BeachMark3D.lnk'
+        # The icon and the shortcuts are made by the program itself, which gives them the id of
+        # its window, so that the taskbar takes them for one program.
+        $make = "import sys; from pathlib import Path; from beachmark3d.desktop import icon, shortcut; " +
+            "icon.write(Path(sys.argv[1]), 'icon.ico'); " +
+            "shortcut.install(where={'menu': Path(sys.argv[2]), 'desktop': Path(sys.argv[3])}, desktop=sys.argv[4] == '1')"
+        $before = $env:BEACHMARK3D_HOME
+        $env:BEACHMARK3D_HOME = $Data
+        $wanted = if ($Desktop) { '1' } else { '0' }
+        Invoke-Python $py @('-c', $make, $Dir, $MenuDir, $DesktopDir, $wanted) 'The Start menu entry could not be made.'
+        $env:BEACHMARK3D_HOME = $before
+        $links = @(Join-Path $MenuDir 'BeachMark3D.lnk')
+        if ($Desktop -or (Test-Path -LiteralPath (Join-Path $DesktopDir 'BeachMark3D.lnk'))) {
+            $links += Join-Path $DesktopDir 'BeachMark3D.lnk'
+        }
+        $done = $true
+    } finally {
+        if (-not $done -and (Test-Path -LiteralPath $aside)) {
+            if (Test-Path -LiteralPath $env_dir) { Remove-Item -LiteralPath $env_dir -Recurse -Force }
+            Rename-Item -LiteralPath $aside 'python'
+            Write-Host 'The version that was installed before is still there.'
+        }
     }
+    if (Test-Path -LiteralPath $aside) { Remove-Item -LiteralPath $aside -Recurse -Force }
     Write-Record $links
 
     $ico = Join-Path $Dir 'icon.ico'

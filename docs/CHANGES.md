@@ -48,6 +48,7 @@ Newest first. One line for each thing that a person using the program would noti
 - `python -m beachmark3d` starts the program where Windows doesn't recognise `beachmark`.
 - Parts of one shape in an import share one line for their material, and a part named frame, base or housing is offered first as what stands still.
 - Belts and chains: a [belt.NAME] table gives the pull on both shafts, and checks slip, breaking and tooth jump.
+- An update of the installed program that fails leaves the version that worked, and the installer finds a Python in a folder with any letters in its name.
 - Removing the installed program takes only what was installed; your own files in its folder stay.
 - A Windows installer: Start menu entry, project and STEP files, removed again from Settings > Apps.
 - A STEP or project file can be named when the program is started, and a window that is already open takes it.
