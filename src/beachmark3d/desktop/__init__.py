@@ -13,7 +13,7 @@ import traceback
 import webbrowser
 from pathlib import Path
 
-from .. import crash
+from .. import _threads, crash  # noqa: F401  (_threads before numpy)
 from ..api import InputError
 from ..web.server import make_server
 from . import choose, one, state

@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, _threads  # noqa: F401  (_threads before numpy)
 from .api import InputError, analyse, read_design
 from .kinematics import open_loops
 from .model import GROUND
