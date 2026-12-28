@@ -332,9 +332,10 @@ export function mount(root, app) {
       if (period) app.clock.set({ speed: defaultSpeed(period) });
     }
     const life = isLife();
-    const load = life ? null : selectedLoad(result, selected);
-    const rows = life ? lifeRows(report(), selected) : [];
-    const next = [result, m, life, load?.label, rows.map((r) => r.mode).join(), standIn, stale, atSelection];
+    const choices = life || !result?.loads ? [] : plots(result, selected);
+    if (life) most = Math.max(ROWS, Math.floor((body.clientHeight - AROUND) / ROW) - 1);
+    const rows = life ? lifeRows(report(), selected, most) : [];
+    const next = [result, m, life, choices.map(([n, s]) => `${n} ${s.label} ${s.limit}`).join(), rows.map((r) => r.mode).join(), standIn, stale, asked];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
       plot = null;
