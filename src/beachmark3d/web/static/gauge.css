@@ -11,9 +11,10 @@
 .g-value { white-space: nowrap; }
 .g-figure { font-size: 38px; line-height: 38px; font-weight: 500; letter-spacing: -0.02em; }
 .g-value small { margin-left: 6px; color: var(--text-2); font-size: 12px; }
-.g-reading ul { display: grid; grid-template-columns: max-content max-content; gap: 0 6px; padding-bottom: 2px; font-size: 12px; line-height: 17px; }
+.g-reading ul { display: grid; min-width: 0; grid-template-columns: max-content minmax(0, auto); gap: 0 6px; padding-bottom: 2px; font-size: 12px; line-height: 17px; }
 .g-reading li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 .g-reading strong { justify-self: end; }
+.g-reading li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-reading .g-wide { grid-column: 1 / -1; }
 .g-reading .link { display: inline; }
 .g-key { width: 9px; height: 7px; margin-right: 4px; fill: none; stroke: var(--text-2); }

@@ -386,6 +386,9 @@ function answerHtml(app, report, testing, gauge) {
   );
 }
 
+/** A test inside a sentence: a name that a person gave stands in quotation marks. */
+const told = (test) => (test.name ? `“${test.name}”` : testName(test));
+
 const reserveWord = (value) => (Number.isFinite(value) ? times(value) : "no limit");
 
 const RETEST = "Run the test again first";
@@ -1267,7 +1270,7 @@ export function mount(root, app) {
       return;
     }
     const pair = paired(app.state);
-    const diff = pair ? { ...changedSince(reportOf(pair.was.result), r), label: testName(pair.was) } : null;
+    const diff = pair ? { ...changedSince(reportOf(pair.was.result), r), label: told(pair.was) } : null;
     morph(top, answerHtml(app, r, testingText(app.state), gaugeOf(r, pair)) + appliedHtml(app.applied?.(), app.state.busy));
     morph(sheet, pageHtml(r, pair, diff));
     mark();
@@ -1289,7 +1292,7 @@ export function mount(root, app) {
         key: drawn.get(report),
         stale: !!(stale || busy),
         testing: busy === "Testing" ? { share: app.progress?.share } : null,
-        before: pair ? { report: reportOf(pair.was.result), label: testName(pair.was) } : null,
+        before: pair ? { report: reportOf(pair.was.result), label: told(pair.was) } : null,
       },
     };
   }
