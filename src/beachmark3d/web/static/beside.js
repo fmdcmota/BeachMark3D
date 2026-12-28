@@ -422,13 +422,16 @@ export function mountBeside(app, viewer, root, strip, layer, placesOf) {
         dim.from = from;
         const out = [from[0] - middle[0], from[1] - middle[1]];
         const flat = Math.hypot(...out) < 12;
-        items.push({ dim, x: from[0], y: from[1], w: dim.el.offsetWidth, h: 24, last: dim.offset, away: flat ? [1, -1] : out,
+        // What is said against a size stands under it, and needs room as well.
+        const said = dim.refused() && dim.el.querySelector(".nf-said");
+        items.push({ dim, x: from[0], y: from[1], w: Math.max(dim.el.offsetWidth, said?.offsetWidth ?? 0),
+          h: 24 + (said ? said.offsetHeight + 4 : 0), last: dim.offset, away: flat ? [1, -1] : out,
           points: [0, 0.25, 0.5, 0.75, 1].map((t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]) });
       }
       settle(items, blocked, size).forEach((box, i) => {
         const { dim } = items[i];
         dim.offset = box.offset;
-        dim.box = box;
+        dim.box = { ...box, w: dim.el.offsetWidth, h: 24 };
         dim.el.style.transform = `translate(${Math.round(box.left)}px, ${Math.round(box.top)}px)`;
         blocked.push({ left: box.left - 3, top: box.top - 3, w: box.w + 6, h: box.h + 6 });
       });
