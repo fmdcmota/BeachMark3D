@@ -327,7 +327,8 @@ def test_bad_requests(action, given, said):
 def test_an_unexpected_failure_is_a_sentence(monkeypatch, capsys):
     monkeypatch.setitem(service._ACTIONS, "samples", lambda payload: 1 / 0)
     got = service.handle("samples", {})
-    assert not got["ok"] and "ZeroDivisionError" in got["error"]
+    assert not got["ok"] and got["error"].startswith("Something went wrong inside BeachMark3D")
+    assert got["crash"]["lines"][-1].startswith("ZeroDivisionError")
     assert "Traceback" not in got["error"] and "Traceback" in capsys.readouterr().err
 
 

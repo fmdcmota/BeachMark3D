@@ -23,8 +23,8 @@ from pathlib import Path
 
 import numpy
 
-from .. import loadcase as loadcases
 from .. import __version__, crash, measure, partdown, report, sweep
+from .. import loadcase as loadcases
 from ..api import (
     InputError,
     SizeError,

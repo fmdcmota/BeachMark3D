@@ -47,13 +47,13 @@ async function changed() {
 test("a change is kept, and then nothing would be lost", async () => {
   const app = await changed();
   assert.deepEqual([app.fileDiffers(), app.unsaved()], [true, false]);
-  assert.equal(kept[0].work.loadcase.duty.life, "9 h");
+  assert.equal(kept.list[0].work.loadcase.duty.life, "9 h");
 });
 
 test("from Recent the work is put back, and one step of undo leaves it again", async () => {
   await changed();
   const app = createApp();
-  await app.openRecent(kept[0]);
+  await app.openRecent(kept.list[0]);
   assert.deepEqual([life(app), app.state.kept.restored, app.canUndo()], ["9 h", true, false]);
   app.useKept();
   assert.deepEqual([life(app), app.state.kept], ["5 h", null]);
@@ -66,7 +66,7 @@ test("from the files the work is offered, and kept until something is changed", 
   const app = createApp();
   await app.openGiven();
   assert.deepEqual([life(app), app.state.kept.restored], ["5 h", false]);
-  assert.equal(kept[0].work.loadcase.duty.life, "9 h");
+  assert.equal(kept.list[0].work.loadcase.duty.life, "9 h");
   app.useKept();
   assert.equal(life(app), "9 h");
 });
@@ -76,7 +76,7 @@ test("a design that was only looked at has nothing to offer", async () => {
   await app.openGiven();
   await app.openGiven();
   assert.equal(app.state.kept, null);
-  assert.equal(kept[0].work, undefined);
+  assert.equal(kept.list[0].work, undefined);
 });
 
 test("when the work was done is said with the day", () => {
