@@ -62,24 +62,47 @@ export async function list() {
   }
 }
 
+/** Whether it could be kept. */
 function change(to) {
-  queue = queue.then(async () => {
+  const done = queue.then(async () => {
     try {
       const now = (await stored("readonly", (store) => store.get("list"))) ?? [];
       await stored("readwrite", (store) => store.put(to(now), "list"));
     } catch {
-      return; // no storage, no list
+      return false; // no storage, no list
     }
     for (const fn of listeners) fn();
+    return true;
   });
-  return queue;
+  queue = done;
+  return done;
 }
 
-export function remember(name, main, files) {
-  const bytes = new Blob(Object.values(files)).size;
-  const entry = { name, main, files, at: Date.now(), bytes };
-  if (bytes > MOST_BYTES) return queue;
-  return change((now) => trim([entry, ...now.filter((e) => e.name !== name || e.main !== main)]));
+/** Whether files of this size can be kept at all. */
+export const fits = (files) => typeof indexedDB !== "undefined" && new Blob(Object.values(files)).size <= MOST_BYTES;
+
+/** Put a design at the top of the list. `more` is {work, sample, remark}: what is not given stays
+ *  as it was, and null takes it out. */
+export async function remember(name, main, files, more = {}) {
+  if (!fits(files)) return false;
+  const bytes = new Blob([...Object.values(files), JSON.stringify(more.work ?? "")]).size;
+  const same = (e) => e.name === name && e.main === main;
+  return change((now) => {
+    const entry = { ...now.find(same), name, main, files, at: Date.now(), bytes, ...more };
+    return trim([entry, ...now.filter((e) => !same(e))]);
+  });
+}
+
+export const find = async (name, main) => (await list()).find((e) => e.name === name && e.main === main);
+
+/** "today at 16:20", "yesterday at 16:20" or "on 12 December at 16:20". */
+export function when(at, now = Date.now()) {
+  const day = new Date(at);
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
+  const time = day.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const date = days === 0 ? "today" : days === 1 ? "yesterday"
+    : `on ${day.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+  return `${date} at ${time}`;
 }
 
 export const clear = () => change(() => []);

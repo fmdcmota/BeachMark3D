@@ -24,11 +24,18 @@
         <section class="setup-pane" aria-label="Test setup"></section>
       </aside>
       <main class="center">
+        <div class="edge left-edge" role="separator" aria-orientation="vertical" aria-label="Width of the parts and setup"
+          aria-valuemin="240" aria-valuemax="520" aria-valuenow="324" tabindex="0"></div>
+        <div class="edge right-edge" role="separator" aria-orientation="vertical" aria-label="Width of the results"
+          aria-valuemin="240" aria-valuemax="520" aria-valuenow="392" tabindex="0"></div>
         <div class="strip" role="toolbar" aria-label="View"></div>
         <div class="view"></div>
         <div class="bottom"></div>
       </main>
-      <aside class="right" aria-label="Results"></aside>
+      <aside class="right" aria-label="Results">
+        <div class="kept" role="status" hidden><span></span><button type="button" class="link"></button></div>
+        <div class="right-in"></div>
+      </aside>
       <footer class="status"></footer>
     </div>
     <input id="picker" type="file" multiple hidden accept=".txt,.part,.asm,.toml,.zip,.stl,.json" />

@@ -53,6 +53,9 @@ export function createApp() {
   const drawable = new Set(); // bodies that have been drawn since the design was opened
   const history = { past: [], future: [], last: null, at: 0 }; // for undo and redo
   let savedAs = ""; // the setup as it was opened or last saved
+  let handle = null; // the file that the setup was saved to, if the browser gave one
+  let unkept = false; // the setup was changed and is not yet in this browser's storage
+  let storable = false; // the last attempt to keep the work there went well
   const setupText = () => JSON.stringify([app.state.loadcase, app.state.params]);
 
   const app = {
@@ -68,6 +71,10 @@ export function createApp() {
       // typed, samples, changed: [what differs from the test before]}
       tests: [],
       against: null, // n of the test compared with
+      sample: null, // the id of the example that is open
+      // {at, restored, setup} when the design has work from before: put back (restored), or only
+      // offered. `setup` is the one that the link leads to.
+      kept: null,
       stale: false, error: null, problems: [], view: { samples: 400, tab: "setup" },
     },
     solids,
@@ -168,6 +175,7 @@ export function createApp() {
           job,
         });
         if (!done) return;
+        if (!adds) await comeBack(false);
         keepRecent();
         if (skipped.length) app.say(`Not used: ${listed(skipped)}`);
       } catch (error) {
@@ -183,7 +191,10 @@ export function createApp() {
         const { samples } = await call("samples", {});
         const sample = samples.find((s) => s.id === id);
         if (!sample) throw new Error(`There is no sample called ${id}.`);
-        await app.openDesign(sample.files, { main: sample.main, loadcase: sample.loadcase, job });
+        if (await app.openDesign(sample.files, { main: sample.main, loadcase: sample.loadcase, job })) {
+          app.state.sample = id;
+          await comeBack(false);
+        }
       } catch (error) {
         fail(error);
       } finally {
@@ -192,10 +203,15 @@ export function createApp() {
     },
     samples: async () => (await call("samples", {})).samples,
     /** A design that was open before, as `recent.list` gives it. */
-    async openRecent({ name, main, files }) {
+    async openRecent({ name, main, files, sample }) {
       const job = begin(`Opening ${name}`);
       try {
-        if (await app.openDesign(files, { main, job })) keepRecent();
+        const loadcase = sample ? (await call("samples", {})).samples.find((s) => s.id === sample)?.loadcase : null;
+        if (await app.openDesign(files, { main, loadcase, job })) {
+          app.state.sample = sample ?? null;
+          await comeBack(true);
+          keepRecent();
+        }
       } catch (error) {
         fail(error);
       } finally {
@@ -208,7 +224,10 @@ export function createApp() {
       if (!main) return;
       const job = begin(`Opening ${main}`);
       try {
-        if (await app.openDesign(files, { main, job })) keepRecent();
+        if (await app.openDesign(files, { main, job })) {
+          await comeBack(false);
+          keepRecent();
+        }
       } catch (error) {
         fail(error);
       } finally {
@@ -248,6 +267,7 @@ export function createApp() {
         if (choice === "cancel" || (choice === "save" && !(await app.exportToml()))) return false;
         if (turn !== opened) return false;
       }
+      await app.keepWork(); // of the design that is about to go
       // Parts added to an open design keep what was not saved; anything else starts afresh.
       const fresh = !keep || setup || setupText() === savedAs;
       if (!keep) {
@@ -260,6 +280,11 @@ export function createApp() {
         }
       }
       app.state.hidden.clear();
+      if (!keep) {
+        handle = null;
+        Object.assign(app.state, { sample: null, kept: null });
+      }
+      storable = recent.fits(files);
       ran += 1; // a test still running belongs to the design before
       shown += 1;
       changed = false;
@@ -415,6 +440,7 @@ export function createApp() {
       const { loadcase, params, typed, result } = test;
       const before = app.state.tests[app.state.tests.indexOf(test) - 1]?.result ?? null;
       restore({ loadcase, params, typed, result, before, stale: false });
+      touched();
       app.state.selected = null;
       app.emit("select", null);
     },
@@ -426,8 +452,28 @@ export function createApp() {
      *  The page asks the user. */
     askUnsaved: async () => "discard",
 
-    /** Whether something was set since the design was opened or the setup saved. */
-    unsaved: () => Boolean(app.state.design) && setupText() !== savedAs,
+    /** Whether the setup differs from the one in the files, as opened or last saved. */
+    fileDiffers: () => Boolean(app.state.design) && setupText() !== savedAs,
+    /** Whether work would be lost: it differs and this browser cannot keep it. */
+    unsaved: () => app.fileDiffers() && !storable,
+
+    /** Keep the setup in this browser now, if it was changed. */
+    async keepWork() {
+      if (!unkept || !app.state.design) return;
+      unkept = false;
+      const { loadcase, params, typed, view: { samples } } = app.state;
+      const work = app.fileDiffers() ? { loadcase, params, typed: [...typed], samples, at: Date.now() } : null;
+      storable = await keepRecent(app.state.files, { work, sample: app.state.sample });
+    },
+
+    /** Follow the link of `state.kept`, as one step of undo. */
+    useKept() {
+      const { kept } = app.state;
+      if (!kept || testing) return;
+      remember(null, kept.restored ? "Start from the files again" : "Continue from before");
+      goTo(kept.setup);
+      touched();
+    },
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
     undo: () => travel(history.past, history.future),
@@ -435,7 +481,7 @@ export function createApp() {
 
     /** The setup with the changed sizes, and what the drawn parts weigh at those sizes, so
      *  that 'beachmark run' gives the result that the app shows. */
-    async exportToml() {
+    async exportToml({ ask = false } = {}) {
       try {
         await read(); // the weights are of the parts with the sizes on screen
         const { loadcase, params, design: { name }, main, view: { samples } } = app.state;
@@ -444,11 +490,15 @@ export function createApp() {
           loadcase, ...design(), sizes: params, measured: masses(), run: { main, name: file, samples },
         });
         const written = setupText();
-        if (!(await save(file, text, "application/toml"))) return false;
+        const saved = await save(file, text, "application/toml", ask ? null : handle);
+        if (!saved) return false;
+        handle = saved.handle;
         savedAs = written;
+        app.emit("saved");
+        app.say(`Saved ${saved.name}`);
         // Opened from Recent, the design comes back with this setup.
         const others = Object.entries(app.state.files).filter(([n, t]) => !(/\.toml$/i.test(n) && SETUP.test(t)));
-        keepRecent({ ...Object.fromEntries(others), [main.replace(/[^/]*$/, file)]: text });
+        keepRecent({ ...Object.fromEntries(others), [main.replace(/[^/]*$/, file)]: text }, { work: null });
         return true;
       } catch (error) {
         fail(error);
@@ -667,6 +717,7 @@ export function createApp() {
     }
     Object.assign(history, { last: what, at: now });
     history.future.length = 0;
+    touched();
     app.emit("history");
   }
 
@@ -683,6 +734,7 @@ export function createApp() {
     to.push({ ...moment(), label });
     history.last = null;
     restore(setup);
+    touched();
   }
 
   function restore(then) {
@@ -890,10 +942,44 @@ export function createApp() {
     }
   }
 
-  function keepRecent(files = app.state.files) {
+  function keepRecent(files = app.state.files, more) {
     const { design: { name }, main } = app.state;
-    recent.remember(name, main, files);
+    return recent.remember(name, main, files, more);
   }
+
+  const keepSoon = later(() => app.keepWork(), 1000);
+
+  /** A change was made: it is to be kept, and what was kept before is no longer offered. */
+  function touched() {
+    unkept = true;
+    keepSoon();
+    if (app.state.kept) {
+      app.state.kept = null;
+      app.emit("kept");
+    }
+  }
+
+  /** After a design is opened: the work kept for it is put back, or offered. */
+  async function comeBack(restored) {
+    const of = shown;
+    const { design: { name }, main } = app.state;
+    const work = (await recent.find(name, main))?.work;
+    if (of !== shown || !work) return;
+    const setup = { loadcase: work.loadcase, params: work.params, typed: new Set(work.typed) };
+    if (same(setup.loadcase, app.state.loadcase) && same(setup.params, app.state.params)) return;
+    const { loadcase, params, typed } = moment();
+    if (restored) {
+      app.state.view.samples = work.samples ?? app.state.view.samples;
+      app.emit("view", app.state.view);
+      goTo(setup);
+    }
+    app.state.kept = { at: work.at, restored, setup: restored ? { loadcase, params, typed } : setup };
+    app.emit("kept");
+  }
+
+  /** Another setup, without the results of this one. */
+  const goTo = ({ loadcase, params, typed }) =>
+    restore({ loadcase, params, typed, result: null, before: null, stale: false });
 
   /** Show the mechanism moving before any test, at a stand-in speed while there is none. */
   const preview = later(async () => {
@@ -1082,19 +1168,21 @@ const fileName = (name) => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim() ||
 
 const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path) }));
 
-async function save(name, text, type) {
+/** Write to the file of before if there is one, else ask where. Gives {name, handle}, or null
+ *  if the box was closed. */
+async function save(name, text, type, into = null) {
   const blob = new Blob([text], { type });
   if (globalThis.showSaveFilePicker) {
     try {
-      const file = await globalThis.showSaveFilePicker({ suggestedName: name });
+      const file = into ?? (await globalThis.showSaveFilePicker({ suggestedName: name }));
       const out = await file.createWritable();
       await out.write(blob);
       await out.close();
-      return true;
+      return { name: file.name ?? name, handle: file };
     } catch (error) {
-      if (error.name === "AbortError") return false; // the box was closed
+      if (error.name === "AbortError") return null; // the box was closed
       // The box is refused once the click is long past, and the link below still saves.
-      if (error.name !== "SecurityError") throw error;
+      if (error.name !== "SecurityError" && error.name !== "NotAllowedError") throw error;
     }
   }
   const link = document.createElement("a");
@@ -1102,5 +1190,5 @@ async function save(name, text, type) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-  return true;
+  return { name, handle: null };
 }

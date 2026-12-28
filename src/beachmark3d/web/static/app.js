@@ -2,6 +2,7 @@
 
 import { startControls } from "./controls.js";
 import { icon, MARK } from "./icons.js";
+import { mountLayout } from "./layout.js";
 import { mountStage } from "./stage.js";
 import * as recent from "./recent.js";
 import { createApp } from "./store.js";
@@ -63,7 +64,8 @@ function header() {
     const { design, main, busy } = app.state;
     const name = $(".name", head);
     name.firstChild.textContent = design?.name ?? "BeachMark3D";
-    name.lastChild.textContent = design ? main : "";
+    const differs = app.fileDiffers();
+    name.lastChild.textContent = design ? `${main}${differs ? ", setup not in a file" : ""}` : "";
     name.lastChild.hidden = !design;
     for (const el of head.querySelectorAll(".with-design")) el.hidden = !design;
     $(".open-more", head).hidden = !samples.length && !opened.length;
@@ -86,10 +88,13 @@ function header() {
       step.dataset.tip = `${name === "undo" ? "Undo" : "Redo"}${testing ? ": not while a test runs" : ""}`;
     }
     head.classList.toggle("working", Boolean(busy));
-    document.title = design ? `${design.name} - BeachMark3D` : "BeachMark3D";
+    const share = app.progress?.share;
+    const far = share === null || share === undefined ? "" : `${Math.round(100 * share)}% `;
+    document.title = design ? `${far}${design.name}${differs ? "*" : ""} - BeachMark3D` : "BeachMark3D";
     page.classList.toggle("empty", !design);
   };
-  for (const event of ["design", "result", "busy", "view", "history", "openable"]) app.on(event, update);
+  const events = ["design", "result", "busy", "view", "history", "openable", "loadcase", "saved", "progress"];
+  for (const event of events) app.on(event, update);
   update();
 }
 
@@ -106,7 +111,7 @@ const theme = (name) => ({
 const side = (name) => ({
   wide: true,
   checked: !page.classList.contains(`no-${name}`),
-  run: () => page.classList.toggle(`no-${name}`),
+  run: () => layout.toggle(name),
 });
 
 function setSamples(n) {
@@ -127,19 +132,24 @@ const openItems = () => [
 ];
 
 const MENUS = {
-  save: () => [
-    { icon: "report", text: "Report", note: ".html", disabled: !app.state.result, run: () => app.exportHtml() },
-    { icon: "settings", text: "Setup", note: ".toml", run: () => app.exportToml() },
-    ...(Object.keys(app.state.params).length
-      ? [{ icon: "part", text: "Changed parts", note: ".zip", run: () => app.exportChanged() }]
-      : []),
-    { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
-    // A test that ends during the film would change what it shows.
-    ...(app.canFilm
-      ? [{ icon: "play", text: "Film…", note: app.state.busy ? "not while busy" : "8 s",
-          disabled: Boolean(app.state.busy), run: filmDialog }]
-      : []),
-  ],
+  save: () => {
+    const { result, stale, params, busy } = app.state;
+    const sizes = Object.keys(params).length > 0;
+    return [
+      { icon: "settings", text: "Save setup", note: "Ctrl+S", run: () => app.exportToml() },
+      { icon: "settings", text: "Save setup as…", note: "Ctrl+Shift+S", run: () => app.exportToml({ ask: true }) },
+      { icon: "part", text: "Changed parts…", note: sizes ? ".zip" : "no sizes changed", disabled: !sizes,
+        run: () => app.exportChanged() },
+      null,
+      { icon: "report", text: "Report…", note: !result ? "run a test first" : stale ? "out of date" : ".html",
+        disabled: !result || stale, run: () => app.exportHtml() },
+      { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
+      // A test that ends during the film would change what it shows.
+      { icon: "play", text: "Film…",
+        note: !app.canFilm ? "not in this browser" : busy ? "not while busy" : ".mp4",
+        disabled: !app.canFilm || Boolean(busy), run: filmDialog },
+    ];
+  },
   view: () => [
     ...(app.state.design
       ? [
@@ -153,6 +163,7 @@ const MENUS = {
               app.emit("view", app.state.view);
             },
           },
+          { text: "Usual layout", wide: true, run: () => layout.usual() },
           { label: "Samples", narrow: true },
           ...DETAIL.map(([n, text]) => ({
             text, narrow: true, checked: app.state.view.samples === n, run: () => setSamples(n),
@@ -234,6 +245,21 @@ app.askUnsaved = () => new Promise((done) => {
   box.addEventListener("close", () => {
     box.remove();
     done(box.returnValue || "cancel"); // Escape gives no value
+  });
+  document.body.append(box);
+  box.showModal();
+});
+
+const askClear = () => new Promise((done) => {
+  const box = document.createElement("dialog");
+  box.className = "save-dialog";
+  box.setAttribute("aria-label", "Clear the list?");
+  box.innerHTML = `<form method="dialog"><h2>Clear the list?</h2><p>Setups that are not in a file are lost.</p>
+    <div class="actions"><button class="btn plain" value="">Cancel</button>
+      <button class="btn primary" value="clear">Clear</button></div></form>`;
+  box.addEventListener("close", () => {
+    box.remove();
+    done(box.returnValue === "clear");
   });
   document.body.append(box);
   box.showModal();
@@ -351,7 +377,10 @@ function start() {
     </section>
   </div>`;
   $("[data-open]", root).addEventListener("click", () => picker.click());
-  $("[data-clear]", root).addEventListener("click", () => recent.clear());
+  $("[data-clear]", root).addEventListener("click", async () => {
+    if (opened.some((entry) => entry.work) && !(await askClear())) return;
+    recent.clear();
+  });
   const refresh = async () => {
     opened = await recent.list();
     $(".recent", root).hidden = !opened.length;
@@ -433,33 +462,26 @@ async function walk(entry) {
   return (await Promise.all(found.map(walk))).flat();
 }
 
-// ---------------------------------------------------------------- panels and keys
+// ---------------------------------------------------------------- the frame
 
-/** The line between the parts and the setup can be moved, with the pointer or the arrow keys. */
-function splitter() {
-  const bar = $(".split");
-  const left = $(".left");
-  const set = (share) => {
-    const now = Math.min(0.8, Math.max(0.12, share));
-    left.style.setProperty("--tree", `${(100 * now).toFixed(1)}%`);
-    bar.setAttribute("aria-valuenow", String(Math.round(100 * now)));
+/** Work from before, at the top of the results. */
+function keptBar() {
+  const bar = $(".kept");
+  const update = () => {
+    const { kept } = app.state;
+    bar.hidden = !kept;
+    if (!kept) return;
+    $("span", bar).textContent = kept.restored
+      ? `Opened as you left it, ${recent.when(kept.at)}.`
+      : `You changed this setup ${recent.when(kept.at)}.`;
+    $("button", bar).textContent = kept.restored ? "Start from the files again" : "Continue from there";
   };
-  const share = () => $(".tree-pane").offsetHeight / left.offsetHeight;
-  bar.addEventListener("pointerdown", (e) => {
-    bar.setPointerCapture(e.pointerId);
-    const box = left.getBoundingClientRect();
-    const move = (m) => set((m.clientY - box.top) / box.height);
-    bar.addEventListener("pointermove", move);
-    bar.addEventListener("lostpointercapture", () => bar.removeEventListener("pointermove", move), { once: true });
-  });
-  bar.addEventListener("keydown", (e) => {
-    const step = { ArrowUp: -0.05, ArrowDown: 0.05 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    set(share() + step);
-  });
-  app.on("ask", () => page.classList.remove("no-left"));
+  $("button", bar).addEventListener("click", () => app.useKept());
+  app.on("kept", update);
+  app.on("design", update);
 }
+
+// ---------------------------------------------------------------- keys
 
 function keys() {
   let uncommitted = null; // the field that holds typing not yet taken from it
@@ -478,6 +500,10 @@ function keys() {
     if (document.querySelector("dialog[open]")) return; // it has the keyboard
     // A field stores its value when it is left, so it is left before the test reads it.
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") beside(() => app.run());
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (app.state.design) beside(() => app.exportToml({ ask: e.shiftKey }));
+    }
     // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
     const typing = e.target === uncommitted && e.target.value !== e.target.defaultValue;
     const key = (e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase();
@@ -499,15 +525,17 @@ function keys() {
 // leaves the page, and the program's own window asks the page before it closes.
 globalThis.beachmarkUnsaved = () => app.unsaved();
 addEventListener("beforeunload", (e) => app.unsaved() && e.preventDefault());
+addEventListener("pagehide", () => app.keepWork());
 
 startControls();
 header();
+const layout = mountLayout(app);
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
 tree.mount($(".tree-pane"), app);
 setup.mount($(".setup-pane"), app);
-results.mount($(".right"), app);
+results.mount($(".right-in"), app);
 timeline.mount($(".bottom"), app);
-splitter();
+keptBar();
 holdStill();
 dropping();
 keys();
