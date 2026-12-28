@@ -21,24 +21,12 @@ from collections.abc import Callable
 import numpy as np
 
 from . import loadcase as loadcases
-from . import names, partup, units
-from .api import (
-    InputError,
-    _drawn_clearances,
-    _fill_measured,
-    _kept_masses,
-    _refuse_layers,
-    _say_open,
-    _without_mass,
-    check_sizes,
-)
-from .checks.base import Context
-from .checks.run import run_checks
-from .library import Library
+from . import names, units
+from .api import InputError, assess, check_sizes
 from .model import GROUND, Mechanism
 from .partdown import PartdownError
 from .sampling import NameClash, Sampler
-from .solver import SolveError, Stuck, Undriven, blocked, solve
+from .solver import SolveError
 
 GOAL = 1.5  # the reserve that a search aims for unless told otherwise
 POINTS = 9
@@ -263,23 +251,17 @@ def point(
 def _tested(design, params, data, folder, masses, steps) -> dict:
     mech = design(params, False)
     check_sizes(mech, params, lambda: design({}, False))
-    designed = {name: body.material for name, body in mech.bodies.items()}
-    mech = loadcases.apply(mech, data)
-    _drawn_clearances(mech, lambda: design(params, True))
-    library = Library.load()
-    _refuse_layers(mech, library)
-    _fill_measured(mech, masses or {}, library)
-    if folder:
-        partup.fill_mass(mech, folder, library)
-    _without_mass(mech, data)
-    sampler = Sampler(0)
-    try:
-        motion = solve(mech, sampler, library, steps, compare=False)
-    except (Stuck, Undriven) as error:
-        motion = blocked(mech, sampler, steps, error)
-    _kept_masses(mech, designed)
-    modes, missed = run_checks(Context(mech, motion, sampler, library))
-    _say_open(mech, missed)
+    ctx, modes, missed = assess(
+        mech,
+        data,
+        Sampler(0),
+        steps,
+        folder=folder,
+        masses=masses,
+        shapes=lambda: design(params, True),
+        compare=False,
+    )
+    motion = ctx.motion
     results = {}
     for mode in modes:
         reserve = float(mode.reserve[0])

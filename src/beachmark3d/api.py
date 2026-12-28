@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -219,13 +220,59 @@ def analyse_mechanism(
     function that gives it once the rest is done. `tell(share, words)` hears how far the work
     is, from 0 to 1, and may raise to stop it.
     """
+    from .ranking import answer
+    from .solver import SolveError
+    from .trial import try_changes
+
+    tell = tell or (lambda share, words: None)
+    given = {"folder": folder, "masses": masses, "notes": notes, "shapes": shapes}
+    try:
+        ctx, modes, missed = assess(
+            mech, loadcase, Sampler(samples, seed), steps, tell=tell, **given
+        )
+    except InputError:
+        raise
+    except SolveError as error:
+        raise InputError(f"the mechanism cannot be solved: {error}") from error
+    except (NameClash, ValueError) as error:
+        raise InputError(str(error)) from error
+    motion = ctx.motion
+    ranking = answer(ctx, modes, missed)
+    other = _stage(tell, "Lying another way", 0.57, 0.75)
+    down = "" if motion.blocked else _other_down(ctx, steps, other)
+    stops = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
+    try_changes(ctx, ranking.standings, steps, stops, _stage(tell, "Trying changes", 0.75, 1))
+    if callable(clashes):
+        clashes = clashes()
+    ranking = _with_clashes(ctx, ranking, modes, missed, clashes)
+    ranking.down = down
+    if down:
+        ranking.verdict += f" {down}"
+        if ranking.confidence == "clear":
+            ranking.confidence = "leaning"
+    return ctx, ranking
+
+
+def assess(
+    mech: Mechanism,
+    loadcase: dict | Path,
+    sampler: Sampler,
+    steps: int,
+    *,
+    folder: Path | None = None,
+    masses: dict | None = None,
+    notes: list[str] | None = None,
+    shapes: Callable[[], Mechanism] | None = None,
+    tell: Callable[[float, str], None] | None = None,
+    compare: bool = True,
+) -> tuple[Context, list, list[NotAssessed]]:
+    """The loads and every check, before anything is ranked: what a whole test and each point
+    of a sweep share. The arguments are those of `analyse_mechanism` and `solver.solve`."""
     from . import experiments, partup
     from . import loadcase as loadcases
     from .checks.run import run_checks
     from .library import Library
-    from .ranking import answer
-    from .solver import SolveError, Stuck, Undriven, blocked, solve
-    from .trial import try_changes
+    from .solver import Stuck, Undriven, blocked, solve
     from .weight import unweighed
 
     _refuse_loose(mech)
@@ -243,42 +290,23 @@ def analyse_mechanism(
     weighed = _fill_measured(mech, masses or {}, library)
     warnings = partup.fill_mass(mech, folder, library) if folder else []
     _without_mass(mech, loadcase)
-    sampler = Sampler(samples, seed)
+    loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
     try:
-        try:
-            loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
-            motion = _within_play(solve, mech, sampler, library, steps, loads)
-        except (Stuck, Undriven) as error:
-            motion = blocked(mech, sampler, steps, error)
-        kept = _kept_masses(mech, designed)
-        said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
-        motion.notes.extend([*said, *_runs(mech)])
-        ctx = Context(mech, motion, sampler, library)
-        checks = _stage(tell, "Checking each joint", 0.48, 0.57)
-        modes, missed = run_checks(ctx, tell=checks)
-        _say_open(mech, missed)
-        unweighed(ctx, modes, missed, shapes)
-    except SolveError as error:
-        raise InputError(f"the mechanism cannot be solved: {error}") from error
-    except (NameClash, ValueError) as error:
-        raise InputError(str(error)) from error
+        motion = _within_play(partial(solve, compare=compare), mech, sampler, library, steps, loads)
+    except (Stuck, Undriven) as error:
+        motion = blocked(mech, sampler, steps, error)
+    kept = _kept_masses(mech, designed)
+    said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
+    motion.notes.extend([*said, *_runs(mech)])
+    ctx = Context(mech, motion, sampler, library)
+    modes, missed = run_checks(ctx, tell=_stage(tell, "Checking each joint", 0.48, 0.57))
+    _say_open(mech, missed)
+    _say_unconfirmed(mech, motion.notes, missed)
+    unweighed(ctx, modes, missed, shapes)
     lacking = _lacking(mech, folder)
     if lacking:
         modes, missed = _without(lacking, modes, missed)
-    ranking = answer(ctx, modes, missed)
-    other = _stage(tell, "Lying another way", 0.57, 0.75)
-    down = "" if motion.blocked else _other_down(ctx, steps, other)
-    stops = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
-    try_changes(ctx, ranking.standings, steps, stops, _stage(tell, "Trying changes", 0.75, 1))
-    if callable(clashes):
-        clashes = clashes()
-    ranking = _with_clashes(ctx, ranking, modes, missed, clashes)
-    ranking.down = down
-    if down:
-        ranking.verdict += f" {down}"
-        if ranking.confidence == "clear":
-            ranking.confidence = "leaning"
-    return ctx, ranking
+    return ctx, modes, missed
 
 
 def _within_play(solve, mech: Mechanism, sampler: Sampler, library, steps: int, tell):
