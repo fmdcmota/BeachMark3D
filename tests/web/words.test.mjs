@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gravitySummary, problemText, progress } from "../../src/beachmark3d/web/static/setup-fields.js";
-import { fieldName, massOf, materialEdits } from "../../src/beachmark3d/web/static/words.js";
+import { gravitySummary, impossible, problemText, progress } from "../../src/beachmark3d/web/static/setup-fields.js";
+import { fieldName, massOf, materialEdits, problemList } from "../../src/beachmark3d/web/static/words.js";
 
 const design = {
   bodies: [{ name: "crank", material: "PLA" }, { name: "rod", material: "PLA", density: 1240 }],
@@ -69,4 +69,21 @@ test("speed is asked for in the words of the panel, and gravity is summed up", (
   assert.equal(problemText(said, true), "Give both ends and the time for one stroke");
   assert.equal(gravitySummary(undefined), "−Z, assumed");
   assert.equal(gravitySummary({ direction: [0, -1, 0], strength: "1.62 m/s2" }), "−Y, 1.62 m/s²");
+});
+
+test("a value below zero that can never be right is to correct at once", () => {
+  const schema = { interfaces: { plain_pin: { dims: { d: { sign: "+" }, clearance: { sign: "0+" }, lead: { sign: "any" } } } }, gears: { dims: { module: { sign: "+" } } } };
+  const given = {
+    drive: { speed: "-60 rpm", motor_torque: "-0.8 N*m", sweep: ["-30 deg", "30 deg"] }, duty: { life: "-5 h", ambient: "-10 degC" },
+    load: [{ force: { value: "0 N", low: "-1 N" } }, { force: "3 N" }],
+    joint: { pin: { type: "plain_pin", d: "=crank.pin", clearance: "0 mm", lead: "-2 mm" }, hub: { type: "plain_pin", d: "-8 mm", clearance: "-.1 mm" } },
+    gear: { sun: { module: "0" } },
+  };
+  assert.deepEqual(impossible(given, schema).map(({ path, text }) => `${path}: ${text}`).sort(), [
+    "drive.motor_torque: Must be above zero", "duty.life: Must be above zero", "gear.sun.module: Must be above zero",
+    "joint.hub.clearance: Must not be below zero", "joint.hub.d: Must be above zero", "load.0.force: Must be above zero",
+  ]);
+  assert.deepEqual(impossible({}, undefined), []);
+  const list = problemList({ state: { problems: [], loadcase: { duty: { life: "-5 h" } }, schema, design } });
+  assert.deepEqual(list, [{ path: "duty.life", label: "Running time", text: "Must be above zero" }]);
 });

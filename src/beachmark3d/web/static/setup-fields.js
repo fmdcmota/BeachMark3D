@@ -522,6 +522,36 @@ export function progress(asks, loadcase, schema, sweep = isSweep(loadcase?.drive
   return { done: all.length - blank.length, total: all.length, open: blank.filter((p) => !USEFUL.test(p)), useful };
 }
 
+// What the test refuses unless it is above zero. The sizes of a joint say it in the schema.
+const ABOVE_ZERO = ["drive.stroke_time", "drive.motor_torque", "drive.motor_force", "drive.motor_speed", "drive.motor_travel",
+  "drive.gearbox_steady", "drive.gearbox_peak", "drive.warm_up", "output.travel", "duty.life", "duty.runs_for", "duty.rests_for", "gravity.strength"];
+
+/** The values that can never be right, whatever the design: [{path, text}]. */
+export function impossible(loadcase, schema) {
+  const out = [];
+  const look = (path, sign) => {
+    const stored = getPath(loadcase, path);
+    if (!["string", "number"].includes(typeof (stored?.value ?? stored))) return;
+    const found = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)/i.exec(String(stored?.value ?? stored));
+    if (!found) return;
+    const n = Number(found[1]);
+    if (sign === "+" && !(n > 0)) out.push({ path, text: "Must be above zero" });
+    else if (sign === "0+" && n < 0) out.push({ path, text: "Must not be below zero" });
+  };
+  for (const path of ABOVE_ZERO) look(path, "+");
+  if (!loadcase?.no_external_load) (loadcase?.load ?? []).forEach((_, i) => ["force", "moment"].forEach((k) => look(`load.${i}.${k}`, "+")));
+  const kinds = { joint: schema?.interfaces, part: schema?.members };
+  for (const [table, specs] of Object.entries(kinds)) {
+    for (const [name, held] of Object.entries(loadcase?.[table] ?? {})) {
+      for (const [key, { sign }] of Object.entries(specs?.[held?.type]?.dims ?? {})) look(joinPath([table, name, key]), sign);
+    }
+  }
+  for (const name of Object.keys(loadcase?.gear ?? {})) {
+    for (const [key, { sign }] of Object.entries(schema?.gears?.dims ?? {})) look(joinPath(["gear", name, key]), sign);
+  }
+  return out;
+}
+
 /** The field a problem sentence names, as a path, or null. */
 export function linkProblem(text) {
   const load = text.match(/\[\[load\]\](?: (\d+))?(?: \([^)]*\))?(?:\.(\w+))?/);

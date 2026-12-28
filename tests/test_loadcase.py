@@ -384,6 +384,7 @@ def test_the_form_covers_the_reader():
         "unit": "mm",
         "required": True,
         "default": None,
+        "sign": "+",
     }
     assert {"name": "PLA", "family": "polymer", "density": 1240} in form["materials"]
 

@@ -1,6 +1,6 @@
 // What fields are called, and what a part is made of. None of it needs a page.
 
-import { gearsOn, getPath, isSweep, joinPath, linkProblem, problemText, quotePath, splitPath } from "./setup-fields.js";
+import { gearsOn, getPath, impossible, isSweep, joinPath, linkProblem, problemText, quotePath, splitPath } from "./setup-fields.js";
 import { cap, nice } from "./text.js";
 
 // ---- What a field is called ----
@@ -51,7 +51,7 @@ export function fieldName(path, design = null, schema = {}, loadcase = {}) {
 /** Every problem of the last answer as {path, label, text}; path is null if no field holds it. */
 export function problemList(app) {
   const { problems = [], loadcase, schema, design } = app.state;
-  return problems.map((text) => {
+  const said = problems.map((text) => {
     // A file that was not used says nothing about the fields as they are now.
     const path = text.includes("was not used:") ? null : linkProblem(text);
     if (!path) return { path, label: "", text };
@@ -59,6 +59,9 @@ export function problemList(app) {
     return { path: quoted, label: fieldName(quoted, design, schema, loadcase),
       text: problemText(text, isSweep(loadcase?.drive)) };
   });
+  // A value that can never be right is known before the test refuses it.
+  const more = impossible(loadcase, schema).filter(({ path }) => !said.some((p) => p.path === path));
+  return [...said, ...more.map(({ path, text }) => ({ path, label: fieldName(path, design, schema, loadcase), text }))];
 }
 
 // ---- What a part is made of ----

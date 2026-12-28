@@ -1381,8 +1381,9 @@ def _form(kind: str, sizes: dict, options: dict) -> dict:
                 "unit": _UNITS[dims],
                 "required": key in required,
                 "default": _DEFAULTS.get(key),
+                "sign": sign,
             }
-            for key, (dims, _, _) in sizes.items()
+            for key, (dims, sign, _) in sizes.items()
         },
         "options": {
             key: {

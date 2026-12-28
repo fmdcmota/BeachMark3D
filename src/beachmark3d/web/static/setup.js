@@ -6,7 +6,7 @@ import { HELD, alike, matched, origin, usual } from "./inputs.js";
 import { numberFields } from "./number-field.js";
 import { STILL_WORDS, standsStill } from "./planned.js";
 import {
-  KINDS, display, gearSizes, gearsOn, getPath, isSweep, isToothed, joinPath, linkProblem, parseQuantity, problemText,
+  KINDS, display, gearSizes, gearsOn, getPath, impossible, isSweep, isToothed, joinPath, linkProblem, parseQuantity, problemText,
   progress, resolveRef, runsSaid, said, setPath, shownText, splitPath, storedText, unitDims, isSpread, keepBound, switchKind,
   SERVO_SPEED, TORQUE_UNITS, asMotor, isServo, retorqued, torqueUnit,
 } from "./setup-fields.js";
@@ -665,6 +665,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
       const path = text.includes("was not used:") ? null : linkProblem(text);
       if (path) faults.set(path, [...(faults.get(path) ?? []), text]);
     }
+    for (const { path, text } of impossible(lc(), schema())) if (!faults.has(path)) faults.set(path, [text]);
     // The server's words for a range here do not say that the range is what is wrong.
     if (faults.has("drive.speed") && isSpread(lc().drive?.speed)) {
       faults.set("drive.speed", ["The speed takes one value, without a range or a spread"]);
