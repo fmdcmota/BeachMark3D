@@ -125,7 +125,7 @@ def test_power_screw_published_thread_is_not_self_locking():
     slope = 8 / (np.pi * 22)
     assert np.degrees(np.arctan(slope)) == pytest.approx(6.60, abs=0.01)
     assert m.reserve[0] == pytest.approx(0.073 / np.cos(np.radians(15)) / slope)
-    assert m.kind == "function" and m.reserve[0] < 1 and m.cycles[0] == 0
+    assert m.kind == "works" and m.reserve[0] < 1 and m.cycles[0] == 0
     assert screw_backdrive(ctx, power(d=0.024, lead=0.008, length=0.03)) is None
 
 

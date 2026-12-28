@@ -7,6 +7,7 @@ atan(0.15 / cos 15 deg) = 8.826 deg. A drive turns it at 10 rpm with up to 10 N 
 from pathlib import Path
 
 import pytest
+from fakes import every_mode
 
 from beachmark3d import api
 
@@ -66,7 +67,7 @@ def run(tmp_path, joints, threads=None, loads=None, drive=None, **more):
     )
     mech = api.read_design(design(tmp_path, joints))
     ctx, ranking = api.analyse_mechanism(mech, case, samples=0)
-    modes = {s.mode.id: s.mode for s in ranking.standings}
+    modes = every_mode(ranking)
     return ctx, modes, ranking.not_assessed
 
 

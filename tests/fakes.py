@@ -118,3 +118,10 @@ def context(
         duty=Duty(exact(life, "h"), exact(295.15, "degC")),
     )
     return Context(mech, motion, Sampler(samples), library or Library())
+
+
+def every_mode(ranking) -> dict:
+    """Every result by its id: those of whether it works, and those in the ranking."""
+    checks = ranking.works.checks if ranking.works else []
+    stops = [m for c in checks for m in (c.mode, *c.also)]
+    return {m.id: m for m in [*stops, *(s.mode for s in ranking.standings)]}

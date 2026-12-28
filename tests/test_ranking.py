@@ -174,5 +174,5 @@ def test_infinite_life_and_all_survive():
 
 def test_no_modes():
     result = rank(ctx_with(samples=3), [], [NotAssessed("c", "c", "no data")] * 2)
-    assert result.verdict.startswith("Nothing could be assessed. 2 things")
+    assert result.verdict.startswith("No part could be checked for strength or wear. 2 things")
     assert result.standings == []

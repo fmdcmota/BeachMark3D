@@ -448,6 +448,7 @@ def _check(c: Check) -> dict:
         title = many[m.id.rsplit(".", 1)[-1]].format(len(c.also) + 1)
     return {
         "id": m.id,
+        "also": [other.id for other in c.also],
         "title": title,
         "state": c.state,
         "reserve": _range(c.reserve, "", "unlimited"),
@@ -821,6 +822,12 @@ def _work_rows(works: dict) -> list[tuple[str, str, str, str]]:
     for n in works["not_assessed"]:
         rows.append(("not checked", names.cap(n["title"]), "-", names.cap(n["reason"])))
     return rows
+
+
+def _check_names(d: dict) -> dict[str, str]:
+    """What each result of whether it works is listed under, by its id."""
+    checks = d["works"]["checks"] if d.get("works") else []
+    return {i: c["title"] for c in checks for i in (c["id"], *c["also"])}
 
 
 def _heading(d: dict) -> str:
@@ -1411,8 +1418,7 @@ def _limits_section(d: dict) -> list[str]:
         ]
     applies: dict[str, list[str]] = {}
     ranks = {r["mode"]: str(r["rank"]) for r in d["ranking"]}
-    if d.get("works"):  # these have no rank, so they go by their names
-        ranks |= {c["id"]: c["title"] for c in d["works"]["checks"]}
+    ranks |= _check_names(d)  # these have no rank, so they go by their names
     for m in d["modes"]:
         for limit in m["limits"]:
             applies.setdefault(limit, []).append(ranks[m["mode"]])
@@ -1457,9 +1463,7 @@ def _method_section(d: dict, failures: dict) -> list[str]:
 
 
 def to_html(d: dict) -> str:
-    failures = {r["mode"]: r["name"] for r in d["ranking"]}
-    if d.get("works"):
-        failures |= {c["id"]: c["title"] for c in d["works"]["checks"]}
+    failures = {r["mode"]: r["name"] for r in d["ranking"]} | _check_names(d)
     out = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',

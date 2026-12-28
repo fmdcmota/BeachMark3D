@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fakes import every_mode
 
 from beachmark3d.api import analyse
 
@@ -42,7 +43,7 @@ def test_forces_and_torque(sample):
 
 
 def test_reserves(sample):
-    nominal = {s.mode.id: s.mode.reserve[0] for s in sample[1].standings}
+    nominal = {name: m.reserve[0] for name, m in every_mode(sample[1]).items()}
     for name, reserve in RESERVES.items():
         # Fatigue also counts the small mean stress that the hand calculation leaves out.
         rel = 0.02 if name == "rod.fatigue" else 0.005

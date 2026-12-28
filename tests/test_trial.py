@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fakes import every_mode
 
 from beachmark3d.api import analyse
 from beachmark3d.checks.base import Context
@@ -48,8 +49,12 @@ def trial(sample, mode_id, *fixes):
         mode = Mode(m.id, m.where, m.part, m.kind, m.title, m.reserve, m.cycles, "", fixes=mine)
         standings.append(Standing(mode, 0.0, 0.0, s.reserve, s.life))
     standings.sort(key=lambda s: s.mode.id != mode_id)
-    try_changes(ctx, standings, 72)
-    return standings[0].mode.fixes
+    stops = [
+        replace(c.mode, fixes=list(fixes) if c.mode.id == mode_id else [])
+        for c in ranking.works.checks
+    ]
+    try_changes(ctx, standings, 72, stops)
+    return next(m.fixes for m in [*stops, *(s.mode for s in standings)] if m.id == mode_id)
 
 
 def longer(to, now=8.0):
@@ -89,9 +94,9 @@ def test_a_change_that_harms_the_weakest_place_is_dropped(sample):
 
 def test_a_change_of_size_is_tried_on_the_motion_already_found(sample, monkeypatch):
     ctx, ranking = sample
-    quick = _Trials(ctx, ranking.standings, 72).with_size(longer(14), 14)
+    quick = _Trials(ctx, list(every_mode(ranking).values()), 72).with_size(longer(14), 14)
     monkeypatch.setattr(ctx.motion, "path", None)
-    fresh = _Trials(ctx, ranking.standings, 72).with_size(longer(14), 14)
+    fresh = _Trials(ctx, list(every_mode(ranking).values()), 72).with_size(longer(14), 14)
     assert quick.keys() == fresh.keys()
     for name, mode in quick.items():
         assert mode.reserve[0] == pytest.approx(fresh[name].reserve[0], rel=1e-12), name
@@ -126,7 +131,7 @@ def worked(mech):
     sampler, library = Sampler(0), Library.load()
     ctx = Context(mech, solve(mech, sampler, library, 72), sampler, library)
     ranking = rank(ctx, *run_checks(ctx))
-    return ctx, ranking, _Trials(ctx, ranking.standings, 72)
+    return ctx, ranking, _Trials(ctx, list(every_mode(ranking).values()), 72)
 
 
 def gears(module=1.0):
@@ -266,7 +271,7 @@ def test_a_size_nobody_would_make_is_not_offered(sample):
     mode = next(s.mode for s in ranking.standings if s.mode.id == "crank_pin.bush_wear")
     # A bush that wears thirty times as fast needs more than 20 mm by the trial too.
     worn = replace(mode, reserve=mode.reserve / 30)
-    trials = _Trials(ctx, ranking.standings, 72)
+    trials = _Trials(ctx, list(every_mode(ranking).values()), 72)
     trials.before[mode.id] = float(worn.reserve[0])
     trials.with_size = lambda f, size: {mode.id: replace(worn, reserve=worn.reserve * size / 8)}
     told = trials.of(worn, fix)

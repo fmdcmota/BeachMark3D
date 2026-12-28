@@ -122,7 +122,8 @@ def _play(mode: Mode, joints: int) -> str:
     drawn = f"{mode.figures['clearance'][0] * 1000:.3g} mm"
     lost = f"{mode.figures['lost in printing'][0] * 1000:.3g} mm"
     where = names.plain(mode.where) if joints == 1 else f"{joints} joints"
-    near = "less than" if mode.reserve[0] < 1 else "close to"
+    spare = mode.reserve[0]
+    near = "less than" if spare < 1 else "close to" if spare < 1.5 else "more than"
     return f"the {drawn} of play at {where} is {near} the {lost} that printing usually takes off"
 
 

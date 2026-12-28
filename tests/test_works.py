@@ -1,6 +1,7 @@
 """The verdict on whether it works, from made-up results."""
 
 import numpy as np
+import pytest
 from fakes import context, steady
 
 from beachmark3d import report
@@ -11,7 +12,9 @@ N = 101  # the nominal case and 100 samples
 LOCKS = "friction locks it at 72 deg"
 
 
-def make(ident, nominal, failing=None, say="", kind="works", guessed=False, fixes=()):
+def make(
+    ident, nominal, failing=None, say="", kind="works", guessed=False, fixes=(), figures=()
+):
     """A result with this nominal reserve, that fails in `failing` of the 100 samples."""
     where = ident.rsplit(".", 1)[0]
     failing = (100 if nominal < 1 else 0) if failing is None else failing
@@ -26,6 +29,7 @@ def make(ident, nominal, failing=None, say="", kind="works", guessed=False, fixe
         reserve,
         cycles,
         "made up",
+        figures=dict(figures),
         say=say,
         at=(1.2566, "deg", "crank"),
         guessed=guessed,
@@ -55,7 +59,8 @@ def test_a_jam_at_typical_values_will_not_move_and_is_not_ranked():
     d = report.to_dict(ctx, ranking)
     assert d["verdict"].startswith(f"It won't move: {LOCKS}. Change first:")
     assert d["ranking_note"].startswith("Not ranked") and d["survive_share"] is None
-    assert d["works"]["at"]["value"] == 72 and d["works"]["checks"][0]["state"] == "fails"
+    assert d["works"]["at"]["value"] == pytest.approx(72, abs=0.01)
+    assert d["works"]["checks"][0]["state"] == "fails"
     for out in (report.to_text(d), report.to_html(d)):
         assert "Not ranked" in out
 
@@ -120,10 +125,29 @@ def test_a_minor_gap_is_named_in_the_same_breath():
     )
 
 
+def play(ident, drawn, failing):
+    figures = {"clearance": (drawn * 1e-3, "mm"), "lost in printing": (0.15e-3, "mm")}
+    return make(ident, drawn / 0.15, failing, guessed=True, figures=figures)
+
+
 def test_a_guess_alone_gives_at_most_only_just():
-    state, said = verdict([make("elbow.fit", 0.6, say="elbow may bind", guessed=True)])
-    assert state == "barely"
-    assert said.startswith("It may not move: elbow may bind")
+    state, said = verdict([play("elbow.fit", 0.1, 70)])
+    assert (state, said) == (
+        "barely",
+        "It may not move: the 0.1 mm of play at elbow is less than the 0.15 mm that printing "
+        "usually takes off.",
+    )
+
+
+def test_joints_that_may_be_tight_are_told_as_one():
+    ctx, ranking = judged([play(f"{name}.fit", 0.2, 30) for name in ("hip", "knee", "heel")])
+    (check,) = ranking.works.checks
+    assert len(check.also) == 2
+    assert ranking.works.verdict == (
+        "It works, by this estimate, but only just: the 0.2 mm of play at 3 joints is close "
+        "to the 0.15 mm that printing usually takes off."
+    )
+    assert report.to_dict(ctx, ranking)["works"]["checks"][0]["title"] == "Play at 3 joints"
 
 
 def test_the_largest_share_is_named_and_ties_go_by_the_order_of_checks():

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fakes import every_mode
 
 from beachmark3d import api
 
@@ -344,7 +345,7 @@ def test_a_load_with_no_motion_to_act_against_stops_the_run(tmp_path):
         paddle(tmp_path, force="50 N")
     # At the tip the motor needs 50 N x 0.1 m = 5 N m and has 1 N m, before pin friction
     ctx, ranking = paddle(tmp_path, force="50 N", at="tip")
-    (stall,) = [s.mode for s in ranking.standings if s.mode.id == "drive.stall"]
+    stall = every_mode(ranking)["drive.stall"]
     assert 5.0 < ctx.motion.effort[0].max() < 5.2
     assert stall.reserve[0] < 0.2
 

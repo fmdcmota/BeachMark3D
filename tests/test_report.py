@@ -99,7 +99,7 @@ def test_json_is_strict_with_unbounded_values_flagged():
     assert abs(joint["surface_speed"] - 6 * np.pi) < 1e-4
     assert "not unique" in joint["note"]
     assert set(again["changes"][0]) == {
-        "parameter", "change", "from", "to", "unit", "why", "result", "reserve", "mode",
+        "parameter", "also", "change", "from", "to", "unit", "why", "result", "reserve", "mode",
     }  # fmt: skip
 
 
