@@ -15,7 +15,7 @@
 .mg-row.followed { box-shadow: inset 2px 0 0 var(--ink); }
 .mg-row:focus-visible { outline-offset: -2px; }
 .mg-sign { height: 18px; display: grid; place-items: center; color: var(--text-2); }
-.mg-row.problem .mg-sign, .mg-kinds [data-kind="problem"] .icon { color: var(--warn); }
+.mg-row[data-kind="problem"] .mg-sign, .mg-kinds [data-kind="problem"] .icon { color: var(--warn); }
 .mg-about { width: 14px; text-align: center; font-weight: 500; }
 .mg-kind { color: var(--text-2); font-size: 12px; white-space: nowrap; }
 .mg-text { overflow-wrap: anywhere; }

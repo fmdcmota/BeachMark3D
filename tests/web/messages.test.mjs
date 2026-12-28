@@ -15,7 +15,8 @@ const texts = (messages, kind) => messages.filter((m) => m.kind === kind).map((m
 test("a missing file is said once, with all that hangs on it, and leads to its part", () => {
   const [first, ...rest] = list({ design: design({
     missing: [{ file: "my_rod.part.txt", parts: ["rod"], joints: ["wrist_pin"] }],
-    gaps: [{ where: "rod", reason: "the file 'my_rod.part.txt' is not beside the design", effect: "the body has no frames or material" }],
+    gaps: [{ where: "rod", reason: "the file 'my_rod.part.txt' is not beside the design", effect: "the body has no frames or material" },
+      { where: "wrist_pin", reason: "the file 'my_rod.part' is not beside the design", effect: "the joint position and axis are unknown" }],
   }) });
   assert.equal(first.kind, "problem");
   assert.equal(first.text, "The file my_rod.part.txt is missing, so rod is not drawn and cannot be tested, nor can wrist pin");
@@ -78,4 +79,11 @@ test("a load that several joints share is said once, and what was not tested is 
   assert.equal(found[0].more, "Main pin by up to 5%. Wrist pin by up to 22%");
   assert.deepEqual(texts(found, "unassessed"), ["Parts were tested over one cycle. Not tested: bending"]);
   assert.equal(found[1].place, null);
+});
+
+test("a sentence leads to the first thing it names, also at its start", () => {
+  const joints = ["main_bearing", "crank_pin"].map((name) => ({ name, kind: "revolute", parent: "base", child: "rod" }));
+  const loads = { joints: [], notes: ["Main bearing, crank pin: held in more ways than needed"] };
+  const found = list({ design: design({ joints }), result: { report: { ...report, loads, not_assessed: [], inputs: [] } } });
+  assert.deepEqual(found[0].place.ref, { kind: "joint", name: "main_bearing" });
 });

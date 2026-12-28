@@ -70,7 +70,7 @@ export function messagesOf(app) {
   function spokenOf(text) {
     let best = null;
     for (const [, name] of things) {
-      const found = new RegExp(`(?<![\\w.])(${escaped(name)}|${escaped(nice(name))})(?![\\w.[]| \\d)`).exec(text);
+      const found = new RegExp(`(?<![\\w.])(${escaped(name)}|${escaped(nice(name))})(?![\\w.[]| \\d)`, "i").exec(text);
       if (found && (!best || found.index < best.index || (found.index === best.index && name.length > best.name.length))) best = { index: found.index, name };
     }
     if (best) return at(best.name);
@@ -94,6 +94,7 @@ export function messagesOf(app) {
   }
   for (const { path, label, text } of wrong) say("problem", label ? `${label}: ${lower(text)}` : text, path ? field(path) : null);
   const lost = new Set(missing.flatMap((m) => m.parts));
+  const waiting = new Set(missing.flatMap((m) => m.joints));
   for (const { file, parts, joints: held } of missing) {
     say("problem", `The file ${file} is missing, so ${andList(parts.map(nice))} ${parts.length > 1 ? "are" : "is"} not drawn and cannot be tested${
       held.length ? `, nor can ${andList(held.map(nice))}` : ""}`, several(parts), { exact: true });
@@ -127,7 +128,7 @@ export function messagesOf(app) {
 
   // The gap of a file that is missing is said above, with all that hangs on it.
   for (const { where, reason, effect } of [...gaps, ...skipped.filter((g) => !gaps.some((d) => d.where === g.where && d.reason === g.reason))]) {
-    if (lost.has(where)) continue;
+    if (lost.has(where) || (waiting.has(where) && /is not beside the design/.test(reason))) continue;
     const text = `${/^(motion|drive)$/.test(where) ? "" : `${nice(where)}: `}${reason.replace(/\.$/, "")}${effect ? `; ${effect}` : ""}`;
     say(/^assumed\b/.test(effect ?? "") ? "assumed" : "unread", text, placeOfGap(where));
   }
@@ -228,7 +229,7 @@ export function mount(root, app) {
     const fold = shown ? "Fold the lower pane" : "Show the lower pane";
     const pick = (kind, words, many, tip) => `<button type="button" data-key="${kind}" data-kind="${kind}" aria-pressed="${(only ?? "all") === kind}" data-tip="${esc(tip)}" aria-label="${esc(`${words}, ${many}`)}">${
       kind === "all" ? "" : sign(kind)}<span class="mg-word">${words}</span><span class="num">${many}</span></button>`;
-    const row = (m, i) => `<li data-key="${esc(`${m.kind} ${m.text}`)}"><button type="button" class="mg-row ${m.kind}${m.test && state.stale ? " old" : ""}${m.text === last ? " followed" : ""}" data-key="row" data-at="${i}"
+    const row = (m, i) => `<li data-key="${esc(`${m.kind} ${m.text}`)}"><button type="button" data-kind="${m.kind}" class="mg-row${m.test && state.stale ? " old" : ""}${m.text === last ? " followed" : ""}" data-key="row" data-at="${i}"
         tabindex="${i === at ? 0 : -1}"${m.place ? "" : ' aria-disabled="true"'}${m.more ? ` data-tip="${esc(m.more)}"` : ""}>
         <span class="mg-sign" data-key="sign ${m.kind}">${sign(m.kind)}</span><span class="mg-kind">${KINDS[m.kind][0]}</span>
         <span class="mg-text">${esc(m.text)}</span><span class="mg-place">${esc(m.place?.words ?? "")}</span></button></li>`;
@@ -252,7 +253,7 @@ export function mount(root, app) {
 
   const messageOf = (el) => seen()[Number(el?.closest?.(".mg-row")?.dataset.at)];
   root.addEventListener("click", (e) => {
-    const kind = e.target.closest("[data-kind]")?.dataset.kind;
+    const kind = e.target.closest(".mg-kinds [data-kind]")?.dataset.kind;
     if (kind) {
       only = kind === "all" ? null : kind;
       at = 0;
@@ -280,9 +281,9 @@ export function mount(root, app) {
   });
   root.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const kinds = [...root.querySelectorAll("[data-kind]")];
+    const kinds = [...root.querySelectorAll(".mg-kinds [data-kind]")];
     const row = e.target.closest(".mg-row");
-    const here = kinds.indexOf(e.target.closest("[data-kind]"));
+    const here = kinds.indexOf(e.target.closest(".mg-kinds [data-kind]"));
     let to;
     if (here >= 0) {
       to = kinds[{ ArrowLeft: here - 1, ArrowRight: here + 1 }[e.key]] ?? (e.key === "ArrowDown" ? root.querySelector(`[data-at="${at}"]`) : null);
