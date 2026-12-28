@@ -21,7 +21,7 @@ def analyse(name, asm="main.asm.txt", case="loadcase.toml", samples=0, **more):
     mech = api.read_design(folder / asm)
     ctx, ranking = api.analyse_mechanism(mech, data, samples=samples)
     modes, missed = run_checks(ctx)
-    return ctx, ranking, {m.id: m for m in modes}, [n for n in missed if n.works]
+    return ctx, ranking, {m.id: m for m in modes}, [n for n in missed if n.where == "motion"]
 
 
 def shown(mode, name):
@@ -81,7 +81,7 @@ def test_a_dead_point_on_the_way_and_a_joint_past_its_limit():
     ctx.motion = replace(motion, dead=(motion.drive[10],))
     modes, missed = run_checks(ctx)
     assert "motion.range" not in {m.id for m in modes}
-    (gap,) = [n for n in missed if n.works]
+    (gap,) = [n for n in missed if n.where == "motion"]
     assert "only its own speed carries it past" in gap.reason
     ctx.motion = replace(motion, beyond={"rail": "rail goes too far"})
     found = next(m for m in run_checks(ctx)[0] if m.id == "motion.range")

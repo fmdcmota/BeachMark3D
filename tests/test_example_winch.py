@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from beachmark3d.api import analyse
+from beachmark3d.checks.run import run_checks
 
 FOLDER = Path(__file__).parents[1] / "examples" / "geared_winch"
 
@@ -114,7 +115,8 @@ def bending_at_drum(hand):
 
 def test_the_teeth_mesh_and_the_drawn_play_is_used(result):
     ctx, ranking = result
-    modes = {s.mode.id: s.mode for s in ranking.standings}
+    # Whether it works is not ranked.
+    modes = {m.id: m for m in run_checks(ctx)[0]}
     # u 9.505 and 20.515, s 20.521, pb 5.904 mm
     assert modes["reduction.mesh"].reserve[0] == pytest.approx(1.609, abs=0.001)
     assert modes["bush.fit"].reserve[0] == pytest.approx(0.2 / 0.15)  # an 8.2 mm bore on 8 mm
