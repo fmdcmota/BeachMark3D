@@ -49,6 +49,7 @@ from ..api import (
 )
 from ..cad import design as cad
 from ..cad import update
+from ..checks import jam
 from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
@@ -478,6 +479,22 @@ def _analysed(payload: dict, job: jobs.Job | None = None):
             clashes=job.clashes if job and payload.get("clashes_later") else payload.get("clashes"),
             tell=job.tell if job else None,
         )
+
+
+def _jam(payload: dict) -> dict:
+    """What happens if something blocks the output (see checks/jam.py)."""
+    data, masses = _given_setup(payload), payload.get("masses") or {}
+    if not isinstance(masses, dict):
+        raise InputError("masses must be an object {part: {...}}")
+    with _design(payload) as (mech, folder, main, _):
+        found = jam.look(
+            mech,
+            data,
+            folder=folder,
+            masses=masses,
+            shapes=lambda: _read(folder, main, _params(payload), True),
+        )
+    return {"jam": scene.clean(found)}
 
 
 def _motors(payload: dict) -> dict:
@@ -1004,6 +1021,7 @@ _ACTIONS = {
     "run": _run,
     "motors": _motors,
     "dynamics": _dynamics,
+    "jam": _jam,
     "progress": _progress,
     "stop": _stop,
     "clashes": _found,

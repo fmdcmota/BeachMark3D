@@ -306,6 +306,11 @@ answer to `start`, and is opened there as a dropped file is, so there is one way
 `beachmark check` and `scripting.py` run designs for scripts: what was not assessed ends with its own
 exit code and is never a pass unless it is named as allowed. See SCRIPTING.md.
 
+**If it jams** (Results tab) opens a panel over the results, so that the model stays in view. It
+says what the motor pushes with when the output is blocked at each step of the cycle, and what that
+breaks. A click on its chart or on a failure shows the machine at that moment. Nothing is worked out
+until it is asked for, and it never changes the verdict.
+
 ## Assumptions made while planning
 
 1. A user has the `.part` and `.asm` text. Asking for the files in the 3D Builds chat should work, but this was not tried.

@@ -198,6 +198,23 @@ A design that does not fit together even as drawn is still an error.
 
 **No loads.** If the parts do not fit together all the way, the output is not driven, or a loaded part is held by nothing, no load can be worked out. Nothing is ranked and no other check is run. The report and the app still get the motion as far as it goes.
 
+## If it jams
+
+A what-if beside the test, never part of the verdict. The largest load that works against the
+motion on the output stands for the obstacle; with none there, 1 N (or 1 N m) is put against the
+motion. At each step the loads are solved with that load as given (F) and doubled, at typical
+values, with the machine moved a thousandth as fast so that no inertia is left. The motor's effort
+goes straight with the force, e = a + bF, so it reaches the stall torque T at F = (T - a)/b. That
+force is put back at each step and solved again, and the overload checks and the gearbox are run on
+those loads. Without friction a slider crank gives F = T / (r sin q (1 + r cos q / sqrt(l^2 - r^2
+sin^2 q))) (virtual work), which the tests compare with.
+
+Limits: above 20 times the given load, as near the end of a stroke, only "more than 20 times" is
+said, and the checks are run at 20 times. Friction is tried at its typical and its low value, and
+the worse is shown. Pushing only: a blow at speed, a jam anywhere but at the output, current limits,
+the flex of the frame and backlash are not counted, and nor are wear, heat or cracking. A servo is
+taken at its stall torque.
+
 ## A weight that was not given
 
 A part that moves and has no mass, or a mass and no centre, is weighed from its drawn shape and material, on a grid of 40 cells each way, and the loads are found once more with it. If what the motor must give, holding, running or starting, then differs by more than a tenth and by more than 5% of the motor's torque or force, or the parts lock where they did not (all judgement), the verdict is that it can't say, and says what to give. So it is where the design gives no size or material to weigh the part by. The weight worked out is never used in the results.

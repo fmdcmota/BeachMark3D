@@ -1,0 +1,22 @@
+/* If it jams: a panel over the results, so that the model stays in view */
+
+.jam-panel { position: fixed; z-index: 20; inset: 104px 0 24px auto; width: min(420px, 100vw); height: auto; margin: 0; padding: 0; border: 0; background: var(--raised); color: var(--text); box-shadow: var(--float); }
+.jam-panel[open] { display: flex; flex-direction: column; }
+.jam-panel .pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+.jam-panel .pane-head h2 { flex: 1; margin: 0; font-size: 13px; line-height: 20px; }
+.jam-panel .jam-body { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; }
+.jam-panel p { margin: 8px 0 0; font-size: 12px; line-height: 16px; }
+.jam-panel .jam-answer { font-size: 14px; line-height: 20px; font-weight: 600; }
+.jam-panel .jam-stale { padding: 0 12px; }
+.jam-panel .jam-key, .jam-panel .jam-note { color: var(--text-2); font-size: 11px; line-height: 14px; }
+.jam-chart { display: block; width: 100%; margin-top: 4px; cursor: crosshair; font-size: 9px; fill: var(--text-2); }
+.jam-chart .jam-line { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.jam-chart .jam-over { stroke-dasharray: 3 3; }
+.jam-chart .jam-rule { stroke: var(--hair); }
+.jam-chart .jam-now { stroke: var(--text-2); }
+.jam-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.jam-table th { padding: 3px 0; font-weight: 400; text-align: left; border-bottom: 1px solid var(--hair); }
+.jam-table thead th { color: var(--text-2); font-size: 11px; font-weight: 600; }
+.jam-table th + th, .jam-table td { width: 52px; text-align: right; }
+.jam-table td { border-bottom: 1px solid var(--hair); }
+.jam-table .jam-fail { color: var(--fail); font-weight: 600; }

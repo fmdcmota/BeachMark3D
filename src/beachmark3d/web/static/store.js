@@ -498,6 +498,11 @@ export function createApp() {
       return call("motors", { ...design(), loadcase, masses: masses() });
     },
 
+    /** A question about the design and setup on screen, asked of the program: see jam.js. */
+    whatif(action, more) {
+      return call(action, { ...design(), loadcase: app.state.loadcase, masses: masses(), ...more });
+    },
+
     /** Put a motor of the table into the setup, in place of the one there, in one step. */
     chooseMotor(row) {
       if (!app.state.design) return;
