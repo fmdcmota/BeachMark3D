@@ -1,0 +1,42 @@
+/* The messages: a table without lines, of an icon, the kind, one sentence, and where it belongs. */
+.messages .pane-head { gap: 8px; }
+.messages .pane-head .btn { width: 24px; height: 24px; background: none; color: var(--text-2); }
+.messages .pane-head .btn:hover { background: var(--hover); color: var(--text); }
+.mg-kinds { flex: 0 1 auto; min-width: 0; overflow: auto hidden; scrollbar-width: none; padding: 1px; }
+.mg-kinds > button { flex: none; width: auto; height: 22px; padding: 0 8px; gap: 5px; font-size: 12px; line-height: 16px; }
+.mg-kinds > button .num { font-weight: 400; color: var(--text-2); }
+.mg-kinds > button:focus-visible { outline-offset: -2px; }
+.mg-kinds .icon { width: 14px; height: 14px; }
+.mg-from { flex: none; white-space: nowrap; }
+
+.mg-list { margin: 0; padding: 4px 0 8px; list-style: none; }
+.mg-row { display: grid; grid-template-columns: 16px 86px minmax(0, 1fr) fit-content(220px); align-items: start; column-gap: 8px; width: 100%; min-height: 24px; padding: 3px 12px; border: 0; background: none; text-align: left; cursor: default; }
+.mg-row:not([aria-disabled]):hover { background: var(--hover); }
+.mg-row.followed { box-shadow: inset 2px 0 0 var(--ink); }
+.mg-row:focus-visible { outline-offset: -2px; }
+.mg-sign { height: 18px; display: grid; place-items: center; color: var(--text-2); }
+.mg-row.problem .mg-sign, .mg-kinds [data-kind="problem"] .icon { color: var(--warn); }
+.mg-about { width: 14px; text-align: center; font-weight: 500; }
+.mg-kind { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.mg-text { overflow-wrap: anywhere; }
+.mg-row.old .mg-text { color: var(--text-2); }
+.mg-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; text-align: right; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.mg-row:hover .mg-place { color: var(--text); text-decoration-color: currentColor; }
+.mg-empty { padding: 10px 12px; }
+
+/* In a narrow pane the kinds are their icons, with the count. */
+.messages { container-type: inline-size; }
+@container (max-width: 640px) {
+  .mg-kinds > button:not([data-kind="all"], [aria-pressed="true"]) .mg-word { display: none; }
+}
+@container (max-width: 900px) {
+  .mg-kinds:has(> :nth-child(5)) > button:not([data-kind="all"], [aria-pressed="true"]) .mg-word { display: none; }
+}
+@container (max-width: 520px) {
+  .mg-row { grid-template-columns: 16px minmax(0, 1fr) fit-content(120px); }
+  .mg-kind, .mg-from { display: none; }
+}
+@media (max-width: 860px) {
+  .mg-row { min-height: 40px; padding-block: 10px; }
+  .mg-kinds > button { height: 36px; }
+}
