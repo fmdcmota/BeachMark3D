@@ -146,13 +146,15 @@ def _output(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
         say = f"nothing drives {out.joint}" if undriven else f"nothing drives or holds {parts}"
         # A cam, or teeth that the load case does not mesh, would drive or hold them.
         cam = any(j.kind == "rides" for j in mech.joints.values())
-        left_out = cam or mech.unmeshed_gears() or any(
-            n.startswith("gear mesh") and "left out" in n for n in motion.notes
+        left_out = (
+            cam
+            or mech.unmeshed_gears()
+            or any(n.startswith("gear mesh") and "left out" in n for n in motion.notes)
         )
         if left_out:
             why = str(motion.blocked) if motion.blocked else f"{say}, with gears left out"
             if cam:
-                why = f"cam contact is not worked out, so it is not known what drives or holds it"
+                why = "cam contact is not worked out, so it is not known what drives or holds it"
             missed.append(
                 NotAssessed(
                     "motion",

@@ -94,9 +94,7 @@ def test_the_press_is_told_it_was_tested_as_runs_and_survives_the_round_trip(tmp
     data["duty"] |= {"runs_for": "60 s", "rests_for": "4 min"}
     (tmp_path / "loadcase.toml").write_text(loadcase.to_toml(data), encoding="utf-8")
     assert loadcase.read(tmp_path / "loadcase.toml")["duty"] == data["duty"]
-    ctx, ranking = api.analyse_mechanism(
-        api.read_design(PRESS / "main.asm.txt"), data, samples=0
-    )
+    ctx, ranking = api.analyse_mechanism(api.read_design(PRESS / "main.asm.txt"), data, samples=0)
     text = " ".join(to_text(to_dict(ctx, ranking)).split())
     assert "tested as runs of 60 s with 4 min of rest" in text.lower()
     pin = next(s.mode for s in ranking.standings if s.mode.id == "crank_pin.overheating")

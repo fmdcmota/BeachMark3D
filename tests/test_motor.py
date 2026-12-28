@@ -412,7 +412,7 @@ def test_a_motor_with_no_speed_has_its_speed_and_heat_listed_as_not_checked():
     gaps = {g.title: g for g in missed if g.cond}
     assert set(gaps) == {"whether the motor is fast enough", "whether it overheats"}
     assert all(g.works and g.minor for g in gaps.values())
-    verdict = judged(mech).verdict
+    verdict = found_of(mech).verdict
     assert verdict.startswith(
         "It works, by this estimate, if the motor is fast enough and does not overheat, "
         "which was not checked"
@@ -425,10 +425,14 @@ def test_an_actuator_with_no_stroke_is_not_known_to_reach():
     mech.joints["A"] = Joint("A", "prismatic", "world", "arm")
     _, missed = checked(mech)
     titles = [g.title for g in missed if g.cond]
-    assert titles == ["how far it reaches", "whether the motor is fast enough", "whether it overheats"]
+    assert titles == [
+        "how far it reaches",
+        "whether the motor is fast enough",
+        "whether it overheats",
+    ]
 
 
-def judged(mech):
+def found_of(mech):
     library, sampler = Library(), Sampler(0)
     ctx = Context(mech, solve(mech, sampler, library), sampler, library)
     return works.judge(ctx, *run_checks(ctx))
@@ -441,4 +445,4 @@ def test_a_motor_that_can_start_nowhere_will_not_move():
     mech = rig(drive, mass=1.0, pivot=True)
     modes, _ = checked(mech)
     assert not modes["drive.start"].guessed
-    assert judged(mech).verdict.startswith("It won't move: the motor has 0.06 of the 0.0707")
+    assert found_of(mech).verdict.startswith("It won't move: the motor has 0.06 of the 0.0707")

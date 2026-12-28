@@ -776,8 +776,11 @@ class Linkage:
 
     def _loop(self, i: int) -> list[int]:
         """The joints round the loop that joint `i` closes."""
-        up = {gc: (gp, j) for j, (gp, gc) in enumerate(e[:2] for e in self.ends) if gp != gc
-              and not self.joints[j].closure}
+        up = {
+            gc: (gp, j)
+            for j, (gp, gc) in enumerate(e[:2] for e in self.ends)
+            if gp != gc and not self.joints[j].closure
+        }
 
         def path(g):
             found = set()

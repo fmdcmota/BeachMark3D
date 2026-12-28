@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+# The designs are written out as their files are, long lines and all.
+# ruff: noqa: E501
 from pathlib import Path
 
 import pytest
@@ -251,7 +253,9 @@ bush = "SAE 841 bronze"
 
 def test_a_limit_that_could_not_be_read_is_not_passed(tmp_path):
     files = arm(limit=", limit: [0, 25 deg]")
-    works = verdict(tmp_path, files, ARM_CASE + '[part.arm]\nmass = "1 g"\ncom = ["0 mm", "0 mm", "0 mm"]\n')
+    works = verdict(
+        tmp_path, files, ARM_CASE + '[part.arm]\nmass = "1 g"\ncom = ["0 mm", "0 mm", "0 mm"]\n'
+    )
     assert works.verdict.startswith(
         "Can't say whether it works: the limit at hinge could not be read"
     )
@@ -262,8 +266,10 @@ def weighed(**drive):
     case = ARM_CASE
     for key, value in drive.items():
         old = next((s for s in case.splitlines() if s.startswith(f"{key} =")), None)
-        case = case.replace(old, f"{key} = {value}") if old else case.replace(
-            "[duty]", f"{key} = {value}\n[duty]"
+        case = (
+            case.replace(old, f"{key} = {value}")
+            if old
+            else case.replace("[duty]", f"{key} = {value}\n[duty]")
         )
     return case + (
         '[part.arm]\nmass = "0.944 kg"\ncom = ["100 mm", "0 mm", "0 mm"]\n'
@@ -273,9 +279,7 @@ def weighed(**drive):
 
 @pytest.mark.parametrize("stroke", ["0.3 s", "0.385 s"])
 def test_a_motor_that_is_too_slow_is_told_so_and_not_to_be_far_stronger(tmp_path, stroke):
-    case = weighed(
-        stroke_time=f'"{stroke}"', motor_torque='"4 N*m"', motor_speed='"0.16 s/60deg"'
-    )
+    case = weighed(stroke_time=f'"{stroke}"', motor_torque='"4 N*m"', motor_speed='"0.16 s/60deg"')
     ctx, ranking = analysed(tmp_path, arm(), case)
     works = ranking.works
     assert works.verdict.startswith("It won't work: the motor is too slow")
