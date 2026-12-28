@@ -181,7 +181,7 @@ const clause = (check) =>
 function firstChange(report) {
   const { works } = report;
   const at = (report.changes ?? []).findIndex((c) => c.mode === works.lead && c.edits && !c.collides?.length);
-  if (at < 0 || works.state === "yes") return { change: works.state === "unknown" ? "" : works.change, fix: null };
+  if (at < 0 || works.state === "yes") return { change: works.state === "unknown" ? "" : prose(works.change), fix: null };
   return { change: `Change first: ${lower(changeText(report, report.changes[at]))}.`, fix: at };
 }
 
@@ -546,12 +546,12 @@ function needs(app, report, list) {
 }
 
 /** Whether it works, on the rows of the failures: what fails or is close, then the rest folded. */
-export function checksHtml(report, selected, open = new Set(), app = null) {
+export function checksHtml(report, selected, open = new Set(), app = null, said = "") {
   const { checks, not_assessed: gaps } = report.works;
   const line = (mark, tone, said, name, reserve, why) =>
     `<span class="sign ${tone}" role="img" aria-label="${said}" title="${said}">${icon(mark)}</span>` +
     `<span class="name">${esc(name)}</span><span class="reserve num ${tone}">${reserve}</span>` +
-    `<span class="why quiet small">${why}</span>`;
+    (why ? `<span class="why quiet small">${why}</span>` : "");
   const words = (text) => tied(cap(plain(prose(text))));
   const row = (c) => {
     const [mark, tone, said] = MARKS[c.state];
@@ -563,7 +563,7 @@ export function checksHtml(report, selected, open = new Set(), app = null) {
     return (
       `<li data-key="${esc(c.id)}"><button type="button" class="aspect${shown ? " selected" : ""}" ` +
       `aria-pressed="${shown}" data-check="${esc(c.id)}" data-key="line">` +
-      `${line(mark, tone, said, plain(c.title), reserve, words((shown && c.said) || c.say))}</button></li>`
+      `${line(mark, tone, said, plain(c.title), reserve, shown && c.said ? words(c.said) : words(c.say) === said ? "" : words(c.say))}</button></li>`
     );
   };
   const gap = (n) => {
@@ -731,7 +731,12 @@ export function changeText(report, c) {
 function changesHtml(app, report) {
   if (!report.changes.length) return "";
   const names = new Map(report.ranking.map((r) => [r.mode, brief(r)]));
-  const items = merged(report.changes).map(({ apply, all }) => {
+  // A change that only words what stands at the top is not said a second time.
+  const top = headline(report);
+  const told = (c) => !c.edits && top.change && top.fix === null && c.mode === report.works.lead;
+  const offered = merged(report.changes).filter((g) => !g.all.every(told));
+  if (!offered.length) return "";
+  const items = offered.map(({ apply, all }) => {
     const i = report.changes.indexOf(apply);
     const text = changeText(report, apply);
     const hits = apply.collides?.length;
@@ -985,7 +990,7 @@ export function mount(root, app) {
       body,
       answerHtml(app, r, testingText(app.state), gaugeOf(r, last)) +
         sinceHtml(diff, just) +
-        checksHtml(r, app.state.selected, open, app) +
+        checksHtml(r, app.state.selected, open, app, tied(headline(r).reason)) +
         tableHtml(app, r, diff, showAll, open) +
         keyHtml(r, open) +
         missingHtml(app, r) +

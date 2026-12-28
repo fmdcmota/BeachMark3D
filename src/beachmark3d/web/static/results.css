@@ -47,6 +47,7 @@
 .aspect .sign { grid-area: 1 / 2; display: flex; }
 .aspect .name { grid-area: 1 / 3 / 2 / 4; min-width: 0; }
 .aspect .reserve { grid-area: 1 / 4; }
+.aspect .name:has(+ .reserve:empty) { grid-column: 3 / 6; }
 .aspect .why { grid-area: 2 / 3 / 3 / 6; }
 button.aspect:is(:hover, .hovered) { background: var(--hover); }
 button.aspect.selected { background: var(--selected); }
