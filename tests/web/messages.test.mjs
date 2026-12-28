@@ -52,7 +52,7 @@ test("assumed values that move the answer are said each, the others in one line"
   const found = list({ design: design(), result: { report } });
   assert.deepEqual(texts(found, "assumed"), [
     "Base: the root part is held still",
-    "Pin 1, 2, cooling to the air: 10 W/(m²·K), between 5 and 25",
+    "Pin 1 and 2, cooling to the air: 10 W/(m²·K), between 5 and 25",
     "1 other value was assumed, and it does not move the ranking measurably",
   ]);
   assert.deepEqual(texts(found, "found"), ["Friction locks the mechanism in 20% of samples", "Wrist pin: this load is not unique"]);
@@ -76,6 +76,8 @@ test("a load that several joints share is said once, and what was not tested is 
   const loads = { joints: [{ joint: "main_pin", note: note(5) }, { joint: "wrist_pin", note: note(22) }], notes: ["Parts were tested over one cycle. Not tested: bending"] };
   const found = list({ design: design({ joints }), result: { report: { ...report, loads, not_assessed: [], inputs: [] } } });
   assert.equal(texts(found, "found").length, 1);
+  assert.match(found[0].text, /^The loads at main pin and wrist pin are not unique/);
+  assert.equal(found[0].place.words, "Main pin and 1 more"); // a click goes to the first
   assert.equal(found[0].more, "Main pin by up to 5%. Wrist pin by up to 22%");
   assert.deepEqual(texts(found, "unassessed"), ["Parts were tested over one cycle. Not tested: bending"]);
   assert.equal(found[1].place, null);

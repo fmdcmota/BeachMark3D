@@ -5,7 +5,7 @@ import { andList } from "./notices.js";
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { openMenu } from "./menus.js";
-import { askPath, fieldPath, inputName, places } from "./results.js";
+import { askPath, fieldPath, inputName } from "./results.js";
 import { getPath, gravitySummary, joinPath, KINDS as FITS, said } from "./setup-fields.js";
 import { cap, esc, nice, percent, prose, quantity } from "./text.js";
 import { fieldName, problemList } from "./words.js";
@@ -22,6 +22,17 @@ export const KINDS = {
 const plain = (text) => prose(nice(text)).replace(/\bdegC\b/g, "°C").replace(/\.$/, "");
 const lower = (text) => text.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Names in a sentence, with copies together: "ring mount and planet pin 1, 2 and 3". */
+function folded(names) {
+  const found = new Map();
+  for (const name of names) {
+    const [, stem, number] = /^(.*?)(?: (\d+))?$/.exec(lower(name));
+    if (!found.has(stem)) found.set(stem, []);
+    if (number) found.get(stem).push(number);
+  }
+  return andList([...found].map(([stem, numbers]) => (numbers.length ? `${stem} ${andList(numbers)}` : stem)));
+}
 
 /** What is said of the same thing at several places, as one: [[item, ...], ...]. */
 function together(items, keyOf) {
@@ -63,8 +74,8 @@ export function messagesOf(app) {
   const several = (names) => {
     const known = names.filter((name) => at(name));
     if (!known.length) return null;
-    const words = known.map((name) => nice(name));
-    return at(known[0], known.length === 1 ? undefined : known.length > 4 ? `${places(words.slice(0, 3))} and ${known.length - 3} more` : places(words));
+    // A click goes to the first of them, so that is the one it names. The sentence names the others.
+    return at(known[0], known.length === 1 ? undefined : `${named(at(known[0]).ref.kind, known[0])} and ${known.length - 1} more`);
   };
   /** The first part, joint or gear pair that a sentence speaks of, or the drive. */
   function spokenOf(text) {
@@ -116,8 +127,9 @@ export function messagesOf(app) {
   const by = (note) => /How stiff each joint is moves it by (.*?)\.?$/.exec(note)?.[1];
   const shared = held.filter((j) => j.note && by(j.note));
   if (shared.length > 1) {
-    const place = several(shared.map((j) => j.joint));
-    say("found", `The loads at ${lower(place?.words ?? `${shared.length} joints`)} are not unique: they share them, and how stiff each joint is moves them`, place,
+    const names = shared.map((j) => nice(j.joint));
+    say("found", `The loads at ${names.length > 4 ? `${folded(names.slice(0, 3))} and ${names.length - 3} more` : folded(names)} are not unique: these joints share them, and how stiff each one is changes the shares`,
+      several(shared.map((j) => j.joint)),
       { ...test, minor: true, more: shared.map((j) => `${cap(nice(j.joint))} by ${by(j.note)}`).join(". ") });
   }
   for (const j of held) {
@@ -184,9 +196,9 @@ export function messagesOf(app) {
     const [first] = same;
     const path = fieldPath(first.key, loadcase, design);
     const [where, what] = split(first);
-    const words = same.length > 1 ? places(same.map((i) => split(i)[0]).sort()) : where;
+    const words = same.length > 1 ? cap(folded(same.map((i) => split(i)[0]).sort())) : where;
     say("assumed", `${words ? `${words}, ` : ""}${words ? what : cap(what)}: ${quantity(first.value, first.unit)}${range(first)}`,
-      path ? { path, words: words || cap(what) } : { run: "inputs", words: "Inputs" }, { ...test, more: first.from.replace(/https?:\/\/(www\.)?([^/\s,]+)[^\s,;)]*/g, "$2") });
+      path ? { path, words: same.length > 1 ? `${where} and ${same.length - 1} more` : where || cap(what) } : { run: "inputs", words: "Inputs" }, { ...test, more: first.from.replace(/https?:\/\/(www\.)?([^/\s,]+)[^\s,;)]*/g, "$2") });
   }
   const rest = open.length - matter.length;
   if (rest) {
