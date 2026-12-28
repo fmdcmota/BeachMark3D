@@ -143,6 +143,17 @@ INTERFACES = {
         "roles": ("screw", "nut"),
         "options": {"pull": ("positive", "negative")},
     },
+    "ball_joint": {
+        "sizes": {
+            "d": (_L, "+", "ball diameter"),
+            "swing": (units.ANGLE, "+", "largest tilt of the stem the socket allows"),
+            "pull_out": (_F, "+", "force that pulls the ball out of the socket"),
+            "wear_rate": _RUBBING["wear_rate"],
+            "wear_limit": _WEAR_LIMIT,
+        },
+        "roles": ("ball", "socket"),
+        "options": {"lubrication": None},
+    },
     "press_fit": {
         "sizes": {
             "d": (_L, "+", "shaft diameter"),
@@ -172,6 +183,7 @@ _FITS = {
     "plain_pin": (_TURNS, "a joint that turns"),
     "rolling_bearing": (_TURNS, "a joint that turns"),
     "slider": (("prismatic", "cylindrical", "pin_slot"), "a joint that slides"),
+    "ball_joint": (("ball",), "a ball joint"),
     "power_screw": (("revolute", "cylindrical", "prismatic"), "a joint that turns or slides"),
     "screw": (("fixed",), "a fixed joint"),
     "press_fit": (("fixed",), "a fixed joint"),
@@ -1380,6 +1392,8 @@ LABELS = {
     "h": "Cooling to the air",
     "width": "Width",
     "C": "Dynamic load rating",
+    "swing": "Largest tilt the socket allows",
+    "pull_out": "Force that pulls the ball out",
     "C0": "Static load rating",
     "f0": "Bearing factor f0",
     "lead": "Travel per turn",
@@ -1516,6 +1530,7 @@ _KIND_LABELS = {
     "power_screw": "Screw and nut that moves something",
     "screw": "Fastening screws",
     "press_fit": "Press fit",
+    "ball_joint": "Ball and socket",
     "link": "Bar between two joints",
     "shaft": "Turning shaft",
     "shape": "From its shape",

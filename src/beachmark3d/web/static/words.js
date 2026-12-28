@@ -91,7 +91,7 @@ export function sidesOf(design, loadcase, part) {
     // The first role is the child's, the second the parent's, but the pin goes where it is fixed.
     let ends = [child, parent];
     if (table.type === "plain_pin" && ["parent", parent].includes(table.pin_fixed_to)) ends = [parent, child];
-    const roles = { plain_pin: ["pin", "bush"], slider: ["runner", "rail"], power_screw: ["screw", "nut"],
+    const roles = { plain_pin: ["pin", "bush"], slider: ["runner", "rail"], ball_joint: ["ball", "socket"], power_screw: ["screw", "nut"],
       screw: ["screw", "nut"], press_fit: ["shaft", "hub"] }[table.type] ?? [];
     roles.forEach((role, i) => add("joint", name, role, ends[i], `${nice(name)} ${role}`));
   }

@@ -628,6 +628,7 @@ export function problemText(text, sweep = false) {
 export const KINDS = {
   plain_pin: "Pin in a bush",
   slider: "Slide on a rail",
+  ball_joint: "Ball and socket",
   rolling_bearing: "Ball or roller bearing",
   power_screw: "Lead screw and nut",
   screw: "Held by screws",

@@ -8,6 +8,7 @@ Newest first. One line for each thing that a person using the program would noti
 - Belts, helical gears and bearings judge more carefully: a V belt grips by its maker's figure, a belt close to breaking is not passed, a planet needs one hand, and a bearing tilted by a thrust is not passed.
 - The exploded view comes apart one step after another, the last part assembled first, and can be saved as a film (Report, Coming apart).
 - Results has "Stress": the stresses of one part under the loads the mechanism puts on it, in colour on the part, with the worst place, the bent shape and a second, finer pass to show how sure the peak is.
+- Ball joints: choose Ball joint at a ball to check its pressure, wear, tilt and pull-out.
 - Springs: a [spring.NAME] table adds a push, pull or twist spring. Its force is in every load, and the spring is checked for set, fatigue, closed coils and folding.
 - Fixed: the eyes of a link are now weakened by their hole, not by the pin in it. A clearance hole made them read stronger than they are.
 - Inch units (Units in the Design tab): lengths, forces, masses and stresses on screen, in the parts list, charts, entry and the saved report are in inches and pounds; °C, power and time stay, and files are left as written.

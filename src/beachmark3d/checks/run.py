@@ -17,6 +17,7 @@ from .motor import check_motor
 
 def _tables() -> dict:
     """Check functions by interface kind, member kind, "gear" and "contact"."""
+    from .ball import BALL
     from .bearing import ROLLING_BEARING
     from .belt import BELT
     from .clutch import CLUTCH
@@ -31,6 +32,7 @@ def _tables() -> dict:
     return {
         "plain_pin": PLAIN_PIN,
         "slider": SLIDER,
+        "ball_joint": BALL,
         "rolling_bearing": ROLLING_BEARING,
         "screw": SCREW,
         "power_screw": POWER_SCREW,
@@ -48,7 +50,7 @@ def _tables() -> dict:
 
 
 # Interfaces whose checks rest on the load that the joint carries.
-BEARINGS = ("plain_pin", "rolling_bearing", "slider", "press_fit")
+BEARINGS = ("plain_pin", "rolling_bearing", "slider", "press_fit", "ball_joint")
 
 
 TORQUE_MODES = ("drive.stall", "drive.start", "drive.heat")

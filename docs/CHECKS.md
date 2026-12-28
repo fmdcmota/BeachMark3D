@@ -1041,6 +1041,19 @@ The force follows the ends through the cycle and enters the loads, the motor's e
 
 Not assessed or left out: the hooks of a pull spring, fatigue of a twist spring, the spring's own weight and surge, the knock as a loose spring takes up, and a rod or tube that would guide it.
 
+## Ball joint (`type = "ball_joint"`)
+
+The joint's first part is the socket, which opens along the joint's z; the second carries the ball. Give `d`, the `ball` and `socket` materials, and if wanted `swing` (largest tilt of the stem), `pull_out` (force that pulls the ball out), `wear_rate` and `wear_limit`.
+
+| Check | Rule | Limits |
+|---|---|---|
+| Pressure | cosine pressure over half the ball, so the peak is `6 F / (pi d^2)`, against the lower pressure limit or yield strength | a socket that cups less than half the ball carries less |
+| Wear | Archard, `k` times peak pressure times sliding distance, at one spot | worn out at 0.05 `d` (assumed, 0.02 to 0.1); a part free to spin between two balls is taken not to spin |
+| Tilt | angle between the z axes of the joint's two frames, against `swing` | |
+| Pull-out | largest force out along the socket's z, against `pull_out` | a force across the opening is not counted |
+
+Friction and heat in a ball joint are not worked out, and are listed as not assessed.
+
 ## Links (`[part.<name>]`, `type = "link"`)
 
 A link is a straight prismatic bar from joint `from` to joint `to`. Section: `width` and `thickness` (thickness along the joint axis at `from`), or `d` for round. Loads are those of all joints on the part, external loads, weight and inertia, and gear tooth forces. Parts fixed to it pass their loads on where they are joined. A part with no mass has no weight or inertia. With no centre of mass it is taken at the part's origin; with no moment of inertia the effort of turning it faster or slower is left out. Internal forces and moments are found either side of every load point. A note appears if the loads do not balance to within 1%, or if the part is shorter than 5 times its size.
