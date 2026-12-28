@@ -596,3 +596,34 @@ test("a typed value goes back to what the design says, as one step", async () =>
   assert.equal(app.state.loadcase.joint.pin.d, "6 mm");
   assert.ok(app.state.typed.has("joint.pin.d"));
 });
+
+test("an answer that an undo has overtaken is not shown", async () => {
+  const app = await start();
+  const slow = later();
+  server.open = async (p) => {
+    if (p.params.arm) await slow.promise;
+    return opened(p);
+  };
+  app.setParam("arm", "width", "14 mm");
+  await wait(150); // the read of 14 mm is under way
+  app.undo();
+  const widths = [];
+  app.on("design", () => widths.push(app.state.design.bodies[0].params[0].value));
+  slow.done();
+  await wait(300);
+  assert.deepEqual(widths, [5]);
+  assert.equal(app.state.design.bodies[0].params[0].value, 5);
+  assert.equal(app.state.loadcase.joint.pin.d, "5 mm");
+  assert.equal(Math.round(app.solids.get("arm").volume), 500);
+});
+
+test("the saved report says which parts a change would push into each other, or that nobody looked", () => {
+  const html = "<!--clashes--><td><!--clash 0-->Goes to 1.6</td><td><!--clash 1-->Goes to 2</td><td><!--clash 2-->Goes to 3</td><td><!--clash 3-->Goes to 4</td>";
+  const size = { edits: [{ part: "rod", param: "width", value: "9 mm" }], unit: "mm" };
+  const page = filled(html, {
+    title: null, day: new Date(), changed: [], compared: null, picture: null, notes: "",
+    changes: [{ ...size, collides: [["base", "rod"], ["crank", "ram"]] }, size, { ...size, collides: [] }, { unit: "rpm" }],
+  });
+  assert.equal(page, "<td><strong>Base and rod, crank and ram would run into each other.</strong> Goes to 1.6</td>" +
+    "<td><strong>Nobody looked whether parts would run into each other.</strong> Goes to 2</td><td>Goes to 3</td><td>Goes to 4</td>");
+});

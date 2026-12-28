@@ -712,6 +712,9 @@ def _change(c: dict, name: str = "") -> str:
     return f"{text} {_unit(c['unit'])}".rstrip()
 
 
+_NOT_LOOKED = "Nobody looked whether a change would make parts run into each other."
+
+
 def _advice(c: dict) -> str:
     """One suggested change as a line of the report."""
     why = c["why"].rstrip(".")
@@ -938,6 +941,8 @@ def to_text(d: dict) -> str:
     out += ["", "WHAT TO CHANGE"]
     for c in d["changes"]:
         out += _wrap(_advice(c))
+    if d["changes"]:
+        out += _wrap(_NOT_LOOKED)
     if not d["changes"]:
         out.append("  No change is suggested.")
 
@@ -1123,7 +1128,8 @@ def dated(page: str, day: datetime.date) -> str:
     """The page of `to_html` with the day in its heading, and without the other places that the
     app fills."""
     row = f'<tr><th scope="row">Date</th><td colspan="3">{day.day} {day:%B %Y}</td></tr>'
-    return re.sub(r"<!--(changed|picture|notes)-->", "", page.replace("<!--date-->", row))
+    page = page.replace("<!--date-->", row).replace("<!--clashes-->", _p(_NOT_LOOKED))
+    return re.sub(r"<!--(changed|picture|notes|clash \d+)-->", "", page)
 
 
 def _title_block(d: dict) -> str:
@@ -1368,11 +1374,13 @@ def _change_section(d: dict, failures: dict) -> list[str]:
             _e(names.cap(_change(c, names.of_input(c["parameter"])))),
             _e(failures.get(c["mode"], "")),
             _e(names.cap(_words(c["why"].rstrip(".")))),
-            _e(names.cap(_words(c["result"])) or "Not tried"),
+            # The app writes here which parts the change would push into each other.
+            f"<!--clash {n}-->" + _e(names.cap(_words(c["result"])) or "Not tried"),
         ]
-        for c in d["changes"]
+        for n, c in enumerate(d["changes"])
     ]
     out.append(_p("Each change was tried on the whole mechanism, one at a time.", "lead"))
+    out.append("<!--clashes-->")
     out.append(_html_table(["Change", "For", "Why", "Result of the trial"], rows))
     return out
 

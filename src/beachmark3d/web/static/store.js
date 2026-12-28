@@ -750,6 +750,7 @@ export function createApp() {
           compared: comparison(tests.find((t) => t.n === against), result),
           picture,
           notes,
+          changes: result.report.changes,
         });
         if (notes !== app.state.remark) {
           app.state.remark = notes;
@@ -1121,10 +1122,14 @@ export function createApp() {
   /** Read the same files again with the sizes changed in the app. */
   async function reopen() {
     const of = shown;
+    const step = history.past.at(-1);
     const answer = await call("open", design()).catch((error) => {
       if (of === shown) throw error;
     });
     if (of !== shown) return; // another design has been opened since
+    // A step made or taken back meanwhile has other sizes, and `read` asks again for those. While
+    // one size is dragged it is all one step, and each answer brings the model closer.
+    if (changed && step !== history.past.at(-1)) return;
     const { state } = app;
     const draft = answer.draft ?? {};
     const loadcase = follow(state.loadcase, state.draft, draft, state.typed);
@@ -1354,7 +1359,7 @@ const escaped = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCode
 const titleRow = (label, text) => `<tr><th scope="row">${label}</th><td colspan="3">${escaped(text)}</td></tr>`;
 
 /** The report with its marks filled. Everything that was typed or named is escaped. */
-export function filled(html, { title, day, changed, compared, picture, notes }) {
+export function filled(html, { title, day, changed, compared, picture, notes, changes = [] }) {
   const places = {
     date: titleRow("Date", day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })),
     changed: (changed.length ? titleRow("Changed from the design", changed.join("; ")) : "") +
@@ -1362,10 +1367,26 @@ export function filled(html, { title, day, changed, compared, picture, notes }) 
     picture: picture ? `<p><img src="${escaped(picture)}" alt="The mechanism, painted by reserve" style="width:100%"></p>` : "",
     notes: notes.trim() ? `<p style="white-space:pre-wrap">${escaped(notes.trim())}</p>` : "",
   };
-  const page = html.replace(/<!--(date|changed|picture|notes)-->/g, (_, mark) => places[mark]);
+  const page = html.replace(/<!--(date|changed|picture|notes)-->/g, (_, mark) => places[mark])
+    .replace("<!--clashes-->", "")
+    .replace(/<!--clash (\d+)-->/g, (_, n) => {
+      const said = clashOf(changes[n]);
+      return said && `<strong>${escaped(said)}</strong> `;
+    });
   if (!title) return page;
   return page.replace(/<h1>[^<]*<\/h1>/, () => `<h1>${escaped(title)}</h1>`)
     .replace(/<title>[^<]*<\/title>/, () => `<title>${escaped(title)}: what breaks first</title>`);
+}
+
+/** What is known of the parts that a suggested change would push into each other, as a sentence.
+ *  Only a change of a size can do that. */
+export function clashOf(change) {
+  const drawn = change?.edits?.some((e) => e.part);
+  // A length that the app cannot put into a part was not looked at either.
+  if (!drawn && change?.unit !== "mm") return "";
+  if (!change.collides) return "Nobody looked whether parts would run into each other.";
+  const pairs = change.collides.map(([a, b]) => `${nice(a)} and ${nice(b)}`);
+  return pairs.length ? `${cap(listed(pairs))} would run into each other.` : "";
 }
 
 /** An older test beside this result, in a line. */

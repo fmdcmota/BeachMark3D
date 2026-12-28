@@ -1,3 +1,4 @@
+import datetime
 import html
 import json
 import re
@@ -220,3 +221,14 @@ def test_a_joint_that_holds_only_a_torque_is_not_without_load(kind):
     assert d["loads"]["joints"][0]["torque"] == 10
     assert "grip: torque 10 N·m." in report.to_text(d)
     assert "Torque, N·m" in report.to_html(d)
+
+
+def test_the_report_says_that_nobody_looked_for_clashes_until_the_app_has():
+    d = _case()
+    page = report.to_html(d)
+    # The app writes what it found at each change, before the improvement.
+    assert "<!--clash 0-->With typical values" in page
+    said = "Nobody looked whether a change would make parts run into each other."
+    assert said in " ".join(report.to_text(d).split())
+    alone = report.dated(page, datetime.date(2026, 12, 28))
+    assert said in alone and "<!--clash" not in alone
