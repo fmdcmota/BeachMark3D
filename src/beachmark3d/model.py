@@ -164,6 +164,24 @@ class GearMesh:
 
 
 @dataclass
+class Spring:
+    """A push or pull spring between two points, or a twist spring on a turning joint."""
+
+    name: str
+    kind: str  # push, pull, twist
+    a: str = GROUND
+    at_a: np.ndarray = field(default_factory=lambda: np.zeros(3))  # in the part's axes, m
+    b: str = GROUND
+    at_b: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    joint: str = ""  # of a twist spring
+    dims: dict[str, Value] = field(default_factory=dict)
+    wire: str = ""
+    ends: str = "squared"
+    support: str = "pivoted"
+    source: str = ""
+
+
+@dataclass
 class Contact:
     """A cam or roller contact whose force the user has given."""
 
@@ -320,6 +338,7 @@ class Mechanism:
     gears: dict[str, GearMesh] = field(default_factory=dict)
     belts: dict = field(default_factory=dict)  # checks.belt.Belt
     contacts: dict[str, Contact] = field(default_factory=dict)
+    springs: dict[str, Spring] = field(default_factory=dict)
     members: dict[str, Member] = field(default_factory=dict)  # by body name
     drive: Drive | None = None
     output: Output | None = None

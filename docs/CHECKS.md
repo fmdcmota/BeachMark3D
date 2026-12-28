@@ -953,6 +953,36 @@ Always reported as not assessed: no surface fatigue data is built in.
 |---|---|---|
 | `cycles_per_turn`, contacts per cycle of the mechanism (used only to state the number of contacts) | 1 | exact |
 
+## Springs (`[spring.<name>]`)
+
+```toml
+[spring.return]
+kind = "push"            # push, pull or twist
+a = "frame"              # the part each end is on, or "world"
+a_at = "hook"            # a frame of that part, or ["0 mm", "20 mm", "5 mm"]
+b = "lever"
+b_at = "eye"
+wire = "music"           # music, hard_drawn, oil_tempered, chrome_vanadium, stainless
+wire_d = "1.2 mm"
+coil_d = "10 mm"         # mean diameter
+coils = 14               # active
+preload = "3 N"          # force as drawn; or free_length
+```
+
+A twist spring has `joint` and `free_angle` in place of the two ends. A typed `rate` replaces the one from the wire; without the wire the spring still loads the mechanism, and the spring itself is listed as not assessed. A pull spring takes `initial_tension`. `ends = "ground"` shortens the solid length, and `support = "flat"` is for a push spring whose ends sit on flat parallel faces.
+
+The force follows the ends through the cycle and enters the loads, the motor's effort and the time simulation. A spring past its free length gives no force. The formulas and table values are Shigley, Mechanical Engineering Design, chapter 10, as in [these course slides](https://www.philadelphia.edu.jo/academics/mgogazeh/uploads/DESIGN%202%20CH10.pdf) and [these](https://web.itu.edu.tr/~halit/Makel/Ch_10_slides_m.pdf):
+
+| Check | Rule |
+|---|---|
+| Rate | `G d^4 / (8 D^3 Na)`; twist `E d^4 / (10.8 D Na)` per turn |
+| Permanent set | `8 F D / (pi d^3)` times Wahl's factor, against 45, 50 or 35% of the wire strength `A / d^m`; twist: bending with eq. 10-43 against 78, 87 or 61% |
+| Fatigue (push and pull) | Zimmerli's 241 and 379 MPa, Goodman line, strength at the number of swings wanted between 1,000 and a million |
+| Coils close | solid length `(Na + 3) d`, or `(Na + 2) d` with ground ends |
+| Folding (push) | eq. 10-10, both ends free to tilt unless `support = "flat"` |
+
+Not assessed or left out: the hooks of a pull spring, fatigue of a twist spring, the spring's own weight and surge, the knock as a loose spring takes up, and a rod or tube that would guide it.
+
 ## Links (`[part.<name>]`, `type = "link"`)
 
 A link is a straight prismatic bar from joint `from` to joint `to`. Section: `width` and `thickness` (thickness along the joint axis at `from`), or `d` for round. Loads are those of all joints on the part, external loads, weight and inertia, and gear tooth forces. Parts fixed to it pass their loads on where they are joined. A part with no mass has no weight or inertia. With no centre of mass it is taken at the part's origin; with no moment of inertia the effort of turning it faster or slower is left out. Internal forces and moments are found either side of every load point. A note appears if the loads do not balance to within 1%, or if the part is shorter than 5 times its size.

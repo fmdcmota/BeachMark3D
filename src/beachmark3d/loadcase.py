@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from . import experiments, standard, units
-from .checks import belt
+from .checks import belt, spring
 from .kinematics import CORE_PITCHES, design_lead, own_nuts, screw_lead
 from .library import Library
 from .model import (
@@ -1180,6 +1180,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
         "gear",
         "belt",
         "contact",
+        "spring",
         "pair",
         "material",
         "printer",
@@ -1198,7 +1199,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     unloaded = data.get("no_external_load", False)
     if not isinstance(unloaded, bool):
         r.error("no_external_load", "must be true or false, without quotes")
-    elif not data.get("load") and not unloaded:
+    elif not data.get("load") and not data.get("spring") and not unloaded:
         r.error("[[load]]", "no load given. Add one, or write no_external_load = true at the top")
     elif data.get("load") and unloaded:
         r.error("no_external_load", "is true, but loads are given too")
@@ -1211,6 +1212,9 @@ def apply(mech: Mechanism, source) -> Mechanism:
     gears = {n: r.gear(n, t) for n, t in tables("gear")}
     contacts = {n: r.contact(n, t) for n, t in tables("contact")}
     belts = {n: belt.read(r, n, t) for n, t in tables("belt")}
+    springs = {n: spring.read(r, n, t) for n, t in tables("spring")}
+    for n in springs.keys() & {*gears, *belts, *contacts}:
+        r.error(f"[spring.{n}]", "has the name of a gear, belt or contact; give it another")
     for n in belts.keys() & gears.keys():
         r.error(f"[belt.{n}]", "has the name of a gear pair; give it another")
     parts = {n: r.part(n, t) for n, t in tables("part")}
@@ -1240,6 +1244,7 @@ def apply(mech: Mechanism, source) -> Mechanism:
     mech.gears.update(gears)
     mech.belts.update(belts)
     mech.contacts.update(contacts)
+    mech.springs.update(springs)
     for name, (change, member) in parts.items():
         body = mech.bodies[name]
         if change.get("material", body.material) != body.material:

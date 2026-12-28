@@ -24,6 +24,7 @@ def _tables() -> dict:
     from .gear import GEAR
     from .member import LINK, SHAFT, SHAPE
     from .pin import PLAIN_PIN, SLIDER
+    from .spring import SPRING
 
     return {
         "plain_pin": PLAIN_PIN,
@@ -38,6 +39,7 @@ def _tables() -> dict:
         "gear": GEAR,
         "belt": BELT,
         "contact": CONTACT,
+        "spring": SPRING,
     }
 
 
@@ -76,6 +78,7 @@ def run_checks(
     items += [(g.name, "gear", g) for g in mech.gears.values()]
     items += [(b.name, "belt", b) for b in mech.belts.values()]
     items += [(c.name, "contact", c) for c in mech.contacts.values()]
+    items += [(s.name, "spring", s) for s in mech.springs.values()]
     items += [(m.body, m.kind, m) for m in mech.members.values()]
     for i, (where, kind, item) in enumerate(items):
         tell(i / len(items))

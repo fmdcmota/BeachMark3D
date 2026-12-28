@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .checks import spring
 from .kinematics import Linkage, SolveError, _cross, move
 from .results import Applied, Motion
 from .sampling import Sampler
@@ -381,6 +382,9 @@ def run(machine: Machine, h: float, duration: float, settle: bool = False, tell=
             fraction = (angle * machine.way / (2 * math.pi)) % 1
         else:
             fraction = (t / drive.period) % 1 if drive.period < math.inf else 0.0
+        for s in _springs(machine, x):
+            force += s.force
+            potential += s.energy
         resisting = []  # (row, the most it can push, joint entry or None)
         for load in mech.loads:
             if link.group[load.body] == n:
@@ -751,6 +755,12 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
         else:
             way = np.broadcast_to(load.vector, (T, 3))
         act(load.body, load.name, origin[:, g] + r, load.size.nominal * way)
+    for t, k in enumerate(steps):
+        link.accept(found["x"][k])
+        for s in _springs(machine, found["x"][k]):
+            for body, at, pushed, couple in s.acts:
+                entry = _spring_entry(applied, body, s.name, T)
+                entry.point[t], entry.force[0, t], entry.couple[0, t] = at, pushed, couple
     arrival = machine.setting.arrival if machine.setting.kind == "impact" else None
     if arrival:
         local = machine.arrival_point()
@@ -822,6 +832,60 @@ def motion_at(machine: Machine, found: dict, steps: np.ndarray) -> Motion:
     )
 
 
+@dataclass
+class _Sprung:
+    """What one spring does with the parts where they are."""
+
+    name: str
+    force: np.ndarray  # (6G,) on the moving groups
+    energy: float
+    acts: list  # (body, point, force, couple) on each part that moves
+
+
+def _springs(machine: Machine, x) -> list[_Sprung]:
+    """The springs' forces at `x`. The link's angles must be those of `x`."""
+    link, mech = machine.link, machine.mech
+    size, out, none = 6 * machine.n, [], np.zeros(3)
+    for item in mech.springs.values():
+        rate = item.dims["rate"].nominal
+        force, acts = np.zeros(size), []
+        if item.kind == "twist":
+            i = link.index[item.joint]
+            angle = link._coordinate(x, i)
+            torque = spring.torque(item, rate, angle)
+            axis = link._frames(x, i)[0][:, 2]
+            force += link.turn(i, axis)[:size] * torque
+            joint = mech.joints[item.joint]
+            for body, way in ((joint.child, 1.0), (joint.parent, -1.0)):
+                if link.group[body] != link.n:
+                    acts.append((body, link._frames(x, i)[3], none, way * torque * axis))
+            stored = spring.energy(mech, item, rate, angle)
+        else:
+            a = machine.point(x, item.a, item.at_a)
+            b = machine.point(x, item.b, item.at_b)
+            along = b[0] - a[0]
+            length = float(np.linalg.norm(along))
+            spring.check_length(item, length)
+            pull = float(spring.tension(mech, item, rate, length)) * along / length
+            for body, (at, rows), way in ((item.a, a, 1.0), (item.b, b, -1.0)):
+                if link.group[body] != link.n:
+                    force += way * rows.T @ pull
+                    acts.append((body, at, way * pull, none))
+            stored = spring.energy(mech, item, rate, length)
+        out.append(_Sprung(f"spring {item.name}", force, stored, acts))
+    return out
+
+
+def _spring_entry(applied: dict, body: str, name: str, steps: int) -> Applied:
+    found = next((a for a in applied.get(body, []) if a.name == name), None)
+    if found is None:
+        found = Applied(
+            name, (), np.zeros((steps, 3)), np.zeros((1, steps, 3)), np.zeros((1, steps, 3))
+        )
+        applied.setdefault(body, []).append(found)
+    return found
+
+
 def standing(machine: Machine) -> np.ndarray:
     """The force in each joint with everything at rest, what arrives resting on its part."""
     setting = machine.setting
@@ -853,6 +917,9 @@ def standing(machine: Machine) -> np.ndarray:
         else:
             rows = machine.point(x, load.body, load.point)[1]
             force += rows.T @ (load.size.nominal * scale * way)
+    link.accept(x)
+    for s in _springs(machine, x):
+        force += s.force
     if setting.kind == "impact":
         rows = machine.point(x, setting.arrival.body, machine.arrival_point())[1]
         force += rows.T @ (setting.arrival.mass * machine.g)

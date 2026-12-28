@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .checks import belt, helical
+from .checks import belt, helical, spring
 from .checks.base import SLIDING, drawn_face, end_forces, face_radius
 from .checks.base import friction as friction_of
 from .kinematics import (
@@ -1167,10 +1167,51 @@ def _loads(link, cycle, sampler, notes):
         nothing = np.zeros((steps, 3))
         force, couple = (nothing, direction) if load.kind == "moment" else (direction, nothing)
         act(load.body, load.name, key, pos, force, couple, coefficients[-1])
+    for item in mech.springs.values():
+        vector, scale = _spring(link, cycle, sampler, item, act)
+        vectors.append(vector)
+        coefficients.append(scale)
+        named.append((f"spring {item.name}", vector * scale[0][:, None]))
     if not vectors:
         vectors = [np.zeros((steps, 6 * link.n))]
         coefficients = [np.zeros((sampler.n, steps))]
     return vectors, coefficients, applied, named
+
+
+def _spring(link, cycle, sampler, item, act):
+    """What a spring puts on its two parts: b per unit of its force (T, 6G), and (n, T)."""
+    steps, size = len(cycle["time"]), 6 * link.n
+    key = spring.key(item)
+    rate = sampler.draw(key, item.dims["rate"])[:, None]
+    vector = np.zeros((steps, size))
+    nothing = np.zeros((steps, 3))
+    if item.kind == "twist":
+        i = link.index.get(item.joint)
+        if i is None:
+            raise SolveError(f"spring {item.name}: {item.joint} does not move")
+        vector = -cycle["spin"][:, i]
+        scale = spring.torque(item, rate, cycle["coordinate"][:, i])
+        axis = cycle["joint_rot"][:, i, :, 2]
+        joint = link.mech.joints[item.joint]
+        for body, way in ((joint.child, 1.0), (joint.parent, -1.0)):
+            if link.group[body] != link.n:
+                at = cycle["joint_pos"][:, i]
+                act(body, f"spring {item.name}", key, at, nothing, way * axis, scale)
+        return vector, scale
+    ends = [_point(link, cycle, *end)[0] for end in ((item.a, item.at_a), (item.b, item.at_b))]
+    along = ends[1] - ends[0]
+    length = np.linalg.norm(along, axis=1)
+    spring.check_length(item, length)
+    along = along / length[:, None]
+    scale = spring.tension(link.mech, item, rate, length) * np.ones((sampler.n, steps))
+    for body, pos, way in ((item.a, ends[0], 1.0), (item.b, ends[1], -1.0)):
+        g = link.group[body]
+        if g == link.n:
+            continue
+        r = pos - cycle["origin"][:, g]
+        vector[:, 6 * g : 6 * g + 6] -= way * np.hstack([along, np.cross(r, along)])
+        act(body, f"spring {item.name}", key, pos, way * along, nothing, scale)
+    return vector, scale
 
 
 def _frictionless(link, motion, friction) -> list[str]:

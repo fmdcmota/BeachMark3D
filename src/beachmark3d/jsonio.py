@@ -24,6 +24,7 @@ limit [low, high], follows, ratio, lead, free, source.
 interface: joint, kind, dims (values), materials, options, source.
 gear: name, joint_a, joint_b, dims, materials, internal, source, part_a, part_b.
 contact: name, dims, materials, source.
+spring: name, kind, a, at_a, b, at_b, joint, dims, wire, ends, support, source.
 member: body, kind, start, end, dims, options, source.
 drive: joint, mode, speed, start, stop, stroke_time, effort (value), at.
 load: name, body, size (value), point, kind, direction, vector, schedule, source.
@@ -131,6 +132,14 @@ def _references(mech: Mechanism) -> None:
     for name, gear in mech.gears.items():
         joint(gear.joint_a, f"gears.{name}.joint_a")
         joint(gear.joint_b, f"gears.{name}.joint_b")
+    for name, spring in mech.springs.items():
+        if "rate" not in spring.dims:
+            raise ValueError(f"springs.{name}: 'rate' is missing")
+        if spring.kind == "twist":
+            joint(spring.joint, f"springs.{name}.joint")
+        else:
+            body(spring.a, f"springs.{name}.a")
+            body(spring.b, f"springs.{name}.b")
     for name in mech.members:
         body(name, f"members.{name}")
     for load in mech.loads:

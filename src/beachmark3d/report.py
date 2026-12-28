@@ -423,6 +423,22 @@ def _tested_load(load) -> dict:
     }
 
 
+def _tested_spring(spring) -> dict:
+    """One spring: its rate and what it is set to."""
+    rate, unit = _display(spring.dims["rate"].nominal, spring.dims["rate"].unit)
+    if spring.kind == "twist":
+        free = math.degrees(spring.dims["free_angle"].nominal)
+        where, set_to = f"on {names.plain(spring.joint)}", f"no torque at {free:g} deg"
+    else:
+        a, b = ("the frame" if x == "world" else names.plain(x) for x in (spring.a, spring.b))
+        name, given = ("preload", "N") if "preload" in spring.dims else ("free_length", "mm")
+        value, _ = _display(spring.dims[name].nominal, given)
+        where = f"from {a} to {b}"
+        set_to = f"{value:g} N as drawn" if name == "preload" else f"{value:g} mm long when free"
+    said = f"{names.plain(spring.name)}: {spring.kind} spring {where}, {rate:.3g} {unit}, {set_to}"
+    return {"name": spring.name, "said": said}
+
+
 def _tested_drive(mech) -> dict | None:
     drive = mech.drive
     if drive is None:
@@ -627,7 +643,8 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
         "legend": f"{LEGEND.format(leads=LEADS[fails_mostly])} {TIMES}",
         "test": {
             "drive": _tested_drive(ctx.mech),
-            "loads": [_tested_load(load) for load in ctx.mech.loads],
+            "loads": [_tested_load(load) for load in ctx.mech.loads]
+            + [_tested_spring(s) for s in ctx.mech.springs.values()],
         },
         "life_wanted": {"value": _display(wanted, "h")[0], "unit": "h"},
         "units": {
