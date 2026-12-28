@@ -6,6 +6,7 @@
     <title>BeachMark3D</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="ribbon.css" />
     <link rel="stylesheet" href="tree.css" />
     <link rel="stylesheet" href="setup.css" />
     <link rel="stylesheet" href="stage.css" />
@@ -17,27 +18,48 @@
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div id="app" class="empty">
-      <header class="head"></header>
-      <aside class="left" aria-label="Parts and test setup">
-        <section class="tree-pane" aria-label="Parts and joints"></section>
-        <div class="split" role="separator" aria-orientation="horizontal" aria-label="Height of the parts list" tabindex="0"></div>
-        <section class="setup-pane" aria-label="Test setup"></section>
+    <!-- The frame. docs/DESIGN.md, "How it is laid out", says what goes into each place and what a
+         pane is given. An empty place takes no room and has no tab. -->
+    <div id="app" class="empty" data-workspace="design">
+      <header class="top"></header>
+      <div class="ribbon" role="toolbar" aria-label="Commands"></div>
+
+      <div class="tabs left-tabs" role="tablist" aria-label="Panes at the left" hidden></div>
+      <aside class="left" aria-label="Design and properties">
+        <section class="pane tree-pane" data-pane="design" aria-label="Design"></section>
+        <div class="split" role="separator" aria-orientation="horizontal" aria-label="Height of the design list" tabindex="0"></div>
+        <section class="pane setup-pane" data-pane="properties" aria-label="Properties"></section>
       </aside>
+
       <main class="center">
-        <div class="edge left-edge" role="separator" aria-orientation="vertical" aria-label="Width of the parts and setup"
-          aria-valuemin="240" aria-valuemax="520" aria-valuenow="324" tabindex="0"></div>
-        <div class="edge right-edge" role="separator" aria-orientation="vertical" aria-label="Width of the results"
-          aria-valuemin="240" aria-valuemax="520" aria-valuenow="392" tabindex="0"></div>
+        <div class="edge left-edge" role="separator" aria-orientation="vertical" aria-label="Width of the design pane" tabindex="0"></div>
+        <div class="edge right-edge" role="separator" aria-orientation="vertical" aria-label="Width of the right pane" tabindex="0"></div>
         <div class="strip" role="toolbar" aria-label="View"></div>
         <div class="view"></div>
-        <div class="bottom"></div>
+        <div class="beside"></div>
+        <section class="pane sheet" data-pane="sheet" aria-label="Report"></section>
+        <div class="edge dock-edge" role="separator" aria-orientation="horizontal" aria-label="Height of the lower pane" tabindex="0"></div>
+        <div class="dock">
+          <div class="tabs dock-tabs" role="tablist" aria-label="Lower pane"></div>
+          <section class="pane bottom" data-pane="motion" aria-label="Motion"></section>
+          <section class="pane sweep-pane" data-pane="sweep" aria-label="Sweep"></section>
+          <section class="pane messages-pane" data-pane="messages" aria-label="Messages"></section>
+          <section class="pane tests-pane" data-pane="tests" aria-label="Tests"></section>
+        </div>
       </main>
+
       <aside class="right" aria-label="Results">
-        <div class="kept" role="status" hidden><span></span><button type="button" class="link"></button></div>
-        <div class="right-in"></div>
+        <section class="pane before-pane" data-pane="before" aria-label="Before the test"></section>
+        <section class="pane results-pane" data-pane="results" aria-label="Results">
+          <div class="pane-head"><h2 class="grow">Results</h2></div>
+          <div class="kept" role="status" hidden><span></span><button type="button" class="link"></button></div>
+          <div class="right-in"></div>
+        </section>
+        <section class="pane study-pane" data-pane="study" aria-label="Study"></section>
+        <section class="pane contents-pane" data-pane="contents" aria-label="Contents of the report"></section>
       </aside>
-      <footer class="status"></footer>
+
+      <div class="foot"><footer class="status"></footer></div>
     </div>
     <input id="picker" type="file" multiple hidden accept=".txt,.part,.asm,.toml,.zip,.stl,.json" />
     <noscript>BeachMark3D needs JavaScript to draw your mechanism.</noscript>

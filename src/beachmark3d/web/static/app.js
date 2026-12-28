@@ -1,11 +1,15 @@
 // Puts the page together: header, menus, start page, model and panels.
 
 import { watchClashes } from "./clash.js";
+import { provideCommands } from "./actions.js";
+import { mountButtons, openItems } from "./buttons.js";
+import { mountCommands } from "./commands.js";
 import { startControls } from "./controls.js";
-import { icon, MARK } from "./icons.js";
-import { keyOf, mountKeys, showAbout, showKeys } from "./keys.js";
+import { icon } from "./icons.js";
+import { mountKeys } from "./keys.js";
 import { mountLayout } from "./layout.js";
-import { mountMenus, openMenu as menu } from "./menus.js";
+import { mountMenus } from "./menus.js";
+import { mountRibbon } from "./ribbon.js";
 import { mountStage } from "./stage.js";
 import * as recent from "./recent.js";
 import { createApp } from "./store.js";
@@ -27,181 +31,17 @@ let samples = [];
 let opened = [];
 const sampled = app.samples();
 
-const CHECKS = "https://github.com/fmdcmota/BeachMark3D/blob/main/docs/CHECKS.md";
-const DETAIL = [[200, "200 samples"], [400, "400 samples"], [1500, "1,500 samples"]];
-const CARET = '<svg class="caret" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg>';
+// ---------------------------------------------------------------- what can be opened again
 
-function header() {
-  const head = $(".head");
-  head.innerHTML = `
-    <span class="mark">${MARK}</span>
-    <span class="name clip"><strong class="clip"></strong><span class="quiet tiny clip"></span></span>
-    <button class="btn plain" data-do="open" data-tip="Open files" data-keys="${keyOf("open")}">${icon("open")}Open<span class="open-more" hidden>${CARET}</span></button>
-    <button class="btn plain with-design" data-menu="save" aria-haspopup="menu">${icon("save")}Save${CARET}</button>
-    <span class="bar with-design wide"></span>
-    <button class="btn plain square with-design wide" data-do="undo" aria-label="Undo" data-tip="Undo" data-keys="${keyOf("undo")}">${icon("undo")}</button>
-    <button class="btn plain square with-design wide" data-do="redo" aria-label="Redo" data-tip="Redo" data-keys="${keyOf("redo")}">${icon("redo")}</button>
-    <span class="grow"></span>
-    <button class="btn square" data-menu="view" aria-haspopup="menu" aria-label="View and theme" data-tip="View and theme">${icon("settings")}</button>
-    <span class="bar with-design wide"></span>
-    <select class="select with-design wide" style="width:124px" aria-label="Samples"
-      data-tip="How often the test is worked out, each time with other values for the uncertain inputs. More samples take longer and give steadier shares.">${DETAIL.map(
-        ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
-    <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="${keyOf("run")}">${icon("play")}<span></span></button>
-    <button class="btn square" data-menu="help" aria-haspopup="menu" aria-label="Help" data-tip="Help">?</button>`;
-  const detail = $("select", head);
-  detail.addEventListener("change", () => setSamples(Number(detail.value)));
-  head.addEventListener("click", ({ target, detail: clicks }) => {
-    const button = target.closest("button");
-    if (button?.dataset.do === "open") {
-      if (samples.length || opened.length) menu(button, openItems());
-      else picker.click();
-    }
-    if (button?.dataset.do === "run" && clicks < 2) {
-      // The second click of a double click does not stop what the first one started.
-      if (app.state.busy === "Testing") app.stop();
-      else if (!app.state.busy) app.run();
-    }
-    if (button?.dataset.do === "undo") app.undo();
-    if (button?.dataset.do === "redo") app.redo();
-    if (button?.dataset.menu) menu(button, MENUS[button.dataset.menu]());
-  });
-  // A right click on the arrow lists the steps; one of them goes back that far.
-  $("[data-do=undo]", head).addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    if (app.state.busy === "Testing" || !app.canUndo()) return;
-    menu(e.currentTarget, app.undoNames().map((text, i) => ({ text, run: () => app.undo(i + 1) })));
-  });
-  const update = () => {
-    const { design, main, busy } = app.state;
-    const name = $(".name", head);
-    name.firstChild.textContent = design?.name ?? "BeachMark3D";
-    const differs = app.fileDiffers();
-    name.lastChild.textContent = design ? `${main}${differs ? ", setup not in a file" : ""}` : "";
-    name.lastChild.hidden = !design;
-    for (const el of head.querySelectorAll(".with-design")) el.hidden = !design;
-    $(".open-more", head).hidden = !samples.length && !opened.length;
-    detail.value = String(app.state.view.samples);
-    const run = $("[data-do=run]", head);
-    const testing = busy === "Testing";
-    // Not `disabled`, which would throw the keyboard out of the button.
-    run.setAttribute("aria-disabled", String(Boolean(busy) && !testing));
-    const word = !testing ? "Run test" : app.stopping() ? "Stopping" : "Stop";
-    if (run.dataset.shows !== word) {
-      run.dataset.shows = word;
-      run.innerHTML = `${icon(testing ? "stop" : "play")}<span>${word}</span>`;
-      if (testing) delete run.dataset.keys;
-      else run.dataset.keys = keyOf("run");
-    }
-    const { schema, asks, loadcase } = app.state;
-    const missing = app.state.design && schema
-      ? setup.progress(asks, loadcase, schema, undefined, app.state.design).open.length : 0;
-    run.dataset.tip = testing ? "Stop the test"
-      : missing ? `${missing} value${missing > 1 ? "s" : ""} needed` : "Test the mechanism";
-    // The store takes no step back while a test runs.
-    for (const [name, what] of [["undo", app.undoName()], ["redo", app.redoName()]]) {
-      const step = $(`[data-do=${name}]`, head);
-      step.setAttribute("aria-disabled", String(testing || !what));
-      const word = name === "undo" ? "Undo" : "Redo";
-      step.dataset.tip = testing ? `${word}: not while a test runs` : what ? `${word}: ${what}` : word;
-    }
-    head.classList.toggle("working", Boolean(busy));
-    const share = app.progress?.share;
-    const far = share === null || share === undefined ? "" : `${Math.round(100 * share)}% `;
-    head.classList.toggle("told", Boolean(far));
-    head.style.setProperty("--share", far ? String(share) : "0");
-    document.title = design ? `${far}${design.name}${differs ? "*" : ""} - BeachMark3D` : "BeachMark3D";
-    page.classList.toggle("empty", !design);
-  };
-  const events = ["design", "result", "busy", "view", "history", "openable", "loadcase", "saved", "progress"];
-  for (const event of events) app.on(event, update);
-  update();
+const recentItems = () => opened.map((entry) => ({
+  text: entry.name, note: recent.ago(entry.at), run: () => app.openRecent(entry),
+}));
+const exampleItems = () => samples.map(({ id, title }) => ({ text: title, run: () => app.openSample(id) }));
+
+async function clearRecent() {
+  if (opened.some((entry) => entry.work) && !(await askClear())) return;
+  recent.clear();
 }
-
-// ---------------------------------------------------------------- menus
-
-const theme = (name) => ({
-  checked: chosenTheme() === name,
-  run() {
-    setTheme(name);
-    app.emit("theme");
-  },
-});
-
-const side = (name) => ({
-  wide: true,
-  checked: !page.classList.contains(`no-${name}`),
-  run: () => layout.toggle(name),
-});
-
-function setSamples(n) {
-  app.state.view.samples = n;
-  app.emit("view", app.state.view);
-}
-
-const openItems = () => [
-  { icon: "open", text: "Choose files…", note: keyOf("open"), run: () => picker.click() },
-  ...(opened.length
-    ? [null, { label: "Recent" }, ...opened.map((entry) => ({
-        text: entry.name, note: recent.ago(entry.at), run: () => app.openRecent(entry),
-      }))]
-    : []),
-  ...(samples.length
-    ? [null, { label: "Examples" }, ...samples.map(({ id, title }) => ({ text: title, run: () => app.openSample(id) }))]
-    : []),
-];
-
-const MENUS = {
-  save: () => {
-    const { result, stale, params, busy } = app.state;
-    const sizes = Object.keys(params).length > 0;
-    return [
-      { icon: "settings", text: "Save setup", note: keyOf("save"), run: () => app.exportToml() },
-      { icon: "settings", text: "Save setup as…", note: keyOf("saveAs"), run: () => app.exportToml({ ask: true }) },
-      { icon: "part", text: "Changed parts…", note: sizes ? ".zip" : "no sizes changed", disabled: !sizes,
-        run: () => app.exportChanged() },
-      null,
-      { icon: "report", text: "Report…", note: !result ? "run a test first" : stale ? "run the test again" : ".html",
-        disabled: !result || stale, run: reportDialog },
-      { icon: "picture", text: "Picture…", note: ".png", run: pictureDialog },
-      // A test that ends during the film would change what it shows.
-      { icon: "play", text: "Film…",
-        note: !app.canFilm ? "not in this browser" : busy ? "not while busy" : ".mp4",
-        disabled: !app.canFilm || Boolean(busy), run: filmDialog },
-    ];
-  },
-  view: () => [
-    ...(app.state.design
-      ? [
-          { text: "Parts and setup", note: keyOf("left"), ...side("left") },
-          { text: "Results", note: keyOf("right"), ...side("right") },
-          {
-            text: "Grid",
-            checked: app.state.view.grid !== false,
-            run() {
-              app.state.view.grid = app.state.view.grid === false;
-              app.emit("view", app.state.view);
-            },
-          },
-          { text: "Usual layout", wide: true, run: () => layout.usual() },
-          { label: "Samples", narrow: true },
-          ...DETAIL.map(([n, text]) => ({
-            text, narrow: true, checked: app.state.view.samples === n, run: () => setSamples(n),
-          })),
-          null,
-        ]
-      : []),
-    { label: "Theme" },
-    { text: "Light", ...theme("light") },
-    { text: "Dark", ...theme("dark") },
-    { text: "Same as the system", ...theme("system") },
-  ],
-  help: () => [
-    { text: "Keyboard shortcuts", note: keyOf("help"), run: showKeys },
-    { text: "How the checks work", run: () => open(CHECKS, "_blank", "noopener") },
-    { text: "About BeachMark3D", run: showAbout },
-  ],
-};
 
 // ---------------------------------------------------------------- typed values
 
@@ -421,12 +261,10 @@ function start() {
     </section>
   </div>`;
   $("[data-open]", root).addEventListener("click", () => picker.click());
-  $("[data-clear]", root).addEventListener("click", async () => {
-    if (opened.some((entry) => entry.work) && !(await askClear())) return;
-    recent.clear();
-  });
+  $("[data-clear]", root).addEventListener("click", clearRecent);
   const refresh = async () => {
     opened = await recent.list();
+    app.recent = opened;
     $(".recent", root).hidden = !opened.length;
     $(".recent ul", root).replaceChildren(...opened.map((entry) => {
       const item = document.createElement("li");
@@ -531,9 +369,15 @@ globalThis.beachmarkUnsaved = () => app.unsaved();
 addEventListener("beforeunload", (e) => app.unsaved() && e.preventDefault());
 addEventListener("pagehide", () => app.keepWork());
 
-startControls();
-header();
-const layout = mountLayout(app);
+mountCommands(app, openItems);
+startControls(app);
+mountLayout(app);
+provideCommands(app, {
+  pick: () => picker.click(), recentItems, exampleItems, clearRecent,
+  report: reportDialog, picture: pictureDialog, film: filmDialog,
+});
+mountButtons(app);
+mountRibbon(app);
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
 tree.mount($(".tree-pane"), app);
 setup.mount($(".setup-pane"), app);
@@ -543,12 +387,8 @@ timeline.mount($(".bottom"), app);
 keptBar();
 holdStill();
 dropping();
-mountKeys(app, layout);
-mountMenus(app, {
-  showPanel(side) {
-    if (page.classList.contains(`no-${side}`)) layout.toggle(side);
-  },
-});
+mountKeys(app);
+mountMenus(app);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (chosenTheme() !== "system") return;
   setTheme("system");

@@ -8,7 +8,9 @@ const WANTED = `open save undo redo run stop report picture settings theme sideb
   plus minus more chevron check warning question info pick target eye eye-off lock play pause step loop
   part joint turn slide turn-slide fixed gear motor load moment clock temperature material ruler
   solid heat glass forces joints paths explode section grid fit home
-  wear overheat crack break bend buckle crush stall pitting loosen slip strip phone-none`.split(/\s+/);
+  wear overheat crack break bend buckle crush stall pitting loosen slip strip phone-none
+  import export film print data text copy history list table keyboard dock-bottom dock-right dock-top library mass caliper
+  measure clash compare output gravity noload callout axis changes life plot sweep map optimise`.split(/\s+/);
 
 test("every name draws its own icon", () => {
   assert.deepEqual([...names].sort(), [...WANTED].sort());

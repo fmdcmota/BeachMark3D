@@ -1,74 +1,20 @@
-// Every key of the app: one table, from which the handler, the tips and the list are made. Also
-// how the keyboard moves between the areas and inside a group.
+// The keys: those of the commands (commands.js), and those that move the keyboard between the areas
+// and inside a group.
 
-import { hide, lookAt } from "./menus.js";
+import { COMMANDS } from "./commands.js";
 
 export const VERSION = "0.1.0";
 
 const $ = (selector) => document.querySelector(selector);
-const click = (selector) => () => $(selector)?.click();
-const tool = (key) => click(`.strip [data-keys="${key}"]`);
 
-/** Each key: `keys` as printed, `words`, and `run(app, layout, event)` where it is handled here.
- *  `inFields`: also while typing. `takes`: another part of the page would answer it too. */
-export const KEYS = {
-  Program: [
-    { id: "open", keys: "Ctrl+O", words: "Open files", inFields: true, run: () => $("#picker").click() },
-    { id: "save", keys: "Ctrl+S", words: "Save the setup", inFields: true, leave: true,
-      run: (app) => app.state.design && app.exportToml() },
-    { id: "saveAs", keys: "Ctrl+Shift+S", words: "Save the setup as", inFields: true, leave: true,
-      run: (app) => app.state.design && app.exportToml({ ask: true }) },
-    { id: "run", keys: "Ctrl+Enter", words: "Run the test", inFields: true, leave: true, run: (app) => app.run() },
-    { id: "undo", keys: "Ctrl+Z", words: "Undo", inFields: true, leave: true, history: true, run: (app) => app.undo() },
-    { id: "redo", keys: "Ctrl+Y", words: "Redo", inFields: true, leave: true, history: true, run: (app) => app.redo() },
-    { id: "redo2", keys: "Ctrl+Shift+Z", words: "Redo", inFields: true, leave: true, history: true, run: (app) => app.redo() },
-    { id: "left", keys: "Ctrl+1", words: "Parts and setup, on or off", inFields: true,
-      run: (app, layout) => layout.toggle("left") },
-    { id: "right", keys: "Ctrl+3", words: "Results, on or off", inFields: true,
-      run: (app, layout) => layout.toggle("right") },
-    { keys: "F6", words: "Next area", inFields: true, run: () => area(1) },
-    { keys: "Shift+F6", words: "Area before", inFields: true, run: () => area(-1) },
-    { id: "help", keys: "F1", words: "This list", inFields: true, run: () => showKeys() },
-    { keys: "?", words: "This list", run: () => showKeys() },
-  ],
-  Model: [
-    { keys: "F", words: "Fit the model in the view", run: (app) => app.emit("fit") },
-    { keys: "Home", words: "First view, with the model chosen", only: ".view canvas", run: click(".viewcube-home") },
-    { keys: "← → ↑ ↓", words: "Turn, with the model chosen" },
-    { keys: "+ −", words: "Nearer and farther" },
-    { keys: "1", words: "Parts as designed", takes: true, run: tool("1") },
-    { keys: "2", words: "Painted by reserve", takes: true, run: tool("2") },
-    { keys: "3", words: "Transparent", takes: true, run: tool("3") },
-    { keys: "G", words: "Forces", takes: true, run: tool("G") },
-    { keys: "J", words: "Joints", takes: true, run: tool("J") },
-    { keys: "P", words: "Paths", takes: true, run: tool("P") },
-    { keys: "E", words: "Exploded view", takes: true, run: tool("E") },
-    { keys: "S", words: "Section", takes: true, run: tool("S") },
-    { keys: "Z", words: "Look at what is chosen", run: (app) => lookAt(app, app.state.selected) },
-    { keys: "H", words: "Hide or show the chosen part", run: (app) => hide(app, "one") },
-    { keys: "Shift+H", words: "Hide the other parts", run: (app) => hide(app, "others") },
-    { keys: "Alt+H", words: "Show all parts", run: (app) => hide(app, "all") },
-    // The pick of a joint in the model listens for Escape too.
-    { keys: "Escape", words: "Choose nothing", run: (app) => app.select(null) },
-  ],
-  Playing: [
-    { keys: "Space", words: "Play or pause", takes: true, run: click(".tm-play") },
-    { keys: "← →", words: "One step, on the running time" },
-    { keys: "PageUp PageDown", words: "Ten steps" },
-    { keys: "Home End", words: "Start and end" },
-  ],
-  "Lists and fields": [
-    { keys: "/", words: "Filter the model list", run: filter },
-    { keys: "↑ ↓", words: "Move in a list or a group" },
-    { keys: "← →", words: "Close and open a group of parts" },
-    { keys: "Shift+F10", words: "Menu of a part, joint or failure" },
-    { keys: "Tab", words: "Next group or field" },
-    { keys: "Enter", words: "Use the value or press the button" },
-  ],
+/** Keys that are no command, for the list. */
+const OTHERS = {
+  Model: [["← → ↑ ↓", "Turn, with the model chosen"], ["+ −", "Nearer and farther"]],
+  Playing: [["← →", "One step, on the running time"], ["PageUp PageDown", "Ten steps"], ["Home End", "Start and end"]],
+  "Lists and fields": [["↑ ↓", "Move in a list or a group"], ["← →", "Close and open a group of parts"],
+    ["Shift+F10", "Menu of a part, joint or failure"], ["Tab", "Next group or field"],
+    ["Enter", "Use the value or press the button"]],
 };
-
-const all = Object.values(KEYS).flat();
-export const keyOf = (id) => all.find((k) => k.id === id).keys;
 
 const NAMES = { Space: " " };
 
@@ -86,12 +32,10 @@ const FIELD = "input:not([type=range], [type=checkbox], [type=radio]), textarea,
 // Space presses these; the switch between the two views of the chart is none of them.
 const PRESSED = "input:not([name=tm-view]), textarea, select, button, summary, a, [contenteditable]";
 
-function filter() {
-  $("#app").classList.remove("no-left");
-  $(".tree-pane [data-filter]")?.focus();
-}
+// These store what was being typed first, because they need it.
+const LEAVE = ["save", "saveas", "run", "undo", "redo"];
 
-export function mountKeys(app, layout) {
+export function mountKeys(app) {
   let uncommitted = null; // the field that holds typing not yet taken from it
   addEventListener("input", (e) => (uncommitted = e.target), true);
   addEventListener("change", () => (uncommitted = null), true);
@@ -107,25 +51,33 @@ export function mountKeys(app, layout) {
 
   let byKeys = false; // the test was started with the keyboard
   app.on("result", (what) => what?.ran && byKeys && app.say("Test finished. F6 to the results"));
-  $(".head").addEventListener("click", (e) => {
+  $(".ribbon").addEventListener("click", (e) => {
     if (e.target.closest("[data-do=run]")) byKeys = !e.detail;
   });
 
   addEventListener("keydown", (e) => {
     if (document.querySelector("dialog[open]")) return; // it has the keyboard
-    const found = all.find((k) => k.run && matches(k.keys, e));
-    if (!found || e.defaultPrevented) return;
-    const target = e.target;
-    if (!found.inFields && target.closest?.(`${FIELD}, .menu`)) return;
-    if (found.only && !target.matches?.(found.only)) return;
-    if (found.keys === "Space" && (e.repeat || target.closest?.(PRESSED) || $(".tm-play")?.disabled)) return;
+    const found = COMMANDS.find((c) => [c.key, c.also].some((keys) => keys && matches(keys, e)));
+    // The key of a command that is not in the program is left to the browser.
+    if (!found || e.defaultPrevented || !app.has(found.id)) return;
+    const { target } = e;
+    const { id, key } = found;
+    const typing = target.closest?.(`${FIELD}, .menu`);
+    if (typing && !/^(Ctrl|Alt|Shift\+F|F\d)/.test(key)) return;
+    if (id === "home" && !target.matches?.(".view canvas")) return;
+    if (id === "play" && (e.repeat || target.closest?.(PRESSED))) return;
+    // These two are pressed in passing, and then nothing has to be said.
+    if (["none", "uncheck", "play"].includes(id) && !app.can(id)) return;
     // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
-    if (found.history && target === uncommitted && target.value !== target.defaultValue) return;
-    if (found.keys !== "Escape") e.preventDefault();
-    if (found.takes) e.stopImmediatePropagation();
-    if (found.id === "run") byKeys = true;
-    const act = () => found.run(app, layout, e);
-    if (found.leave) beside(act);
+    if (["undo", "redo"].includes(id) && target === uncommitted && target.value !== target.defaultValue) return;
+    // Escape also ends a pick in the model, which listens for it itself.
+    if (id !== "none") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    if (id === "run") byKeys = true;
+    const act = () => app.do(id);
+    if (LEAVE.includes(id)) beside(act);
     else act();
   }, true);
 
@@ -135,7 +87,7 @@ export function mountKeys(app, layout) {
 
 // ---------------------------------------------------------------- areas and groups
 
-const AREAS = [".head", ".tree-pane", ".setup-pane", ".view", ".bottom", ".right"];
+const AREAS = [".top", ".ribbon", ".tree-pane", ".setup-pane", ".strip", ".view", ".dock", ".right"];
 const FOCUSABLE = 'button, input, select, summary, a[href], [tabindex]';
 const shown = (el) => el.checkVisibility({ visibilityProperty: true });
 const usable = (el) => !el.disabled && el.tabIndex >= 0 && shown(el);
@@ -144,7 +96,7 @@ const last = new Map(); // area -> where the keyboard was last in it
 const areaOf = (el) => AREAS.find((a) => el?.closest?.(a));
 
 /** F6: on to the next area, to where the keyboard was last. */
-function area(way) {
+export function area(way) {
   const at = AREAS.indexOf(areaOf(document.activeElement));
   for (let i = 1; i <= AREAS.length; i++) {
     const name = AREAS[(at + way * i + AREAS.length * 2) % AREAS.length];
@@ -197,13 +149,14 @@ function group(root, items, arrows) {
 const ALONG = { ArrowLeft: -1, ArrowRight: 1, Home: "first", End: "last" };
 
 function mountGroups() {
-  group($(".head"), "button, select", ALONG);
+  group($(".top"), "button:not([role=tab])", ALONG);
+  group($(".ribbon"), "button", { ...ALONG, ArrowUp: -1, ArrowDown: 1 });
   group($(".strip"), "button", ALONG);
   const cube = $(".viewcube");
   if (cube) group(cube, "button", { ...ALONG, ArrowUp: -1, ArrowDown: 1 });
 
-  // After a click of the mouse on the header or the tools, the keyboard goes back to the model.
-  for (const root of [$(".head"), $(".strip")]) {
+  // After a click of the mouse on a command, the keyboard goes back to the model.
+  for (const root of [$(".top"), $(".ribbon"), $(".strip")]) {
     root.addEventListener("click", (e) => {
       if (!e.detail || !e.target.closest("button")) return;
       setTimeout(() => {
@@ -228,9 +181,24 @@ function dialog(label, html, className = "") {
   box.showModal();
 }
 
-export function showKeys() {
-  const columns = [["Program", "Playing"], ["Model", "Lists and fields"]];
-  const list = (name) => `<h3>${name}</h3><dl>${KEYS[name].map((k) =>
+/** Every key with what it does, in the groups of the list. */
+export function keyList() {
+  const of = (...ids) => ids.map((id) => COMMANDS.find((c) => c.id === id)).filter((c) => c.key);
+  const view = COMMANDS.slice(COMMANDS.findIndex((c) => c.id === "solid"), COMMANDS.findIndex((c) => c.id === "props"));
+  const item = COMMANDS.slice(COMMANDS.findIndex((c) => c.id === "props")).filter((c) => c.id !== "play");
+  const rest = COMMANDS.filter((c) => ![...view, ...item, ...of("play", "filter")].includes(c));
+  const lines = (list) => list.filter((c) => c.key).map((c) => ({ id: c.id, keys: c.also ? `${c.key}, ${c.also}` : c.key, words: c.name }));
+  const others = (name) => OTHERS[name].map(([keys, words]) => ({ keys, words }));
+  return {
+    Program: lines(rest), Model: [...lines(view), ...others("Model")], "What is chosen": lines(item),
+    Playing: [...lines(of("play")), ...others("Playing")], "Lists and fields": [...lines(of("filter")), ...others("Lists and fields")],
+  };
+}
+
+export function showKeys(app) {
+  const all = keyList();
+  const columns = [["Program", "Playing"], ["Model", "What is chosen", "Lists and fields"]];
+  const list = (name) => `<h3>${name}</h3><dl>${all[name].filter((k) => !k.id || app.has(k.id)).map((k) =>
     `<div><dt>${k.words}</dt><dd>${k.keys}</dd></div>`).join("")}</dl>`;
   dialog("Keyboard shortcuts",
     `<div class="key-columns">${columns.map((names) => `<div>${names.map(list).join("")}</div>`).join("")}</div>`,

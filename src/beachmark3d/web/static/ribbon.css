@@ -1,0 +1,102 @@
+/* The two rows at the top. One row of tabs, and under it the command bar: large buttons with their
+   word below, small ones three in a column, in groups with their names. The open tab and its commands
+   are one surface. */
+
+.cmd { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--text); font-size: 12px; line-height: 16px; white-space: nowrap; cursor: default; }
+.cmd:hover:not([aria-disabled="true"]) { background: var(--hot); box-shadow: inset 0 0 0 1px var(--edge); }
+.cmd:is(:active, [aria-pressed="true"], [aria-expanded="true"]):not([aria-disabled="true"]) { background: var(--selected); box-shadow: inset 0 0 0 1px var(--edge); }
+.cmd[aria-disabled="true"] { color: var(--text-3); }
+.cmd[aria-disabled="true"] .icon { opacity: 0.75; }
+.cmd:focus-visible { outline-offset: -2px; }
+.cmd .caret, .word-menu .caret { width: 8px; height: 8px; flex: none; opacity: 0.7; }
+.cmd.bare { width: 26px; height: 24px; }
+.cmd.small { justify-content: flex-start; height: 21px; padding: 0 7px 0 5px; }
+.cmd.small .caret { margin-left: -1px; }
+.cmd.large { flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 56px; height: 66px; padding: 3px 6px 0; line-height: 13px; text-align: center; }
+.cmd.large > .icon { width: 32px; height: 32px; }
+.cmd.large .caret { display: inline-block; margin: 0 0 -1px 3px; }
+
+/* The row of tabs */
+.top { grid-area: top; display: flex; align-items: center; min-width: 0; margin-bottom: -1px; padding: 0 8px 0 10px; background: var(--chrome); }
+.top .mark { display: flex; margin-right: 6px; }
+.top .mark svg { width: 18px; height: 18px; }
+.word-menu { display: flex; align-items: center; gap: 5px; align-self: stretch; padding: 0 9px; border: 0; background: none; font-weight: 500; cursor: default; }
+.word-menu:is(:hover, [aria-expanded="true"]) { background: var(--hot); }
+.word-menu:focus-visible { outline-offset: -2px; }
+.quick { display: flex; align-items: center; margin: 0 10px 0 5px; padding: 0 6px; box-shadow: inset 1px 0 var(--hair-2), inset -1px 0 var(--hair-2); }
+.quick .cmd { position: relative; }
+/* What was typed is not in a file yet. */
+.quick .unsaved::after { content: ""; position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 3px; background: var(--text); box-shadow: 0 0 0 1.5px var(--chrome); }
+.spaces { display: flex; align-self: flex-end; }
+.spaces button { position: relative; display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 14px 2px; border: 0; border-radius: 3px 3px 0 0; background: none; color: var(--text-2); font-weight: 500; white-space: nowrap; cursor: default; }
+.spaces button:hover { color: var(--text); background: color-mix(in srgb, var(--bar) 55%, transparent); }
+.spaces button[aria-selected="true"] { background: var(--bar); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--hair-2), inset 0 2px 0 var(--ink); clip-path: inset(-1px -1px 0 -1px); }
+.spaces button:focus-visible { outline-offset: -3px; }
+.spaces span { display: grid; }
+.spaces span::after { content: attr(data-word); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; } /* so that a chosen tab is no wider */
+.spaces button:not([data-count=""])[data-count]::after { content: attr(data-count); min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--warn-fill); color: #17181a; font-size: 10.5px; line-height: 15px; font-weight: 700; text-align: center; }
+.find { display: flex; align-items: center; gap: 6px; width: 220px; height: 22px; margin-right: 6px; padding: 0 7px; border: 0; border-radius: 3px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--field-line); color: var(--text-2); font-size: 12px; line-height: 16px; text-align: left; cursor: text; }
+.find:hover { box-shadow: inset 0 0 0 1px var(--edge-2); }
+.find kbd { font: inherit; font-size: 11px; }
+
+/* The groups */
+.ribbon { grid-area: ribbon; display: flex; min-width: 0; background: var(--bar); overflow: hidden; }
+.groups { flex: 1; min-width: 0; display: flex; padding-left: 4px; overflow: hidden; }
+.group-of { position: relative; flex: none; display: flex; gap: 1px; padding: 3px 7px 0; }
+.group-of::after { content: ""; position: absolute; right: 0; top: 7px; bottom: 7px; width: 1px; background: var(--hair-2); }
+.group-of:last-child::after { display: none; }
+.group-name { position: absolute; left: 0; right: 0; bottom: 3px; color: var(--text-2); font-size: 11px; line-height: 13px; text-align: center; white-space: nowrap; }
+.column { display: flex; flex-direction: column; gap: 1px; }
+.group-of.icons .cmd.small { padding: 0 5px; }
+.group-of.icons .cmd.small .words { display: none; }
+.folded-group { display: none; }
+.group-of.folded > :not(.folded-group) { display: none; }
+.group-of.folded > .folded-group { display: flex; }
+
+/* The test, as wide as the pane where its answer appears */
+.test { position: relative; flex: none; display: grid; grid: 43px 21px / 72px minmax(0, 1fr); gap: 1px 8px; width: calc(var(--right) + 1px); min-width: 292px; padding: 4px 12px 0 10px; box-shadow: inset 1px 0 0 var(--line); }
+.go { grid-row: 1 / 3; display: flex; }
+.go .cmd { width: 72px; height: 65px; background: var(--ink); color: var(--ink-text); font-weight: 600; }
+.go .cmd:is(:hover, :active):not([aria-disabled="true"]) { background: color-mix(in srgb, var(--ink) 86%, var(--panel)); box-shadow: none; }
+.go .cmd[aria-disabled="true"] { background: color-mix(in srgb, var(--ink) 30%, var(--bar)); color: var(--ink-text); }
+.go .cmd.wait { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
+.go .cmd:focus-visible { outline-offset: 1px; }
+.reading { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; height: 43px; padding: 0 10px; border: 0; border-radius: 3px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--hair-2), inset 0 1px 2px rgb(0 0 0 / 8%); font-size: 12px; line-height: 15px; text-align: left; cursor: default; overflow: hidden; }
+.reading:hover { box-shadow: inset 0 0 0 1px var(--edge-2); }
+.reading b { flex: none; font-size: 22px; line-height: 28px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.reading span { font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; }
+.reading .quiet { font-weight: 400; }
+/* A line runs along it while the app works, as long as what is done where that is known. */
+.reading::after { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; opacity: 0; background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 0 / 25% 100%; }
+.reading.working::after { opacity: 1; animation: along 1.4s ease-in-out infinite alternate; }
+.reading.told::after { animation: none; background-size: calc(var(--share) * 100%) 100%; }
+@keyframes along { to { background-position: 100% 0; } }
+.under { display: flex; justify-content: space-between; min-width: 0; }
+.under .words { overflow: hidden; text-overflow: ellipsis; }
+.under .ready { min-width: 0; }
+.under .ready.near { font-weight: 600; }
+
+/* One row, by choice or in a low window: the same commands beside each other */
+#app.slim .cmd.large { flex-direction: row; gap: 5px; min-width: 0; height: 26px; padding: 0 6px; line-height: 16px; }
+#app.slim .cmd.large > .icon { width: 20px; height: 20px; }
+#app.slim .cmd.large br { display: none; }
+#app.slim .group-of { align-items: center; padding: 0 5px; }
+#app.slim .group-of::after { top: 6px; bottom: 6px; }
+#app.slim .group-name { display: none; }
+#app.slim .column { flex-direction: row; }
+#app.slim .cmd.small { height: 26px; padding: 0 5px; }
+#app.slim .column .words { display: none; }
+#app.slim .test { display: flex; align-items: center; gap: 6px; padding: 0 8px; }
+#app.slim .go .cmd { width: auto; height: 26px; padding: 0 10px 0 7px; }
+#app.slim .go .words { white-space: nowrap; }
+#app.slim .reading { flex: 1; height: 26px; gap: 7px; padding: 0 8px; }
+#app.slim .reading b { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: 0; }
+#app.slim .reading span { -webkit-line-clamp: 1; }
+#app.slim .under .words { display: none; }
+#app.slim .under .cmd { padding: 0 4px; }
+
+@media (max-width: 1240px) {
+  .find { width: 28px; padding: 0 6px; }
+  .find > :not(svg) { display: none; }
+  .spaces button { padding-inline: 11px; }
+}

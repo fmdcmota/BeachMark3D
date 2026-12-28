@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { KEYS, matches, VERSION } from "../../src/beachmark3d/web/static/keys.js";
+import { COMMANDS } from "../../src/beachmark3d/web/static/commands.js";
+import { keyList, matches, VERSION } from "../../src/beachmark3d/web/static/keys.js";
 import { failureText } from "../../src/beachmark3d/web/static/menus.js";
 
 const press = (key, held = {}) => ({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...held });
@@ -19,9 +20,14 @@ test("a key is the one printed, with exactly its modifiers", () => {
   assert.ok(matches("Alt+H", press("h", { altKey: true })));
 });
 
-test("no two keys that do something are the same", () => {
-  const taken = Object.values(KEYS).flat().filter((k) => k.run).map((k) => k.keys);
+test("no two commands share a key", () => {
+  const taken = COMMANDS.flatMap((c) => [c.key, c.also]).filter(Boolean);
   assert.equal(new Set(taken).size, taken.length);
+});
+
+test("the list of keys has every one", () => {
+  const listed = Object.values(keyList()).flat().map((k) => k.keys).join("\n");
+  for (const { id, key, also } of COMMANDS) for (const k of [key, also]) assert.ok(!k || listed.includes(k), `${id}: ${k}`);
 });
 
 test("the version shown is the package's", () => {

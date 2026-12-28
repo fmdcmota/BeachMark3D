@@ -1,14 +1,12 @@
-// Menus: those of the header, and those of a right click on a part, joint, failure or the model.
+// Menus: how one looks and works, those made of commands, and those of a right click on a part,
+// joint, failure or the model.
 
+import { command, MENUS } from "./commands.js";
 import { icon } from "./icons.js";
-import { joinPath } from "./setup.js";
 import { nice, percent, duration, times } from "./text.js";
 
-const $ = (selector) => document.querySelector(selector);
-const MOVABLE = ["revolute", "prismatic", "cylindrical"];
-
 /** Open a menu under a button, or at a point {x, y}. Items are {text, icon, note, run, checked,
- *  disabled}, {label}, or null for a line, and may be for a `wide` or a `narrow` page only. */
+ *  disabled}, {label}, or null for a line. `disabled` may say why, in words. */
 export function openMenu(at, items) {
   const button = at instanceof Element ? at : null;
   const back = document.activeElement;
@@ -22,18 +20,18 @@ export function openMenu(at, items) {
       continue;
     }
     if (item.label) {
-      const className = item.narrow ? "label narrow" : "label";
-      box.append(Object.assign(document.createElement("div"), { className, textContent: item.label }));
+      box.append(Object.assign(document.createElement("div"), { className: "label", textContent: item.label }));
       continue;
     }
     const row = document.createElement("button");
     row.type = "button";
-    row.innerHTML = `${item.icon ? icon(item.icon) : ""}<span class="grow clip"></span><span class="quiet small"></span>`;
+    row.innerHTML = `<span class="sign">${item.icon ? icon(item.icon) : ""}</span><span class="grow clip"></span><kbd></kbd>`;
     row.querySelector(".grow").textContent = item.text;
     row.lastChild.textContent = item.note ?? "";
     row.disabled = Boolean(item.disabled);
-    row.classList.toggle("wide", Boolean(item.wide));
-    row.classList.toggle("narrow", Boolean(item.narrow));
+    if (typeof item.disabled === "string") {
+      row.append(Object.assign(document.createElement("small"), { textContent: item.disabled }));
+    }
     row.setAttribute("role", "checked" in item ? "menuitemcheckbox" : "menuitem");
     if ("checked" in item) row.setAttribute("aria-checked", String(item.checked));
     row.addEventListener("click", () => {
@@ -64,7 +62,7 @@ export function openMenu(at, items) {
   });
   box.showPopover();
   const from = button?.getBoundingClientRect();
-  const [x, y] = from ? [from.left, from.bottom + 6] : [at.x, at.y];
+  const [x, y] = from ? [from.left, from.bottom + 2] : [at.x, at.y];
   box.style.left = `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`;
   box.style.top = `${Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))}px`;
   box.querySelector("button:not(:disabled)")?.focus({ focusVisible: false });
@@ -105,126 +103,38 @@ export function failureText(report, mode) {
     duration(report.life_wanted.value)}`;
 }
 
-export function mountMenus(app, { showPanel }) {
-  const setupOf = (ref) => {
-    showPanel("left");
-    app.emit("ask", { path: joinPath([ref.kind === "gear" ? "gear" : ref.kind === "body" ? "part" : "joint", ref.name]) });
-  };
-  const failures = () => {
-    showPanel("right");
-    setTimeout(() => $(".right .mode:is(.selected, .related) .line")?.focus());
-  };
-  const looking = (ref) => ({ text: "Look at it", note: "Z", run: () => lookAt(app, ref) });
-  const itsFailures = () => ({ text: "Its failures", disabled: !app.state.result, run: failures });
-  const showAll = () => ({ text: "Show all", note: "Alt+H", disabled: !app.state.hidden.size, run: () => hide(app, "all") });
-
-  function sizes(name) {
-    showPanel("left");
-    const at = CSS.escape(name);
-    setTimeout(() => ($(`.tree-pane [data-param][data-body="${at}"]`) ??
-      $(`.tree-pane .tree-row[data-kind="body"][data-name="${at}"] .tree-main`))?.focus());
-  }
-
-  function partItems(name) {
-    const checked = app.state.loadcase.part?.[name]?.type;
-    const kinds = Object.entries(app.state.schema?.members ?? {});
-    const check = (kind, word) => ({
-      text: `Check it as a ${word}`,
-      run() {
-        app.change([{ path: ["part", name, "type"], value: kind }], `${nice(name)} checked as a ${word}`);
-        setupOf({ kind: "body", name });
-      },
+/** The items of a menu that is written as commands, as in MENUS: what is not in the program is left
+ *  out, and lines stand only between two things. */
+export function menuOf(app, spec) {
+  const items = [];
+  for (const word of spec.split(" ")) {
+    if (word === "-") {
+      items.push(null);
+      continue;
+    }
+    const id = word.replace(":", "");
+    if (!app.has(id)) continue;
+    const { word: short, name, icon: drawing, key } = command(id);
+    if (word.endsWith(":")) {
+      const inside = app.items(id);
+      if (inside.length) items.push({ label: short }, ...inside);
+      continue;
+    }
+    const why = app.why(id);
+    items.push({
+      text: name, icon: drawing, note: key, disabled: why || false, run: () => app.do(id),
+      ...(app.switches(id) ? { checked: app.isOn(id) } : {}),
     });
-    return [
-      { text: "Sizes and material", run: () => sizes(name) },
-      looking({ kind: "body", name }),
-      itsFailures(),
-      null,
-      { text: app.state.hidden.has(name) ? "Show" : "Hide", note: "H", run: () => hide(app, "one", name) },
-      { text: "Hide the others", note: "Shift+H", run: () => hide(app, "others", name) },
-      showAll(),
-      null,
-      ...(checked
-        ? [{ text: "Stop checking it", run: () => app.change([{ path: ["part", name], value: undefined }], `${nice(name)} no longer checked`) }]
-        : kinds.map(([kind, spec]) => check(kind, kind === "link" ? "link or bar" : (spec.label ?? kind).toLowerCase()))),
-    ];
   }
+  return items.filter((item, i) => item || (i && items[i - 1] && items.slice(i).some(Boolean)));
+}
 
-  function jointItems(ref) {
-    const joint = ref.kind === "joint" && app.state.design.joints.find((j) => j.name === ref.name);
-    const driven = app.state.loadcase.drive?.joint === ref.name;
-    return [
-      { text: ref.kind === "gear" ? "Setup of this gear pair" : "Setup of this joint", run: () => setupOf(ref) },
-      looking(ref),
-      ...(joint?.quat ? [{ text: "Look along its axis", run: () => app.viewer?.look(axisOf(joint.quat)) }] : []),
-      itsFailures(),
-      ...(joint && MOVABLE.includes(joint.kind)
-        ? [null, { text: "Drive this joint", note: driven ? "driven already" : "", disabled: driven,
-          run: () => app.change([{ path: ["drive", "joint"], value: ref.name }], `${nice(ref.name)} driven`) }]
-        : []),
-    ];
-  }
+const KIND = { body: "body", joint: "joint", gear: "joint", mesh: "joint", mode: "mode" };
 
-  function failureItems(ref) {
-    const report = app.state.result?.report;
-    const place = placeOf(app, ref);
-    return [
-      looking(ref),
-      { text: "Setup of this joint", disabled: !place, run: () => setupOf(place) },
-      {
-        text: "What to change",
-        run() {
-          showPanel("right");
-          const head = $('.right [data-key="changes"] h3');
-          head?.focus({ preventScroll: true });
-          head?.scrollIntoView({ block: "nearest" });
-        },
-      },
-      null,
-      {
-        text: "Play its whole life",
-        run() {
-          app.clock.set({ mode: "life", life: 0, playing: false });
-          $(".tm-play")?.click();
-        },
-      },
-      {
-        text: "Copy as text",
-        run: () => navigator.clipboard.writeText(failureText(report, ref.name)).then(() => app.say("Copied")),
-      },
-    ];
-  }
-
-  function modelItems() {
-    const toggles = [...document.querySelectorAll(".strip [data-toggle], .strip [data-section], .strip [data-apart]")];
-    return [
-      { text: "Fit", note: "F", run: () => app.emit("fit") },
-      { text: "First view", note: "Home", run: () => $(".viewcube-home")?.click() },
-      showAll(),
-      null,
-      ...toggles.map((button) => ({
-        text: button.querySelector(".word").textContent,
-        checked: button.getAttribute("aria-pressed") === "true",
-        run: () => button.click(),
-      })),
-      {
-        text: "Grid",
-        checked: app.state.view.grid !== false,
-        run() {
-          app.state.view.grid = app.state.view.grid === false;
-          app.emit("view", app.state.view);
-        },
-      },
-    ];
-  }
-
+export function mountMenus(app) {
   app.on("menu", ({ ref, x, y }) => {
     if (!app.state.design) return;
-    const items = !ref ? modelItems()
-      : ref.kind === "body" ? partItems(ref.name)
-      : ref.kind === "mode" ? failureItems(ref)
-      : jointItems(ref);
-    openMenu({ x, y }, items);
+    openMenu({ x, y }, menuOf(app, MENUS[ref ? KIND[ref.kind] : "model"]));
   });
 
   /** What a row, a card or the model under the pointer stands for; undefined where there is no menu. */
@@ -256,6 +166,3 @@ export function mountMenus(app, { showPanel }) {
     app.menu(ref, x, y);
   });
 }
-
-/** The direction a joint's axis points, from its frame at rest. */
-const axisOf = ([x, y, z, w]) => [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];

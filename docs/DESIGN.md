@@ -118,7 +118,7 @@ All inputs are drawn together, so parts that share a material or a friction valu
 **The window:** on Windows a Win32 window that Python opens with `ctypes`, filled by the WebView2 runtime that is already installed, so it adds a few tens of kilobytes and no dependency. A packaged browser (Electron and the like) would add about 100 MB. On Linux it is WebKitGTK through the system's bindings, and where neither is there, an installed browser without tabs or address bar.
 **What can be kept:** the report (HTML), the setup (TOML) with any changed sizes, the changed part files (zip), a picture (PNG) and an 8 s film of the view. The page makes the picture and the film itself.
 **What the picture is:** the shapes, the motion and the forces are worked out. The colours show the calculated reserve of a whole part or joint, spread over its surface near the place that fails. They are not a stress map. Playing the whole life, and a part snapping, are illustrations of the median estimate, and say so.
-**How it is laid out:** parts and setup on the left, the model in the middle with its tools on it and time below, the results on the right. Controls are ink on graphite or bone, and colour is kept for three things: the parts, the scale of reserves, and red or amber for what fails or is close. Nothing is ever green, because an estimate is not a pass. `style.css` holds the colours, sizes and controls of both themes, `icons.js` the icons, and each panel has one script and one style sheet of its own. Every number and unit goes through `text.js`. One font is bundled (35 KB), nothing is fetched from the web, and a test keeps the package under 1.1 MB.
+**How it is laid out:** tabs and a bar of commands at the top, the design and the properties of what is chosen on the left, the model in the middle with motion, messages and tests below it, the answer on the right. The section "The frame and its panes" below says what each place is for. Controls are ink on graphite or bone, and colour is kept for three things: the parts, the scale of reserves, and red or amber for what fails or is close. Nothing is ever green, because an estimate is not a pass. `style.css` holds the colours, sizes and controls of both themes, `icons.js` the small icons and `icons-large.js` those of the command bar, and each pane has one script and one style sheet of its own. Every number and unit goes through `text.js`. One font is bundled (35 KB), nothing is fetched from the web, and a test keeps the package under 1.2 MB.
 
 **Strongest alternative:** a hosted web page, with Python running in the browser. Nothing to install, but the first visit downloads tens of megabytes. The app keeps no state, so it can move there later.
 **What would change this:** people asking for it inside 3D Builds. Then wrap the same command as a skill.
@@ -225,6 +225,60 @@ thick = "10 mm"
 ```
 
 The sizes are put into the design before anything is read from it, so `=rod.thick` above is then 10 mm. They take the same units as in the app, and a part or size that is not there is an error. `[measured.<part>]` holds `volume_mm3`, `com` (mm) and `inertia_mm5` of a drawn shape. The app writes it so that `beachmark run` weighs the parts as the app did, since the command line draws none; it gives the mass of a part that has none otherwise, and the centre of mass and inertia that go with a mass given without them. Take it out if you change a size by hand.
+
+## The frame and its panes
+
+`index.html` holds one grid with a place for everything. `layout.js` decides what stands where, `ribbon.js` draws the two rows at the top, `commands.js` is the one table of commands, and `actions.js` says what each does. A pane is one script with `mount(root, app)`, called once from `app.js`, and one style sheet.
+
+**What a pane is given.** `root` is its own element in the grid. It has a size already and keeps it: the pane fills it (`display: flex`, a column), scrolls inside a `.scroll`, and never sets its own width or height. A `ResizeObserver` on `root` tells it of a new size. An empty `root` has no tab and takes no room, so a pane is there as soon as it draws something.
+
+| Pane | `root` | Where | Tab, or when it is shown |
+|---|---|---|---|
+| Design tree | `.tree-pane` | left, above | Design |
+| Properties | `.setup-pane` | left, below; in the place of the tree in a low window | Properties |
+| Bar over the view | `.strip` | over the model, top centre | always |
+| Model | `.view` | middle | always |
+| Beside what is chosen | `.beside` | a layer over the model, as large as it; only its children take the pointer | something is chosen |
+| Motion | `.bottom` | lower pane | Motion |
+| Sweep, its chart | `.sweep-pane` | lower pane | Sweep, in Study only |
+| Messages | `.messages-pane` | lower pane | Messages |
+| Tests | `.tests-pane` | lower pane; in a window of 1200 px or more, a strip 57 px high along the whole bottom (`root.closest(".foot")`) | Tests |
+| Before the test | `.before-pane` | right | Design and Set up, until there is a result |
+| Results | `.results-pane`; `results.js` still mounts in `.right-in` inside it | right | whenever nothing else is |
+| Study, its settings and answer | `.study-pane` | right | Study |
+| Contents of the report | `.contents-pane` | right | Report |
+| Report on screen | `.sheet` | over the model and the lower pane | Report |
+
+**The head of a pane.** Its first child is `<div class="pane-head"><h2 class="grow">Name</h2>…tools…</div>`, 28 px. Where panes share a place, the frame lays their tabs over the left end of the head, hides the `h2` and leaves room, so the pane does not have to know. A number for its tab goes in `root.dataset.count`.
+
+**What it can ask and hear.**
+
+- Workspace: `app.state.workspace` is `design`, `setup`, `results`, `study` or `report`; `app.go(id)` opens one; the event `workspace` brings `{from, to}`. A workspace is an arrangement of panes and commands and never a mode: nothing chosen, typed or shown changes with it. Only the first test of a design opens Results by itself.
+- What is chosen: `app.state.selected` is `{kind, name}` or null, with `kind` one of `body`, `joint`, `gear`, `mesh`, `mode`; `app.select(ref)` and the event `select`; `app.hover(ref)` and `hover` for the pointer.
+- Layout: `app.layout.open(name)` brings a pane into sight, by its `data-pane` name (`design`, `properties`, `motion`, `sweep`, `messages`, `tests`, `before`, `results`, `study`, `contents`); `app.layout.isOpen(name)`; `app.layout.low`, `.narrow` and `.tall` say what the window has room for; the event `layout` follows every change. A pane that is not open keeps drawing into its hidden `root`, or waits for `layout`.
+- `app.emit("ask", {path})` opens Properties at that field, from anywhere.
+- `app.open()` lists the paths of the answers that are still needed.
+
+**Commands.** Nothing on the page does anything of its own that a command does too.
+
+- `app.do(id)` does it, or says why not; `app.can(id)`, `app.why(id)` ("" when it can), `app.isOn(id)`, `app.has(id)`. The event `commands` comes when any of these may have changed.
+- In a pane, `button(app, id, "small" | "bare" | "large", word)` of `buttons.js` gives the HTML of a command's button: icon, name for a screen reader, tip, grey and pressed states. Any other element with `data-do="<id>"` does the command when pressed.
+- `app.provide(id, run)` or `app.provide(id, {run, can, on, items, tip})` says what a command does. The last to provide it wins, so a new pane takes over from what `actions.js` does in the meantime. A command whose `needs` names a part that is still to come (`MODULES`) is shown nowhere until that part provides it; then its button, menu line, key and line in the search appear by themselves. A new command is one row in the table and one place in `BAR` or `MENUS`.
+
+**Sizes.** Tabs 30, command bar 88 or 34 in one row, status bar 24, seams 1. Left 300, right 392, lower pane 188; from 1900 px wide 360 and 480, from 1200 high 240; below 1240 wide 280 and 340. Below 820 px of height the command bar is one row and Properties takes the place of the tree. Below 1100 px of width the right pane becomes a tab of the left one. Rows of a list 24, small rows and tables 12/16, body and tree 13/18, heads of columns 11/14. Corners 3 for controls, 4 for menus and what floats, 0 for panes. Only menus and tips have a shadow.
+
+**What each pane shows.** The frame joins two drawings. A is the classic one: command bar, one tree, scale beside the model, fixed answer over tabs. B is the one of workspaces: properties under the tree, sizes typed in the model, tests with the change that led to each.
+
+| Pane | From A | From B |
+|---|---|---|
+| Design tree | One tree: Parts, Joints, Gear pairs, Setup, Results; filter; marks at the lower right of the icon (amber triangle: an answer is needed; red disc: fails; amber disc: close; ring: not assessed), the worst one on a folded branch; reserve at the right, then the eye. No columns of its own for material: quiet text after the name | Copies fold into one line ("Planet pin ×3") that shows the worst of them; `=` drawn and `≈` assumed on a setup line; F2 renames |
+| Properties | Groups that fold and say in a phrase what they hold; rows of 24 with label, field and unit in the field | Always there under the tree, never a page with a tick and a cross: a change shows at once and Undo takes it back. A mark in the field says where its value comes from. Alike joints change together. Nothing chosen: the design and the test |
+| Before the test | The rows of what the test will use, each as given, from the design, assumed or needed | The four numbers on top, what will not be assessed, and Run test as the only strong button |
+| View | Bar over the model at the top centre; the scale of reserves standing at the left; cube with its axes; numbered callouts | The bar beside what is chosen, with its sizes to type and "more"; what Section and Exploded can be set to, under the bar |
+| Results | Verdict, figure and scale fixed on top; under them the tabs Failures, Does it work?, Not assessed, Changes, Compare; one line of 24 for each failure, its detail under it | The change to apply beside the reason; everything turns grey when a value was changed since, and stays readable |
+| Motion, Messages, Tests | The three tabs; the player at the right end of their row; Messages lists all that the program assumed, could not read or found, each leading to its place | Tests, oldest first: number, reserve on one scale, and the change that led to it; right click goes back to it |
+| Study | The curve in the lower pane | What to vary, limits and goal at the right; a point of the curve can be looked at and taken over |
+| Report | | The sheet as it will be printed, in the middle; its contents at the right |
 
 ## Assumptions made while planning
 

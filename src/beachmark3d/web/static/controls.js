@@ -1,6 +1,8 @@
 // What the controls of style.css need a script for: the filled part of a slider, numbers that are
 // dragged by their label, and tips.
 
+import { command } from "./commands.js";
+
 /** Keep the filled part of a slider as long as its value says. */
 export function fillRange(input) {
   const { min, max, value } = input;
@@ -46,8 +48,19 @@ function scrubbing() {
   });
 }
 
-/** A tip for whatever carries `data-tip`, after a short rest on it or at once on keyboard focus. */
-function tips() {
+/** A tip for whatever carries `data-tip`, or is the button of a command (`data-do`), after a short
+ *  rest on it or at once on keyboard focus. */
+function tips(app) {
+  const TIPPED = "[data-tip], [data-do]";
+  const line = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+  /** Name and key of a command, what it does, and why it cannot be done now. */
+  function ofCommand(id) {
+    const { name, key } = command(id);
+    const head = line("strong", name);
+    if (key) head.append(line("kbd", key));
+    const why = app.why(id);
+    return [head, app.tip(id) && line("p", app.tip(id)), why && Object.assign(line("p", why), { className: "why" })].filter(Boolean);
+  }
   const tip = document.createElement("div");
   tip.className = "tip";
   tip.popover = "manual";
@@ -61,9 +74,10 @@ function tips() {
     if (tip.matches(":popover-open")) tip.hidePopover();
   };
   const show = (el) => {
-    if (!el.isConnected || !el.dataset.tip) return;
-    tip.textContent = el.dataset.tip;
-    if (el.dataset.keys) tip.append(Object.assign(document.createElement("kbd"), { textContent: el.dataset.keys }));
+    if (!el.isConnected || !el.matches(TIPPED)) return;
+    if (el.dataset.do) tip.replaceChildren(...ofCommand(el.dataset.do));
+    else tip.textContent = el.dataset.tip;
+    if (el.dataset.keys) tip.append(line("kbd", el.dataset.keys));
     if (el.tipArt) tip.insertAdjacentHTML("beforeend", el.tipArt);
     tip.showPopover();
     const at = el.getBoundingClientRect();
@@ -81,19 +95,19 @@ function tips() {
     if (el) timer = setTimeout(() => show(el), soon ? 0 : ms);
   };
   addEventListener("pointerover", (e) => {
-    const el = e.target.closest?.("[data-tip]") ?? null;
+    const el = e.target.closest?.(TIPPED) ?? null;
     if (e.pointerType !== "mouse" || (el && el === pressed)) return;
     pressed = null;
     wait(el, 500);
   });
-  addEventListener("pointerdown", (e) => (pressed = e.target.closest?.("[data-tip]") ?? null), true);
-  addEventListener("focusin", (e) => wait(e.target.matches(":focus-visible") ? e.target.closest("[data-tip]") : null, 200));
+  addEventListener("pointerdown", (e) => (pressed = e.target.closest?.(TIPPED) ?? null), true);
+  addEventListener("focusin", (e) => wait(e.target.matches(":focus-visible") ? e.target.closest(TIPPED) : null, 200));
   addEventListener("focusout", hide);
   for (const event of ["pointerdown", "keydown", "wheel"]) addEventListener(event, hide, { passive: true, capture: true });
 }
 
-export function startControls() {
+export function startControls(app) {
   addEventListener("input", (e) => e.target.matches?.(".range") && fillRange(e.target), true);
   scrubbing();
-  tips();
+  tips(app);
 }
