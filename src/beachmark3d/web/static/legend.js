@@ -1,4 +1,5 @@
-// The key at the foot of the view: what the colours mean. A saved picture also says what the arrows mean.
+// The scale at the left of the view: what the colours mean, and where the first failure stands on it.
+// A saved picture has it lying at its foot, with what the arrows mean.
 
 import { font } from "./picture.js";
 import { rampCss, risk } from "./theme.js";
@@ -34,54 +35,68 @@ export const SCALES = {
     colour: (u) => rampCss(risk(logValue(u, RESERVE_MIN, RESERVE_MAX))),
     line: reserveAt(1),
     ticks: [[0, "fails"], [reserveAt(1), "1×"], [1, `${RESERVE_MAX}×`]],
+    upright: [[1, `${RESERVE_MAX}× and over`], [reserveAt(3), "3×"], [reserveAt(1), "1×"], [0, "fails"]],
+    name: "Reserve",
   },
   life: {
     title: "Share of limit used",
     colour: (u) => rampCss(Math.min(1, (u / LIMIT) * PAINTED)),
     line: LIMIT,
     ticks: [[0, "0%"], [LIMIT / 2, "50%"], [LIMIT, "100%"]],
+    upright: [[1, "over"], [LIMIT, "100%"], [LIMIT / 2, "50%"], [0, "0%"]],
+    name: "Share of limit used",
   },
 };
 
 const stops = ({ colour }) => Array.from({ length: 41 }, (_, i) => [i / 40, colour(i / 40)]);
 
-export function legend(root) {
+/** Where a reserve, or the share of a limit that is used, stands on its scale, from 0 to 1. */
+export const standsAt = (painted, value) =>
+  Math.min(1, Math.max(0, painted === "life" ? value * LIMIT : reserveAt(value)));
+
+/** `look` moves the view to the first failure. */
+export function legend(root, look = () => {}) {
   const box = document.createElement("div");
   box.className = "legend";
-  box.setAttribute("role", "note");
-  box.setAttribute("aria-label", "Key");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Scale of the colours");
   box.hidden = true;
   box.innerHTML = `
-    <span class="lg-title"></span>
-    <div class="lg-scale"><div class="lg-ramp"></div><i class="lg-limit"></i><div class="lg-ticks num"></div></div>
-    <span class="lg-sep"></span>
+    <b class="lg-title"></b>
+    <div class="lg-ramp num"><div class="lg-ticks"></div><button type="button" class="lg-first" hidden></button></div>
     <span class="lg-unknown"><i></i>not assessed</span>`;
   root.append(box);
   const $ = (s) => box.querySelector(s);
   $(".lg-unknown i").style.background = `rgb(${GREY}, ${GREY}, ${GREY})`;
+  $(".lg-first").addEventListener("click", look);
 
+  const down = (at) => `${((1 - at) * 100).toFixed(2)}%`;
   const scale = (of) => {
-    $(".lg-title").textContent = of.title;
-    $(".lg-title").hidden = !of.title;
-    $(".lg-ramp").style.background = `linear-gradient(90deg, ${stops(of).map(([at, c]) => `${c} ${at * 100}%`)})`;
-    $(".lg-limit").style.left = `${of.line * RAMP}px`;
-    $(".lg-ticks").innerHTML = of.ticks
-      .map(([at, text]) => `<span style="left:${at * RAMP}px;translate:${at ? (at === 1 ? -100 : -50) : 0}%">${text}</span>`)
-      .join("");
+    $(".lg-title").textContent = of.name;
+    $(".lg-ramp").style.background = `linear-gradient(0deg, ${stops(of).map(([at, c]) => `${c} ${at * 100}%`)})`;
+    $(".lg-ticks").innerHTML = of.upright
+      .map(([at, text]) => `<span${at === of.line ? ' class="limit"' : ""} style="top:${down(at)}">${text}</span>`).join("");
   };
 
   let state = { painted: null, arrows: [] };
   let measure = null;
 
   return {
-    /** `painted` is "risk", "life" or null; `arrows` names the kinds of arrow now drawn. */
-    show({ painted, arrows }) {
+    /** `painted` is "risk", "life" or null; `arrows` names the kinds of arrow now drawn; `first`
+     *  is the first failure as {value, words}, or null. */
+    show({ painted, arrows, first = null }) {
+      if (painted && painted !== state.painted) scale(SCALES[painted]);
       state = { painted, arrows };
       box.hidden = !painted;
-      if (painted) scale(SCALES[painted]);
+      const mark = $(".lg-first");
+      mark.hidden = !painted || !first;
+      if (mark.hidden) return;
+      mark.style.top = down(standsAt(painted, first.value));
+      mark.dataset.tip = first.words;
+      mark.setAttribute("aria-label", first.words);
     },
 
-    /** The corner that the key takes of a picture, as blocks that the model keeps out of. */
+    /** The corner that the lying key takes of a picture, as blocks that the model keeps out of. */
     room() {
       if (!needed(state)) return [];
       measure ??= document.createElement("canvas").getContext("2d");
@@ -120,15 +135,12 @@ function layOut(ctx, { painted, arrows }) {
 
 function paintKey(ctx, { painted, arrows }, { width, height, scale, sep }, left, top, styles) {
   const colour = (name) => styles.getPropertyValue(name).trim();
-  ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 3;
-  ctx.fillStyle = colour("--raised");
-  ctx.beginPath();
-  ctx.roundRect(left, top, width, height, 8);
-  ctx.fill();
-  ctx.restore();
+  for (const [tone, out, corner] of [["--edge", 1, 5], ["--panel", 0, 4]]) {
+    ctx.fillStyle = colour(tone);
+    ctx.beginPath();
+    ctx.roundRect(left - out, top - out, width + 2 * out, height + 2 * out, corner);
+    ctx.fill();
+  }
   ctx.textBaseline = "middle";
   const write = (text, at, mid, tone, align = "left") => {
     ctx.font = font(11);

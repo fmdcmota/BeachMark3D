@@ -31,42 +31,44 @@ export function faceMatrix([, out, right, up], view, size) {
 }
 
 const STYLE = `
-.viewcube { --cube: 58px; position: absolute; top: calc(var(--cube-top, 12px) + var(--cube-under, 0px)); right: var(--cube-right, 12px);
-  width: 84px; height: 84px; user-select: none; -webkit-user-select: none; touch-action: none; z-index: 1; }
+.viewcube { --cube: 52px; position: absolute; top: calc(var(--cube-top, 8px) + var(--cube-under, 0px)); right: var(--cube-right, 8px);
+  width: 76px; height: 76px; user-select: none; -webkit-user-select: none; touch-action: none; z-index: 1; }
 .viewcube-body { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .viewcube-face { position: absolute; left: calc(var(--cube) / -2); top: calc(var(--cube) / -2);
   width: var(--cube); height: var(--cube); padding: 0; margin: 0; border: 0; border-radius: 0;
-  display: grid; grid-template: 11px 1fr 11px / 11px 1fr 11px; cursor: pointer;
-  background: var(--cube-face); box-shadow: inset 0 0 0 1px var(--cube-edge);
-  font: 600 11px/1 "Hanken Grotesk", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  display: grid; grid-template: 10px 1fr 10px / 10px 1fr 10px; cursor: pointer; outline: 0;
+  background: color-mix(in oklab, var(--cube-face), var(--cube-shade) var(--dim, 0%)); box-shadow: inset 0 0 0 1px var(--cube-edge);
+  font: 600 10.5px/1 "Hanken Grotesk", "Segoe UI", system-ui, sans-serif; color: var(--text); }
 .viewcube-face span.cell.lit { background: var(--cube-lit); }
 .viewcube-face b { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 600; pointer-events: none; }
-.viewcube-face:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+.viewcube-face:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
 .viewcube-face.away { opacity: 0; pointer-events: none; }
-.viewcube-axes { position: absolute; inset: -8px; width: 100px; height: 100px; pointer-events: none; overflow: visible; }
+.viewcube-axes { position: absolute; inset: -7px; width: 90px; height: 90px; pointer-events: none; overflow: visible; }
 .viewcube-axes line { stroke: var(--text); stroke-width: 1; opacity: 0.6; }
-.viewcube-axes text { fill: var(--text); font: 600 9px "Hanken Grotesk", "Segoe UI", system-ui, sans-serif; opacity: 0.8;
-  text-anchor: middle; dominant-baseline: central; }
-.viewcube-home { position: absolute; left: -26px; top: 0; width: 24px; height: 24px; padding: 4px; border: 0;
-  border-radius: 5px; background: none; color: var(--text); opacity: 0.75; cursor: pointer; }
-.viewcube-home:hover, .viewcube-home:focus-visible { opacity: 1; background: var(--cube-face); }
+.viewcube-axes text { fill: var(--text); font: 600 9px "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--view); stroke-width: 2px; }
+.viewcube-home { position: absolute; left: -29px; top: -1px; width: 26px; height: 24px; padding: 4px 5px; border: 0;
+  border-radius: 3px; background: none; color: var(--text); cursor: default; }
+.viewcube-home:hover { background: var(--hot); box-shadow: inset 0 0 0 1px var(--edge); }
+.viewcube-home:active { background: var(--selected); }
+.viewcube-home:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .viewcube-home svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
 .viewcube-name { position: absolute; left: 0; right: 0; top: 100%; text-align: center; font-size: 11px; line-height: 16px;
   color: var(--text); pointer-events: none; }
-.viewcube { --cube-face: #34373d; --cube-edge: #565a62; --cube-lit: #5d626c; }
-:root:not([data-theme="dark"]) .viewcube { --cube-face: #fbfaf8; --cube-edge: #c2beb7; --cube-lit: #d9d5ce; }
+.viewcube { --cube-face: #3d4147; --cube-shade: #24272b; --cube-edge: #595e66; --cube-lit: #666c76; }
+:root:not([data-theme="dark"]) .viewcube { --cube-face: #fdfcfa; --cube-shade: #cfccc6; --cube-edge: #b3b0a9; --cube-lit: #d6d2ca; }
 @media (max-width: 860px) {
-  .viewcube { --cube: 42px; width: 64px; height: 64px; top: calc(var(--cube-top, 8px) + var(--cube-under, 0px)); right: var(--cube-right, 8px); }
+  .viewcube { --cube: 42px; width: 64px; height: 64px; }
   .viewcube-face { grid-template: 9px 1fr 9px / 9px 1fr 9px; font-size: 8px; }
   .viewcube-axes { inset: -6px; width: 76px; height: 76px; }
-  .viewcube-home { left: -34px; width: 32px; height: 32px; padding: 8px; }
+  .viewcube-home { left: -36px; width: 32px; height: 32px; padding: 8px; }
 }
 `;
 
 const HOME = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 2.8l5.500 4.700M4 6.800V13h8V6.800M6.500 13V9.500h3V13"/></svg>';
 
 export class ViewCube {
-  /** `view` offers lookFrom(direction), home() and orbit(dx, dy). */
+  /** `view` offers lookFrom(direction) and orbit(dx, dy). */
   constructor(root, view) {
     if (!document.querySelector("style[data-viewcube]")) {
       const style = document.createElement("style");
@@ -82,10 +84,10 @@ export class ViewCube {
     box.innerHTML = `
       <svg class="viewcube-axes" aria-hidden="true" viewBox="-50 -50 100 100">${["X", "Y", "Z"].map(
         (axis) => `<line/><text>${axis}</text>`).join("")}</svg>
-      <div class="viewcube-body">${FACES.map((face, f) => `<button type="button" class="viewcube-face" data-face="${f}"
+      <div class="viewcube-body">${FACES.map((face, f) => `<button type="button" class="viewcube-face" data-face="${f}" tabindex="${f ? -1 : 0}"
         aria-label="Look from the ${face[0].toLowerCase()}">${[1, 0, -1].map((j) => [-1, 0, 1].map(
           (i) => `<span class="cell" data-dir="${directionOf(face, i, j).join(" ")}"></span>`).join("")).join("")}<b>${face[0]}</b></button>`).join("")}</div>
-      <button type="button" class="viewcube-home" aria-label="First view" data-tip="First view">${HOME}</button>
+      <button type="button" class="viewcube-home" aria-label="First view" data-do="home">${HOME}</button>
       <div class="viewcube-name" aria-hidden="true"></div>`;
     root.append(box);
     // Messages lie along the top of the view, and the cube stands below them.
@@ -121,7 +123,7 @@ export class ViewCube {
     for (const name of ["pointerup", "pointercancel"]) box.addEventListener(name, () => (drag = null));
     box.addEventListener("pointerleave", () => light());
     box.addEventListener("click", (e) => {
-      if (e.target.closest(".viewcube-home")) return this.view.home();
+      if (e.target.closest(".viewcube-home")) return; // a command of its own
       const face = e.target.closest(".viewcube-face");
       if (!face || (turned && e.detail)) return;
       // A key press lands on the face itself, a pointer on one of its cells.
@@ -135,6 +137,16 @@ export class ViewCube {
       name.textContent = face?.classList.contains("away") ? FACES[face.dataset.face][0] : "";
     });
     box.addEventListener("focusout", () => (name.textContent = ""));
+    // The six sides are one stop of the Tab key; arrows go from one to the next.
+    box.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+      const here = this.faces.indexOf(e.target);
+      if (!step || here < 0) return;
+      e.preventDefault();
+      const next = this.faces.at((here + step) % this.faces.length);
+      for (const face of this.faces) face.tabIndex = face === next ? 0 : -1;
+      next.focus();
+    });
   }
 
   /** Turn with the camera. `view` is its view matrix, 16 numbers by columns. */
@@ -145,6 +157,9 @@ export class ViewCube {
       button.style.transform = faceMatrix(FACES[f], view, size);
       const facing = view[2] * out[0] + view[6] * out[1] + view[10] * out[2];
       button.classList.toggle("away", facing < 0.02);
+      // Lit from above and the left, as the parts are.
+      const [across, high] = [view[0] * out[0] + view[4] * out[1] + view[8] * out[2], view[1] * out[0] + view[5] * out[1] + view[9] * out[2]];
+      button.style.setProperty("--dim", `${Math.round(100 * Math.min(1, Math.max(0, 0.5 - 0.55 * high + 0.42 * across)))}%`);
     });
     // Three axes from the corner at the low end of each.
     const at = (x, y, z) => [

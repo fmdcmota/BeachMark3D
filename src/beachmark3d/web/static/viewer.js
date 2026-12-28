@@ -82,7 +82,6 @@ export class Viewer {
     this.labels = new Labels(overlay);
     this.cube = new ViewCube(root, {
       lookFrom: (direction) => this.look(direction),
-      home: () => this.home(),
       orbit: (dx, dy) => this.orbit(dx, dy),
     });
     new MutationObserver(() => (this.cube.root.hidden = this.canvas.hidden))
@@ -1388,33 +1387,38 @@ export class Viewer {
     return found;
   }
 
-  /** Bring a part or joint into sight, without turning. A view that shows it large enough to
-   *  make out is left alone. */
-  focus(ref) {
-    // A part and a joint may have one name, and a part may have no shape to look at.
-    const entry = ref.kind === "body" ? this.bodies.get(ref.name) : this.joints.get(ref.name);
-    if (!entry || (ref.kind === "body" && !entry.mesh)) return;
-    const centre = new T.Vector3();
-    let radius = this.size * 0.26;
-    let own = this.size * 0.05; // of what is drawn for it
-    if (entry.mesh) {
-      const sphere = entry.mesh.geometry.boundingSphere;
-      centre.copy(sphere.center).applyMatrix4(entry.group.matrixWorld);
-      radius = Math.max(sphere.radius * 1.2, this.size * 0.2);
-      own = sphere.radius;
-    } else {
-      entry.mark.getWorldPosition(centre);
+  /** Bring a part or joint, or several, into sight without turning. A view that shows it large
+   *  enough to make out is left alone, unless `always` asks to go there. */
+  focus(refs, { always = false } = {}) {
+    const all = new T.Sphere().makeEmpty();
+    const one = new T.Sphere();
+    let own = 0; // the size of what is drawn for it
+    for (const ref of [refs].flat()) {
+      // A part and a joint may have one name, and a part may have no shape to look at.
+      const entry = ref.kind === "body" ? this.bodies.get(ref.name) : this.joints.get(ref.name);
+      if (!entry || (ref.kind === "body" && !entry.mesh)) continue;
+      if (entry.mesh) one.copy(entry.mesh.geometry.boundingSphere).applyMatrix4(entry.group.matrixWorld);
+      else {
+        entry.mark.getWorldPosition(one.center);
+        one.radius = (entry.joint.measured?.d ?? this.size * 0.05) * (always ? 1.2 : 1);
+      }
+      own = Math.max(own, one.radius);
+      all.union(one);
     }
+    if (all.isEmpty()) return;
+    const centre = all.center;
+    const least = this.size * (always ? 0.05 : 0.2);
+    const radius = Math.max(all.radius * 1.2, least);
     const seen = centre.clone().project(this.camera);
     const half = Math.tan(T.MathUtils.degToRad(this.camera.fov / 2));
     const across = (own * this.view.height) / (this.camera.position.distanceTo(centre) * half); // px
-    if (Math.max(Math.abs(seen.x), Math.abs(seen.y)) < 1 && seen.z < 1 && across >= 24) return;
+    if (!always && Math.max(Math.abs(seen.x), Math.abs(seen.y)) < 1 && seen.z < 1 && across >= 24) return;
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
     this.framed = null;
     // Near enough to see it, but no nearer than it needs, so that its place stays clear.
     const close = this.#distance(radius);
     const now = this.camera.position.distanceTo(this.controls.target);
-    this.#fly(centre, direction, Math.min(Math.max(now, close), 1.5 * close), true);
+    this.#fly(centre, direction, always ? 1.25 * close : Math.min(Math.max(now, close), 1.5 * close), true);
   }
 
   #distance(radius) {

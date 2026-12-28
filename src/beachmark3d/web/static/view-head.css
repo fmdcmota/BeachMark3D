@@ -1,0 +1,46 @@
+/* The bar over the view, and under it what Section and Exploded can be set to. style.css puts the
+   bar at the top centre. */
+
+.strip { transition: opacity 120ms; }
+.strip .sep { width: 1px; height: 16px; margin: 0 3px; background: var(--hair-2); }
+
+.substrip { position: absolute; top: 41px; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100% - 24px); height: 30px; margin: 0 auto; padding: 0 3px 0 8px; border-radius: 4px; background: var(--glass); box-shadow: 0 0 0 1px var(--hair-2); font-size: 12px; }
+.substrip > label, .substrip > .cut { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.substrip > label { padding-right: 7px; }
+.substrip .name { color: var(--text-2); }
+.substrip .range { width: 128px; min-width: 48px; }
+.substrip .seg { height: 24px; padding: 1px; }
+.substrip .seg > button { flex: none; width: 24px; height: 22px; padding: 0; }
+.substrip .field { width: 74px; height: 24px; }
+.substrip .field input { min-width: 0; }
+.substrip .sep { width: 1px; height: 16px; background: var(--hair-2); }
+.substrip .btn { height: 24px; padding: 0 8px; }
+.substrip .btn[aria-pressed="true"] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--edge); }
+
+@container stage (max-width: 900px) {
+  .substrip { gap: 4px; }
+  .substrip .cut { gap: 6px; }
+  .substrip .range { width: 84px; }
+  .substrip .field { width: 66px; }
+  .substrip .field > .unit { padding: 0 6px 0 2px; }
+}
+/* Short of room beside the scale and the cube: the bar loses its gaps, then stands lower. */
+@container stage (max-width: 620px) {
+  .strip .sep { margin: 0 1px; }
+  .strip .cmd.bare { width: 24px; }
+}
+@container stage (max-width: 560px) {
+  .strip { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 232px); }
+  .substrip { top: 66px; flex-wrap: wrap; height: auto; padding: 3px 3px 3px 8px; }
+  .substrip .range { width: 84px; }
+}
+@media (max-width: 860px) {
+  .strip { flex-wrap: wrap; justify-self: start; justify-content: start; max-width: calc(100% - 122px); margin: 8px; }
+  .strip .cmd.bare { width: 36px; height: 36px; }
+  .strip .sep { display: none; }
+  .substrip { top: auto; bottom: 8px; flex-wrap: wrap; height: auto; padding: 4px 4px 4px 10px; }
+  .substrip .btn, .substrip .field, .substrip .seg > button { height: 36px; }
+  .substrip .seg { height: 38px; }
+  .substrip .seg > button { width: 36px; }
+  .view:has(> .substrip:not([hidden])) > .legend { display: none; }
+}

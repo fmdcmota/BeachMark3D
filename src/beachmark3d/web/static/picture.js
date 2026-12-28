@@ -106,18 +106,18 @@ export function paintNotes(ctx, viewer) {
 function measureTag(ctx, el) {
   const callout = el.classList.contains("first") || el.classList.contains("selected");
   const big = el.classList.contains("first");
-  const size = big ? 13 : 12;
+  const size = 12;
   const rank = el.querySelector(".rank").textContent;
   const what = el.querySelector(".what > span:not(.reserve)").textContent;
   const figure = el.querySelector(".reserve");
   const paths = [...el.querySelectorAll(".what svg path")];
   ctx.font = font(size, 600);
-  const number = Math.max(big ? 28 : 22, ctx.measureText(rank).width + 12);
+  const number = Math.max(big ? 22 : 20, ctx.measureText(rank).width + 10);
   const reserve = figure ? ctx.measureText(figure.textContent).width + 10 : 0;
   ctx.font = font(size);
   const text = ctx.measureText(what).width;
   const w = callout ? number + (big ? 6 : 2) + (paths.length ? 22 : 0) + text + reserve + 8 : number;
-  return { el, callout, big, size, rank, what, figure, paths, number, text, w, h: big ? 30 : 22 };
+  return { el, callout, big, size, rank, what, figure, paths, number, text, w, h: big ? 22 : 20 };
 }
 
 function paintTag(ctx, tag, box, colour) {
@@ -137,15 +137,14 @@ function paintTag(ctx, tag, box, colour) {
   ctx.arc(x, y, 2.5, 0, 2 * Math.PI);
   ctx.fill();
 
-  ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 3;
-  ctx.fillStyle = colour(chosen ? "--ink" : "--raised");
   ctx.beginPath();
-  ctx.roundRect(left, top, w, h, big ? 8 : 5);
+  ctx.roundRect(left - 1, top - 1, w + 2, h + 2, 3);
+  ctx.fillStyle = colour(chosen ? "--ink" : "--edge-2");
   ctx.fill();
-  ctx.restore();
+  ctx.beginPath();
+  ctx.roundRect(left, top, w, h, 2);
+  ctx.fillStyle = colour(chosen ? "--ink" : "--panel");
+  ctx.fill();
 
   const middle = top + h / 2 + 0.5;
   const tone = (node) => (chosen ? ink : getComputedStyle(node).color);
@@ -157,7 +156,7 @@ function paintTag(ctx, tag, box, colour) {
   if (!callout) return;
   let at = left + tag.number;
   if (big) {
-    ctx.fillStyle = colour("--hair");
+    ctx.fillStyle = colour("--hair-2");
     ctx.fillRect(at - 1, top, 1, h);
     at += 6;
   } else at += 2;

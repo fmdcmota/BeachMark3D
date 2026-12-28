@@ -1,6 +1,5 @@
 // The model and what belongs to it: the tools that float over it, labels, the key and messages.
 
-import { fillRange } from "./controls.js";
 import { failureIcon, icon } from "./icons.js";
 import { rampCss, risk, stateClass } from "./theme.js";
 import { cap, esc, fmt, nice, times } from "./text.js";
@@ -9,8 +8,9 @@ import { plannedLoads } from "./planned.js";
 import { damageAt, stateText } from "./timeline.js";
 import { placeLabels } from "./picture.js";
 import { split } from "./solid.js";
-import { PAINTED, arrowKey, legend } from "./legend.js";
+import { PAINTED, legend } from "./legend.js";
 import { massOf, materialOf } from "./words.js";
+import { viewHead } from "./view-head.js";
 import { NOT_DRAWN, Viewer } from "./viewer.js";
 import * as T from "./vendor/three.js";
 
@@ -34,10 +34,9 @@ export function mountStage({ strip, view: root }, app, start) {
     app.on("design", () => messages.middle(NO_WEBGL));
     return null;
   }
-  const tools = toolbar(strip, root, app, viewer);
-  const key = legend(root);
+  const tools = viewHead(strip, root, app, viewer, (ref) => outlined(app.state.design, app.state.result, ref));
+  const key = legend(root, () => app.do("first"));
   viewer.legend = key;
-  strip.querySelector('[data-toggle="forces"]').tipArt = arrowKey();
   const room = roomFor(viewer, root, strip);
   const life = lifeShow(app, viewer, messages.illustration);
   const canvas = viewer.canvas;
@@ -51,8 +50,10 @@ export function mountStage({ strip, view: root }, app, start) {
     const painted = !stale && app.state.result && mode === "risk";
     const loads = forces && !explode && !canvas.hidden ? viewer.loads : null;
     const turns = design?.joints.find((j) => j.name === viewer.motion?.drive?.joint)?.kind !== "prismatic";
+    const life = app.clock.mode === "life" && painted;
     key.show({
-      painted: painted && !canvas.hidden ? (app.clock.mode === "life" ? "life" : "risk") : null,
+      painted: painted && !canvas.hidden ? (life ? "life" : "risk") : null,
+      first: painted && firstOnScale(app.state.result, life ? app.clock.life : null),
       arrows: [
         loads?.applied.some((l) => l.force?.some((f) => Math.hypot(...f) > 0)) && "load",
         Object.keys(loads?.joints ?? {}).length && "joint",
@@ -86,7 +87,7 @@ export function mountStage({ strip, view: root }, app, start) {
     if (!fresh) return;
     canvas.hidden = true; // until the parts of this design are drawn
     messages.middle("Drawing the parts");
-    tools.wait(true);
+    tools.update();
     explain();
   });
   app.on("error", () => messages.middle(null));
@@ -94,7 +95,7 @@ export function mountStage({ strip, view: root }, app, start) {
     const { design, result } = app.state;
     canvas.hidden = false;
     messages.middle(null);
-    tools.wait(false);
+    tools.update();
     viewer.setDesign(design, app.solids, { keepView: changed });
     if (result && changed && !app.state.stale) showResult();
     else plan();
@@ -168,7 +169,6 @@ export function mountStage({ strip, view: root }, app, start) {
   app.on("view", () => {
     viewer.setOptions({ grid: app.state.view.grid !== false });
   });
-  app.on("fit", () => viewer.fit());
   app.on("picture", (options) => {
     if (canvas.hidden) app.say(NOT_DRAWN); // a dialog may have been open since before
     else picture(viewer, app, options);
@@ -190,9 +190,8 @@ export function mountStage({ strip, view: root }, app, start) {
   app.on("pick", (ask) => {
     if (picking) return picked(null); // asked again: the button was pressed to stop
     picking = ask;
-    viewer.setOptions({ joints: true });
-    tools.update();
-    messages.pick(ask.words ? ask.words : ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
+    tools.show({ joints: true });
+    messages.pick(ask.want === "joint" ? "Click the joint that the motor moves" : `Click a ${ask.want} in the model`,
       () => picked(null));
   });
   app.on("design", ({ fresh }) => fresh && picked(null));
@@ -379,6 +378,20 @@ function tags(app) {
     });
 }
 
+/** The first failure as the scale marks it; after some hours of running, the one that has used most
+ *  of its limit. */
+export function firstOnScale({ report }, hours) {
+  const wanted = report.life_wanted.value;
+  let found = null;
+  for (const row of hours == null ? report.ranking.slice(0, 1) : report.ranking) {
+    const value = hours == null ? row.reserve.unlimited?.median ? Infinity : row.reserve.median : damageAt(row, hours, wanted);
+    if (value == null || (found && value <= found.value)) continue;
+    found = { value, words: `${hours == null ? "First failure" : "Furthest on"}: ${modeName(row)}, ${
+      hours == null ? times(value) : stateText(value)}` };
+  }
+  return found;
+}
+
 const reserveOf = (row) =>
   row.reserve.median == null ? "" : `<span class="reserve num">${times(row.reserve.median)}</span>`;
 
@@ -497,7 +510,7 @@ function arrangeLabels(viewer, root, strip) {
 // ------------------------------------------------------------------ room for the model
 
 /** Tell the viewer what lies over the view: the bars along the top (or, on a phone, the
- *  second one along the foot), the view cube and the key. Returns a function that looks again. */
+ *  second one along the foot), the view cube and the scale. Returns a function that looks again. */
 function roomFor(viewer, root, strip) {
   const look = () => {
     const view = root.getBoundingClientRect();
@@ -517,7 +530,7 @@ function roomFor(viewer, root, strip) {
     }
     const key = root.querySelector(".legend")?.getBoundingClientRect();
     if (key?.width) {
-      corners.push({ x: "left", y: "bottom", width: key.right - view.left + 8, height: view.bottom - key.top + 8 });
+      corners.push({ x: "left", y: "top", width: key.right - view.left + 8, height: key.bottom - view.top + 8 });
     }
     viewer.setRoom({ top: Math.round(top), right: 12, bottom: Math.round(bottom), left: 12, corners });
   };
@@ -583,114 +596,6 @@ function lifeShow(app, viewer, say) {
       }
     },
   };
-}
-
-// ------------------------------------------------------------------ the tools over the model
-
-const DRAW = [
-  ["solid", "Solid", "solid", "The parts as designed", "1"],
-  ["risk", "Reserve", "heat", "Painted by how near each place is to failing", "2"],
-  ["xray", "Transparent", "glass", "Parts made clear, so that joints and forces show", "3"],
-];
-const SHOW = [
-  ["forces", "load", "Forces", "Forces", "G"],
-  ["joints", "joints", "Joints", "Joints and their axes", "J"],
-  ["paths", "paths", "Paths", "Path of each joint", "P"],
-];
-
-/** A button of the toolbar. Its word is shown when the view is wide enough for all of them. */
-const tool = (data, name, word, tip, keys) =>
-  `<button type="button" class="tool" ${data} aria-label="${tip}" data-tip="${tip}" data-keys="${keys}">` +
-  `${icon(name)}<span class="word">${word}</span></button>`;
-
-/** The bar of tools, and under it a second one for what Exploded and Section can be set to, so
- *  that the first never changes its width. */
-function toolbar(strip, root, app, viewer) {
-  strip.innerHTML = `
-    <div class="seg" role="group" aria-label="How parts are drawn">${DRAW.map(
-      ([id, text, name, tip, keys]) => `<button type="button" data-mode="${id}" data-tip="${tip}" data-keys="${keys}">` +
-        `${icon(name)}<span>${text}</span></button>`).join("")}</div>
-    <span class="sep"></span>
-    ${SHOW.map(([id, ...rest]) => tool(`data-toggle="${id}"`, ...rest)).join("")}
-    <span class="sep"></span>
-    ${tool("data-apart", "explode", "Exploded", "Exploded view", "E")}
-    ${tool("data-section", "section", "Section", "Section", "S")}
-    <span class="sep"></span>
-    ${tool("data-fit", "fit", "Fit", "Fit the model in the view", "F")}`;
-
-  const sub = document.createElement("div");
-  sub.className = "substrip";
-  sub.setAttribute("role", "group");
-  sub.setAttribute("aria-label", "Exploded view and section");
-  sub.innerHTML = `
-    <label class="apart">Apart<input type="range" class="range" min="0.05" max="1" step="0.01" value="0.5" data-explode></label>
-    <span class="sep"></span>
-    <div class="cut">
-      <div class="seg" role="group" aria-label="Cut across">${["x", "y", "z"].map(
-        (a) => `<button type="button" data-axis="${a}" aria-pressed="${a === "y"}">${a.toUpperCase()}</button>`).join("")}</div>
-      <input type="range" class="range" min="0" max="1" step="0.005" value="0.5" data-at aria-label="Where to cut">
-      <button type="button" class="btn plain" data-flip aria-pressed="false" data-tip="Keep the other side">Flip</button>
-    </div>`;
-  root.append(sub);
-
-  const o = viewer.options;
-  const $ = (s) => sub.querySelector(s) ?? strip.querySelector(s);
-  const cut = { axis: "y", flip: false };
-  const section = () => ({ ...cut, at: Number($("[data-at]").value) });
-  const press = (el, on) => el.setAttribute("aria-pressed", String(on));
-
-  const update = () => {
-    const { result, stale } = app.state;
-    for (const b of strip.querySelectorAll("[data-mode]")) {
-      press(b, b.dataset.mode === o.mode);
-      if (b.dataset.mode !== "risk") continue;
-      const why = !result ? "Needs the results of a test" : stale && "The results are out of date. Run the test again";
-      b.setAttribute("aria-disabled", String(Boolean(why)));
-      b.dataset.tip = why || DRAW[1][3];
-    }
-    for (const b of strip.querySelectorAll("[data-toggle]")) press(b, Boolean(o[b.dataset.toggle]));
-    press($("[data-apart]"), o.explode > 0);
-    press($("[data-section]"), Boolean(o.section));
-    for (const b of sub.querySelectorAll("[data-axis]")) press(b, b.dataset.axis === cut.axis);
-    press($("[data-flip]"), cut.flip);
-    $(".apart").hidden = !o.explode;
-    $(".cut").hidden = !o.section;
-    $(".sep").hidden = !(o.explode && o.section);
-    sub.hidden = strip.hidden || !(o.explode || o.section);
-    for (const input of sub.querySelectorAll(".range")) fillRange(input);
-    viewer.invalidate(); // labels keep clear of the bars
-  };
-
-  const click = (e) => {
-    const button = e.target.closest("button");
-    if (!button || button.getAttribute("aria-disabled") === "true") return;
-    const data = button.dataset;
-    if ("fit" in data) return viewer.fit();
-    if (data.mode) viewer.setOptions({ mode: data.mode });
-    else if (data.toggle) viewer.setOptions({ [data.toggle]: !o[data.toggle] });
-    else if ("apart" in data) viewer.setOptions({ explode: o.explode ? 0 : Number($("[data-explode]").value) });
-    else if ("section" in data) viewer.setOptions({ section: o.section ? null : section() });
-    else {
-      if (data.axis) cut.axis = data.axis;
-      else cut.flip = !cut.flip;
-      viewer.setOptions({ section: section() });
-    }
-    update();
-    app.emit("shown");
-  };
-  strip.addEventListener("click", click);
-  sub.addEventListener("click", click);
-  sub.addEventListener("input", (e) => {
-    if (e.target.matches("[data-explode]")) viewer.setOptions({ explode: Number(e.target.value) });
-    if (e.target.matches("[data-at]")) viewer.setOptions({ section: section() });
-  });
-
-  const wait = (on) => {
-    strip.hidden = on; // there is nothing to work on yet
-    update();
-  };
-  wait(true);
-  return { update, wait };
 }
 
 function picture(viewer, app, options) {
