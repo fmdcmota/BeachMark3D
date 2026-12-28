@@ -23,7 +23,7 @@ from .surfaces import Ball, Cone, Plane, surface
 from .text import File, damaged
 
 CHORD = 0.01  # mm between a curve and the straight pieces put for it
-MOST_POINTS = 2_000_000  # in all the parts together
+MOST_POINTS = 1_500_000  # in all the parts together
 MOST_SECONDS = 20.0  # for one part
 OFF_SURFACE = 0.1  # mm that an edge may miss its face by
 _NAMES = {
