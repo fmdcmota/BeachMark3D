@@ -338,9 +338,9 @@ def _asks(mech: Mechanism) -> list[dict]:
     return [{"path": path, "question": question} for path, question in asks]
 
 
-def _motion(mech: Mechanism, table) -> dict:
+def _motion(mech: Mechanism, table, steps: int = _PREVIEW_STEPS) -> dict:
     mech.drive = loadcases.drive_from(mech, table)
-    motion, turns = scene.kinematics(mech, _PREVIEW_STEPS)
+    motion, turns = scene.kinematics(mech, steps)
     return scene.motion_json(mech, motion, turns)
 
 
@@ -393,6 +393,10 @@ def _move(payload: dict) -> dict:
     table = payload.get("drive")
     if not isinstance(table, dict):
         raise InputError("give the drive: a joint, and a speed or a sweep with a stroke_time")
+    # The search for clashes asks for finer steps than the picture needs.
+    steps = payload.get("steps", _PREVIEW_STEPS)
+    if type(steps) is not int or not _PREVIEW_STEPS <= steps <= 720:
+        raise InputError(f"steps must be a whole number from {_PREVIEW_STEPS} to 720")
     data = payload.get("loadcase")
     # Without a load case the gears are guessed, and guessing needs the shapes.
     files = payload.get("files")
@@ -403,7 +407,7 @@ def _move(payload: dict) -> dict:
     with _design(payload, shapes=guess) as (mech, folder, main, _):
         data = data if isinstance(data, dict) else _draft(mech, folder, main)[0]
         mech.gears.update(loadcases.gear_meshes(mech, data))
-        motion = _motion(mech, table)
+        motion = _motion(mech, table, steps)
     return scene.clean({"motion": motion})
 
 
@@ -425,7 +429,7 @@ def _analysed(payload: dict):
             steps=_STEPS,
             folder=folder,
             masses=masses,
-            shapes=lambda: _read(folder, main, _params(payload), True),
+            clashes=payload.get("clashes"),
         )
 
 

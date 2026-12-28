@@ -321,11 +321,22 @@ def places(mech: Mechanism, motion: Motion, modes) -> dict:
     """Where on the model each failure mode is, at the first step."""
     out = {}
     for mode in modes:
+        if mode.meet:
+            out[mode.id] = _meeting(motion, mode)
+            continue
         found = _place(mech, motion, mode)
         if found:
             kind, name, body, at, on = found
             out[mode.id] = {"kind": kind, "name": name, "body": body, "at": at * MM, "on": on}
     return out
+
+
+def _meeting(motion: Motion, mode) -> dict:
+    """Where two parts hit: the point in each of them, as they stand at the first step."""
+    meet = [(n, _carried(motion, n, Frame(p))[0][0] * MM) for n, p in mode.meet["parts"]]
+    body, at = meet[0]
+    where = {"kind": "clash", "name": mode.id, "body": body, "at": at, "on": body}
+    return {**where, "meet": meet, "t": mode.meet["t"]}
 
 
 def _place(mech: Mechanism, motion: Motion, mode):

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import clashes as clashing
 from .checks.base import Context
 from .model import GROUND, Mechanism, Origin, Value
 from .results import NotAssessed, Ranking
@@ -189,13 +190,14 @@ def analyse_mechanism(
     folder: Path | None = None,
     masses: dict | None = None,
     notes: list[str] | None = None,
-    shapes: Callable[[], Mechanism] | None = None,
+    clashes: dict | None = None,
 ) -> tuple[Context, Ranking]:
     """`analyse` for a mechanism in memory. It is changed: the load case is added to it.
 
     `folder` holds the part files, for PartUp. `masses` is {body: {volume_mm3, com (mm),
     inertia_mm5 (9 numbers, about com, at unit density)}} measured from the drawn shapes,
-    and is used only for bodies that the design and the load case give no mass.
+    and is used only for bodies that the design and the load case give no mass. `clashes` is
+    what the app found by testing the solids of the parts (see `clashes.judge`).
     """
     from . import loadcase as loadcases
     from . import partup
@@ -226,9 +228,12 @@ def analyse_mechanism(
         ctx = Context(mech, motion, sampler, library)
         modes, missed = run_checks(ctx)
         _say_open(mech, missed)
+        hits, untested, remarks = clashing.judge(mech, clashes)
+        missed += untested
+        motion.notes.extend(remarks)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
-    except NameClash as error:
+    except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
     ranking = rank(ctx, modes, missed)
     ranking.down = "" if motion.blocked else _other_down(ctx, steps)
@@ -237,6 +242,7 @@ def analyse_mechanism(
         if ranking.confidence == "clear":
             ranking.confidence = "leaning"
     try_changes(ctx, ranking.standings, steps)
+    clashing.put_first(ranking, hits)
     return ctx, ranking
 
 
