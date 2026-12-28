@@ -199,6 +199,12 @@ _FINISH = ("ground", "machined", "hot_rolled")
 _PLUS_MINUS = re.compile(r"\+/-|\+-|±")
 _LAYER_FACTOR = (_N, "+", "strength across the printed layers over strength along them")
 
+# A printed part that is not solid (see `infill.py`).
+_INFILL = {
+    "infill": (_N, "0+", "share of the inside that is filled, such as 20%; left out: solid"),
+    "walls": (_N, "+", "number of walls round a part that is not solid"),
+    "line_width": (_L, "+", "width of one wall line"),
+}
 MEMBERS = {
     "link": {
         "sizes": {
@@ -211,6 +217,7 @@ MEMBERS = {
             "eye_stress_factor": (_N, "1+", "stress concentration at the pin hole"),
             "surface_factor": _SURFACE,
             "layer_factor": _LAYER_FACTOR,
+            **_INFILL,
         },
         "options": {"finish": _FINISH},
     },
@@ -220,6 +227,7 @@ MEMBERS = {
             "stress_factor": (_N, "1+", "stress concentration factor"),
             "surface_factor": _SURFACE,
             "layer_factor": _LAYER_FACTOR,
+            **_INFILL,
         },
         "options": {"finish": _FINISH},
     },
@@ -233,6 +241,7 @@ MEMBERS = {
             "hole_factor": (_N, "1+", "raises the stress at a hole, for cracking"),
             "surface_factor": _SURFACE,
             "layer_factor": _LAYER_FACTOR,
+            **_INFILL,
         },
         "options": {"finish": _FINISH},
     },
@@ -1075,6 +1084,10 @@ class _Reader:
         if layers:
             options["layers"] = layers
         dims = self.sizes(t, spec["sizes"], where)
+        if "infill" in dims and dims["infill"].nominal > 1:
+            self.error(f"{where}.infill", "is a share of at most 100%")
+        if "infill" not in dims and dims.keys() & {"walls", "line_width"}:
+            self.error(where, 'walls and line_width need infill too, such as infill = "20%"')
         if len(ends) < 2:
             return change, None
         return change, Member(name, kind, *ends, dims, options, f"load case {where}")
@@ -1383,6 +1396,9 @@ LABELS = {
     "eye_stress_factor": "Stress factor at the pin hole",
     "surface_factor": "Surface finish strength factor",
     "layer_factor": "Strength across printed layers",
+    "infill": "Infill",
+    "walls": "Walls",
+    "line_width": "Line width of a wall",
     "stress_factor": "Stress factor (steps and grooves)",
     "support": "How the pin is held",
     "pin_fixed_to": "Part the pin is fixed in",
@@ -1414,6 +1430,8 @@ _DEFAULTS = {
     "eye_stress_factor": "3.5",
     "stress_factor": "1.5",
     "finish": "machined",
+    "walls": "2",
+    "line_width": "0.4 mm",
     "lubrication": "none",
     "clearance_of": "drawing",
     "backlash": "0",

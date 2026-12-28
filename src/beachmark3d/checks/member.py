@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .. import names, starts
+from .. import infill, names, starts
 from ..cad.cuts import Section, Solid
 from ..model import Member
 from ..results import MissingInput, Mode, NotAssessed, Suggestion
@@ -247,25 +247,33 @@ def _column(x: np.ndarray) -> np.ndarray:
 def _section(ctx: Context, member: Member, loads: Sections, keys: list[str]):
     """Normal stress at the outer points (n, T, k, p) and the peak shear stress (n, T, k)."""
     shear = np.hypot(loads.V2, loads.V3)
+    axial, through, across, sheared, twist = 1.0, 1.0, 1.0, 1.0, 1.0
+    if f := infill.bar(ctx, member, keys):
+        axial, through, across, sheared, twist = (
+            v[:, None, None] for v in (f.axial, f.through, f.across, f.shear, f.twist)
+        )
+    M2, M3 = loads.M2 * through, loads.M3 * across
+    shear = shear * sheared
+    T = loads.T * twist
     if "d" in member.dims:
         d = _size(ctx, member, "d", keys)[:, None, None]
         area = np.pi * d**2 / 4
         bend = (32 / (np.pi * d**3))[..., None] * (
-            loads.M2[..., None] * np.sin(POINTS) - loads.M3[..., None] * np.cos(POINTS)
+            M2[..., None] * np.sin(POINTS) - M3[..., None] * np.cos(POINTS)
         )
-        tau = 4 * shear / (3 * area) + 16 * np.abs(loads.T) / (np.pi * d**3)
+        tau = 4 * shear / (3 * area) + 16 * np.abs(T) / (np.pi * d**3)
     else:
         w = _size(ctx, member, "width", keys)[:, None, None]
         t = _size(ctx, member, "thickness", keys)[:, None, None]
         area = w * t
         y = np.array([1, 1, -1, -1])
         z = np.array([1, -1, 1, -1])
-        bend = (6 * loads.M2 / (w * t**2))[..., None] * z
-        bend = bend - (6 * loads.M3 / (t * w**2))[..., None] * y
+        bend = (6 * M2 / (w * t**2))[..., None] * z
+        bend = bend - (6 * M3 / (t * w**2))[..., None] * y
         long, short = np.maximum(w, t), np.minimum(w, t)
-        torsion = np.abs(loads.T) * (3 + 1.8 * short / long) / (long * short**2)
+        torsion = np.abs(T) * (3 + 1.8 * short / long) / (long * short**2)
         tau = 1.5 * shear / area + torsion
-    return (loads.N / area)[..., None] + bend, tau
+    return (loads.N * axial / area)[..., None] + bend, tau
 
 
 def _fix(member: Member, name: str, now: float, to: float, why: str) -> Suggestion:
@@ -283,8 +291,9 @@ def _layer_fix(member: Member, factor: np.ndarray) -> list[Suggestion]:
 def _link_notes(ctx: Context, member: Member, loads: Sections) -> list[str]:
     widest = max(member.dims[k].nominal for k in ("width", "thickness", "d") if k in member.dims)
     if loads.length < 5 * widest:
-        return ["The part is short for its size, so treating it as a slender beam is rough."]
-    return []
+        short = ["The part is short for its size, so treating it as a slender beam is rough."]
+        return short + infill.notes(member)
+    return infill.notes(member)
 
 
 def _surface(
@@ -327,7 +336,7 @@ def link_yield(ctx: Context, member: Member) -> Mode:
         now = member.dims[name].nominal
         why = "every stress in the section falls at least as fast as this size grows"
         fixes = [_fix(member, name, now, now * TARGET / reserve[0], why)]
-        fixes += _layer_fix(member, factor)
+        fixes = infill.fixes(member, reserve, TARGET, fixes) + _layer_fix(member, factor)
     return Mode(
         f"{member.body}.yield",
         member.body,
@@ -389,7 +398,7 @@ def link_fatigue(ctx: Context, member: Member) -> Mode:
         now = member.dims[name].nominal
         why = "every stress in the section falls at least as fast as this size grows"
         fixes = [_fix(member, name, now, now * TARGET / reserve[0], why)]
-        fixes += _layer_fix(member, factor)
+        fixes = infill.fixes(member, reserve, TARGET, fixes) + _layer_fix(member, factor)
     return Mode(
         f"{member.body}.fatigue",
         member.body,
@@ -434,6 +443,10 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
         t = _size(ctx, member, "thickness", keys)
         area = w * t
         radius = np.stack([w, t]) / np.sqrt(12)  # in the plane of motion, across it
+    if f := infill.bar(ctx, member, keys):
+        area = area / f.axial
+        # The radius of gyration goes as the root of second moment over area.
+        radius = radius * np.sqrt(f.axial / np.stack([f.across, f.through]))
     slender = np.stack([np.ones_like(k_across), k_across]) * loads.length / radius  # (2, n)
     euler = slender >= np.sqrt(2 * np.pi**2 * E / Sy)
     johnson = Sy - (Sy * slender / (2 * np.pi)) ** 2 / E
@@ -443,6 +456,7 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
     with np.errstate(divide="ignore"):
         reserve = critical / push
     notes = loads.notes + ["The link is taken as straight and pushed through its joint centres."]
+    notes += infill.notes(member)
     if material.kind == "polymer":
         notes.append("A plastic link held under load creeps, so it can buckle sooner than this.")
     fixes = []
@@ -453,6 +467,7 @@ def link_buckling(ctx: Context, member: Member) -> Mode | None:
         power = (1 / 4 if name == "d" else 1 / 3) if euler[weak, 0] else 1.0
         why = "this is the size that sets how easily the link bows"
         fixes = [_fix(member, name, now, now * (TARGET / reserve[0]) ** power, why)]
+        fixes = infill.fixes(member, reserve, TARGET, fixes)
     return Mode(
         f"{member.body}.buckling",
         member.body,
@@ -540,7 +555,8 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
     for d, history, _ in _eye_loads(ctx, member, loads, keys):
         load = history.max(axis=1)
         net = load / (np.maximum(width - d, 1e-9) * t)
-        tear = load / (2 * edge * t)
+        net = net * infill.ligament(ctx, member, (width - d) / 2, t, keys)
+        tear = load / (2 * edge * t) * infill.ligament(ctx, member, edge, t, keys)
         with np.errstate(divide="ignore", invalid="ignore"):
             reserve = strength * factor / np.maximum(net, np.sqrt(3) * tear)
         worst.append((np.where(width > d, reserve, 0.0), net, tear, load, d))
@@ -562,7 +578,7 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
         else:
             now = member.dims["edge"].nominal
             fixes = [_fix(member, "edge", now, now * need, "more material beyond the hole")]
-        fixes += _layer_fix(member, factor)
+        fixes = infill.fixes(member, reserve, TARGET, fixes) + _layer_fix(member, factor)
     figures = {
         "force": (float(load[0]), "N"),
         "net tension": (float(net[0]), "MPa"),
@@ -583,7 +599,10 @@ def link_eye(ctx: Context, member: Member) -> Mode | NotAssessed:
         "net tension F/((w-d)t) against yield and tear-out F/(2et) against yield/sqrt(3) "
         "(lug analysis, mechanicalc)",
         figures=figures,
-        limits=notes + loads.notes + ["The stress concentration at the hole is not included."],
+        limits=notes
+        + loads.notes
+        + ["The stress concentration at the hole is not included."]
+        + infill.notes(member),
         inputs=keys,
         fixes=fixes,
     )
@@ -611,6 +630,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
     needs = []  # per end: the eye width that would reach the target
     for d, history, side in _eye_loads(ctx, member, loads, keys):
         per_newton = kt / (np.maximum(width - d, 1e-9) * t)
+        per_newton = per_newton * infill.ligament(ctx, member, (width - d) / 2, t, keys)
         low, high = history.min(axis=1) * per_newton, history.max(axis=1) * per_newton
         count = stress_cycles((history * per_newton[:, None]).T, slope, ultimate * factor)
         reserve, life = goodman(
@@ -629,7 +649,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
     reserve = np.min([w[0] for w in worst], axis=0)
     life = np.min([w[1] for w in worst], axis=0)
     _, _, low, high, d, share = min(worst, key=lambda w: w[0][0])
-    notes = list(loads.notes)
+    notes = list(loads.notes) + infill.notes(member)
     if share > 0.3:
         notes.append(
             "The load on the eye is partly sideways. Only its size is followed, so a "
@@ -648,7 +668,7 @@ def eye_fatigue(ctx: Context, member: Member) -> Mode | None:
         now = member.dims["eye_width"].nominal
         to = max(needs) if narrow else d[0] + (now - d[0]) * TARGET / reserve[0]
         fixes = [_fix(member, "eye_width", now, to, "more material beside the hole")]
-        fixes += _layer_fix(member, factor)
+        fixes = infill.fixes(member, reserve, TARGET, fixes) + _layer_fix(member, factor)
     return Mode(
         f"{member.body}.eye_fatigue",
         member.body,
@@ -708,6 +728,8 @@ def de_goodman(sigma_a, sigma_m, tau_a, tau_m, kf, kfs):
 
 
 def _shaft_fix(member: Member, reserve: np.ndarray) -> list[Suggestion]:
+    if infill.hollow(member):
+        return infill.fixes(member, reserve, TARGET, [])
     if reserve[0] >= TARGET:
         return []
     now = member.dims["d"].nominal
@@ -717,8 +739,9 @@ def _shaft_fix(member: Member, reserve: np.ndarray) -> list[Suggestion]:
 
 def _shaft_notes(member: Member, loads: Sections) -> list[str]:
     if loads.length < 5 * member.dims["d"].nominal:
-        return loads.notes + ["The shaft is short, and shear across it is not included."]
-    return loads.notes
+        short = ["The shaft is short, and shear across it is not included."]
+        return loads.notes + short + infill.notes(member)
+    return loads.notes + infill.notes(member)
 
 
 def shaft_yield(ctx: Context, member: Member) -> Mode:
@@ -731,10 +754,13 @@ def shaft_yield(ctx: Context, member: Member) -> Mode:
     strength = _strength(ctx, material, "yield_strength", keys)
     factor = _layers(ctx, member, material, loads, keys)
     kf = _shaft_factor(ctx, member, keys)[:, None, None]
-    bending = 32 * np.hypot(loads.M2, loads.M3) / (np.pi * d**3)
-    sigma = 4 * np.abs(loads.N) / (np.pi * d**2) + bending
+    axial, bent, twisted = 1.0, 1.0, 1.0
+    if f := infill.bar(ctx, member, keys):
+        axial, bent, twisted = (v[:, None, None] for v in (f.axial, f.through, f.twist))
+    bending = 32 * np.hypot(loads.M2, loads.M3) / (np.pi * d**3) * bent
+    sigma = 4 * np.abs(loads.N) / (np.pi * d**2) * axial + bending
     scale = _shear_scale(ctx, member, material, factor, keys)
-    tau = 16 * np.abs(loads.T) / (np.pi * d**3) * scale[:, None, None]
+    tau = 16 * np.abs(loads.T) * twisted / (np.pi * d**3) * scale[:, None, None]
     stress = kf * np.sqrt(sigma**2 + 3 * tau**2)
     with np.errstate(divide="ignore"):
         reserve = strength * factor / stress.max(axis=(1, 2))
@@ -774,6 +800,8 @@ def shaft_fatigue(ctx: Context, member: Member) -> Mode:
     factor = _layers(ctx, member, material, loads, keys)
     scale = _shear_scale(ctx, member, material, factor, keys)
     tau = 16 * loads.T / (np.pi * d**3) * scale[:, None, None]
+    if f := infill.bar(ctx, member, keys):
+        tau = tau * f.twist[:, None, None]
     kf = _shaft_factor(ctx, member, keys)[:, None, None]
     surface, finish_notes = _surface(ctx, member, material, ultimate, keys)
     notes = _shaft_notes(member, loads) + _shear_notes(scale, loads.T) + finish_notes
@@ -869,6 +897,7 @@ class _Shape:
     steep: bool  # somewhere it runs well across the line between the joints
     sides: list = field(default_factory=list)  # `Section.rectangle` of each cut
     internal: list = field(default_factory=list)  # `_internal` of one motion
+    hollow: list = field(default_factory=list)  # `infill.cut` of each cut, where not solid
 
 
 def _coaxial(point, way, other_point, other_way) -> bool:
@@ -1121,17 +1150,37 @@ def _prepared(ctx: Context, member: Member) -> tuple[Loads, _Shape, bool]:
     return kept[key]
 
 
+def _emptied(ctx: Context, member: Member, shape: _Shape, keys: list[str]) -> _Shape:
+    """`shape` with what its infill does to each cut."""
+    found = infill.shell(ctx, member, keys)
+    if found is None:
+        return shape
+    if any(s is None for s in shape.sides):
+        raise _CannotSay(
+            "infill is worked out only where every cut through the part is near a solid "
+            "rectangle. Give it as a link or a shaft, or as solid"
+        )
+    cuts = zip(shape.cuts, shape.sides, strict=True)
+    return replace(shape, hollow=[infill.cut(c.second, c.area, s, found) for c, s in cuts])
+
+
 def _stress(shape: _Shape, i: int, rows=slice(None)):
     """Normal stress at the outer corners of cut `i` (n, T, p), and the shear stress (n, T)."""
     cut = shape.cuts[i]
     N, V2, V3, M2, M3, T = _at_cut(shape, i, rows)
     p, q = np.einsum("ab,bnt->ant", np.linalg.inv(cut.second), np.stack([-M3, M2]))
     y, z = cut.corners.T
-    sigma = (N / cut.area)[..., None] + p[..., None] * y + q[..., None] * z
-    tau = 1.5 * np.hypot(V2, V3) / cut.area
+    axial = sheared = twisted = 1.0
+    if shape.hollow:
+        axes, bend, axial, sheared, twisted = shape.hollow[i]
+        flat = np.einsum("ab,ant->bnt", axes, np.stack([p, q])) * bend[:, rows, None]
+        p, q = np.einsum("ab,bnt->ant", axes, flat)
+        axial, sheared, twisted = (v[rows, None] for v in (axial, sheared, twisted))
+    sigma = (N * axial / cut.area)[..., None] + p[..., None] * y + q[..., None] * z
+    tau = 1.5 * np.hypot(V2, V3) * sheared / cut.area
     if sides := shape.sides[i]:
         long, short = sides
-        tau = tau + np.abs(T) * (3 + 1.8 * short / long) / (long * short**2)
+        tau = tau + np.abs(T) * twisted * (3 + 1.8 * short / long) / (long * short**2)
     return sigma, tau
 
 
@@ -1220,6 +1269,7 @@ def _shape_notes(ctx: Context, member: Member, loads: Loads, shape: _Shape, twis
         notes.append("Where a cut is in separate pieces, they are taken to bend as one.")
     if twist:
         notes.append("A small twist is left out where the section is not near a rectangle.")
+    notes += infill.notes(member)
     if ctx.mech.fixed_to(member.body):
         notes.append("Parts fixed to it pass loads in and are not counted into its section.")
     return notes
@@ -1230,19 +1280,21 @@ def _shape_fixes(member: Member, loads: Loads, shape: _Shape, i: int, factor, re
         return []
     why = f"make {member.body} thicker or deeper {_from(member, loads, shape.x[i])}"
     fix = Suggestion(f"{member.body}.section", "increase", None, None, "", why)
-    return [fix, *_layer_fix(member, factor)]
+    return [*infill.fixes(member, reserve, TARGET, [fix]), *_layer_fix(member, factor)]
 
 
 def shape_yield(ctx: Context, member: Member) -> Mode | NotAssessed:
     """Strength from its shape."""
     ctx = ctx.at_peaks()
+    keys: list[str] = []
     try:
         loads, shape, twist = _prepared(ctx, member)
+        shape = _emptied(ctx, member, shape, keys)
     except _CannotSay as said:
         title = f"the strength of {member.body} from its shape"
         return NotAssessed(member.body, title, str(said))
     material = _material(ctx, member)
-    keys = list(loads.keys)
+    keys += loads.keys
     strength = _strength(ctx, material, "yield_strength", keys)
     factor = _layers(ctx, member, material, loads, keys)
     bend = _bend_factor(ctx, member, shape, keys)
@@ -1303,12 +1355,14 @@ def shape_yield(ctx: Context, member: Member) -> Mode | NotAssessed:
 def shape_fatigue(ctx: Context, member: Member) -> Mode | None:
     """Cracking from repeated load."""
     ctx = ctx.at_peaks()
+    keys: list[str] = []
     try:
         loads, shape, twist = _prepared(ctx, member)
+        shape = _emptied(ctx, member, shape, keys)
     except _CannotSay:
         return None  # `shape_yield` says why
     material = _material(ctx, member)
-    keys = list(loads.keys)
+    keys += loads.keys
     fatigue = _strength(ctx, material, "fatigue_1e6", keys)
     slope = _strength(ctx, material, "fatigue_slope", keys)
     ultimate = _strength(ctx, material, "ultimate", keys)
@@ -1419,8 +1473,10 @@ def shape_fatigue(ctx: Context, member: Member) -> Mode | None:
 def shape_buckling(ctx: Context, member: Member) -> Mode | None:
     """Buckling from its shape."""
     ctx = ctx.at_peaks()
+    keys: list[str] = []
     try:
         loads, shape, twist = _prepared(ctx, member)
+        shape = _emptied(ctx, member, shape, keys)
     except _CannotSay:
         return None
     pushes = np.array(
@@ -1430,11 +1486,14 @@ def shape_buckling(ctx: Context, member: Member) -> Mode | None:
     if push.max() <= 1e-9:
         return None
     material = _material(ctx, member)
-    keys = list(loads.keys)
+    keys += loads.keys
     E = _strength(ctx, material, "E", keys)
     Sy = _strength(ctx, material, "yield_strength", keys)
     area = np.array([c.area for c in shape.cuts])[:, None]
     least = np.array([np.linalg.eigvalsh(c.second)[0] for c in shape.cuts])[:, None]
+    if shape.hollow:
+        area = area / np.array([h[2] for h in shape.hollow])
+        least = least / np.array([h[1][0] for h in shape.hollow])
     slender = loads.length / np.sqrt(least / area) * np.ones_like(E)  # (k, n)
     euler = slender >= np.sqrt(2 * np.pi**2 * E / Sy)
     stress = np.where(euler, np.pi**2 * E / slender**2, Sy - (Sy * slender / (2 * np.pi)) ** 2 / E)

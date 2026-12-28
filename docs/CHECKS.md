@@ -262,6 +262,12 @@ For a part that is checked from its shape, `eye_width`, `edge` and `thickness` a
 
 A thrust face is a ring where a pin's head or collar ends level with the face round the other part's hole. Its outside is the smaller of the head and the least reach of that face, looked at every 45 degrees.
 
+## Infill and print direction
+
+`infill`, `walls` and `line_width` under `[part.<name>]` of a printed part make its section a shell of thickness `walls x line_width` (left out: 2 walls of 0.4 mm) all round a core that counts as the share `infill x infill_share_counted` of solid. The last is an assumption, 0.5, sampled from 0 to 1. For a box of width w, thickness t and wall s, with wi = w - 2s, ti = t - 2s and c the core's share: area = w t - (1-c) wi ti, and second moment = (w t^3 - (1-c) wi ti^3)/12 (hollow sections, https://mechanicalc.com/reference/cross-sections). Round sections are the same with diameters d and d - 2s. Transverse shear is VQ/(Ib) at the neutral axis; torsion is raised by the ratio of polar second moments, which is rough. Buckling takes the reduced area and radius of gyration, and each ligament of an eye is a box. A part checked from its shape is treated so only where every cut is near a solid rectangle, and is otherwise not assessed. A weight worked out from the drawn shape has the voids taken off with the full infill share; a weight that was given is left as it is. Top and bottom layers are taken as thick as the walls, and the direction of printing does not move them. The bond of infill to walls, local crushing round pins and other stress peaks are not checked.
+
+**Which way up to print.** Each printed link, shaft or shape-checked part is checked three times on the same loads with `layers` set to x, y and z, and the report gives the median of its lowest reserve for each. Only the strength across the layers (`layer_ratio`) differs: supports, warping and finish are not judged.
+
 ## Plain pin (`type = "plain_pin"`)
 
 Sizes: d pin diameter, L `length` of bush bearing on the pin. Roles: `pin`, `bush`. Options: `support` = `single` or `double`, `pin_fixed_to` = `parent` or `child`, `lubrication`.

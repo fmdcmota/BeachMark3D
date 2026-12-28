@@ -14,7 +14,7 @@ from html import escape
 
 import numpy as np
 
-from . import __version__, experiments, names
+from . import __version__, experiments, names, printing
 from .checks.base import Context
 from .library import Library
 from .model import Origin, Value
@@ -650,6 +650,7 @@ def to_dict(ctx: Context, ranking: Ranking) -> dict:
             ],
         },
         "modes": [_mode(m) for m in modes],
+        "print_ways": printing.ways(ctx),
     }
 
 
@@ -797,6 +798,53 @@ def _experiments_section(d: dict) -> list[str]:
         for e in d["experiments"]
     ]
     return ["<h2>Measured by you</h2>", _html_table(head, rows, kind="rests")]
+
+
+_PRINT_SAID = (
+    "Each printed part checked three times on the same loads, with its own x, y or z axis "
+    "pointing up from the bed. Reserve is how many times larger the loads could be. Only the "
+    "strength across the layers changes here: supports, warping and surface finish are not judged."
+)
+
+
+def _print_line(p: dict) -> str:
+    ways = ", ".join(
+        f"{w['up']} up " + ("not loaded" if w["reserve"] is None else f"{w['reserve']:.3g}×")
+        for w in p["ways"]
+    )
+    best = " or ".join(p["best"])
+    return ways + (f". Print with {best} up." if best else ". The way up makes no difference.")
+
+
+def _print_picture(p: dict) -> str:
+    """Three bars, one for each way up, the longest of those that are best in the text colour."""
+    most = max((w["reserve"] or 0 for w in p["ways"]), default=0) or 1
+    rows = []
+    for k, w in enumerate(p["ways"]):
+        long = 120 * (w["reserve"] or most) / most
+        ink = "var(--text)" if not p["best"] or w["up"] in p["best"] else "var(--line)"
+        value = "not loaded" if w["reserve"] is None else f"{w['reserve']:.3g}×"
+        rows.append(
+            f'<text x="0" y="{13 + 16 * k}">{w["up"]} up</text>'
+            f'<rect x="34" y="{4 + 16 * k}" width="{max(long, 1):.1f}" height="10" fill="{ink}"/>'
+            f'<text x="{40 + max(long, 1):.1f}" y="{13 + 16 * k}">{value}</text>'
+        )
+    return (
+        '<svg width="230" height="50" viewBox="0 0 230 50" role="img" fill="var(--text)" '
+        f'font-size="11" aria-label="{_e(_print_line(p))}">{"".join(rows)}</svg>'
+    )
+
+
+def _print_section(d: dict) -> list[str]:
+    if not d.get("print_ways"):
+        return []
+    rows = []
+    for p in d["print_ways"]:
+        best = " or ".join(p["best"]) + " up" if p["best"] else "makes no difference"
+        limit = min(p["ways"], key=lambda w: w["reserve"] or float("inf"))["limit"]
+        rows.append([_e(names.cap(names.plain(p["part"]))), _print_picture(p), _e(best), _e(limit)])
+    head = ["Part", "Reserve each way up", "Best", "Lowest is"]
+    return ["<h2>Which way up to print</h2>", _p(_PRINT_SAID), _html_table(head, rows)]
 
 
 def _joint_line(j: dict) -> str:
@@ -999,6 +1047,11 @@ def to_text(d: dict) -> str:
         for e in d["experiments"]:
             out += _wrap(_experiment(e))
             out += _wrap(f"readings: {e['readings']}", "    ", "      ")
+
+    if d.get("print_ways"):
+        out += ["", "WHICH WAY UP TO PRINT"]
+        for p in d["print_ways"]:
+            out += _wrap(f"{names.plain(p['part'])}: {_print_line(p)}")
 
     out += ["", "LOADS FOUND (peaks over one cycle, nominal)"]
     for line in _load_lines(d["loads"]):
@@ -1582,6 +1635,7 @@ def to_html(d: dict) -> str:
         *_change_section(d, failures),
         *_inputs_section(d, failures),
         *_experiments_section(d),
+        *_print_section(d),
         *_loads_section(d),
         *_limits_section(d),
         *_method_section(d, failures),

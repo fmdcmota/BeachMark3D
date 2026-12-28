@@ -300,7 +300,7 @@ def assess(
         given = {"folder": folder, "masses": masses, "notes": notes, "shapes": shapes}
         given["compare"] = compare
         return cases.assess(assess, mech, loadcase, sampler, steps, tell, **given)
-    from . import experiments, partup
+    from . import experiments, infill, partup
     from . import loadcase as loadcases
     from .checks.run import run_checks
     from .library import Library
@@ -326,6 +326,7 @@ def assess(
     tell(0.02, "Reading the design")
     weighed = _fill_measured(mech, masses or {}, library)
     warnings = partup.fill_mass(mech, folder, library) if folder else []
+    weighed += infill.weigh(mech, library)
     _without_mass(mech, loadcase)
     loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
     try:
@@ -657,6 +658,11 @@ def _refuse_layers(mech: Mechanism, library) -> None:
     for member in mech.members.values():
         name = mech.bodies[member.body].material
         material = library.get(name) if name else None
+        if "infill" in member.dims and material and not material.printed:
+            raise InputError(
+                f"[part.{member.body}].infill: {material.name} is not printed. Take it out, or "
+                "give the printed material of the part"
+            )
         if "layer_factor" in member.dims and material and not material.printed:
             raise InputError(
                 f"[part.{member.body}].layer_factor: {material.name} is not printed, so it has "
