@@ -55,3 +55,4 @@
   .g-scale text, .g-scale .g-brick, .g-first, .g-mark, .g-share { fill: CanvasText; }
   .g-was { fill: Canvas; stroke: CanvasText; }
 }
+.g-facts li { display: flex; gap: 6px; }
