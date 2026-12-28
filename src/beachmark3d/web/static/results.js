@@ -503,7 +503,10 @@ export function checksHtml(report, selected) {
   const rows = checks.map((c) => {
     const [mark, tone, said] = MARKS[c.state];
     const shown = selected?.kind === "mode" && selected.name === c.id;
-    const reserve = esc(reserveWord(c.reserve.unlimited.median ? Infinity : c.reserve.median));
+    // Parts that hit have nothing to spare or to lack; where they do is told when picked.
+    // Nor is there a figure where nothing limits it.
+    const none = c.id.endsWith(".clash") || c.reserve.unlimited.median;
+    const reserve = none ? "" : esc(reserveWord(c.reserve.median));
     return (
       `<li data-key="${esc(c.id)}"><button type="button" class="aspect${shown ? " selected" : ""}" ` +
       `aria-pressed="${shown}" data-check="${esc(c.id)}" data-key="line">` +
