@@ -26,8 +26,8 @@ function gearbox(more = {}) {
 const tested = {
   places: { "pin[1].wear": { kind: "joint", name: "pin[1]", body: "planet[1]" }, "pin[0].wear": { kind: "joint", name: "pin[0]", body: "planet[0]" } },
   report: { ranking: [row("pin[1].wear", "pin[1]", "planet[1]", 0.8), row("pin[0].wear", "pin[0]", "planet[0]", 1.2)], changes: [],
-    not_assessed: [{ where: "pin[2]", title: "Wear", reason: "no size given" }],
-    works: { state: "yes", checks: [{ state: "close" }, { state: "passes" }], not_assessed: [{}] } },
+    not_assessed: [{ where: "pin[2]", title: "Wear", reason: "no size given" }, { where: "shaft", title: "Clearance", reason: "none given" }],
+    works: { state: "yes", checks: [{ state: "close" }, { state: "passes" }], not_assessed: [{ where: "shaft", title: "Clearance", reason: "none given" }] } },
 };
 const linesOf = (state, view, solids) => treeLines({ state, solids }, view);
 const find = (lines, id) => lines.find((l) => l.id === id);
@@ -71,6 +71,7 @@ test("a folded line speaks for the worst in it, and one without a reserve still 
   assert.equal(find(open, "results").note, "test 4");
   assert.equal(find(open, "result failures").note, "1 of 2 under 1×");
   assert.equal(find(open, "result works").note, "1 close, 1 not checked");
+  assert.match(find(open, "result unassessed").cell, />1</); // not again what is counted a line above
 });
 
 test("results that are out of date lose their marks and colours, and say so", () => {

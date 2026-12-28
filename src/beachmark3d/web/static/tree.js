@@ -2,6 +2,7 @@
 // `treeLines` says what stands in it, and needs no page; `mount` draws that and takes the clicks.
 
 import { andList, withoutMissing } from "./notices.js";
+import { unassessed } from "./compare.js";
 import { morph, reveal } from "./dom.js";
 import { icon } from "./icons.js";
 import { finishOf } from "./material.js";
@@ -247,7 +248,8 @@ function resultLines({ report }) {
   const about = [bad && `${bad} fail${bad === 1 ? "s" : ""}`, close && `${close} close`,
     open.length && `${open.length} not checked`].filter(Boolean);
   const r = (row) => (row.reserve?.unlimited?.median ? Infinity : row.reserve?.median ?? undefined);
-  const { ranking = [], changes = [], not_assessed: unseen = [] } = report;
+  const { ranking = [], changes = [] } = report;
+  const unseen = unassessed(report); // as its page lists it: what "Does it work?" counts is not in it
   const under = ranking.filter((row) => r(row) < 1).length;
   const [say, tone = "", works, why] = WORKS[state] ?? [];
   return [
