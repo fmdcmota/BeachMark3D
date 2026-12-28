@@ -32,10 +32,11 @@ export function asked(text) {
 export function fits(words, text, more = "") {
   const at = ` ${text.toLowerCase().replace(/[-,.()]/g, " ")}`;
   let sum = 0;
-  for (const word of words) {
+  for (const typed of words) {
+    const word = typed.replace(/(?<=\w)-(?=\w)/g, " "); // "run-up" is two words in the text above
     if (at.includes(` ${word}`)) sum += 4;
     else if (at.includes(word)) sum += 2;
-    else if (more.toLowerCase().includes(word)) sum += 1;
+    else if (more.toLowerCase().includes(typed)) sum += 1;
     else return 0;
   }
   // Of two that fit, the shorter says less that was not asked for.

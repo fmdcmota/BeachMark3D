@@ -111,3 +111,7 @@ test("with no design open the search finds commands and nothing else", () => {
   assert.ok(found(app, "").length);
   assert.deepEqual(COMMANDS.find((c) => c.id === "search").needs, ["free"]);
 });
+
+test("a word with a hyphen is found as the command writes it", () => {
+  assert.ok(fits(["run-up"], "Run-up Run-up and impact") > 0);
+});
