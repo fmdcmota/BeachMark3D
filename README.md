@@ -12,7 +12,7 @@ It opens assemblies from SolidWorks and other CAD programs, saved as STEP, and t
 
 ## Try it
 
-You need Python 3.11 or newer. It runs on Windows, WSL, Linux and macOS. The package is about 1.5 MB, and the only thing it needs besides is numpy.
+You need Python 3.11 or newer. It runs on Windows, WSL and Linux. It should run on macOS too, but nobody has tried it there. The package is about 1.5 MB, and the only thing it needs besides is numpy.
 
 ```
 git clone https://github.com/fmdcmota/BeachMark3D
