@@ -312,6 +312,8 @@ class Mechanism:
     imported: dict = field(default_factory=dict)
     proposals: list[Proposal] = field(default_factory=list)
     schema: int = SCHEMA_VERSION
+    # Let a loop that does not quite close take up the play given at its joints.
+    slack: bool = field(default=False, metadata={"drawn": True})
 
     def fixed_to(self, body: str, through_fits: bool = False) -> dict[str, Joint]:
         """Bodies that move as one with `body`, and the joint on `body` that leads to each.

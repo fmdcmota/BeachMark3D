@@ -59,7 +59,10 @@ def test_a_four_bar_that_cannot_go_round():
 
 
 def test_cranks_that_fit_together_only_as_drawn():
-    _, ranking, modes, _ = analyse("06_three_cranks")
+    # With no play at the pins. With the 0.2 mm of the load case the 0.25 mm misfit is taken up.
+    joints = read(DESIGNS / "06_three_cranks" / "loadcase.toml")["joint"]
+    tight = {name: table | {"clearance": "0 mm"} for name, table in joints.items()}
+    _, ranking, modes, _ = analyse("06_three_cranks", joint=tight)
     assert modes["motion.range"].say == "as drawn it fits together only near 90 deg"
     assert modes["motion.range"].reserve[0] < 0.05
     assert not ranking.standings

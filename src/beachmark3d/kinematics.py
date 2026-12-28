@@ -244,6 +244,7 @@ class Linkage:
     """The mechanism as constraint rows. `rows` names each row of the Jacobian."""
 
     def __init__(self, mech: Mechanism):
+        self.used = {}  # closing joint -> (most it is left apart, m, the play, joints)
         self.mech = mech
         self.notes: list[str] = []
         # Called as the work goes on, with the share of the steps done; may raise to give it up.
@@ -773,9 +774,58 @@ class Linkage:
         for gear in self.gears:
             gear["ref"] = self._angles(x, gear)
 
+    def _loop(self, i: int) -> list[int]:
+        """The joints round the loop that joint `i` closes."""
+        up = {gc: (gp, j) for j, (gp, gc) in enumerate(e[:2] for e in self.ends) if gp != gc
+              and not self.joints[j].closure}
+
+        def path(g):
+            found = set()
+            while g in up and up[g][1] not in found:
+                g, j = up[g]
+                found.add(j)
+            return found
+
+        a, b = self.ends[i][:2]
+        return sorted((path(a) ^ path(b)) | {i})
+
+    def _play(self, i: int) -> float:
+        """How far the closing joint `i` may be apart, from the clearances round its loop."""
+        total = 0.0
+        for j in self._loop(i):
+            iface = self.mech.interfaces.get(self.joints[j].name)
+            if iface is None or iface.kind not in ("plain_pin", "slider"):
+                continue
+            gap = iface.dims.get("clearance") or iface.drawn_clearance
+            total += gap.nominal / 2 if gap else 0.0
+        return total
+
+    def _fits(self, x, target) -> bool:
+        """Whether the play takes up what is left apart at `x`. It keeps the most it took."""
+        if not self.mech.slack:
+            return False
+        held = [1.0 if r[0] == "gear" or self.joints[r[1]].closure else 1e3 for r in self.rows]
+        other, r = self.newton(x, target, np.array(held))
+        apart = {}
+        for k, row in enumerate(self.rows):
+            closing = row[0] in ("T", "R") and self.joints[row[1]].closure
+            if closing and row[0] == "T":
+                axis = self._frames(other, row[1])[0][:, row[2]]
+                apart[row[1]] = apart.get(row[1], 0) + r[k] * axis
+            elif abs(r[k]) > 1e-4:  # no play takes up an error anywhere else
+                return False
+        found = {i: float(np.linalg.norm(v)) for i, v in apart.items()}
+        if not found or any(size > self._play(i) + TOLERANCE for i, size in found.items()):
+            return False
+        for i, size in found.items():
+            if size > TOLERANCE and size > self.used.get(i, (0.0,))[0]:
+                names = [self.joints[j].name for j in self._loop(i)]
+                self.used[i] = size, self._play(i), names
+        return True
+
     def assemble(self):
         x, r = self.newton(self.start, self.ref[self.driven])
-        if np.abs(r).max(initial=0) > TOLERANCE:
+        if np.abs(r).max(initial=0) > TOLERANCE and not self._fits(x, self.ref[self.driven]):
             raise Stuck(f"the mechanism does not close: {self._unclosed(x)}")
         self.accept(x)
         return x
@@ -906,7 +956,7 @@ class Linkage:
             c[-1] = step
             guess = move(x, np.linalg.lstsq(jac, c, rcond=1e-10)[0])
             new, r = self.newton(guess, here + step)
-            if np.abs(r).max(initial=0) <= TOLERANCE:
+            if np.abs(r).max(initial=0) <= TOLERANCE or self._fits(new, here + step):
                 x, here = new, here + step
                 self.accept(x)
                 continue

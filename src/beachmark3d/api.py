@@ -246,7 +246,7 @@ def analyse_mechanism(
     try:
         try:
             loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
-            motion = solve(mech, sampler, library, steps, tell=loads)
+            motion = _within_play(solve, mech, sampler, library, steps, loads)
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
         kept = _kept_masses(mech, designed)
@@ -279,38 +279,19 @@ def analyse_mechanism(
     return ctx, ranking
 
 
-def _lacking(mech: Mechanism, folder: Path | None) -> list[tuple[str, list[str], set[str]]]:
-    """For each file that the design names and was not given: the file, the parts it would
-    draw, and the joints that hold them."""
-    # A design may name "arm.part" for the file arm.part.txt.
-    ending = ".txt" if folder and any(folder.rglob("*.part.txt")) else ""
-    out = []
-    for name, bodies in mech.missing.items():
-        joints = {
-            n
-            for n, joint in mech.joints.items()
-            if joint.kind != "fixed" and not {joint.parent, joint.child}.isdisjoint(bodies)
-        }
-        out.append((name if name.lower().endswith(".txt") else name + ending, bodies, joints))
-    return out
+def _within_play(solve, mech: Mechanism, sampler: Sampler, library, steps: int, tell):
+    """`solve`, and where the parts lock as if rigid, again with the play at their joints."""
+    from .solver import Stuck
 
-
-def _without(lacking: list, modes: list, missed: list[NotAssessed]) -> tuple[list, list]:
-    """What can be said with parts missing. Nothing at them or at their joints is ranked, and
-    each file is a gap that keeps the verdict from saying that the machine works."""
-    lost: set[str] = set()
-    gaps = []
-    for file, bodies, joints in lacking:
-        lost.update(bodies, joints)
-        what = " and ".join(names.plain(b) for b in bodies)
-        verb = "are" if len(bodies) > 1 else "is"
-        reason = f"{file} is missing, so {what} {verb} not drawn"
-        where = ", ".join([*bodies, *sorted(joints)])
-        about = (*bodies, *sorted(joints))
-        gap = NotAssessed(where, "a missing part", reason, names=about, works=True, lacks=file)
-        gaps.append(gap)
-    kept = [m for m in modes if m.kind == "works" or not {m.where, m.part} & lost]
-    return kept, [*gaps, *missed]
+    try:
+        return solve(mech, sampler, library, steps, tell=tell)
+    except Stuck as error:
+        mech.slack = True
+        try:
+            return solve(mech, sampler, library, steps, tell=tell)
+        except Stuck:
+            mech.slack = False
+            raise error from None
 
 
 def _stage(tell, words: str, start: float, end: float) -> Callable[[float], None]:

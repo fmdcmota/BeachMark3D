@@ -118,7 +118,23 @@ def _range(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:
             )
         )
     else:
-        modes.append(_range_mode(ctx, np.inf, *all_of_it))
+        modes.append(_within_play(ctx, _range_mode(ctx, np.inf, *all_of_it)))
+
+
+def _within_play(ctx: Context, mode: Mode) -> Mode:
+    """What to say where the motion only goes through by taking up play."""
+    used = ctx.motion.path.link.used if ctx.motion.path else {}
+    if not used:
+        return mode
+    size, play, joints = max(used.values(), key=lambda u: u[0] / u[1])
+    names = ", ".join(joints)
+    took = f"{float(f'{size * 1000:.2g}'):g} of the {float(f'{play * 1000:.2g}'):g} mm of play"
+    mode.reserve = np.full(ctx.sampler.n, play / size)
+    mode.say = f"the parts fit only by taking up {took} at {names}"
+    mode.note = f"The parts do not quite fit: they take up {took} at {names}."
+    mode.figures["play taken up"] = (float(size), "mm")
+    mode.figures["play at the loop"] = (float(play), "mm")
+    return mode
 
 
 def _output(ctx: Context, modes: list[Mode], missed: list[NotAssessed]) -> None:

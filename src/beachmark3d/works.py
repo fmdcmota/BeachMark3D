@@ -244,6 +244,8 @@ def _sentence(state: str, share: float, lead: Check | None, checks: list[Check],
         if state == "barely" and lead.mode.guessed and lead.mode.doubt:
             text += f", {lead.mode.doubt}"
         text += "."
+    if state in ("yes", "barely"):
+        text += "".join(f" {c.mode.note}" for c in checks if c.mode.note and c is not lead)
     tries = [c for c in checks if c.state == "close" and c.mode.guessed and c is not lead]
     if state in ("yes", "barely") and tries:
         text += f" To try first: {tries[0].said}."

@@ -262,6 +262,7 @@ class Mode:
     guessed: bool = False  # it rests on a default nobody confirmed, so alone it cannot say no
     said: str = ""  # the finding in a sentence, where the title and figures do not say it
     doubt: str = ""  # what a guessed failure takes for granted, "if it stops there"
+    note: str = ""  # a sentence that a verdict which says it works adds
     # For parts that hit: {t: share of the cycle, parts: [(body, point in it, m)], drawn}
     meet: dict | None = None
 
