@@ -1,5 +1,6 @@
 // Puts the page together: header, menus, start page, model and panels.
 
+import { watchClashes } from "./clash.js";
 import { startControls } from "./controls.js";
 import { icon, MARK } from "./icons.js";
 import { keyOf, mountKeys, showAbout, showKeys } from "./keys.js";
@@ -513,7 +514,8 @@ const layout = mountLayout(app);
 mountStage({ strip: $(".strip"), view: $(".view"), status: $(".status") }, app, start());
 tree.mount($(".tree-pane"), app);
 setup.mount($(".setup-pane"), app);
-results.mount($(".right-in"), app);
+results.mount($(".right"), app);
+watchClashes(app);
 timeline.mount($(".bottom"), app);
 keptBar();
 holdStill();

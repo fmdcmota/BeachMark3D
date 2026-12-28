@@ -48,13 +48,13 @@ test("headline of a mechanism that is likely to fail", () => {
   assert.equal(h.hot, "Crank pin overheats");
   assert.match(h.title, /^Crank pin overheats first, typically after about [\d.]+ min$/);
   assert.match(h.share, /^Something fails within 200 h in \d+% of samples\.$/);
-  assert.equal(h.missing, "2 things could not be assessed. Either could fail earlier.");
+  assert.equal(h.missing, "3 things could not be assessed. Any of them could fail earlier.");
   assert.equal(h.disclaimer, "Estimate for comparing designs, not a certification.");
   // On screen: two lines that read as one sentence, then the facts.
   assert.equal(h.lead, "Crank pin overheats first");
   assert.match(h.then, /^typically after about [\d.]+ min$/);
   assert.match(h.facts.map((f) => `${f.strong ?? ""} ${f.text}`.trim()).join("; "),
-    /^\d+% fail within 200 h; 2 not assessed; Next Crank pin bush wears$/);
+    /^\d+% fail within 200 h; 3 not assessed; Next Crank pin bush wears$/);
 });
 
 test("headline of mechanisms that are likely to last is never a plain pass", () => {
@@ -387,23 +387,16 @@ test("the time of the first failure stands before the next one", () => {
   assert.deepEqual(h.facts.map((f) => f.text), ["Typically after about 3 min", "fail within 200 h", "B wears"]);
 });
 
-test("the answer warns when another way down would change it", () => {
-  const report = reports.slider_crank;
-  const gravity = (changes_answer) => ({ ...report, gravity: { ...report.gravity, changes_answer } });
-  assert.match(headline(gravity(true)).down, /way is down/);
-  assert.equal(headline(gravity(false)).down, "");
-});
-
-test("what was tested adds only what the setup panel leaves out", () => {
-  const load = { name: "weight on_foot", schedule: [[0, 1], [0.26, 0]], pull_of: null };
-  const report = {
-    gravity: { note: "weight acts along -z of the design" },
-    test: { drive: { mode: "continuous" }, loads: [load, { name: "steady", schedule: null, pull_of: null }] },
-  };
-  assert.deepEqual(testedBeyondSetup(report), [
-    "Weight acts along -z of the design",
-    "Weight on foot: times 1 at 0%, 0 at 26% of the cycle",
-  ]);
-  report.test = { drive: { mode: "sweep" }, loads: [] };
-  assert.equal(testedBeyondSetup(report).length, 2);
+test("a clash leads the answer, and says what hits what and when", () => {
+  const said = "Rod hits frame at 72 deg, 20% into the cycle, 3.1 mm deep, near x 1, y 2, z 3 mm. Move one.";
+  const clash = { mode: "rod|frame.moving.clash", kind: "clash", name: "Rod hits frame", where: "rod" };
+  const h = headline({
+    ...reports.slider_crank,
+    ranking: [clash, ...reports.slider_crank.ranking],
+    modes: [{ mode: clash.mode, said }],
+  });
+  assert.equal(h.tone, "bad");
+  assert.equal(h.lead, "Rod hits frame");
+  assert.equal(h.then, "at 72 deg, 20% into the cycle, 3.1 mm deep");
+  assert.deepEqual(rowFacts({}, clash), ["the parts are in each other's way"]);
 });

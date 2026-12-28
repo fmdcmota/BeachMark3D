@@ -360,10 +360,9 @@ export function createApp() {
         const asked = edits;
         state.error = null;
         state.problems = [];
-        const { loadcase, params, view: { samples } } = state;
-        const tested = { loadcase, params, typed: new Set(state.typed), samples };
-        follows(job);
-        const answer = await call("run", { ...design(), loadcase, samples, masses: masses(), job: job.id });
+        const clashes = await app.clashes?.(); // see clash.js
+        if (turn !== ran) return;
+        const answer = await call("run", { ...design(), loadcase: state.loadcase, samples: state.view.samples, masses: masses(), clashes });
         if (turn !== ran) return;
         if (job.stopped) return app.say("Test stopped");
         state.before = state.result;

@@ -119,6 +119,16 @@ export function headline(report) {
     const then = unassessed ? `${unassessed} not assessed` : "";
     return { ...out, tone: "unknown", title, lead: title, then, facts: [] };
   }
+  if (top.kind === "clash") {
+    // The finding starts with what hits what and when; where and what helps follow.
+    const [found] = report.modes.find((m) => m.mode === top.mode).said.split(", near ");
+    const hits = report.ranking.filter((r) => r.kind === "clash").length;
+    const drawn = top.mode.endsWith(".drawn.clash");
+    const when = found.slice(found.indexOf(" ", modeName(top).length) + 1);
+    const facts = [{ text: hits > 1 ? `${hits} clashes` : "It will not work" }, ...out.facts];
+    const then = drawn ? "check the drawing" : when;
+    return { ...out, tone: "bad", title: found, lead: modeName(top), then, hot: modeName(top), facts };
+  }
   const wanted = report.life_wanted.value;
   const survive = report.survive_share;
   const nominal = report.confidence === "nominal values only";
@@ -395,6 +405,7 @@ function timeRows(row, wanted) {
 
 function detailHtml(app, report, row, was, open) {
   const mode = report.modes.find((m) => m.mode === row.mode);
+  if (row.kind === "clash") return `<p>${esc(mode.said)}</p>`;
   const inputs = new Map(report.inputs.map((i) => [i.key, i]));
   const used = (mode?.inputs ?? [])
     .map((key) => inputs.get(key))
@@ -437,12 +448,14 @@ function detailHtml(app, report, row, was, open) {
 
 /** The line under a failure's name: how often it leads and how often it fails, of all samples. */
 export function rowFacts(report, row) {
+  if (row.kind === "clash") return ["the parts are in each other's way"];
   const leads = report.survive_share <= 0.5 ? "first in" : "nearest in";
   return [`${leads} ${percent(row.lead_share)}`, `fails in ${percent(row.fail_share)}`];
 }
 
 function rowHtml(app, report, row, diff, open) {
   const reserve = row.reserve.unlimited.median ? null : row.reserve.median;
+  const clash = row.kind === "clash";
   const was = diff?.moved.get(row.mode);
   const chosen = app.state.selected;
   const shown = chosen?.kind === "mode" && chosen.name === row.mode;
@@ -452,9 +465,9 @@ function rowHtml(app, report, row, diff, open) {
     `<span class="rank num">${row.rank}</span>` +
     `<span class="sign">${icon(failureIcon(row.mode))}</span>` +
     `<span class="name">${esc(brief(row))}</span>` +
-    `<span class="reserve num ${stateClass(reserve)}">${esc(reserveWord(reserve ?? Infinity))}</span>` +
+    `<span class="reserve num ${stateClass(reserve)}">${clash ? "clash" : esc(reserveWord(reserve ?? Infinity))}</span>` +
     `<span class="shares quiet small num">${rowFacts(report, row).map((f) => `<span>${esc(f)}</span>`).join(", ")}</span>` +
-    reserveBar(row.reserve, riskLevel(reserve), was?.was) +
+    (clash ? "" : reserveBar(row.reserve, riskLevel(reserve), was?.was)) +
     `<span class="open">${icon("chevron", 12)}</span></button>` +
     (shown ? `<div class="detail" data-key="detail">${detailHtml(app, report, row, was, open)}</div>` : "") +
     `</li>`
@@ -789,7 +802,7 @@ function bannerHtml(app, clashes, applying) {
     const more = clashes.length > 1 ? `, and ${clashes.length - 1} more pair${clashes.length > 2 ? "s" : ""},` : "";
     out +=
       `<p class="banner fails" data-key="clash" role="alert">${esc(cap(`${nice(a)} and ${nice(b)}`))}` +
-      `${more} now run into each other. The test does not check this.</p>`;
+      `${more} now run into each other. A test says where.</p>`;
   }
   const testing = testingText(state);
   if (state.busy && !testing) {

@@ -225,6 +225,7 @@ export function outlined(design, result, ref) {
   if (ref.kind === "mode") {
     const place = result?.places[ref.name];
     if (!place) return [];
+    if (place.meet) return place.meet.map(([name]) => ({ kind: "body", name }));
     return [place.kind === "body" || place.kind === "mesh" ? { kind: "body", name: place.body } : { kind: "joint", name: place.name }];
   }
   const bodies = (names) => names.filter((n) => design.bodies.some((b) => b.name === n)).map((name) => ({ kind: "body", name }));
@@ -291,15 +292,19 @@ function offAxis(point, { pos, axis }) {
 export function spots(design, result, size, hours) {
   const wanted = result.report.life_wanted.value;
   const worst = new Map();
+  const out = [];
   for (const row of result.report.ranking) {
     const place = result.places[row.mode];
-    if (!place || place.kind === "drive") continue; // a stall says nothing of the joint that turns
+    // Both parts of a clash are painted where they meet.
+    for (const [body, at] of place?.meet ?? []) {
+      out.push({ at, bodies: [body], axis: [0, 0, 1], half: 0, core: 0, reach: size * 0.05, value: 1 });
+    }
+    if (!place || place.meet || place.kind === "drive") continue; // a stall says nothing of the joint that turns
     const value = hours == null ? risk(row.reserve.median) : PAINTED * Math.min(1.05, damageAt(row, hours, wanted));
     // Each gear of a pair has its own reserve.
     const id = JSON.stringify([place.kind, place.name, place.kind === "mesh" && place.body]);
     if (value > (worst.get(id)?.value ?? -1)) worst.set(id, { place, value });
   }
-  const out = [];
   for (const { place, value } of worst.values()) {
     const mesh = place.kind === "mesh" && design.meshes.find((m) => m.name === place.name);
     if (mesh) {
@@ -373,7 +378,7 @@ function tags(app) {
 }
 
 const reserveOf = (row) =>
-  row.reserve.median == null ? "" : `<span class="reserve num">${times(row.reserve.median)}</span>`;
+  row.reserve.median == null || row.kind === "clash" ? "" : `<span class="reserve num">${times(row.reserve.median)}</span>`;
 
 /** Write a label: the rank of a failure, its name, and the figure that goes with the colours. */
 function fill(el, row, figure) {
@@ -812,8 +817,8 @@ function statusBar(root, app, viewer) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "link";
-    button.textContent = `${cap(pair(found[0]))} run into each other${more} (not part of the test)`;
-    button.title = `Parts run into each other: ${found.map(pair).join("; ")}. The test does not look at this.`;
+    button.textContent = `${cap(pair(found[0]))} run into each other${more} (a test says where)`;
+    button.title = `Parts run into each other: ${found.map(pair).join("; ")}.`;
     button.addEventListener("click", () => app.select({ kind: "body", name: found[0].a }));
     notes.append(button);
   });

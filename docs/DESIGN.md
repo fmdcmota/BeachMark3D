@@ -164,10 +164,11 @@ flowchart LR
 | `solver` | One full cycle, and every joint reaction in every sample |
 | `checks` | One function for each failure mode. A missing input gives "can't assess" |
 | `sampling` | Draws the uncertain inputs and remembers them |
+| `clashes` | Turns parts that the app found running into each other into failures, ahead of wear and breakage |
 | `ranking` | Reserve, lead share, influences and the verdict |
 | `trial` | Puts each suggested change into the mechanism and works it out again |
 | `report` | One dictionary, three outputs |
-| `web` | The app: a server for this computer only, the scene to draw, and the page in `web/static` |
+| `web` | The app: a server for this computer only, the scene to draw, and the page in `web/static`. `clash.js` there tests the solids of every pair of parts over the motion, in a worker |
 | `desktop` | The window around the app, its icon and its shortcuts |
 
 ### The model, shortened

@@ -108,8 +108,13 @@ export function overlaps(parts, { quality = 0.4, skip = () => false } = {}) {
   return found.sort((p, q) => q.volume - p.volume);
 }
 
+/** A drawn solid as the kernel's own, for the caller to delete. */
+export function kernelSolid({ positions, index }) {
+  return fromKernelMesh({ op: "mesh" }, weld(positions, index));
+}
+
 /** The kernel's column-major matrix of a pose. */
-function poseMat4({ pos, quat: [x, y, z, w] }) {
+export function poseMat4({ pos, quat: [x, y, z, w] }) {
   return [
     1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
     2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
