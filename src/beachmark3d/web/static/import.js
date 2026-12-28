@@ -742,10 +742,14 @@ export function createImport(app, root) {
       ui.candidate = null;
       if (await decide({}, `${cap(nice(name))} stands still`, { ground: name })) choose(next("ground") ?? "joints");
     },
-    likely() {
+    async likely() {
       const ids = likelyOpen(proposals());
       ui.again = null;
-      decide(Object.fromEntries(ids.map((id) => [id, { state: "accepted" }])), `Accepted ${count(ids.length, "likely joint")}`);
+      const answers = Object.fromEntries(ids.map((id) => [id, { state: "accepted" }]));
+      if (!await decide(answers, `Accepted ${count(ids.length, "likely joint")}`)) return;
+      ui.row = null; // on to the first that is still open
+      render();
+      focusRow();
     },
     accept: () => answer(current().id, "accepted"),
     reject: () => answer(current().id, "rejected"),
