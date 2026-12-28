@@ -251,7 +251,8 @@ def analyse_mechanism(
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
         kept = _kept_masses(mech, designed)
-        motion.notes.extend([*(notes or []), *weighed, *kept, *warnings, *unseen])
+        said = [*(notes or []), *kept_typed, *weighed, *kept, *warnings, *unseen]
+        motion.notes.extend([*said, *_runs(mech)])
         ctx = Context(mech, motion, sampler, library)
         checks = _stage(tell, "Checking each joint", 0.48, 0.57)
         modes, missed = run_checks(ctx, tell=checks)
