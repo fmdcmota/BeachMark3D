@@ -5,6 +5,9 @@ joint = "sun_shaft"
 speed = "120 rpm"
 motor_torque = "0.6 N*m"
 
+[output]
+joint = "carrier_hub"  # the planet carrier
+
 [duty]
 life = "100 h"
 

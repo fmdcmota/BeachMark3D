@@ -5,6 +5,9 @@ joint = "crank_shaft"
 speed = "60 rpm"
 motor_torque = "1.5 N*m"  # a 12 V metal gear motor
 
+[output]
+joint = "guide"  # the yoke with the pistons
+
 [duty]
 life = "100 h"
 

@@ -6,6 +6,9 @@ sweep = ["0 deg", "100 deg"]  # out and back, shut to open
 stroke_time = "2 s"
 motor_torque = "0.8 N*m"
 
+[output]
+joint = "hinge_left"  # the lid
+
 [duty]
 life = "200 h"
 

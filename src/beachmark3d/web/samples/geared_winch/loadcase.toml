@@ -6,6 +6,9 @@ joint = "motor"
 speed = "60 rpm"
 motor_torque = "0.3 N*m"  # rated torque of the gear motor
 
+[output]
+joint = "bush"  # the shaft that carries the drum
+
 [duty]
 life = "50 h"
 

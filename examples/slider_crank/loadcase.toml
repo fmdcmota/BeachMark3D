@@ -5,6 +5,9 @@ joint = "main_bearing"
 speed = "60 rpm"
 motor_torque = "0.8 N*m"
 
+[output]
+joint = "rail"  # the ram
+
 [duty]
 life = "200 h"
 
