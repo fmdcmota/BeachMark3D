@@ -310,13 +310,22 @@ test("the tests are kept with what each was of, and one can be gone back to", as
   assert.equal(app.state.loadcase.drive.speed, "90 rpm");
 });
 
-test("at most ten tests are kept, and another design starts with none", async () => {
+test("at most forty tests are kept, and another design starts with none until the first comes back", async () => {
   const app = await start();
-  for (let i = 0; i < 12; i++) await app.run();
-  assert.deepEqual(app.state.tests.map((t) => t.n), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  for (let i = 0; i < 42; i++) await app.run();
+  assert.equal(app.state.tests.length, 40);
+  assert.deepEqual([app.state.tests[0].n, app.state.tests.at(-1).n], [3, 42]);
+  const kept = app.state.tests;
   app.show(["arm"], false);
+  const named = (name) => (server.open = (p) => ({ ...opened(p), design: { ...opened(p).design, name } }));
+  named("Other");
   await app.openDesign({ "main.asm.txt": "x" }, { main: "main.asm.txt" });
   assert.deepEqual([app.state.tests, app.state.against, app.state.hidden.size], [[], null, 0]);
+  named("Thing");
+  await app.openDesign({ "main.asm.txt": "x" }, { main: "main.asm.txt" });
+  assert.deepEqual([app.state.tests, app.state.against, app.state.result], [kept, 42, null]);
+  await app.run();
+  assert.equal(app.state.tests.at(-1).n, 43);
 });
 
 test("loads that come and go are named, and several edits are one step", async () => {
@@ -626,4 +635,16 @@ test("the saved report says which parts a change would push into each other, or 
   });
   assert.equal(page, "<td><strong>Base and rod, crank and ram would run into each other.</strong> Goes to 1.6</td>" +
     "<td><strong>Nobody looked whether parts would run into each other.</strong> Goes to 2</td><td>Goes to 3</td><td>Goes to 4</td>");
+});
+
+test("a question names a copy as the rest of the app does", async () => {
+  server.open = (p) => ({ ...opened(p), asks: [{ path: "joint.pin.pin", question: "What is the pin (shaft[0]) made of?" }] });
+  const app = await start();
+  assert.equal(app.state.asks[0].question, "What is the pin (shaft 1) made of?");
+});
+
+test("files that are no design are told apart from what can be opened", async () => {
+  const app = createApp();
+  await app.openFiles([{ name: "notes.txt", text: async () => "hello" }]);
+  assert.match(app.state.error, /STEP file or a zip, or an \.asm\.txt file/);
 });

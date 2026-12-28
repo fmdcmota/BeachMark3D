@@ -17,6 +17,7 @@ export const NATIVE_WORDS = "SolidWorks files cannot be read here. In SolidWorks
 const SETUP = /^\s*(\[\[?(drive|duty|load|joint|gear|contact|part|size)\b|no_external_load\b)/m;
 // A test of a large design holds a few megabytes, so not every one can be kept for ever.
 const MOST_TESTS = 40;
+const MOST_DESIGNS = 4; // whose tests are kept in memory
 
 async function call(action, payload) {
   let answer;
@@ -48,6 +49,8 @@ export function createApp() {
   let opened = 0; // so that an answer to an old question is dropped
   let shown = 0; // the designs opened so far
   let ran = 0;
+  const sitting = new Map(); // the tests of the designs that were open before, by name and main file
+  let testsOf = ""; // whose tests the ones in the state are
   let previewed = 0;
   let edits = 0; // counts changes, so that work begun on a result is given up after one
   const madeFrom = new WeakMap(); // result -> the design and setup it was tested with, see contentOf
@@ -196,7 +199,7 @@ export function createApp() {
         if (!Object.keys(files).length) {
           throw new Error(
             skipped.length
-              ? "None of those files can be read. Drop the .asm.txt file and the .part.txt files it uses."
+              ? "None of those files can be read. Open a STEP file or a zip, or an .asm.txt file with the .part.txt files it uses."
               : "There was nothing to open.",
           );
         }
@@ -382,7 +385,14 @@ export function createApp() {
       // Parts added to an open design keep what was not saved; anything else starts afresh.
       const fresh = !keep || setup || setupText() === savedAs;
       if (!keep) {
-        Object.assign(app.state, { tests: [], against: null });
+        // The tests of a design are kept for the sitting, and come back with it.
+        const { tests } = app.state;
+        sitting.delete(testsOf);
+        if (tests.length) sitting.set(testsOf, tests);
+        if (sitting.size > MOST_DESIGNS) sitting.delete(sitting.keys().next().value);
+        testsOf = JSON.stringify([answer.design.name, answer.design.main ?? main]);
+        const back = sitting.get(testsOf) ?? [];
+        Object.assign(app.state, { tests: back, against: back.at(-1)?.n ?? null });
         designed.clear();
         for (const body of (asDrawn ?? answer.design).bodies) {
           for (const { name, value, unit } of body.params ?? []) {
@@ -1558,7 +1568,9 @@ const withSizes = (params, more) =>
     ...Object.entries(more).map(([use, sizes]) => [use, { ...own(params, use), ...sizes }]),
   ]);
 
-const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path) }));
+const quoted = (list) => (list ?? []).map((item) => ({ ...item, path: quotePath(item.path),
+  // A copy is called "shaft 1" everywhere, and "shaft[0]" only in the files.
+  ...(item.question && { question: nice(item.question) }), ...(item.why && { why: item.why.replace(/\w+\[\d+\]/g, nice) }) }));
 
 /** Write to the file of before if there is one, else ask where. Gives {name, handle}, or null
  *  if the box was closed. */
