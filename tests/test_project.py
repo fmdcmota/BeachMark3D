@@ -127,11 +127,27 @@ def test_a_project_named_on_the_command_line_is_handed_to_the_app(tmp_path):
         assert base64.b64decode(given["data"]) == path.read_bytes()
 
 
-def test_the_copy_of_unsaved_work(tmp_path):
+def test_each_window_keeps_its_own_copy_of_unsaved_work(tmp_path):
+    def ask(window, **what):
+        return project.recovery(tmp_path, {"id": window, **what})
+
+    one, two, later = "windowone1", "windowtwo2", "windowlater"
     data = base64.b64encode(b"abc").decode()
-    assert project.recovery(tmp_path, {}) == {"kept": False}
-    assert project.recovery(tmp_path, {"data": data, "name": "press", "at": 5}) == {"kept": True}
-    found = project.recovery(tmp_path, {})
-    assert (found["name"], found["at"], found["data"]) == ("press", 5, data)
-    project.recovery(tmp_path, {"clear": True})
-    assert project.recovery(tmp_path, {}) == {"kept": False}
+    assert ask(two, find=True) == {"kept": False}
+    assert ask(one, data=data, name="press", at=5) == {"kept": True}
+    # Neither its own nor that of a window that is still open is offered.
+    assert ask(one, find=True) == {"kept": False}
+    assert ask(two, find=True) == {"kept": False}
+    ask(two, data=data, name="other", at=6)
+    ask(two, clear=True)
+    assert ask(one, alive=True) == {"kept": True}
+    # Once the window is gone its copy is offered, and stays until it is thrown away.
+    ask(one, gone=True)
+    for window in (two, later):
+        found = ask(window, find=True)
+        assert (found["name"], found["at"], found["data"], found["id"]) == ("press", 5, data, one)
+    project.recovery(tmp_path, {"id": one, "clear": True})
+    assert ask(later, find=True) == {"kept": False}
+    assert ask(one, alive=True) == {"kept": False}
+    assert project.recovery(tmp_path, {"id": "../elsewhere", "data": data}) == {"kept": False}
+    assert project.recovery(tmp_path, {"data": data}) == {"kept": False}

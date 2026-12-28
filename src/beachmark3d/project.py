@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import io
 import json
 import os
 import re
+import time
 import zipfile
 import zlib
 from html import escape
@@ -248,29 +250,102 @@ def save(payload: dict, files: dict[str, str]) -> bytes:
         raise ProjectError(str(error)) from error
 
 
+LIVE = 150  # seconds: a window that has not spoken for longer is taken to be gone
+_WINDOW = re.compile(r"[a-z0-9]{6,32}")
+_held: dict[str, object] = {}  # lock files of the windows that this process serves
+
+
+def _lock(file) -> None:
+    """Takes the lock on an open file, or raises OSError."""
+    file.seek(0)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _hold(lock: Path) -> None:
+    """Locked for as long as this process runs, so that another knows the window has a program."""
+    if str(lock) not in _held:
+        file = lock.open("a+b")
+        try:
+            _lock(file)
+        except OSError:
+            file.close()
+        else:
+            _held[str(lock)] = file
+
+
+def _live(about: Path) -> bool:
+    """Whether the window that wrote this copy is still open."""
+    try:
+        if time.time() - about.stat().st_mtime > LIVE:
+            return False
+        with about.with_suffix(".lock").open("r+b") as file:
+            _lock(file)  # closing the file lets it go again
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
+def _drop(about: Path) -> None:
+    lock = about.with_suffix(".lock")
+    if file := _held.pop(str(lock), None):
+        file.close()
+    for path in (about.with_suffix(".beach"), about, lock):
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
 def recovery(folder: Path | None, payload: object) -> dict:
-    """The copy of unsaved work, in the data folder. {"data", "name"} writes it, {"clear"} takes it
-    away, and anything else reads it."""
+    """The copies of unsaved work in the data folder, one for each window. With the window's "id":
+    "data" writes its copy, "alive" says it is still open, "gone" that it has closed, "clear" takes
+    the copy away, and "find" reads a copy that another window left behind."""
     if folder is None or not isinstance(payload, dict):
         return {"kept": False}
-    held, about = folder / "recovery.beach", folder / "recovery.json"
+    own = payload.get("id")
+    if not isinstance(own, str) or not _WINDOW.fullmatch(own):
+        return {"kept": False}
+    root = folder / "recovery"
+    held, about = root / f"{own}.beach", root / f"{own}.json"
     try:
+        if payload.get("find"):
+            left = [
+                a
+                for a in root.glob("*.json")
+                if a != about and a.with_suffix(".beach").is_file() and not _live(a)
+            ]
+            if not left:
+                return {"kept": False}
+            newest = max(left, key=lambda a: a.with_suffix(".beach").stat().st_mtime)
+            meta = json.loads(newest.read_text(encoding="utf-8"))
+            data = base64.b64encode(newest.with_suffix(".beach").read_bytes()).decode()
+            return {"kept": True, **meta, "id": newest.stem, "data": data}
         if payload.get("clear"):
-            held.unlink(missing_ok=True)
-            about.unlink(missing_ok=True)
+            _drop(about)
         elif isinstance(payload.get("data"), str):
             raw = from_base64(payload["data"])
             if len(raw) > MOST_FILE:
                 return {"kept": False}
-            folder.mkdir(parents=True, exist_ok=True)
-            new = folder / f"recovery.{os.getpid()}.tmp"
+            root.mkdir(parents=True, exist_ok=True)
+            _hold(about.with_suffix(".lock"))
+            new = root / f"{own}.tmp"
             new.write_bytes(raw)
             new.replace(held)
             meta = {"name": str(payload.get("name", ""))[:200], "at": payload.get("at")}
             about.write_text(json.dumps(meta), encoding="utf-8")
+        elif not about.is_file():
+            return {"kept": False}
+        elif payload.get("gone"):
+            os.utime(about, (0, 0))
         else:
-            meta = json.loads(about.read_text(encoding="utf-8"))
-            return {"kept": True, **meta, "data": base64.b64encode(held.read_bytes()).decode()}
+            os.utime(about)
     except (OSError, ValueError, TypeError):
         return {"kept": False}
     return {"kept": True}

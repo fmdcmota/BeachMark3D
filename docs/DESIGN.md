@@ -361,8 +361,11 @@ files under `files/`, one JSON file for each of the last ten tests, and the STL 
 name.beach` opens it. A file from somebody else is untrusted: the sizes are capped, names are checked as
 those of any design, nothing is written to disk, and the report of a stored test is built again from the
 tags a report uses. A test keeps the version that worked it out; a test made with other design files
-shows as out of date. Unsaved work is copied to the data folder every few seconds and offered at the
-next start. Double click on a `.beach` file does not open it yet: that needs a file association.
+shows as out of date. Unsaved work is copied to the data folder every few seconds, one copy for each
+window, and offered at every start until it is recovered or discarded; a window that is still open is
+known by a lock its program holds. A project that fails to open leaves the one before on screen. Save
+writes only to the file that the design on screen came from, and asks where after another design was
+opened. Double click on a `.beach` file does not open it yet: that needs a file association.
 
 Views and notes (`notes.js`) are in the lower pane. A note's place is kept in its part's own frame, so
 it moves with the part. Views and notes marked "In the report" are drawn at its end.
