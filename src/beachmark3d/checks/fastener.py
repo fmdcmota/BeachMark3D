@@ -298,8 +298,13 @@ def screw_fatigue(ctx: Context, item: Interface):
             _ratio(1 - steady / ultimate, amp / allowed + mean / ultimate),
         )
         life = life / per_cycle
+        # A start swings from the preload out to the running tension, and the factor of the
+        # thread acts on that swing as it does on any other.
+        least, most = np.minimum(tension.min(axis=-1), 0), np.maximum(tension.max(axis=-1), 0)
+        middle = steady + (most + least) / 2 / at
+        swing = (most - least) / 2 / at * kf
         reserve, life = starts.added(
-            ctx, reserve, life, low, high, fatigue, slope, ultimate, rest=steady
+            ctx, reserve, life, middle - swing, middle + swing, fatigue, slope, ultimate, middle
         )
         return reserve, life, amp
 

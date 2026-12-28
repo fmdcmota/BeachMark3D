@@ -173,3 +173,22 @@ def test_starts_are_read_and_said():
     data["duty"]["starts"] = -1
     with pytest.raises(InputError, match="starts"):
         results(data)
+
+
+def test_each_run_starts_once_and_it_is_said():
+    data = setup()
+    data["duty"] |= {"runs_for": "60 s", "rests_for": "5 min"}
+    modes, _ = results(data, samples=0)
+    said = [x for m in modes.values() for x in m.limits if "starts and stops" in x]
+    assert said and said[0].startswith("60 starts") and "one for each run" in said[0]
+    data["duty"]["starts"] = 0
+    with pytest.raises(InputError, match="each run starts once"):
+        results(data)
+
+
+def test_a_swing_from_one_job_to_the_next_is_named_as_not_counted():
+    back = {"share": 0.5, "load": {"press force": {"direction": [1, 0, 0]}}}
+    _, missed = results(setup(a={"share": 0.5}, b=back), samples=0)
+    assert [g for g in missed if "one job" in g.title]
+    _, missed = results(setup(a={"share": 0.5}, b={"share": 0.5}), samples=0)
+    assert not [g for g in missed if "one job" in g.title]

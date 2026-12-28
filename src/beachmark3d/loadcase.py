@@ -639,11 +639,15 @@ class _Reader:
             why = "an ordinary room, 15 to 35 °C"
             ambient = Value(298.15, "degC", Origin.DEFAULT, why, 288.15, 308.15)
         runs, rests = self.runs(t, life)
-        starts = t.get("starts", 0)
+        implied = 3600 / runs if runs else 0  # each run starts once and stops once
+        starts = t.get("starts", implied)
         number = isinstance(starts, int | float) and not isinstance(starts, bool)
         if not number or not 0 <= starts <= 3600:
             self.error("[duty].starts", "is the number of starts in an hour of running, 0 to 3600")
             starts = 0
+        elif starts < implied * (1 - 1e-9):
+            why = f"is {starts:g}, but each run starts once, which is {implied:.3g} in an hour of "
+            self.error("[duty].starts", why + "running. Give that or more, or leave it out")
         return Duty(life, ambient, runs, rests, starts) if life and ambient else None
 
     def runs(self, t: dict, life: Value | None) -> tuple[float | None, float | None]:

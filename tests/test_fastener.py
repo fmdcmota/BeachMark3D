@@ -409,3 +409,13 @@ def test_a_reversing_load_counts_the_side_that_pull_names(tmp_path):
     swing = [[0.0, -0.4], [0.25, -0.8], [0.5, 1.0], [0.75, 0.2], [1.0, -0.4]]
     mode = screwed(tmp_path, "positive", "800 N", schedule=swing)
     assert mode.figures["stress"][0] == pytest.approx(39.76e6, rel=1e-3)
+
+
+def test_starts_take_the_thread_factor_too():
+    # M8, preload 5 kN (136.6 MPa on 36.6 mm2), a steady 8 kN (218.6 MPa) while running.
+    # A start is preload to preload + 218.6: mean 245.9, amplitude 3 x 109.3 = 327.9 MPa.
+    # 360 000 starts: allowed 220 x 0.36^-0.1 = 243.6, reserve 1 / (327.9/243.6 + 245.9/450).
+    item = screw(d=0.008, length=0.010, preload=5000)
+    ctx = ctx_for(item, [0, 0, 8000, 0, 0, 0], life=360000)
+    ctx.mech.duty.starts = 3600.0
+    assert screw_fatigue(ctx, item).reserve[0] == pytest.approx(0.528, rel=2e-3)

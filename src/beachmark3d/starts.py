@@ -46,9 +46,11 @@ def noted(ctx, modes) -> None:
         return
     wanted = duty.starts * duty.life.nominal / 3600
     said = (
-        f"{duty.starts:g} starts and stops in an hour are counted, {wanted:.3g} in all, each "
+        f"{duty.starts:.3g} starts and stops in an hour are counted, {wanted:.3g} in all, each "
         "as the load coming on from nothing and going off again."
     )
+    if duty.runs_for and abs(duty.starts * duty.runs_for / 3600 - 1) < 1e-6:
+        said = said.replace("are counted", "are counted, one for each run")
     for mode in modes:
         if mode.kind == "fatigue" and not mode.id.endswith((".bearing_life",)):
             if ".tooth" in mode.id or mode.where in ctx.mech.gears:

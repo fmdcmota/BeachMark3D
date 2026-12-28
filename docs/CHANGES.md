@@ -37,3 +37,4 @@ Newest first. One line for each thing that a person using the program would noti
 - A refused STL is no longer mentioned after a good one is added; the steps of a STEP import are under a tab called Import.
 - The saved report lists alike changes once, as the app does.
 - The steps of an import, and what comes before a test, are under tabs named for them; notes name Gravity as the app does.
+- Starts and stops now load a screw's thread in full, each run counts as a start, and the swing between jobs is said to be left out.

@@ -194,6 +194,12 @@ def merged(data: dict, case: dict, where: str) -> tuple[dict, list[str]]:
     return out, errors
 
 
+def _way(drive: dict) -> tuple:
+    """What of a drive can change which way the parts are loaded."""
+    back = str(drive.get("speed", "")).strip().startswith("-")
+    return back, drive.get("joint"), drive.get("sweep"), drive.get("gear")
+
+
 # Joining the results
 
 
@@ -403,6 +409,19 @@ def assess(one, mech, loadcase, sampler, steps: int, tell=None, **rest) -> tuple
     )
     if note:
         notes.append(note)
+    ways = {
+        repr((j.data.get("load"), [_way(j.data.get("drive", {}))])) for j in jobs if j.share > 0
+    }
+    if len(ways) > 1:
+        missed.append(
+            NotAssessed(
+                "parts",
+                "cracking from going from one job to the next",
+                "the jobs load the parts differently, and how often the machine goes from one "
+                "to another is not said, so the swing from one job's load to the next is not "
+                "counted. It matters most where a load turns round between jobs",
+            )
+        )
     base = data.get("drive", {})
     moved = [
         j.name
