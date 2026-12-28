@@ -96,6 +96,11 @@ export class ViewCube {
     this.faces = [...box.querySelectorAll(".viewcube-face")];
     this.lines = [...box.querySelectorAll("line")];
     this.letters = [...box.querySelectorAll("text")];
+    this.side = 56; // px of a face, kept so that a turn need not ask the page for it
+    new ResizeObserver(() => {
+      this.side = this.faces[0].offsetWidth || this.side;
+      if (this.last) this.update(this.last);
+    }).observe(this.faces[0]);
     this.#listen();
   }
 
@@ -151,7 +156,8 @@ export class ViewCube {
 
   /** Turn with the camera. `view` is its view matrix, 16 numbers by columns. */
   update(view) {
-    const size = this.faces[0].offsetWidth || 56;
+    const size = this.side;
+    this.last = view;
     this.faces.forEach((button, f) => {
       const [, out] = FACES[f];
       button.style.transform = faceMatrix(FACES[f], view, size);

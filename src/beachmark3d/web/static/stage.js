@@ -480,13 +480,13 @@ function arrangeLabels(viewer, root, strip) {
   const kept = new WeakMap(); // label -> the offset it had
   const point = new T.Vector3();
   const arrange = () => {
+    const items = viewer.labels.items.filter((i) => i.line && i.el.style.display !== "none");
+    if (!items.length) return; // before the page is asked where anything stands, which takes a while
     const view = root.getBoundingClientRect();
     const onScreen = () => {
       point.project(viewer.camera);
       return [((point.x + 1) / 2) * view.width, ((1 - point.y) / 2) * view.height];
     };
-    const items = viewer.labels.items.filter((i) => i.line && i.el.style.display !== "none");
-    if (!items.length) return;
     const blocked = [{ left: view.width - CUBE, top: 0, w: CUBE, h: CUBE }];
     for (const el of [strip, ...root.querySelectorAll(".substrip, .legend, .msg, .tag.force")]) {
       const box = el.getBoundingClientRect();

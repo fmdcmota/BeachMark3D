@@ -138,7 +138,7 @@ export class Viewer {
 
   /** The size in px of what is being drawn on. */
   get view() {
-    return this.frame ?? { width: this.root.clientWidth, height: this.root.clientHeight || 600 };
+    return this.frame ?? this.shown;
   }
 
   /** Say what lies over the view. A fitted design is moved out from under it. */
@@ -1755,6 +1755,7 @@ export class Viewer {
 
   #resize() {
     const { clientWidth: w, clientHeight: h } = this.root;
+    this.shown = { width: w, height: h || 600 }; // kept, as asking the page costs 2 ms a frame
     if (!w || !h || this.frame) return;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(w, h);
