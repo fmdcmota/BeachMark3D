@@ -73,7 +73,8 @@ export function usual(state, path) {
     if (name === "direction") return { words: "\u2212Z", why: "Which way is down was not given" };
     return { used: "9.81", spread: "", why: "Weight on Earth" };
   }
-  if (table === "load") return key === "at" ? { words: "Part's origin", why: "Where the part has its zero" } : null;
+  // A moment turns a part the same wherever on it it acts.
+  if (table === "load") return key === "at" && !("moment" in (loadcase?.load?.[name] ?? {})) ? { words: "Part's origin", why: "Where the part has its zero" } : null;
   const held = getPath(loadcase, joinPath([table, name])) ?? {};
   const kind = table === "gear" ? "gear" : held.type;
   const specs = table === "gear" ? schema?.gears : (table === "joint" ? schema?.interfaces : schema?.members)?.[kind];

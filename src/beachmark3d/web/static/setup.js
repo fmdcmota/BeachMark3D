@@ -43,7 +43,7 @@ export const named = (name) => (name === "world" ? "Ground" : cap(nice(name)));
 const SHORT = {
   clearance: "Clearance", print_loss: "Lost in printing", clearance_of: "Clearance is", side: "Support width", gap: "Gap to support",
   h: "Cooling", friction: "Friction", wear_limit: "Worn out at", support: "Held at", pin_fixed_to: "Pin fixed in", element: "Rolls on",
-  C: "Dynamic rating", C0: "Static rating", f0: "Factor f0", lead: "Travel per turn", free_length: "Free length", end_factor: "End factor",
+  thrust_od: "Thrust face", thrust_id: "Its hole", C: "Dynamic rating", C0: "Static rating", f0: "Factor f0", lead: "Travel per turn", free_length: "Free length", end_factor: "End factor",
   must_hold: "Holds unpowered", preload: "Tightened to", count: "Screws", thread_factor: "Thread factor", thread_friction: "Thread friction",
   clamp_friction: "Face friction", pull: "Pulled along", hub_od: "Hub outside", interference: "Too big by", relaxation: "Grip kept",
   teeth_a: "First teeth", teeth_b: "Second teeth", module: "Module", face_width: "Tooth width", fillet_factor: "Root factor",
@@ -381,12 +381,14 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const path = `drive.${effort}`;
     const unit = straight ? "N" : ui.torque ?? torqueUnit(held[effort], servo);
     const spec = schema().drive ?? {};
-    const seldom = [["static_friction", "At rest", ""], ["continuous_share", "All the time", ""], ["warm_up", "Warm after", "min"]]
-      .filter(([name]) => name in spec);
+    const seldom = [["static_friction", "At rest", ""], ["continuous_share", "All the time", ""], ["warm_up", "Warm after", "min"],
+      ...(straight ? [] : [["gearbox_steady", "Gearbox holds", "N*m"], ["gearbox_peak", "For a moment", "N*m"]])].filter(([name]) => name in spec);
+    const table = !straight && app.has?.("motors")
+      ? row("drive.motor", "Motor", `<span class="grow clip">${esc(held.motor ?? "Typed in")}</span>${button("motors", "", "Choose", 'class="btn"')}`) : "";
     const units = straight ? undefined : `<select class="select pf-unit" id="pf-torque-unit" data-act="torque-unit" aria-label="Unit of torque" tabindex="-1">${
       TORQUE_UNITS.map((u) => option(u, shownUnit(u), unit)).join("")}</select>`;
     const given = held[effort] !== undefined;
-    return `<div class="pf-part" data-key="motor">${segRow("motor", "Driven by", seg("Motor or servo", "motor",
+    return `<div class="pf-part" data-key="motor">${table}${segRow("motor", "Driven by", seg("Motor or servo", "motor",
       [["motor", "Motor"], ["servo", "Servo"]], servo ? "servo" : "motor"))}
       ${quantity(path, straight ? "Stall force" : "Stall torque", unit, { range: true, units, either: "10%", ...list(straight ? "N" : "N*m"),
         under: given ? "" : small("Without it, stalling is not checked") })}
@@ -427,7 +429,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const none = gravity === false;
     const own = gravity?.direction && !axisName(gravity.direction);
     return `${ambient("Temperature")}${fault("gravity")}
-      ${down()}${own ? triple("gravity.direction", "Vector", gravity.direction, "") : ""}
+      ${down()}${own ? triple("gravity.direction", "Along", gravity.direction, "") : ""}
       ${none ? "" : quantity("gravity.strength", "Gravity", "m/s2", { full: "Strength of gravity" })}`;
   }
 
@@ -471,7 +473,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const options = [["against_motion", "Against the motion"], ...DIRECTIONS.map((a) => [a, words(a)]), ["custom", "Own direction"]];
     const vector = load.direction?.part ?? (Array.isArray(load.direction) ? load.direction : []);
     return `${select(path, "Direction", options, { value: current, attrs: `data-act="direction" data-load="${i}"` })}
-      ${current === "custom" ? triple(onPart ? `${path}.part` : path, "Vector", vector, "") : ""}
+      ${current === "custom" ? triple(onPart ? `${path}.part` : path, "Along", vector, "") : ""}
       ${current && current !== "against_motion" ? `<div class="pf" data-key="${path}-frame"><span></span><label class="check pf-val">
         <input type="checkbox" data-act="frame" data-load="${i}" ${onPart ? "checked" : ""}>Turns with the part</label></div>` : ""}`;
   }
@@ -486,7 +488,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
     return `${fault(p)}${row(`${p}.name`, "Name", `<input class="input" id="pf-${p}.name" data-path="${p}.name" data-text value="${esc(held.name && cap(nice(held.name)))}"
         placeholder="Load ${i + 1}" autocomplete="off" spellcheck="false">`)}
       ${select(`${p}.body`, "Acts on", bodies().map((b) => [b.name, named(b.name)]), { blank: "Choose a part", attrs: 'data-act="load-body"' })}
-      ${select(`${p}.at`, "Where", [...frames, ["point", "A point"]], { value: at, attrs: 'data-act="load-at"' })}
+      ${kind === "moment" && !at ? "" : select(`${p}.at`, "Where", [...frames, ["point", "A point"]], { value: at, attrs: 'data-act="load-at"' })}
       ${at === "point" ? triple(`${p}.at`, "Point", held.at, "mm") : ""}
       ${segRow(`${p}.kind`, "Kind", seg("Force or moment", "load-kind", [["force", "Force"], ["moment", "Moment", "A twisting moment"]], kind, `data-load="${i}"`))}
       ${quantity(`${p}.${kind}`, cap(kind), kind === "force" ? "N" : "N*m", { range: true, either: "20%" })}
@@ -734,6 +736,7 @@ export function setupForm(root, app, { draw, size, grouped }) {
   }
 
   const clicks = {
+    motors: () => app.do("motors"),
     back: (el) => back(el.dataset.value),
     motor: (el) => {
       const held = lc().drive ?? {};

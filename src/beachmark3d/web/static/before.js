@@ -90,7 +90,7 @@ export function mount(root, app) {
       const id = ["joint", "gear", "part", "load"].includes(table) ? `${table} ${key}` : owner;
       if (!groups.has(id)) groups.set(id, { owner: table === "gear" ? cap(nice(key)) : owner, rows: [] });
       groups.get(id).rows.push(`<li><button type="button" class="bf-value" data-ask="${esc(one.path)}" ${one.words ? `data-tip="${esc(one.words)}"` : ""}>
-        <span class="clip">${esc(cap(cut > 0 ? whole.slice(cut + 2) : whole))}</span><span class="clip num">${esc(one.value || "not given")}</span></button></li>`);
+        <span class="clip">${esc(cap(cut > 0 ? whole.slice(cut + 2) : whole))}</span><span class="clip num">${esc(cap(one.value ?? "") || "Not given")}</span></button></li>`);
     }
     return `<section class="bf-list" data-key="list"><h3>${TITLES[list]}<button type="button" class="btn square" data-close aria-label="Close the list" data-tip="Close the list" data-keys="Escape">${icon("close")}</button></h3>
       ${[...groups.values()].map(({ owner, rows }) => `<h4>${esc(owner)}</h4><ul>${rows.join("")}</ul>`).join("")}</section>`;
