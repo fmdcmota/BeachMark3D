@@ -2,14 +2,16 @@
 
 **No physical test has been done.** Nothing here compares a prediction with a part that broke or wore. It shows that the program computes what textbooks and published examples compute, and where it does not. Friction, wear and printed strength are uncertain far beyond the last digit below. There is a [wear test you can run](../experiments/bush_wear/README.md).
 
-50 cases: 44 agree to the precision printed, 6 differ, and each of those says why. Every answer in the third column comes from outside the program (pages read 28 December 2026); every one in the fourth comes from the program's own code. `tests/test_published.py` writes this page and fails if it drifts.
+50 cases: 42 agree to within 0.5 %, 8 differ, and each of those says why. In 4 of those the program is on the unsafe side, and the row says so.
 
-| Area | Case [source] | Published | Here | Difference |
+The third column comes from outside the program (pages read 28 December 2026), the fourth from the program's own code. † marks a figure that no page printed: the test works it out from the source's formula or counts, with a wear rate (2e-14 m2/N) or a fatigue slope (5) chosen here. ‡ marks the 6 cases that agree although the last digit printed is not the same. `tests/test_published.py` writes this page and fails if it drifts.
+
+| Area | Case [source] | Outside | Here | Difference |
 |---|---|---|---|---|
 | Gears | Tooth force along the line of action, 100 N m on 20 teeth of module 4 [1] | 2660 N | 2660 N | 0.0 % |
 | Gears | Lewis bending stress, 20 teeth [1] | 97.05 MPa | 97.05 MPa | 0.0 % |
 | Gears | Lewis bending stress, 30 teeth [1] | 87.05 MPa | 87.05 MPa | 0.0 % |
-| Gears | Contact pressure at the pitch point [1] | 772 MPa | 771.5 MPa | -0.1 % |
+| Gears | Contact pressure at the pitch point [1] | 772 MPa ‡ | 771.5 MPa | -0.1 % |
 | Gears | Contact ratio, 20 and 30 teeth [1] | 1.605 | 1.605 | 0.0 % |
 | Gears | Speed factor of a cut metal gear at 5.655 m/s [2] | 1.927 | 1.927 | 0.0 % |
 | Gears | Contact pressure, steel pinion on cast iron wheel (example 14-3) [2] | 511.5 MPa | 511.5 MPa | 0.0 % |
@@ -28,34 +30,34 @@
 | Screws | Tensile stress area, M5 [6] | 14.18 mm2 | 14.18 mm2 | 0.0 % |
 | Screws | Tensile stress area, M8 [6] | 36.61 mm2 | 36.61 mm2 | 0.0 % |
 | Screws | Tensile stress area, M12 [6] | 84.27 mm2 | 84.27 mm2 | 0.0 % |
-| Screws | Thread torque tightening an M12 to 37.8 kN (52 % of the printed 89.1 N m) [7] | 46.3 N m | 46.31 N m | 0.0 % |
-| Screws | Torque to raise 6 kN on a two-start screw [8] | 20.22 N m | 12.74 N m | -37.0 % **(2)** |
+| Screws | Thread torque tightening an M12 to 37.8 kN (52 % of the printed 89.1 N m) [7] | 46.3 N m † | 46.31 N m | 0.0 % |
+| Screws | Torque to raise 6 kN on a two-start screw [8] | 20.22 N m | 12.74 N m | -37.0 %, unsafe with a collar **(2)** |
 | Screws | Stress swing in a preloaded M12 bolt, load 0 to 20 kN [7] | 30 MPa | 118.7 MPa | +295.6 % **(3)** |
-| Columns | Euler and Johnson meet: aluminium at slenderness 66.7 [9] | 162 MPa | 162.2 MPa | +0.1 % |
-| Columns | Johnson column, aluminium at slenderness 40 (their formula) [9] | 265.8 MPa | 265.8 MPa | 0.0 % |
-| Columns | Buckling load of a pinned S355 tube at slenderness 150, 707.5 mm2 [10] | 65 kN | 65.17 kN | +0.3 % |
-| Columns | The same tube at slenderness 75 [10] | 170 kN | 190.7 kN | +12.2 % **(4)** |
+| Columns | Euler and Johnson meet: aluminium at slenderness 66.7 [9] | 162 MPa † | 162.2 MPa | +0.1 % |
+| Columns | Johnson column, aluminium at slenderness 40 (their formula) [9] | 265.8 MPa † | 265.8 MPa | 0.0 % |
+| Columns | What a pinned S355 tube of 707.5 mm2 can carry at slenderness 150 [10] | 58 kN | 65.17 kN | +12.4 %, unsafe **(4)** |
+| Columns | The same tube at slenderness 75 [10] | 170 kN | 190.7 kN | +12.2 %, unsafe **(5)** |
 | Press fits | Contact pressure, 72 um on a 60 mm shaft, hub 118 mm [11] | 93.4 MPa | 93.42 MPa | 0.0 % |
 | Press fits | Hoop stress at the bore of that hub [11] | 159 MPa | 158.6 MPa | -0.3 % |
 | Press fits | Von Mises stress at the bore [11] | 221 MPa | 220.7 MPa | -0.2 % |
-| Press fits | Torque before it slips, 23 um, mu 0.15, 40 mm long [11] | 1010 N m | 1013 N m | +0.3 % |
-| Press fits | Contact pressure, aluminium pulley on a steel shaft, 27 um [11] | 28.3 MPa | 28.25 MPa | -0.2 % |
+| Press fits | Torque before it slips, 23 um before fitting, mu 0.15, 40 mm long [11] | 650 N m | 1013 N m | +55.8 %, unsafe **(6)** |
+| Press fits | Contact pressure, aluminium pulley, 27 um left after smoothing [11] | 28.3 MPa | 28.25 MPa | -0.2 % |
 | Press fits | Torque before that pulley slips [11] | 180 N m | 179.7 N m | -0.2 % |
-| Contact | Half width, iron wheel on steel flat, 800 lbf (converted) [12] | 0.3084 mm | 0.3082 mm | 0.0 % |
+| Contact | Half width, iron wheel on steel flat, 800 lbf (converted) [12] | 0.3084 mm ‡ | 0.3082 mm | 0.0 % |
 | Contact | Peak pressure of the same contact [12] | 144.7 MPa | 144.7 MPa | 0.0 % |
-| Contact | Largest shear under it [12] | 43.42 MPa | 43.4 MPa | 0.0 % |
+| Contact | Largest shear under it [12] | 43.42 MPa ‡ | 43.4 MPa | 0.0 % |
 | Fatigue | Safety factor of a shaft shoulder, DE-Goodman [13] | 1.62 | 1.622 | +0.1 % |
-| Fatigue | Goodman safety factor of a second shaft [14] | 1.62 | 1.625 | +0.3 % |
-| Fatigue | Its life with the bending moment doubled [14] | 5.67e+05 cycles | 5.69e+05 cycles | +0.4 % |
-| Fatigue | Rainflow count of a repeating block, as full cycles of its largest swing [14] | 1.095 | 1.095 | 0.0 % |
-| Fatigue | Rainflow count of the ASTM E1049 history [15] | 1.149 | 1.306 | +13.7 % **(5)** |
+| Fatigue | Goodman safety factor of a second shaft [14] | 1.62 ‡ | 1.625 | +0.3 % |
+| Fatigue | Its life with the bending moment doubled [14] | 5.67e+05 cycles ‡ | 5.69e+05 cycles | +0.4 % |
+| Fatigue | Rainflow count of a repeating block, as full cycles of its largest swing [14] | 1.095 † | 1.095 | 0.0 % |
+| Fatigue | Rainflow count of the ASTM E1049 history [15] | 1.149 † | 1.306 | +13.7 % **(7)** |
 | Mechanisms | Largest crank moment of a slider-crank under 5 kN [16] | 664 N m | 664.2 N m | 0.0 % |
 | Mechanisms | Rocker speed of a three-bar linkage, crank at 5 rad/s [17] | 3.782 rad/s | 3.782 rad/s | 0.0 % |
 | Mechanisms | Rocker acceleration of the same linkage [17] | -20.66 rad/s2 | -20.66 rad/s2 | 0.0 % |
 | Mechanisms | Crank speed of an offset slider-crank, slider at 2 m/s [17] | 16.45 rad/s | 16.45 rad/s | 0.0 % |
-| Motors | Torque left at 3930 rpm, 0.15 N m stall and 5000 rpm [18] | 0.0322 N m | 0.0321 N m | -0.3 % |
-| Wear | Flat slider: depth is k F s / area [19] | 0.0003333 um | 0.0003333 um | 0.0 % |
-| Wear | Pin turning in a bush: depth with the load spread over d x L [19] | 0.0006283 um | 0.0008 um | +27.3 % **(6)** |
+| Motors | Torque left at 3930 rpm, 0.15 N m stall and 5000 rpm [18] | 0.0322 N m ‡ | 0.0321 N m | -0.3 % |
+| Wear | Flat slider: depth is k F s / area [19] | 0.0003333 um † | 0.0003333 um | 0.0 % |
+| Wear | Pin turning in a bush: depth with the load spread over d x L [19] | 0.0006283 um † | 0.0008 um | +27.3 % **(8)** |
 
 ## Where they differ
 
@@ -65,11 +67,15 @@
 
 **3. Stress swing in a preloaded M12 bolt, load 0 to 20 kN.** The program ignores the stiffness of the clamped plates and puts the whole load on the screw. On a stiff joint like this one that overstates the swing four times. It errs on the safe side, but it can call a good bolted joint a failing one.
 
-**4. The same tube at slenderness 75.** The page gives the Eurocode 3 design resistance, which allows for a tube that is not quite straight. The program uses Johnson's parabola for a straight column, which is 12 % higher here: not on the safe side. Keep a reserve on a mid-length column.
+**4. What a pinned S355 tube of 707.5 mm2 can carry at slenderness 150.** The page gives two figures. Euler's load for a straight column is 65 kN, and the program's 65.17 agrees with that. The Eurocode 3 design resistance, which allows for a tube that is not quite straight, is 58 kN, and the program is 12 % above it: not on the safe side. It has no allowance for crookedness at any length.
 
-**5. Rainflow count of the ASTM E1049 history.** ASTM's example counts the history once, with half cycles at the ends. A mechanism repeats its cycle, so the program counts it as repeating, where the halves close into whole cycles.
+**5. The same tube at slenderness 75.** The page gives the Eurocode 3 design resistance, which allows for a tube that is not quite straight. The program uses Johnson's parabola for a straight column, which is 12 % higher here: not on the safe side. Keep a reserve on a mid-length column.
 
-**6. Pin turning in a bush: depth with the load spread over d x L.** A round pin does not press evenly on d x L. The program takes a cosine pressure over half the bore, whose peak is 4/pi = 1.27 times the mean, so its worst spot wears that much faster. That the pressure is a cosine is itself an assumption.
+**6. Torque before it slips, 23 um before fitting, mu 0.15, 40 mm long.** Pressing the parts together flattens the roughness and loses interference: by DIN 7190, as the page gives it, 0.8 times the sum of the two roughness depths, here 8.2 of the 23 um. The page's answer with that loss is 650 N m; 1010 without it. The program does not take the loss off, so it says 56 % more grip than there is: not on the safe side. Type the interference with the loss already taken off.
+
+**7. Rainflow count of the ASTM E1049 history.** ASTM's example counts the history once, with half cycles at the ends. A mechanism repeats its cycle, so the program counts it as repeating, where the halves close into whole cycles.
+
+**8. Pin turning in a bush: depth with the load spread over d x L.** A round pin does not press evenly on d x L. The program takes a cosine pressure over half the bore, whose peak is 4/pi = 1.27 times the mean, so its worst spot wears that much faster. That the pressure is a cosine is itself an assumption.
 
 ## Sources
 

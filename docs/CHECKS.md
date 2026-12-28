@@ -592,6 +592,9 @@ reserve = (mu / cos 15°) / (lead / (π dm))
 
 Below 1 the load turns the screw. Collar friction is not counted. Vibration can turn a screw that holds at rest. Source: https://edshare.gcu.ac.uk/3249/2/files_w11/EDA2_Power_Screws_Tut.pdf .
 
+Buckling is Euler's and Johnson's for a straight column, with no allowance for crookedness: against
+the Eurocode 3 design resistance of a tube it is about 12 % high (PROOF.md).
+
 ## Screw (`type = "screw"`)
 
 Sizes: d, `pitch`, `length` engaged, `preload` per screw, `count`, `thread_factor`, `thread_friction`, `clamp_friction`. Roles: `screw`, `nut`. Option `pull` = `positive` or `negative`, see below.
@@ -730,6 +733,10 @@ reserve = Sy(shaft) / p
 ```
 
 A solid shaft is squeezed by p from all sides, so its von Mises stress is p. Nothing in it is in tension, so a printed shaft keeps its full strength however it was printed, as links do in compression. Without the yield strength of the shaft it is not assessed. Once the shaft yields, the pressure and the grip are less than the formula says.
+
+Not subtracted: the interference lost as the roughness is flattened, about 0.8 times the sum of the two
+roughness depths (DIN 7190). Type the interference with that already taken off, or the grip is
+too high; see the case in [PROOF.md](PROOF.md).
 
 ## Gears (`[gear.<name>]`)
 

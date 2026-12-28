@@ -101,6 +101,12 @@ class Case:
     within: float = 0.005  # relative: how near "agrees" means, given what was printed
     differs: str = ""  # why it does not agree; then `ours` is pinned to `here`
     here: float | None = None
+    unsafe: str = ""  # said in the row where a differing answer of ours is the less careful one
+    made: bool = False  # not printed: worked out here from the source's formula or counts
+    digit: bool = False  # agrees, but the last digit printed is not the same
+
+
+MARGIN = 0.005  # the most that a case called agreeing may be apart
 
 
 # ---- small builders ---------------------------------------------------------------------
@@ -593,7 +599,8 @@ CASES = (
          lambda: lewis("a"), 0.001),
     Case("Gears", "Lewis bending stress, 30 teeth", GEARS, 87.05, "MPa",
          lambda: lewis("b"), 0.001),
-    Case("Gears", "Contact pressure at the pitch point", GEARS, 772.0, "MPa", flank, 0.002),
+    Case("Gears", "Contact pressure at the pitch point", GEARS, 772.0, "MPa", flank, 0.002,
+         digit=True),
     Case("Gears", "Contact ratio, 20 and 30 teeth", GEARS, 1.605, "", contact_ratio, 0.001),
     Case("Gears", "Speed factor of a cut metal gear at 5.655 m/s", CH14, 1.92703, "",
          speed_factor, 0.001),
@@ -634,31 +641,36 @@ CASES = (
     Case("Screws", "Tensile stress area, M12", ROYMECH, 84.2665, "mm2",
          lambda: stress_area(0.012), 0.001),
     Case("Screws", "Thread torque tightening an M12 to 37.8 kN (52 % of the printed 89.1 N m)",
-         BOLTS, 46.3, "N m", thread_torque, 0.01),
+         BOLTS, 46.3, "N m", thread_torque, 0.01, made=True),
     Case("Screws", "Torque to raise 6 kN on a two-start screw", GCU, 20.22, "N m",
          raising_torque, 0.002,
          "The printed 20.22 includes 7.66 N m of collar friction, which is not counted here; "
          "the thread alone is 12.56 by their square-thread formula. The program takes a "
          "trapezoidal thread, whose 15 degree flanks add 1.4 %. Add a collar's torque "
-         "yourself where there is one.", 12.737),
+         "yourself where there is one.", 12.737, unsafe="unsafe with a collar"),
     Case("Screws", "Stress swing in a preloaded M12 bolt, load 0 to 20 kN", BOLTS, 30, "MPa",
          bolt_swing, 0.02,
          "The program ignores the stiffness of the clamped plates and puts the whole load on "
          "the screw. On a stiff joint like this one that overstates the swing four times. It "
          "errs on the safe side, but it can call a good bolted joint a failing one.", 118.64),
     Case("Columns", "Euler and Johnson meet: aluminium at slenderness 66.7", JOHNSON, 162, "MPa",
-         lambda: column(66.7, ALUMINIUM), 0.002),
+         lambda: column(66.7, ALUMINIUM), 0.002, made=True),
     Case("Columns", "Johnson column, aluminium at slenderness 40 (their formula)", JOHNSON,
          324 - (324 / (2 * math.pi)) ** 2 * 40**2 / 73100, "MPa",
-         lambda: column(40, ALUMINIUM), 0.001),
-    Case("Columns", "Buckling load of a pinned S355 tube at slenderness 150, 707.5 mm2", STRUTS,
-         65, "kN", lambda: column(150, S355) * 707.5 / 1000, 0.01),
+         lambda: column(40, ALUMINIUM), 0.001, made=True),
+    Case("Columns", "What a pinned S355 tube of 707.5 mm2 can carry at slenderness 150", STRUTS,
+         58, "kN", lambda: column(150, S355) * 707.5 / 1000, 0.01,
+         "The page gives two figures. Euler's load for a straight column is 65 kN, and the "
+         "program's 65.17 agrees with that. The Eurocode 3 design resistance, which allows for "
+         "a tube that is not quite straight, is 58 kN, and the program is 12 % above it: not on "
+         "the safe side. It has no allowance for crookedness at any length.",
+         65.17, unsafe="unsafe"),
     Case("Columns", "The same tube at slenderness 75", STRUTS, 170, "kN",
          lambda: column(75, S355) * 707.5 / 1000, 0.01,
          "The page gives the Eurocode 3 design resistance, which allows for a tube that is not "
          "quite straight. The program uses Johnson's parabola for a straight column, which is "
          "12 % higher here: not on the safe side. Keep a reserve on a mid-length column.",
-         190.8),
+         190.8, unsafe="unsafe"),
     Case("Press fits", "Contact pressure, 72 um on a 60 mm shaft, hub 118 mm", FITS, 93.4, "MPa",
          lambda: fit_figure(fastener.press_split, "hoop stress", 72e-6) / 1e6
          / ((118**2 + 60**2) / (118**2 - 60**2)), 0.001),
@@ -666,9 +678,15 @@ CASES = (
          lambda: fit_figure(fastener.press_split, "hoop stress", 72e-6) / 1e6, 0.005),
     Case("Press fits", "Von Mises stress at the bore", FITS, 221, "MPa",
          lambda: fit_figure(fastener.press_split, "bore stress", 72e-6) / 1e6, 0.005),
-    Case("Press fits", "Torque before it slips, 23 um, mu 0.15, 40 mm long", FITS, 1010, "N m",
-         lambda: fit_torque(23e-6), 0.005),
-    Case("Press fits", "Contact pressure, aluminium pulley on a steel shaft, 27 um", FITS,
+    Case("Press fits", "Torque before it slips, 23 um before fitting, mu 0.15, 40 mm long", FITS,
+         650, "N m", lambda: fit_torque(23e-6), 0.005,
+         "Pressing the parts together flattens the roughness and loses interference: by DIN "
+         "7190, as the page gives it, 0.8 times the sum of the two roughness depths, here 8.2 "
+         "of the 23 um. The page's answer with that loss is 650 N m; 1010 without it. The "
+         "program does not take the loss off, so it says 56 % more grip than there is: not on "
+         "the safe side. Type the interference with the loss already taken off.",
+         1012.6, unsafe="unsafe"),
+    Case("Press fits", "Contact pressure, aluminium pulley, 27 um left after smoothing", FITS,
          28.3, "MPa",
          lambda: fit_figure(fastener.press_slip, "pressure", 27e-6, **PULLEY) / 1e6, 0.003),
     Case("Press fits", "Torque before that pulley slips", FITS, 180, "N m",
@@ -676,28 +694,28 @@ CASES = (
     Case("Contact", "Half width, iron wheel on steel flat, 800 lbf (converted)", HERTZ,
          1.214e-2 * INCH * 1000, "mm",
          lambda: float(contact.line_contact(800 * LBF / (2 * INCH), 3 * INCH, np.inf,
-                       14.5e6 * PSI, 0.211, 30e6 * PSI, 0.292)[1]) * 1000, 0.002),
+                       14.5e6 * PSI, 0.211, 30e6 * PSI, 0.292)[1]) * 1000, 0.002, digit=True),
     Case("Contact", "Peak pressure of the same contact", HERTZ, 20980 * PSI / 1e6, "MPa",
          lambda: float(contact.line_contact(800 * LBF / (2 * INCH), 3 * INCH, np.inf,
                        14.5e6 * PSI, 0.211, 30e6 * PSI, 0.292)[0]) / 1e6, 0.002),
     Case("Contact", "Largest shear under it", HERTZ, 6298 * PSI / 1e6, "MPa",
          lambda: float(contact.line_contact(800 * LBF / (2 * INCH), 3 * INCH, np.inf,
-                       14.5e6 * PSI, 0.211, 30e6 * PSI, 0.292)[2]) / 1e6, 0.002),
+                       14.5e6 * PSI, 0.211, 30e6 * PSI, 0.292)[2]) / 1e6, 0.002, digit=True),
     Case("Fatigue", "Safety factor of a shaft shoulder, DE-Goodman", CH7, 1.62, "",
          shaft_example, 0.002),
     Case("Fatigue", "Goodman safety factor of a second shaft", FATIGUE, 1.62, "",
-         printed_goodman, 0.005),
+         printed_goodman, 0.005, digit=True),
     Case("Fatigue", "Its life with the bending moment doubled", FATIGUE, 5.67e5, "cycles",
-         printed_life, 0.01),
+         printed_life, 0.005, digit=True),
     Case("Fatigue", "Rainflow count of a repeating block, as full cycles of its largest swing",
          FATIGUE, harm([(1, 160), (1, 360), (1, 160), (1, 580)]), "",
-         lambda: counted(PAGE_TURNS), 0.001),
+         lambda: counted(PAGE_TURNS), 0.001, made=True),
     Case("Fatigue", "Rainflow count of the ASTM E1049 history", RAINFLOW,
          harm([(0.5, 3), (1.5, 4), (0.5, 6), (1.0, 8), (0.5, 9)]), "",
          lambda: counted(ASTM_TURNS), 0.001,
          "ASTM's example counts the history once, with half cycles at the ends. A mechanism "
          "repeats its cycle, so the program counts it as repeating, where the halves close "
-         "into whole cycles.", 1.3061),
+         "into whole cycles.", 1.3061, made=True),
     Case("Mechanisms", "Largest crank moment of a slider-crank under 5 kN", VIRTUAL, 664, "N m",
          largest_moment, 0.002),
     Case("Mechanisms", "Rocker speed of a three-bar linkage, crank at 5 rad/s", KINEMATICS,
@@ -707,15 +725,15 @@ CASES = (
     Case("Mechanisms", "Crank speed of an offset slider-crank, slider at 2 m/s", KINEMATICS,
          16.455, "rad/s", hydraulic_crank, 0.003),
     Case("Motors", "Torque left at 3930 rpm, 0.15 N m stall and 5000 rpm", MOTORS, 0.0322, "N m",
-         motor_left, 0.005),
+         motor_left, 0.005, digit=True),
     Case("Wear", "Flat slider: depth is k F s / area", ARCHARD, K * 100 * 0.1 / 6e-4 * 1e6, "um",
-         slider_depth, 0.001),
+         slider_depth, 0.001, made=True),
     Case("Wear", "Pin turning in a bush: depth with the load spread over d x L", ARCHARD,
          K * 100 / (0.008 * 0.01) * math.pi * 0.008 * 1e6, "um", bush_depth, 0.001,
          "A round pin does not press evenly on d x L. The program takes a cosine pressure over "
          "half the bore, whose peak is 4/pi = 1.27 times the mean, so its worst spot wears that "
          "much faster. That the pressure is a cosine is itself an assumption.",
-         K * 4 * 100 / 0.01 * 1e6),
+         K * 4 * 100 / 0.01 * 1e6, made=True),
 )  # fmt: skip
 
 
@@ -743,15 +761,21 @@ def page() -> str:
         sources.setdefault(case.source, len(sources) + 1)
         gap = 100 * (ours / case.theirs - 1)
         said = "0.0 %" if abs(gap) < 0.05 else f"{gap:+.1f} %"
+        if case.unsafe:
+            said += f", {case.unsafe}"
         if case.differs:
             said += f" **({len(apart) + 1})**"
             apart.append(f"**{len(apart) + 1}. {case.name}.** {case.differs}")
         unit = f" {case.unit}" if case.unit else ""
+        mark = (" †" if case.made else "") + (" ‡" if case.digit else "")
         rows.append(
-            f"| {case.area} | {case.name} [{sources[case.source]}] | {number(case.theirs)}{unit} "
+            f"| {case.area} | {case.name} [{sources[case.source]}] "
+            f"| {number(case.theirs)}{unit}{mark} "
             f"| {number(ours)}{unit} | {said} |"
         )
     agree = sum(not c.differs for c in CASES)
+    unsafe = sum(bool(c.unsafe) for c in CASES)
+    digit = sum(c.digit for c in CASES)
     listed = [f"{n}. [{name}]({url})" for (name, url), n in sources.items()]
     return "\n".join(
         [
@@ -763,12 +787,18 @@ def page() -> str:
             "uncertain far beyond the last digit below. There is a "
             "[wear test you can run](../experiments/bush_wear/README.md).",
             "",
-            f"{len(CASES)} cases: {agree} agree to the precision printed, {len(apart)} differ, "
-            "and each of those says why. Every answer in the third column comes from outside "
-            f"the program (pages read {READ}); every one in the fourth comes from the program's "
-            "own code. `tests/test_published.py` writes this page and fails if it drifts.",
+            f"{len(CASES)} cases: {agree} agree to within {100 * MARGIN:g} %, {len(apart)} "
+            f"differ, and each of those says why. In {unsafe} of those the program is on the "
+            "unsafe side, and the row says so.",
             "",
-            "| Area | Case [source] | Published | Here | Difference |",
+            f"The third column comes from outside the program (pages read {READ}), the fourth "
+            "from the program's own code. † marks a figure that no page printed: the test works "
+            "it out from the source's formula or counts, with a wear rate (2e-14 m2/N) or a "
+            f"fatigue slope (5) chosen here. ‡ marks the {digit} cases that agree although the "
+            "last digit printed is not the same. `tests/test_published.py` writes this page "
+            "and fails if it drifts.",
+            "",
+            "| Area | Case [source] | Outside | Here | Difference |",
             "|---|---|---|---|---|",
             *rows,
             "",
@@ -799,6 +829,7 @@ def test_published(i):
         assert not agrees(case, ours), "it agrees now: take the reason off"
     else:
         assert agrees(case, ours), f"published {case.theirs}, here {ours}"
+        assert abs(ours / case.theirs - 1) <= MARGIN, "the page says agreeing cases are this near"
 
 
 def test_the_page_is_what_these_give():
