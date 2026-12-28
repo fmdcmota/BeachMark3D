@@ -111,6 +111,8 @@ All inputs are drawn together, so parts that share a material or a friction valu
 **Strongest alternative:** scikit-fem on the two or three worst parts.
 **What would change this:** a part with no closed-form section turning up as the likely first failure in real use.
 
+**Since:** Results has "Stress", a finite element run of one part with the loads of one moment, written in numpy (`fe.py`, `fe_mesh.py`, `fe_part.py`). It colours the part and takes no part in the ranking; [CHECKS.md](CHECKS.md) gives its tests and limits.
+
 ### 9. Form
 
 **Choice:** one Python library, used in two ways: a desktop app that runs on the user's own computer (`beachmark ui`), and a command line that writes text, JSON and one self-contained HTML file.

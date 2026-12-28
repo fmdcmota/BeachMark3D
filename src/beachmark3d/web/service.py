@@ -55,7 +55,7 @@ from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
 from ..sampling import NameClash
-from . import jobs, kept, scene
+from . import jobs, kept, scene, stress
 from .edits import edits, place
 
 SAMPLES = Path(__file__).parent / "samples"
@@ -645,6 +645,20 @@ def _tested(payload: dict, job: jobs.Job | None) -> dict:
     }
 
 
+def _stress(payload: dict) -> dict:
+    """The stresses of one part under the loads of one moment."""
+    name = _named(payload)
+    job = jobs.job(name) if name else None
+    try:
+        with _design(payload) as (mech, folder, _, _):
+            return stress.stresses(
+                mech, folder, payload, job.tell if job else lambda share, words: None
+            )
+    finally:
+        if name:
+            jobs.done(name)
+
+
 def _sweep_vars(payload: dict) -> dict:
     """What can be changed over a range in the design and setup given."""
     data = _given_setup(payload)
@@ -1082,4 +1096,5 @@ _ACTIONS = {
     "sweep_shapes": _sweep_shapes,
     "sweep_point": _sweep_point,
     "sweep_read": _sweep_read,
+    "stress": _stress,
 }

@@ -876,6 +876,25 @@ ring (z2):  a0 = m (z2 - z1) / 2,  ra2 = m (z2/2 - 1),  cos αw = (rb2 - rb1) / 
 
 The reserve is 0 if the tips do not reach each other (a >= ra1 + ra2; ring: a <= ra2 - ra1), or if the teeth wedge: 2 (a0 - a) tan α > `backlash` + 0.02 m (ring: a - a0 in place of a0 - a). `backlash` is how much thinner than standard the two teeth are together, 0 if not given. It is not read from the design. A ring with under 10 teeth more than its pinion, or whose tips reach inside its base circle (under 34 teeth at 20 degrees), is not assessed. The 0.02 m let pass, the 10 teeth and the 0.1 mm of play that the report asks of printed teeth are judgement. Standard involute teeth without profile shift are assumed.
 
+## Stresses in one part (Results, Stress)
+
+This is no check and takes no part in the ranking. It is a linear elastic finite element run of one part, asked for by hand, for comparing shapes.
+
+**Loads** are those of the solver's nominal case at one moment, by default the step at which the forces on the part are largest (a moment counts as a force at the part's own length). On a hole or pin fitted to the joint, the force across the axis is a bearing pressure on the half that faces it, falling as the cosine of the angle; axial force and moments are an even part and one that grows with the distance. A gear tooth force or a given load goes on a spot of the surface round its point. The part floats: what the loads leave over is its own mass times a rigid acceleration (inertia relief), so there is no support to add false stiffness. Its spin is added as a centrifugal pull. A part that stands on the ground is held by its lowest face.
+
+**Method.** A grid of bricks over the part, each integrated over what lies inside the surface (a finite cell method [Parvizian, Duster and Rank](https://doi.org/10.1007/s00466-007-0173-y)), eight cornered bricks with incompatible modes ([Taylor, Beresford and Wilson](https://doi.org/10.1002/nme.1620100602)), conjugate gradients with a multigrid cycle. The grid is solved, then solved again with boxes 1.35 times shorter. A peak that moves by more than 15% between the two is said to be unsure. A peak within 1.6 boxes of a loaded face or of a sharp inner corner is said to be one, with the largest stress away from both beside it.
+
+| Tested against (`tests/test_fe.py`) | Off by at most |
+|---|---|
+| Bar in pull | 0.01% |
+| Cantilever square to the grid, 4 boxes deep: tip deflection (with shear), Mc/I | 1%, 2% |
+| The same turned 30 degrees in the grid | 7%, 3% |
+| Hole in a plate, 4 and 5 boxes to the radius: factor 3 - 3.14 r + 3.667 r^2 - 1.527 r^3 with r = d/W ([Peterson](https://www.wiley.com/en-us/Peterson%27s+Stress+Concentration+Factors%2C+4th+Edition-p-9781119532514), after Howland) | 5% |
+| Thick ring under pressure, 7 boxes through the wall (Lame): at the bore, mid wall, outside; growth of the bore | 6%, 2%, 5%, 1% |
+| L bracket: deflection and the stress of the flat arm; the corner is found and named | 4%, 8% |
+
+Outside those cases expect stresses at curved faces to be out by some 10%, more where a wall has fewer than three boxes across it. A slot or gap narrower than a box is bridged. A sharp inner corner has no finite stress, and a printed one is weaker than any figure here. One isotropic material, small movements, no contact between parts and no preload or press fit pressure. Printed parts: if the print direction is known, tension across the layers is judged against layer_ratio times yield; if not, the figure says how much less the part would hold the weak way round.
+
 ## Can it turn or slide freely? (`<joint>.fit`)
 
 Kind `works`, for `plain_pin` and `slider`. `clearance` is the play on the diameter of a pin, or across a guide with both sides together. For a pin drawn in its hole it is measured from the drawing if not given.
