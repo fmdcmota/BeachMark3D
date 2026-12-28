@@ -97,8 +97,67 @@ def _say_proposals(mech) -> None:
         print(f"  [{state}] {said(found)}: {found.why}")
 
 
+def _design_in(folder: Path, stem: str) -> Path:
+    """The design that was imported into `folder`."""
+    found = []
+    for path in sorted(folder.glob("*.json")):
+        try:
+            if read_design(path).imported:
+                found.append(path)
+        except InputError:
+            continue
+    named = [p for p in found if p.stem == stem]
+    if len(named or found) != 1:
+        what = "several imported designs" if found else "no imported design"
+        raise InputError(f"there is {what} in {folder}")
+    return (named or found)[0]
+
+
+def _update(args, out: Path) -> int:
+    """A newer STEP file into the folder of its design. What was there is kept beside it."""
+    from .cad import design, update
+    from .loadcase import LoadCaseError, read, to_toml
+
+    main = _design_in(out, Path(args.design).stem)
+    file = Path(args.design)
+    if file.suffix.lower() in design.NATIVE:
+        raise InputError(design.SAVE_AS)
+    try:
+        text = file.read_bytes().decode("utf-8", "replace")
+    except OSError as error:
+        raise InputError(f"cannot read {file}: {error.strerror}") from error
+    setup = out / "loadcase.toml"
+    try:
+        case = read(setup) if setup.is_file() else {}
+    except LoadCaseError as error:
+        raise InputError(str(error), error.errors) from error
+    mech, files, found = update.update(main, file.name, text, case)
+    try:
+        for old in [main, *([setup] if case else [])]:
+            _write(old.with_name(f"{old.name}.before"), old.read_text(encoding="utf-8"))
+        for name, content in files.items():
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            _write(out / name, content)
+        if case:
+            _write(setup, to_toml(found["loadcase"]))
+    except OSError as error:
+        raise InputError(f"cannot write in {out}: {error.strerror}") from error
+    print(f"Updated {main} from {file.name}. The design before it is in {main.name}.before")
+    words = {"look": "Needs a look", "moved": "Moved or changed", "kept": "Kept"}
+    for status, heading in words.items():
+        listed = [c for c in found["changes"] if c["status"] == status]
+        if listed:
+            print(f"{heading}:")
+            for c in listed:
+                print(f"  {c['name']}: {c['words']}")
+    _say_proposals(mech)
+    return 0
+
+
 def _import(args) -> int:
     out = Path(args.output or Path(args.design).with_suffix(""))
+    if args.update:
+        return _update(args, out)
     mech, files, _ = _step(args.design)
     there = [n for n in files if (out / n).exists()]
     if there and not args.force:
@@ -253,7 +312,11 @@ def _parser() -> argparse.ArgumentParser:
     step = commands.add_parser("import", help="make a design from an assembly saved as STEP")
     step.add_argument("design", help="the .step or .stp file")
     step.add_argument("-o", "--output", help="the folder; default: the file's name")
-    step.add_argument("--force", action="store_true", help="replace existing files")
+    again = step.add_mutually_exclusive_group()
+    again.add_argument("--force", action="store_true", help="replace existing files")
+    again.add_argument(
+        "--update", action="store_true", help="a newer file: keep what was decided in the folder"
+    )
     step.set_defaults(do=_import)
 
     show = commands.add_parser("show", help="list the parts and joints that were read")

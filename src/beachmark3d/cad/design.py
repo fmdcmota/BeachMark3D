@@ -90,9 +90,15 @@ def _counted(name: str) -> str:
 
 
 def read_step(
-    name: str, text: str, leave_out=(), tell: Callable[[float, str], None] | None = None
+    name: str,
+    text: str,
+    leave_out=(),
+    tell: Callable[[float, str], None] | None = None,
+    keep: dict | None = None,
 ) -> tuple[Mechanism, dict[str, str], list[dict]]:
-    """(the design with every joint still open, its files, its parts) from a STEP file."""
+    """(the design with every joint still open, its files, its parts) from a STEP file.
+
+    `keep` is filled with the uses of the parts and the shapes that were read, by name."""
     tell = tell or (lambda share, words: None)
     tell(0.0, "Reading the file")
     tree = _outline(name, text)
@@ -101,6 +107,8 @@ def read_step(
     if not uses:
         raise InputError("there is no part left to read")
     parts = _reader()[1](tree, leave_out=leave_out, tell=lambda s, w: tell(0.05 + 0.75 * s, w))
+    if keep is not None:
+        keep["parts"] = parts
     stem = PurePosixPath(name.replace("\\", "/")).name.rsplit(".", 1)[0]
     stem = _file_name(stem, set())
     mech = Mechanism(stem, source=f"imported from {name}")
@@ -115,6 +123,9 @@ def read_step(
     for use in uses:
         if use.name == GROUND:  # the name of what nothing moves
             use.name = f"{GROUND} part"
+    uses = [u for u in uses if u.name not in leave_out]
+    if keep is not None:
+        keep["uses"] = uses
     for use in uses:
         part = use.name
         frame = Frame(np.asarray(use.frame.origin, float), np.asarray(use.frame.rot, float))
@@ -327,6 +338,10 @@ def leave_out(mech: Mechanism, names: list[str]) -> None:
         if name not in mech.bodies:
             raise InputError(f"there is no part called {name!r}")
     gone = set(names)
+    # Where each was, so that it is left out again when a newer file numbers it differently.
+    places = mech.imported.setdefault("left_at", {})
+    for name in gone:
+        places[name] = [round(float(x), 6) for x in mech.bodies[name].placement.origin]
     mech.bodies = {n: b for n, b in mech.bodies.items() if n not in gone}
     if not mech.bodies:
         raise InputError("there would be no part left")

@@ -32,6 +32,7 @@ from ..api import (
     sized,
 )
 from ..cad import design as cad
+from ..cad import update
 from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
@@ -738,6 +739,52 @@ def _decide(payload: dict) -> dict:
     return {"files": {**files, main: cad.to_text(mech)}, "loose": cad.loose(mech)}
 
 
+def _reimport(payload: dict) -> dict:
+    """A newer STEP file over an imported design: what the person did is kept."""
+    name, text = _text(payload)
+    files = _files({"files": payload.get("files")})
+    main, _ = _main(files, payload.get("main"))
+    leave_out = payload.get("leave_out")
+    matches = payload.get("matches") or {}
+    if leave_out is not None and (
+        not isinstance(leave_out, list) or not all(isinstance(n, str) for n in leave_out)
+    ):
+        raise InputError("leave_out must be a list of the names of parts")
+    if not isinstance(matches, dict) or not all(isinstance(v, str) for v in matches.values()):
+        raise InputError("matches must be an object {old name: new name}")
+    case = payload.get("loadcase")
+    job = _named(payload)
+    try:
+        with _folder(files) as folder:
+            saved, _ = _given_loadcase(folder, main)
+            if not isinstance(case, dict):
+                case = loadcases.read(saved) if saved else {}
+            new, made, found = update.update(
+                folder / main, name, text, case, leave_out, matches,
+                jobs.job(job).tell if job else None,
+            )  # fmt: skip
+            saved = saved and saved.relative_to(folder).as_posix()
+    finally:
+        if job:
+            jobs.done(job)
+    beside = main.rpartition("/")[0]
+    made = {f"{beside}/{n}" if beside else n: t for n, t in made.items()}
+    # The setup file that lay with the design says the same under the new names.
+    if saved:
+        made[saved] = loadcases.to_toml(found["loadcase"])
+    if len(made) > _MOST_FILES or sum(map(len, made.values())) > _MOST_TEXT:
+        raise InputError("the assembly is too large; leave out parts that do not matter")
+    return scene.clean(
+        {
+            "files": made,
+            "main": main,
+            **found,
+            "notes": new.imported["remarks"],
+            "loose": cad.loose(new),
+        }
+    )
+
+
 def _design_zip(payload: dict) -> dict:
     return {"data": _zipped(_files(payload))}
 
@@ -754,6 +801,7 @@ _ACTIONS = {
     "import_list": _import_list,
     "import": _import,
     "decide": _decide,
+    "reimport": _reimport,
     "design_zip": _design_zip,
     "samples": _samples,
     "unpack": _unpack,
