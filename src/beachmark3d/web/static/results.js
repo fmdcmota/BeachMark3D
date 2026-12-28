@@ -110,8 +110,6 @@ export function foremost(report) {
   const [top, second] = report.ranking;
   const unassessed = report.not_assessed.length;
   const out = {
-    confidence: report.confidence,
-    meaning: "",
     missing: missingLine(unassessed),
     disclaimer: report.disclaimer,
     hot: "",
@@ -131,10 +129,6 @@ export function foremost(report) {
   const wanted = report.life_wanted.value;
   const survive = report.survive_share;
   const nominal = report.confidence === "nominal values only";
-  if (nominal) out.meaning = "One calculation with typical values, so no spread is known.";
-  if (report.confidence === "leaning" && survive <= 0.5 && second && !report.close) {
-    out.meaning = `Next most often: ${lower(modeName(second))}.`;
-  }
   const life = duration(wanted);
   const some = survive > 0.5 ? "nothing" : "something";
   out.share = nominal

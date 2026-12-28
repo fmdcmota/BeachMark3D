@@ -2,7 +2,7 @@
 // viewBox with non-scaling strokes, so they stay sharp at any width and pixel ratio, and every
 // colour comes from a CSS class.
 
-import { esc, fmt, percent, duration, unit as printed } from "./text.js";
+import { esc, fmt, percent, unit as printed } from "./text.js";
 import { rampCss, risk } from "./theme.js";
 
 /** Where `x` sits between `lo` and `hi` on a log scale, 0 to 1, held inside the ends. */
@@ -247,17 +247,41 @@ export function lineStrip({ values, limit, unit, label, period, ramp = 0, peak =
   );
 }
 
+const reading = (plot, v) => {
+  const { unit: u } = plot.querySelector(".tm-value").dataset;
+  return v === null ? "no value" : `${v.toFixed(Number(plot.dataset.decimals))}${u === "°" ? "" : " "}${u}`;
+};
+
+/** The crosshair at cycle fraction `t`, with the time and the value there. Null takes it away. */
+export function crossStrip(plot, values, t, period) {
+  const v = t === null ? null : sampleCycle(values, t, Number(plot.dataset.ramp));
+  placeCross(plot, t, () => `${(t * period).toFixed(2)} s, ${reading(plot, v)}`);
+  placeDot(plot, plot.querySelector(".tm-there"), t, v);
+}
+
+/** The line of the crosshair in `root`, at `u` of its width, with the words that `say` gives. */
+export function placeCross(root, u, say) {
+  const cross = root.querySelector(".tm-cross");
+  if (!cross) return;
+  cross.hidden = u === null;
+  if (u === null) return;
+  cross.style.left = pct(u);
+  cross.classList.toggle("before", u > 0.8);
+  cross.firstElementChild.textContent = say();
+}
+
+function placeDot(plot, dot, t, v) {
+  const [lo, hi] = [Number(plot.dataset.lo), Number(plot.dataset.hi)];
+  dot.hidden = v === null;
+  if (v !== null) Object.assign(dot.style, { left: pct(t), top: pct((hi - v) / (hi - lo)) });
+}
+
 export function moveStrip(plot, values, t) {
   const v = sampleCycle(values, t, Number(plot.dataset.ramp));
-  const lo = Number(plot.dataset.lo);
-  const hi = Number(plot.dataset.hi);
   const readout = plot.querySelector(".tm-value");
-  const dot = plot.querySelector(".tm-dot");
   plot.querySelector(".tm-cursor").style.left = `${t * 100}%`;
   const text =
     v === null ? "no value" : `${v.toFixed(Number(plot.dataset.decimals))}${readout.dataset.unit === "°" ? "" : " "}${readout.dataset.unit}`;
   if (readout.textContent !== text) readout.textContent = text;
-  dot.hidden = v === null;
-  dot.style.left = `${t * 100}%`;
-  if (v !== null) dot.style.top = `${(100 * (hi - v)) / (hi - lo)}%`;
+  placeDot(plot, plot.querySelector(".tm-dot:not(.tm-there)"), t, v);
 }

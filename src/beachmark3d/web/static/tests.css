@@ -5,12 +5,9 @@
 .tests-pane .btn.square { width: 22px; height: 22px; color: var(--text-2); }
 .tests-pane .btn.square:hover { color: var(--text); }
 .tests-pane .btn[aria-disabled="true"] { opacity: 0.45; }
-.tests-pane .pane-head .btn { height: 22px; font-size: 12px; }
-.tests-pane .pane-head .btn.square { width: 26px; }
 .tests-pane .naming { width: 100%; height: 20px; padding: 0 6px; font-size: 12px; }
 .tests-pane .was-mark { display: flex; flex: none; }
 .tests-pane .g-key { width: 9px; height: 7px; margin: 0; fill: none; stroke: var(--text-2); }
-.tests-pane .tm-fold[aria-expanded="true"]:not(:hover) { background: none; }
 .tests-pane .other { color: var(--text-2); font-weight: 400; white-space: nowrap; }
 
 /* The list */

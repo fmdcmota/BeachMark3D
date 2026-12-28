@@ -1,7 +1,7 @@
 // The panel under the model: the transport, and one cycle of the motion or the whole life on a log
 // time axis. The chart is the slider.
 
-import { lineStrip, logPosition, logValue, moveStrip, timeTicks } from "./charts.js";
+import { crossStrip, lineStrip, logPosition, logValue, moveStrip, placeCross, timeTicks } from "./charts.js";
 import { morph } from "./dom.js";
 import { modeName, settle } from "./results.js";
 import { failureIcon, icon } from "./icons.js";
@@ -11,8 +11,9 @@ export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
 const SWEEP_MS = 12000;
 const FIRST = 1 / 3600; // the life axis starts at one second, in hours
 const HEAT_S = 600; // the report takes about 10 minutes to get fully hot
-const ROWS = 5; // as many of the list of failures, besides the selected one
-const FOLDED = "beachmark-timeline-folded";
+const ROWS = 5; // as many of the list of failures at least, besides the selected one
+const ROW = 24; // the height of one, and what stands over and under them all
+const AROUND = 40;
 
 /** Real time, unless a cycle would flash by (under 1.5 s) or drag on (over 12 s). */
 export function defaultSpeed(period) {
@@ -128,7 +129,7 @@ const FRAME = () => `
     <select class="select tm-speed num" aria-label="Playback speed">
       ${SPEEDS.map((s) => `<option value="${s}">${s}×</option>`).join("")}
     </select>
-    ${button("tm-fold", "chevron", "Hide the chart")}
+    ${button("tm-fold", "chevron", "Fold the lower pane")}
   </div>
   <div class="tm-body"></div>
 </div>`;
@@ -207,22 +208,6 @@ function lifeHtml(report, rows) {
   );
 }
 
-function remember(folded) {
-  try {
-    sessionStorage.setItem(FOLDED, folded ? "1" : "");
-  } catch {
-    // Private windows may refuse storage. The choice then lasts for this page.
-  }
-}
-
-function remembered() {
-  try {
-    return sessionStorage.getItem(FOLDED) === "1";
-  } catch {
-    return false;
-  }
-}
-
 export function mount(root, app) {
   root.innerHTML = FRAME();
   const $ = (selector) => root.querySelector(selector);
@@ -230,14 +215,14 @@ export function mount(root, app) {
   const body = $(".tm-body");
   const play = $(".tm-play");
   const speed = $(".tm-speed");
-  const fold = $(".tm-fold");
   const time = $(".tm-time");
-  let folded = remembered();
-  let atSelection = true; // plot the force at the selected place rather than the motor
+  let asked = null; // what to plot of the selected thing, where it is not the first of it
   let plot = null; // the drawn plot and its values
   let drawn;
   let period;
   let sweeping = 0;
+  let lives = []; // the rows of the whole life as they are drawn
+  let hovering = null; // where the crosshair stands, 0 to 1
 
   const report = () => settle(app.state.result?.report ?? null);
   // The time, the axis and the chart are of one motion. A test's loads belong to its own, also
@@ -333,12 +318,13 @@ export function mount(root, app) {
     }
     const life = isLife();
     const choices = life || !result?.loads ? [] : plots(result, selected);
-    if (life) most = Math.max(ROWS, Math.floor((body.clientHeight - AROUND) / ROW) - 1);
+    const most = Math.max(ROWS, Math.floor((body.clientHeight - AROUND) / ROW) - 1);
     const rows = life ? lifeRows(report(), selected, most) : [];
     const next = [result, m, life, choices.map(([n, s]) => `${n} ${s.label} ${s.limit}`).join(), rows.map((r) => r.mode).join(), standIn, stale, asked];
     if (!drawn || next.some((x, i) => x !== drawn[i])) {
       drawn = next;
       plot = null;
+      lives = rows;
       if (life) morph(body, lifeHtml(report(), rows));
       else {
         stopSweep();
@@ -387,15 +373,21 @@ export function mount(root, app) {
   function updateLife() {
     const r = report();
     const wanted = r.life_wanted.value;
-    const rows = lifeRows(r, app.state.selected);
     time.textContent = `${duration(hours())} of ${duration(wanted)}`;
     body.querySelector(".tm-cursor").style.left = percentAt(position());
     body.querySelectorAll(".tm-row").forEach((el) => {
-      const x = damageAt(rows.find((row) => row.mode === el.dataset.mode), hours(), wanted);
+      const x = damageAt(lives.find((row) => row.mode === el.dataset.mode), hours(), wanted);
       const share = el.querySelector(".tm-share");
       share.textContent = stateText(x);
       share.classList.toggle("fails", x > 1 && !app.state.stale);
     });
+  }
+
+  /** The crosshair at `u` of the axis, 0 to 1, with what is read there. Null takes it away. */
+  function cross(u) {
+    hovering = u;
+    if (plot) crossStrip(plot[0], plot[1], u, motion().period);
+    else placeCross(body, u, () => duration(logValue(u, FIRST, lifeEnd(report()))));
   }
 
   function mark() {
@@ -408,15 +400,6 @@ export function mount(root, app) {
     }
   }
 
-  function setFolded(to) {
-    folded = to;
-    panel.classList.toggle("folded", folded);
-    const label = folded ? "Show the chart" : "Hide the chart";
-    fold.setAttribute("aria-label", label);
-    fold.dataset.tip = label;
-    fold.setAttribute("aria-expanded", String(!folded));
-  }
-
   root.addEventListener("click", (e) => {
     const chosen = e.target.closest("[data-plot]");
     const row = e.target.closest(".tm-name, .tm-share")?.closest("[data-mode]");
@@ -427,10 +410,6 @@ export function mount(root, app) {
     else if (e.target.closest(".tm-play")) toggle();
     else if (e.target.closest(".tm-back")) step(-1);
     else if (e.target.closest(".tm-on")) step(1);
-    else if (e.target.closest(".tm-fold")) {
-      setFolded(!folded);
-      remember(folded);
-    }
   });
   root.addEventListener("change", (e) => {
     if (e.target.name === "tm-view") {
@@ -492,6 +471,5 @@ export function mount(root, app) {
   app.on("hover", mark);
   app.on("clock", () => (isLife() !== drawn?.[2] ? draw() : update()));
   app.on("frame", update);
-  setFolded(folded);
   draw();
 }

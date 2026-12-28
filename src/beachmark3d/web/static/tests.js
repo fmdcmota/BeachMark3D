@@ -143,17 +143,9 @@ export function mount(root, app) {
 
   const EMPTY = "None yet. Each test stays here with the change that led to it. Ctrl+Enter runs one";
 
-  function headHtml(all) {
-    const about = all.find((r) => r.picked && !r.on);
-    const words = (what, r, name, text) =>
-      `<button type="button" class="btn plain" data-${what}="${r.n}" data-key="${what}"${
-        state.busy && what === "back" ? ' aria-disabled="true"' : ""}>${icon(name, 14)}${text}</button>`;
-    return (
-      `<div class="pane-head" data-key="head"><h2 class="grow">Tests</h2>` +
-      (about ? words("back", about, "history", `Go back to ${about.n}`) + words("beside", about, "compare", `Compare ${about.n} with ${shown()?.n ?? "the last"}`) : "") +
-      `<button type="button" class="btn square tm-fold" data-key="fold" aria-label="Fold the lower pane" aria-expanded="true">${icon("chevron")}</button></div>`
-    );
-  }
+  const HEAD =
+    `<div class="pane-head" data-key="head"><h2 class="grow">Tests</h2>` +
+    `<button type="button" class="btn square tm-fold" data-key="fold" aria-label="Fold the lower pane" aria-expanded="true">${icon("chevron")}</button></div>`;
 
   function stripHtml(all) {
     const stop = stopAt(all);
@@ -204,7 +196,7 @@ export function mount(root, app) {
     const along = strip();
     root.classList.toggle("along", along);
     const how = `${along} ${all.length}`;
-    morph(root, along ? stripHtml(all) : headHtml(all) + (all.length ? tableHtml(all) : `<p class="none quiet" data-key="none">${EMPTY}</p>`));
+    morph(root, along ? stripHtml(all) : HEAD + (all.length ? tableHtml(all) : `<p class="none quiet" data-key="none">${EMPTY}</p>`));
     if (how === layoutNow) return;
     // A new test comes into sight.
     layoutNow = how;

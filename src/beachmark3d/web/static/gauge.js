@@ -108,7 +108,7 @@ export function sentence({ report, before, testing, stale }) {
 export const HOLLOW = '<svg class="g-key" viewBox="0 0 9 7" aria-hidden="true"><path d="M1 .5h7L4.5 5.5z"/></svg>';
 
 /** The figure and its facts. `bare` leaves both out, but never what was not assessed. */
-function readingHtml({ report, before, stale, note, bare }, row) {
+function readingHtml({ report, before, stale, bare }, row) {
   const missing = report.not_assessed.length;
   const unseen = [String(missing), '<button type="button" class="link" data-goto="unassessed" data-key="goto">not assessed</button>'];
   if (bare) {
@@ -129,7 +129,6 @@ function readingHtml({ report, before, stale, note, bare }, row) {
   const items = facts.map(([figure, words]) =>
     figure ? `<li><strong>${esc(figure)}</strong><span>${words}</span></li>` : `<li><span class="g-wide">${words}</span></li>`);
   const state = stale ? "" : stateClass(Number.isFinite(r) ? r : null);
-  if (note) items.push(`<li class="g-note" data-key="note"><span class="g-wide">${note}</span></li>`);
   return (
     `<div class="g-reading num" data-key="reading">` +
     `<p class="g-value"><span class="g-figure ${state}">${esc(reserveText(r))}</span><small>reserve</small></p>` +
@@ -193,9 +192,8 @@ function svgHtml(input, rows, width) {
 
 /**
  * The gauge as markup, `width` pixels wide. `input` is {report, before: {report, label},
- * testing: {share}, stale, key, note, bare}; all may be left out. A report without a first failure
- * gives the bare scale, and `bare` leaves out the figure. A new `key` lets the bricks come in
- * again, and `note` is markup for a line under the facts.
+ * testing: {share}, stale, key, bare}; all may be left out. A report without a first failure gives
+ * the bare scale, and `bare` leaves out the figure. A new `key` lets the bricks come in again.
  */
 export function gaugeHtml(input, width) {
   const rows = failures(input.report);
