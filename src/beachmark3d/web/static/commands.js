@@ -175,7 +175,7 @@ export const WORKSPACES = [
  *  commands]. "+" is a large button, "~" one in a wide window; the others stand three in a column. */
 export const BAR = {
   design: [
-    ["Files", 2, "+open +newmech +solidworks +saveproject ~example ~addfile changehere openproject newproject savedparts"],
+    ["Files", 2, "+open +newmech +solidworks saveproject ~example ~addfile changehere openproject newproject savedparts"],
     ["Part", 1, "+sizes +material ~hide hideothers showall"],
     ["Look into", 3, "+measure mass weigh clashes move"],
     ["Data", 4, "+library stdparts parts filter resetall rename units"],

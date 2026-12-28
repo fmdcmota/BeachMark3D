@@ -829,7 +829,7 @@ export function createApp() {
       try {
         const loadcase = {};
         // Saved views and pinned notes go at the end of the report (notes.js).
-        const extra = (await app.reportExtra?.()) ?? "";
+        const extra = app.reportExtra ? await app.reportExtra() : "";
         const page = filled(result.html, {
           title: title && title !== result.report.design ? title : null,
           day: new Date(),
