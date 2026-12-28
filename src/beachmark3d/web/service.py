@@ -51,7 +51,6 @@ from ..api import (
 from ..cad import design as cad
 from ..cad import update
 from ..checks import jam
-from ..desktop import state
 from ..kinematics import SolveError
 from ..library import Library
 from ..model import Gap, Mechanism
@@ -101,6 +100,13 @@ _LOADCASE_KEYS = frozenset(
 )
 
 
+def _own_materials() -> object:
+    """The materials of one's own that this computer keeps."""
+    from ..desktop import state  # it starts the server, which needs this module
+
+    return kept.get(state.data_folder(), "materials")
+
+
 def handle(action: str, payload: dict) -> dict:
     """Do one thing that the app asks. Never raises: a failure is an answer too."""
     try:
@@ -110,8 +116,8 @@ def handle(action: str, payload: dict) -> dict:
         if not isinstance(payload, dict):
             raise InputError("the request must be an object {...}")
         if isinstance(payload.get("loadcase"), dict):
-            own = kept.get(state.data_folder(), "materials")
-            payload = {**payload, "loadcase": standard.with_own(payload["loadcase"], own)}
+            own = standard.with_own(payload["loadcase"], _own_materials())
+            payload = {**payload, "loadcase": own}
         return {"ok": True, **todo(payload)}
     except jobs.Stopped:
         return {**_refusal("the test was stopped"), "stopped": True}
@@ -569,7 +575,7 @@ def _parts_search(payload: dict) -> dict:
 def _materials(payload: dict) -> dict:
     own = payload.get("own")
     if own is None:
-        own = kept.get(state.data_folder(), "materials")
+        own = _own_materials()
     if not isinstance(own, list | None):
         raise InputError("materials of your own must be a list")
     return standard.materials(own)
