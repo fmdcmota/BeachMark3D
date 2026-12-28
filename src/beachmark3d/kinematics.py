@@ -246,6 +246,8 @@ class Linkage:
     def __init__(self, mech: Mechanism):
         self.mech = mech
         self.notes: list[str] = []
+        # Called as the work goes on, with the share of the steps done; may raise to give it up.
+        self.alive = lambda done=0.0: None
         # A fixed joint that something is said about stays: its own checks, or a gear mesh
         # that goes by its name, as for a ring gear held still.
         named = {
@@ -892,6 +894,7 @@ class Linkage:
 
     def advance(self, x, target):
         """Follow the drive from where it is to `target`, halving the step when stuck."""
+        self.alive()
         here = self.ref[self.driven]
         step = (target - here) / max(1, math.ceil(abs(target - here) / self.stride))
         least = abs(step) / 64

@@ -48,7 +48,9 @@ NO_LOAD = 1e-6
 FAILS_ANYWAY = 0.05
 
 
-def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[NotAssessed]]:
+def run_checks(
+    ctx: Context, leave_out: bool = True, tell=lambda done: None
+) -> tuple[list[Mode], list[NotAssessed]]:
     """Every failure mode, and what was not assessed.
 
     A result that passes although something was missing from it is left out, and listed as
@@ -70,7 +72,8 @@ def run_checks(ctx: Context, leave_out: bool = True) -> tuple[list[Mode], list[N
     items += [(g.name, "gear", g) for g in mech.gears.values()]
     items += [(c.name, "contact", c) for c in mech.contacts.values()]
     items += [(m.body, m.kind, m) for m in mech.members.values()]
-    for where, kind, item in items:
+    for i, (where, kind, item) in enumerate(items):
+        tell(i / len(items))
         if kind not in tables:
             missed.append(NotAssessed(where, f"{kind} checks", f"there is no check for a {kind}"))
             continue

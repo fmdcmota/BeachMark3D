@@ -170,9 +170,10 @@ def _fmt(x: float) -> str:
 class _Trials:
     """Nominal reserves of the mechanism as it is, and with sizes changed."""
 
-    def __init__(self, ctx: Context, modes: list[Mode], steps: int):
+    def __init__(self, ctx: Context, standings: list[Standing], steps: int, tell=lambda done: None):
         self.ctx, self.steps = ctx, steps
-        self.before = {m.id: float(m.reserve[0]) for m in modes}
+        self.tell, self.done = tell, 0.0  # how far through the trials
+        self.before = {s.mode.id: float(s.mode.reserve[0]) for s in standings}
         # Whether it works is not ranked, so what it was before has to be worked out.
         now = self._checked(ctx.mech, ctx.motion, ctx.sampler)
         self.worked = {m.id: float(m.reserve[0]) for m in now.values() if m.kind == "works"}
@@ -183,6 +184,7 @@ class _Trials:
         """Every failure mode with that size, or None if the change cannot be made."""
         key = (fix.parameter, size)
         if key not in self.seen:
+            self.tell(self.done)
             mech = _changed(self.ctx.mech, fix.parameter, fix.unit, size)
             try:
                 self.seen[key], self.also[key] = self._modes(mech, fix) if mech else (None, "")
@@ -210,12 +212,19 @@ class _Trials:
             if travel:
                 path = None
         sampler = Sampler(0)
-        motion = solve(mech, sampler, self.ctx.library, self.steps, path, compare=False)
+        motion = self._solve(mech, sampler, path)
         said += [f"Note: {n}." for n in motion.notes if n not in self.ctx.motion.notes]
         return self._checked(mech, motion, sampler), " ".join(said)
 
+    def _solve(self, mech: Mechanism, sampler: Sampler, path=None):
+        def tell(_):
+            self.tell(self.done)
+
+        return solve(mech, sampler, self.ctx.library, self.steps, path, compare=False, tell=tell)
+
     def _checked(self, mech: Mechanism, motion, sampler) -> dict[str, Mode]:
-        found, _ = run_checks(Context(mech, motion, sampler, self.ctx.library), leave_out=False)
+        ctx = Context(mech, motion, sampler, self.ctx.library)
+        found, _ = run_checks(ctx, leave_out=False, tell=lambda _: self.tell(self.done))
         return {m.id: m for m in found}
 
     def _other_lead(self, mech: Mechanism, where: str) -> tuple[Mechanism, float, list[str]]:
@@ -250,14 +259,7 @@ class _Trials:
         module = mech.gears[where].dims["module"]
         names = _meshes_with(mech, where)
         sampler = Sampler(0)
-        motion = solve(
-            self.ctx.mech,
-            sampler,
-            self.ctx.library,
-            self.steps,
-            self.ctx.motion.path,
-            compare=False,
-        )
+        motion = self._solve(self.ctx.mech, sampler, self.ctx.motion.path)
         solved = [motion, motion.ends] if motion.ends else [motion]
         forces = [dict(m.mesh_force) for m in solved]
         gears, apart = dict(mech.gears), []
@@ -385,20 +387,18 @@ class _Trials:
 
 
 def try_changes(
-    ctx: Context, standings: list[Standing], steps: int, first: list[Mode] | None = None
+    ctx: Context, standings: list[Standing], steps: int, tell=lambda done: None
 ) -> None:
-    """Keep the suggestions that work, for the first few failures that have any.
-
-    `first` are those that stop the machine, which come before any in the ranking.
-    """
-    first = first or []
-    trials, helped = _Trials(ctx, [*first, *(s.mode for s in standings)], steps), 0
-    for mode in first:  # they take no place from those in the ranking
-        mode.fixes = [fix for fix in (trials.of(mode, fix) for fix in mode.fixes) if fix]
+    """Keep the suggestions that work, for the first few failures that have any."""
+    tell(0)
+    trials, helped = _Trials(ctx, standings, steps, tell), 0
     for place, standing in enumerate(standings):
         mode = standing.mode
         if place >= LOOKED_AT or helped == HELPED:
             mode.fixes = []
+        if mode.fixes:
+            trials.done = max(place / LOOKED_AT, helped / HELPED)
+            tell(trials.done)
         tried = [trials.of(mode, fix) for fix in mode.fixes]
         mode.fixes = [fix for fix in tried if fix]
         if any(fix.to is not None for fix in mode.fixes):  # another size does it

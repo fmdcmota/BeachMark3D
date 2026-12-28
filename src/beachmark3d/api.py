@@ -191,14 +191,17 @@ def analyse_mechanism(
     masses: dict | None = None,
     notes: list[str] | None = None,
     shapes: Callable[[], Mechanism] | None = None,
-    clashes: dict | None = None,
+    clashes: dict | Callable[[], dict | None] | None = None,
+    tell: Callable[[float, str], None] | None = None,
 ) -> tuple[Context, Ranking]:
     """`analyse` for a mechanism in memory. It is changed: the load case is added to it.
 
     `folder` holds the part files, for PartUp. `masses` is {body: {volume_mm3, com (mm),
     inertia_mm5 (9 numbers, about com, at unit density)}} measured from the drawn shapes,
     and is used only for bodies that the design and the load case give no mass. `clashes` is
-    what the app found by testing the solids of the parts (see `clashes.judge`).
+    what the app found by testing the solids of the parts (see `clashes.judge`), or a
+    function that gives it once the rest is done. `tell(share, words)` hears how far the work
+    is, from 0 to 1, and may raise to stop it.
     """
     from . import loadcase as loadcases
     from . import partup
@@ -214,38 +217,63 @@ def analyse_mechanism(
         raise InputError(str(error), error.errors) from error
     if shapes:
         _drawn_clearances(mech, shapes)
+    tell = tell or (lambda share, words: None)
     library = Library.load()
     _refuse_layers(mech, library)
+    tell(0.02, "Reading the design")
     weighed = _fill_measured(mech, masses or {}, library)
     warnings = partup.fill_mass(mech, folder, library) if folder else []
     _without_mass(mech, loadcase)
     sampler = Sampler(samples, seed)
     try:
         try:
-            motion = solve(mech, sampler, library, steps)
+            loads = _stage(tell, "Loads through the cycle", 0.03, 0.48)
+            motion = solve(mech, sampler, library, steps, tell=loads)
         except (Stuck, Undriven) as error:
             motion = blocked(mech, sampler, steps, error)
         motion.notes.extend([*(notes or []), *weighed, *warnings])
         ctx = Context(mech, motion, sampler, library)
-        modes, missed = run_checks(ctx)
+        checks = _stage(tell, "Checking each joint", 0.48, 0.57)
+        modes, missed = run_checks(ctx, tell=checks)
         _say_open(mech, missed)
-        hits, untested, remarks = clashing.judge(mech, clashes, sampler.n)
-        modes += hits
-        missed += untested
-        motion.notes.extend(remarks)
     except SolveError as error:
         raise InputError(f"the mechanism cannot be solved: {error}") from error
     except (NameClash, ValueError) as error:
         raise InputError(str(error)) from error
-    ranking = answer(ctx, modes, missed)
-    ranking.down = "" if motion.blocked else _other_down(ctx, steps)
-    if ranking.down:
-        ranking.verdict += f" {ranking.down}"
+    ranking = rank(ctx, modes, missed)
+    other = _stage(tell, "Lying another way", 0.57, 0.75)
+    down = "" if motion.blocked else _other_down(ctx, steps, other)
+    try_changes(ctx, ranking.standings, steps, _stage(tell, "Trying changes", 0.75, 1))
+    if callable(clashes):
+        clashes = clashes()
+    hits, ranking = _with_clashes(ctx, ranking, modes, missed, clashes)
+    ranking.down = down
+    if down:
+        ranking.verdict += f" {down}"
         if ranking.confidence == "clear":
             ranking.confidence = "leaning"
-    stops = [m for c in ranking.works.checks for m in (c.mode, *c.also)]
-    try_changes(ctx, ranking.standings, steps, stops)
+    clashing.put_first(ranking, hits)
     return ctx, ranking
+
+
+def _stage(tell, words: str, start: float, end: float) -> Callable[[float], None]:
+    """`tell` for one stage of the work, which says how far that stage is, from 0 to 1."""
+    return lambda done: tell(start + (end - start) * done, words)
+
+
+def _with_clashes(ctx: Context, ranking: Ranking, modes, missed, clashes):
+    """Add what the search for parts that hit each other found, which may come last: the
+    hits, and the ranking, made again if some parts were not tested."""
+    from .ranking import rank
+
+    try:
+        hits, untested, remarks = clashing.judge(ctx.mech, clashes)
+        ctx.motion.notes.extend(remarks)
+        if untested:
+            ranking = rank(ctx, modes, [*missed, *untested])
+    except ValueError as error:
+        raise InputError(str(error)) from error
+    return hits, ranking
 
 
 _OTHER_WAYS = {
@@ -257,7 +285,7 @@ _OTHER_WAYS = {
 }
 
 
-def _other_down(ctx: Context, steps: int) -> str:
+def _other_down(ctx: Context, steps: int, tell: Callable[[float], None]) -> str:
     """Where nobody said which way is down, what another way would change, at nominal values."""
     from .checks.run import run_checks
     from .ranking import named, rank
@@ -268,22 +296,32 @@ def _other_down(ctx: Context, steps: int) -> str:
     if mech.down_given or all(b.mass is None for n, b in mech.bodies.items() if n not in still):
         return ""
 
-    def answer(way) -> tuple[bool, object, dict]:
+    def answer(way, done: float) -> tuple[bool, object, dict]:
         """Whether something fails, which failure leads, and every failure by its id."""
         turned = replace(mech, gravity=9.80665 * np.array(way, float))
         sampler = Sampler(0)
-        motion = solve(turned, sampler, ctx.library, steps, ctx.motion.path, compare=False)
+        motion = solve(
+            turned,
+            sampler,
+            ctx.library,
+            steps,
+            ctx.motion.path,
+            compare=False,
+            tell=lambda _: tell(done),
+        )
         near = Context(turned, motion, sampler, ctx.library)
-        found = rank(near, *run_checks(near))
+        found = rank(near, *run_checks(near, tell=lambda _: tell(done)))
         first = found.standings[0] if found.standings else None
         lead = first.mode if first and first.lead_share else None
         return found.survive_share == 0, lead, {s.mode.id: s.mode for s in found.standings}
 
-    fails, lead, _ = answer((0, 0, -1))
+    fails, lead, _ = answer((0, 0, -1), 0)
     changed = []
-    for way, vector in _OTHER_WAYS.items():
+    for i, (way, vector) in enumerate(_OTHER_WAYS.items()):
+        done = (i + 1) / (len(_OTHER_WAYS) + 1)
+        tell(done)
         try:
-            other_fails, other, modes = answer(vector)
+            other_fails, other, modes = answer(vector, done)
         except SolveError:
             continue
         # Two that stay within 5%, as equal pins do, swap places without it meaning much.
