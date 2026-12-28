@@ -537,9 +537,9 @@ export function setupForm(root, app, { draw, size, grouped }) {
     const table = schema().materials ?? [];
     const families = {};
     for (const m of table) (families[m.family] ??= []).push(m.name);
-    const strange = current && !table.some((m) => m.name === current) ? option(current, `${words(current)} (not in the table)`, current) : "";
+    const strange = current && !table.some((m) => m.name === current) ? option(current, `${cap(words(current))}, not in the table`, current) : "";
     return `${strange}${Object.entries(families).map(([family, names]) => `<optgroup label="${esc(cap(nice(family)))}">
-      ${names.map((n) => option(n, words(n), current)).join("")}</optgroup>`).join("")}`;
+      ${names.map((n) => option(n, cap(words(n)), current)).join("")}</optgroup>`).join("")}`;
   };
 
   function optionField(path, key, spec, j) {

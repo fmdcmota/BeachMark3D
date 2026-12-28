@@ -247,12 +247,12 @@ function readStep(app, name, text) {
     frame(`
       <p class="quiet">${esc([writer && !/^(none|unknown)$/i.test(writer) && `Saved by ${writer}`, count(parts.length, "part")].filter(Boolean).join(". "))}.
         Untick what has no work to do, such as labels or cables.</p>
-      ${alikeOld() ? `<p><strong>This looks like a newer file of ${esc(old.name)}.</strong> Updating keeps its joints, materials
+      ${alikeOld() ? `<p><strong>This looks like a newer file of ${esc(cap(old.name))}.</strong> Updating keeps its joints, materials
         and setup where the parts still fit, and Undo takes it back.</p>` : ""}
       <div class="im-table" role="group" aria-label="Parts to read"><table>
         <thead><tr><th scope="col">Part</th><th scope="col">How many</th><th scope="col">Faces</th></tr></thead>
         <tbody>${parts.map((p) => `<tr data-key="${esc(p.name)}"><td><label class="check"><input type="checkbox" data-part="${esc(p.name)}"${
-          out.has(p.name) ? "" : " checked"}><span>${esc(p.name)}</span></label></td><td class="num">${p.count}</td><td class="num">${
+          out.has(p.name) ? "" : " checked"}><span>${esc(cap(p.name))}</span></label></td><td class="num">${p.count}</td><td class="num">${
           p.faces.toLocaleString("en-GB")}</td></tr>`).join("")}</tbody></table></div>
       ${notes.map((n) => `<p class="small near">${esc(cap(n))}</p>`).join("")}
       <p class="quiet small" role="status">${stopped ? "Stopped. Nothing was opened." : `${count(faces, "face")} to read.`}</p>`,

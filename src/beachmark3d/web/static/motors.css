@@ -1,5 +1,6 @@
 /* The table of motors: a pane, or a dialog, 480 to 900 px wide */
 
+.motors-dialog select:empty { display: none; }
 .motors-dialog { width: min(900px, calc(100vw - 24px)); height: min(640px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--float); }
 .motors-dialog[open] { display: flex; flex-direction: column; }
 .motors-dialog::backdrop { background: rgb(0 0 0 / 35%); }

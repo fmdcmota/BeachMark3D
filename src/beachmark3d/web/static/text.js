@@ -46,7 +46,7 @@ export function duration(hours) {
 
 export const UNITS = {
   "": "", "N*m": "N·m", "N*mm": "N·mm", um: "µm", degC: "°C", deg: "°", "mm3/N/m": "mm³/(N·m)",
-  "mm2": "mm²", "mm3": "mm³", "kg/m3": "kg/m³", "g/cm3": "g/cm³", "W/m/K": "W/(m·K)", "W/m2K": "W/(m²·K)", "MPa m/s": "MPa·m/s",
+  "mm2": "mm²", "mm3": "mm³", "kg/m3": "kg/m³", "g/cm3": "g/cm³", "W/m/K": "W/(m·K)", "W/m2K": "W/(m²·K)", "W/m2/K": "W/(m²·K)", "W/m^2/K": "W/(m²·K)", "MPa m/s": "MPa·m/s",
 };
 
 /** A unit as it is printed. The typed form, such as N*m, stays what is stored. */

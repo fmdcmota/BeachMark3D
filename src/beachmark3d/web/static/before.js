@@ -48,7 +48,7 @@ export function mount(root, app) {
   /** The first line, and what is said under it. */
   function headline(needed, wrong, count) {
     const { design, busy, error, errorIn } = state;
-    if (busy === "Testing") return ["Testing", testWords(app.progress ?? state.progress, state.view.samples), "busy"];
+    if (busy === "Testing") return ["Testing", testWords(app.progress ?? state.progress, state.view.samples).replace(/^Testing, /, ""), "busy"];
     if (busy) return [typeof busy === "string" ? busy : busy.text ?? "Working", "The values below may change.", "busy"];
     if (error && errorIn === "test" && !needed.length && !wrong.length) return ["The test did not run", error, "fails"];
     if (needed.length) {
@@ -114,8 +114,8 @@ export function mount(root, app) {
     countOn(root, needed.length);
     const [title, words, how] = headline(needed, wrong, count);
     const share = app.progress?.share ?? state.progress?.share;
-    const act = state.busy === "Testing" ? '<button type="button" class="btn" data-do="stop">Stop</button>'
-      : how === "fails" && state.errorIn === "test" ? '<button type="button" class="btn" data-do="run">Run again</button>' : "";
+    // Stop stands in the bar, right over this.
+    const act = how === "fails" && state.errorIn === "test" ? '<button type="button" class="btn" data-do="run">Run again</button>' : "";
     const four = Object.entries(KINDS).map(([kind, [word, mark]]) => `<button type="button" data-kind="${kind}" data-key="${kind}"
       aria-pressed="${list === kind}" ${count[kind] ? "" : "disabled"} class="${kind === "missing" && count.missing ? "near" : ""}">
       <b>${count[kind]}</b><span>${mark && (kind !== "missing" || count[kind]) ? `<i class="of-${kind}" aria-hidden="true">${mark}</i> ` : ""}${word}</span></button>`).join("");

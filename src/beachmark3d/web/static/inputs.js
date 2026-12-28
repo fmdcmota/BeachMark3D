@@ -388,7 +388,7 @@ export function worth(state, called = usualName) {
       `By material${lacks.has("wear_rate") ? ". Wear can be ten times off" : ""}`);
   }
   const cooled = blank("h", ["plain_pin", "slider"]);
-  if (cooled.length) say(at(cooled[0], "h"), `${together(cooled)}, cooling to the air`, "10 W/m\u00b2/K, may be 5 to 25");
+  if (cooled.length) say(at(cooled[0], "h"), `${together(cooled)}, cooling to the air`, "10 W/(m\u00b2\u00b7K), may be 5 to 25");
   if (hasEffort(loadcase.drive) && !filled(loadcase.drive.motor_speed)) {
     say("drive.motor_speed", "Speed of the motor with no load", "Not given, which flatters the motor");
   }
