@@ -260,7 +260,8 @@ test("stop drops the test under way and keeps the results of before", async () =
   const run = app.run();
   await wait(20);
   app.stop();
-  assert.equal(app.state.busy, null);
+  await wait();
+  assert.equal(app.state.busy, null); // this server cannot be told, so nothing is waited for
   slow.done(answer());
   await run;
   assert.equal(app.state.result, first);
@@ -268,6 +269,77 @@ test("stop drops the test under way and keeps the results of before", async () =
   server.run = answer;
   await app.run();
   assert.notEqual(app.state.result, first);
+});
+
+test("a server that can stop is waited for, and what it still answers is dropped", async () => {
+  const app = await start();
+  const slow = later();
+  const said = [];
+  app.on("said", (text) => said.push(text));
+  server.run = () => slow.promise;
+  server.stop = () => ({});
+  const run = app.run();
+  await wait(20);
+  app.stop();
+  await wait();
+  assert.equal(app.state.busy, "Testing");
+  assert.equal(app.stopping(), true);
+  assert.equal(sent("stop")[0].job, sent("run")[0].job);
+  slow.done(answer());
+  await run;
+  assert.deepEqual([app.state.busy, app.state.result, app.state.tests, said], [null, null, [], ["Test stopped"]]);
+});
+
+test("the tests are kept with what each was of, and one can be gone back to", async () => {
+  const app = await start();
+  app.setLoadcase("drive.speed", "60 rpm");
+  await app.run();
+  app.setLoadcase("drive.speed", "90 rpm");
+  app.setParam("arm", "width", "8 mm");
+  await wait(200);
+  await app.run();
+  const [first, second] = app.state.tests;
+  assert.deepEqual(second.changed, ["arm.width 5 mm → 8 mm", "drive.speed 60 rpm → 90 rpm"]);
+  assert.equal(app.state.against, 1);
+  app.backTo(1);
+  assert.equal(app.state.result, first.result);
+  assert.deepEqual([app.state.loadcase.drive.speed, app.state.params, app.state.stale], ["60 rpm", {}, false]);
+  assert.equal(app.state.against, 2);
+  app.undo();
+  assert.equal(app.state.result, second.result);
+  assert.equal(app.state.loadcase.drive.speed, "90 rpm");
+});
+
+test("at most ten tests are kept, and another design starts with none", async () => {
+  const app = await start();
+  for (let i = 0; i < 12; i++) await app.run();
+  assert.deepEqual(app.state.tests.map((t) => t.n), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  app.show(["arm"], false);
+  await app.openDesign({ "main.asm.txt": "x" }, { main: "main.asm.txt" });
+  assert.deepEqual([app.state.tests, app.state.against, app.state.hidden.size], [[], null, 0]);
+});
+
+test("loads that come and go are named, and several edits are one step", async () => {
+  const app = await start();
+  const load = { name: "Drag", force: "3 N" };
+  app.change([{ path: ["load"], value: [load] }, { path: ["duty", "life"], value: "5 h" }], "Two things");
+  assert.deepEqual(app.state.loadcase.duty, { life: "5 h" });
+  assert.equal(sent("run").length, 0);
+  assert.deepEqual(app.changesBetween({ loadcase: {}, params: {} }, app.state), ["Load 'Drag' added", "duty.life set to 5 h"]);
+  app.undo();
+  assert.equal(app.state.loadcase.duty, undefined);
+  assert.equal(app.state.loadcase.load, undefined);
+});
+
+test("parts are hidden and shown once each, whoever asks", async () => {
+  const app = await start();
+  const seen = [];
+  app.on("visibility", ({ body, visible }) => seen.push([body, visible]));
+  app.show(["arm", "rod"], false);
+  app.show(["arm"], false);
+  app.show(["arm"], true);
+  assert.deepEqual(seen, [["arm", false], ["rod", false], ["arm", true]]);
+  assert.deepEqual([...app.state.hidden], ["rod"]);
 });
 
 test("the sizes that a setup file changes are put on top of the design as drawn", async () => {

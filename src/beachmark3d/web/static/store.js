@@ -4,7 +4,7 @@ import { post } from "./api.js";
 import * as recent from "./recent.js";
 import { joinPath, quotePath, splitPath } from "./setup.js";
 import { build, fromMesh, overlaps, ready } from "./solid.js";
-import { nice } from "./text.js";
+import { cap, nice } from "./text.js";
 import * as T from "./vendor/three.js";
 
 const TEXT = /\.(asm|part)(\.txt)?$|\.(json|toml)$/i;
@@ -20,6 +20,7 @@ async function call(action, payload) {
   }
   if (answer.ok) return answer;
   const error = new Error(answer.error ?? "Something went wrong.");
+  error.stopped = answer.stopped;
   error.problems = answer.problems ?? [];
   error.field = answer.field;
   throw error;
@@ -46,6 +47,8 @@ export function createApp() {
   let drawing = Promise.resolve(); // a test waits for it, because the drawn parts give the masses
   let reading = null; // the read of the design that is under way
   let testing = null; // the job of the test that is under way
+  let filming = null; // stops the film that is being made
+  const designed = new Map(); // "part.size" -> what the design says
   const jobs = new Set(); // what the app is busy with, the newest last
   const drawable = new Set(); // bodies that have been drawn since the design was opened
   const history = { past: [], future: [], last: null, at: 0 }; // for undo and redo
@@ -60,9 +63,15 @@ export function createApp() {
       draft: {}, // the load case as measured from the parts, or as the files give it
       typed: new Set(), // the paths of the load case that were typed or applied
       refused: null, // {part, param, message} of a size that cannot be used
+      hidden: new Set(), // names of the parts not shown
+      // The tests of this design, oldest first, at most 10: {n, at, result, loadcase, params,
+      // typed, samples, changed: [what differs from the test before]}
+      tests: [],
+      against: null, // n of the test compared with
       stale: false, error: null, problems: [], view: { samples: 400, tab: "setup" },
     },
     solids,
+    progress: null, // {share: 0..1 or null, words, left: seconds or null} while something runs
 
     on(event, fn) {
       if (!listeners.has(event)) listeners.set(event, new Set());
@@ -88,12 +97,26 @@ export function createApp() {
       app.emit("hover", ref);
     },
 
+    /** A short word on something that is done; emits "said". */
+    say: (text) => app.emit("said", text),
+    /** Ask for the menu of `ref` at this point of the page; emits "menu". */
+    menu: (ref, x, y) => app.emit("menu", { ref, x, y }),
+    show(names, visible) {
+      const { hidden } = app.state;
+      for (const name of names) {
+        if (hidden.has(name) !== visible) continue; // it is so already
+        if (visible) hidden.delete(name);
+        else hidden.add(name);
+        app.emit("visibility", { body: name, visible });
+      }
+    },
+
     // ------------------------------------------------------------ opening a design
 
     async openFiles(list) {
       const files = {};
       const meshes = {};
-      let skipped = 0;
+      const skipped = [];
       const job = begin("Reading your files");
       try {
         for (const [name, file] of entries(list)) {
@@ -102,7 +125,7 @@ export function createApp() {
             Object.assign(files, (await call("unpack", { name, data: await base64(file) })).files);
           } else if (/\.stl$/i.test(name)) meshes[stem(name)] = await readStl(file);
           else if (TEXT.test(name)) files[name] = await file.text();
-          else skipped += 1;
+          else skipped.push(name);
         }
         // Meshes dropped on an open design are drawn in place of its parts.
         if (!Object.keys(files).length && Object.keys(meshes).length && app.state.design) {
@@ -121,7 +144,7 @@ export function createApp() {
         }
         if (!Object.keys(files).length) {
           throw new Error(
-            skipped
+            skipped.length
               ? "None of those files can be read. Drop the .asm.txt file and the .part.txt files it uses."
               : "There was nothing to open.",
           );
@@ -144,7 +167,9 @@ export function createApp() {
           setup: adds ? setup : null,
           job,
         });
-        if (done) keepRecent();
+        if (!done) return;
+        keepRecent();
+        if (skipped.length) app.say(`Not used: ${listed(skipped)}`);
       } catch (error) {
         fail(error);
       } finally {
@@ -206,9 +231,9 @@ export function createApp() {
       }
       // The setup among the files may change sizes. Those are put on top, and the design as
       // drawn is shown first, so that the model list can say what each size was.
-      let designed = null;
+      let asDrawn = null;
       if (answer.sizes && Object.keys(answer.sizes).length) {
-        designed = answer.design;
+        asDrawn = answer.design;
         params = withSizes(params, answer.sizes);
         const { problems } = answer;
         answer = await call("open", { files, main, params });
@@ -225,6 +250,16 @@ export function createApp() {
       }
       // Parts added to an open design keep what was not saved; anything else starts afresh.
       const fresh = !keep || setup || setupText() === savedAs;
+      if (!keep) {
+        Object.assign(app.state, { tests: [], against: null });
+        designed.clear();
+        for (const body of (asDrawn ?? answer.design).bodies) {
+          for (const { name, value, unit } of body.params ?? []) {
+            designed.set(`${body.name}.${name}`, unit ? `${value} ${unit}` : `${value}`);
+          }
+        }
+      }
+      app.state.hidden.clear();
       ran += 1; // a test still running belongs to the design before
       shown += 1;
       changed = false;
@@ -246,9 +281,9 @@ export function createApp() {
       });
       if (fresh) savedAs = setupText();
       app.clock.set({ mode: "cycle", t: 0, life: 0, playing: false });
-      if (designed) Object.assign(app.state, { design: designed, params: {} });
+      if (asDrawn) Object.assign(app.state, { design: asDrawn, params: {} });
       app.emit("design", { fresh: true });
-      if (designed) {
+      if (asDrawn) {
         Object.assign(app.state, { design: answer.design, params });
         app.emit("design", { fresh: false });
       }
@@ -290,6 +325,7 @@ export function createApp() {
       if (testing || !state.design) return;
       const turn = ++ran;
       const job = (testing = begin("Testing"));
+      job.id = crypto.randomUUID();
       history.last = null; // what is typed after a test is a step of its own
       try {
         // The parts must be drawn with the sizes on screen, because that gives their weights.
@@ -298,13 +334,18 @@ export function createApp() {
         const asked = edits;
         state.error = null;
         state.problems = [];
-        const answer = await call("run", { ...design(), loadcase: state.loadcase, samples: state.view.samples, masses: masses() });
+        const { loadcase, params, view: { samples } } = state;
+        const tested = { loadcase, params, typed: new Set(state.typed), samples };
+        follows(job);
+        const answer = await call("run", { ...design(), loadcase, samples, masses: masses(), job: job.id });
         if (turn !== ran) return;
+        if (job.stopped) return app.say("Test stopped");
         state.before = state.result;
         state.result = answer;
         state.result.report.changes.forEach((change, i) => Object.assign(change, answer.edits[i]));
         state.stale = false;
         state.selected = null;
+        keepTest(answer, tested);
         app.emit("result", { ran: true });
         if (asked !== edits) stale(); // changed while the test ran
         app.emit("select", null);
@@ -312,38 +353,74 @@ export function createApp() {
         play();
         collisions(state.result);
       } catch (error) {
-        if (turn === ran) fail(error, "test");
+        if (turn !== ran) return;
+        if (error.stopped || job.stopped) app.say("Test stopped");
+        else fail(error, "test");
       } finally {
         job.end();
-        if (testing === job) testing = null;
+        if (testing === job) {
+          testing = null;
+          tell(null);
+        }
       }
     },
 
-    /** Stop waiting for the test under way. What is on screen stays as it was. */
+    /** Stop the test under way. What is on screen stays as it was. */
     stop() {
-      if (!testing) return;
-      ran += 1; // its answer is dropped
-      testing.end();
-      testing = null;
+      const job = testing;
+      if (!job || job.stopped) return;
+      job.stopped = true;
+      job.say("Testing"); // so that the panels draw again, and read `stopping`
+      call("stop", { job: job.id }).catch(() => {
+        // The server cannot be told: the answer is dropped when it comes.
+        if (testing !== job) return;
+        ran += 1;
+        testing = null;
+        job.end();
+        tell(null);
+        app.say("Test stopped");
+      });
     },
+    stopping: () => Boolean(testing?.stopped),
 
     /** Put a suggested change into the design or the setup, and test again. */
     async applyChange({ edits: places }) {
       if (!places?.length) return;
       remember(null);
-      const next = structuredClone(app.state.loadcase);
-      for (const { path, part, param, value } of places) {
-        if (path) {
-          put(next, path, value);
-          app.state.typed.add(joinPath(path));
-        } else setSize(part, param, value);
-      }
-      app.state.loadcase = next;
-      stale();
-      changed ||= places.some((p) => p.part); // parts still to be read stay to be read
+      putEdits(places);
       app.emit("loadcase");
       await app.run();
     },
+
+    /** Several changes as one step of undo, without a test. Each is {path: [...], value} or
+     *  {part, param, value}; a value of undefined takes it out. */
+    change(places, label) {
+      if (!places?.length) return;
+      remember(null, label);
+      putEdits(places);
+      app.state.error = null;
+      app.state.problems = [];
+      app.emit("loadcase");
+      if (changed) readSoon();
+      preview();
+    },
+
+    /** Put back the setup, the sizes and the result of test `n`, as one step of undo. */
+    backTo(n) {
+      const test = app.state.tests.find((t) => t.n === n);
+      if (!test || testing) return;
+      const left = app.state.tests.find((t) => t.result === app.state.result);
+      remember(null, `Back to test ${n}`);
+      if (left && left !== test) app.state.against = left.n;
+      const { loadcase, params, typed, result } = test;
+      const before = app.state.tests[app.state.tests.indexOf(test) - 1]?.result ?? null;
+      restore({ loadcase, params, typed, result, before, stale: false });
+      app.state.selected = null;
+      app.emit("select", null);
+    },
+
+    /** What differs from one setup to another, each as a few words. */
+    changesBetween,
 
     /** What to do with a setup that another design would replace: "save", "discard" or "cancel".
      *  The page asks the user. */
@@ -402,9 +479,10 @@ export function createApp() {
       }
     },
 
-    /** Save the film that `make(progress)` gives as a Blob. */
+    /** Save the film that `make(progress, signal)` gives as a Blob. */
     async exportFilm(make) {
       const job = begin("Making the film");
+      const stop = (filming = new AbortController());
       // Nothing may move on or be changed meanwhile, or the film would show two states.
       const { playing } = app.clock;
       app.clock.set({ playing: false });
@@ -413,19 +491,25 @@ export function createApp() {
       const progress = (share) => {
         const percent = 5 * Math.floor(20 * share);
         if (percent !== said) job.say(`Making the film, ${(said = percent)}%`);
+        tell({ share, words: "Making the film", left: null });
       };
       try {
-        const film = await make(progress);
+        const film = await make(progress, stop.signal);
+        if (stop.signal.aborted) return app.say("Film stopped");
         const kind = film.type.includes("mp4") ? "mp4" : "webm";
         await save(`${fileName(app.state.design.name)}.${kind}`, film, film.type);
       } catch (error) {
-        fail(error);
+        if (stop.signal.aborted) app.say("Film stopped");
+        else fail(error);
       } finally {
+        filming = null;
+        tell(null);
         app.emit("filming", (app.state.filming = false));
         app.clock.set({ playing });
         job.end();
       }
     },
+    cancelFilm: () => filming?.abort(),
 
     measure(body) {
       const solid = solids.get(body);
@@ -468,7 +552,92 @@ export function createApp() {
     app.emit("busy", app.state.busy);
   }
 
-  function fail(error, during = null) {
+  function tell(progress) {
+    app.progress = progress;
+    app.emit("progress", progress);
+  }
+
+  /** Ask the server how far the test is, until it ends. */
+  async function follows(job) {
+    const from = performance.now();
+    let left = null;
+    let at = from;
+    while (testing === job) {
+      await new Promise((done) => setTimeout(done, 400));
+      if (testing !== job) return;
+      const answer = await call("progress", { job: job.id }).catch(() => null);
+      if (testing !== job || !Number.isFinite(answer?.share)) continue;
+      const { share, words } = answer;
+      const now = performance.now();
+      // A guess that would jump up only creeps up, by no more than it would have fallen.
+      if (now - from >= 3000 && share >= 0.1) {
+        const guess = ((now - from) * (1 - share)) / share / 1000;
+        left = left === null ? guess : Math.min(guess, left + (now - at) / 1000);
+      }
+      at = now;
+      tell({ share, words, left });
+    }
+  }
+
+  function keepTest(result, tested) {
+    const { tests } = app.state;
+    const last = tests.at(-1);
+    const n = (last?.n ?? 0) + 1;
+    const changed = last ? changesBetween(last, tested) : [];
+    tests.push({ n, at: Date.now(), result, ...tested, changed });
+    if (tests.length > 10) tests.shift();
+    app.state.against = last?.n ?? null;
+  }
+
+  /** Two setups, each {loadcase, params, typed}. Sizes come first, since a size can take drafted
+   *  values along with it; those are not named, only what was set by hand. */
+  function changesBetween(from, to) {
+    const out = [];
+    for (const part of keysOf(from.params, to.params)) {
+      const sizes = [own(from.params, part), own(to.params, part)];
+      for (const name of keysOf(...sizes)) {
+        const key = `${part}.${name}`;
+        const [a, b] = sizes.map((s) => own(s, name) ?? designed.get(key));
+        if (a !== b) out.push(change(key, a, b));
+      }
+    }
+    const typed = [...(from.typed ?? []), ...(to.typed ?? [])];
+    const byHand = (path) => typed.some((t) => `${t}.`.startsWith(`${path}.`) || path.startsWith(`${t}.`));
+    const walk = (a, b, keys) => {
+      if (same(a, b)) return;
+      const given = [a, b].filter((x) => x !== undefined);
+      if (given.every((x) => Array.isArray(x) && x.every(isTable))) {
+        const [was = [], is = []] = [a, b];
+        if (was.length === is.length) return was.forEach((x, i) => walk(x, is[i], [...keys, String(i)]));
+        const what = cap(nice(keys.at(-1)));
+        const missing = (list, other) => list.filter((x) => !other.some((y) => same(x, y)));
+        for (const x of missing(was, is)) out.push(`${what} '${x.name ?? was.indexOf(x) + 1}' removed`);
+        for (const x of missing(is, was)) out.push(`${what} '${x.name ?? is.indexOf(x) + 1}' added`);
+      } else if (given.every(isTable)) {
+        for (const key of keysOf(a, b)) walk(own(a, key), own(b, key), [...keys, key]);
+      } else {
+        const path = joinPath(keys);
+        if (byHand(path)) out.push(change(path, a, b));
+      }
+    };
+    walk(from.loadcase, to.loadcase, []);
+    return out;
+  }
+
+  function putEdits(places) {
+    const next = structuredClone(app.state.loadcase);
+    for (const { path, part, param, value } of places) {
+      if (path) {
+        put(next, path, value);
+        app.state.typed.add(joinPath(path));
+      } else setSize(part, param, value);
+    }
+    app.state.loadcase = next;
+    stale();
+    changed ||= places.some((p) => p.part); // parts still to be read stay to be read
+  }
+
+  function fail(error, during = "file") {
     app.state.error = error.message;
     app.state.errorIn = during;
     app.state.problems = error.problems ?? [];
@@ -490,10 +659,10 @@ export function createApp() {
   }
 
   /** Keep how things are before a change of `what`. Quick changes of one thing are one step. */
-  function remember(what) {
+  function remember(what, label) {
     const now = Date.now();
     if (what === null || what !== history.last || now - history.at > 1200) {
-      history.past.push(moment());
+      history.past.push({ ...moment(), label });
       if (history.past.length > 200) history.past.shift();
     }
     Object.assign(history, { last: what, at: now });
@@ -509,10 +678,15 @@ export function createApp() {
 
   function travel(from, to) {
     if (!from.length || testing) return;
-    const now = moment();
     const then = from.pop();
-    to.push(now);
+    const { label, ...setup } = then;
+    to.push({ ...moment(), label });
     history.last = null;
+    restore(setup);
+  }
+
+  function restore(then) {
+    const now = moment();
     edits += 1;
     Object.assign(app.state, then, { typed: new Set(then.typed), error: null, refused: null, problems: [] });
     if (!same(now.params, then.params)) changed = true;
@@ -576,7 +750,7 @@ export function createApp() {
     })();
     return reading;
   }
-  const readSoon = later(() => changed && read().catch(fail), 90);
+  const readSoon = later(() => changed && read().catch((error) => fail(error, "motion")), 90);
 
   /** Read the same files again with the sizes changed in the app. */
   async function reopen() {
@@ -743,6 +917,7 @@ export function createApp() {
     } catch (error) {
       if (turn !== opened || newest !== previewed || !known) return; // a stand-in need not suit every mechanism
       app.emit("motion", null);
+      app.state.errorIn = "motion";
       app.emit("error", error);
     }
   }, 160);
@@ -758,6 +933,15 @@ export function createApp() {
   }
 
   return app;
+}
+
+const listed = (names) =>
+  names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+
+const worded = (value) => (Array.isArray(value) ? value.join(" to ") : String(value));
+function change(path, a, b) {
+  if (b === undefined) return `${path} removed`;
+  return a === undefined ? `${path} set to ${worded(b)}` : `${path} ${worded(a)} → ${worded(b)}`;
 }
 
 /** What `object` itself holds under `key`: a part may be called "constructor". */
