@@ -582,6 +582,9 @@ export function createApp() {
     },
   };
 
+  // Whoever hides or shows a part says so with this event.
+  app.on("visibility", ({ body, visible }) => (visible ? app.state.hidden.delete(body) : app.state.hidden.add(body)));
+
   function play() {
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) app.clock.set({ playing: true });
   }

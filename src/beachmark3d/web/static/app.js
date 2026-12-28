@@ -2,7 +2,9 @@
 
 import { startControls } from "./controls.js";
 import { icon, MARK } from "./icons.js";
+import { keyOf, mountKeys, showAbout, showKeys } from "./keys.js";
 import { mountLayout } from "./layout.js";
+import { mountMenus, openMenu as menu } from "./menus.js";
 import { mountStage } from "./stage.js";
 import * as recent from "./recent.js";
 import { createApp } from "./store.js";
@@ -23,6 +25,7 @@ let samples = [];
 let opened = [];
 const sampled = app.samples();
 
+const CHECKS = "https://github.com/fmdcmota/BeachMark3D/blob/main/docs/CHECKS.md";
 const DETAIL = [[200, "200 samples"], [400, "400 samples"], [1500, "1,500 samples"]];
 const CARET = '<svg class="caret" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg>';
 
@@ -31,18 +34,19 @@ function header() {
   head.innerHTML = `
     <span class="mark">${MARK}</span>
     <span class="name clip"><strong class="clip"></strong><span class="quiet tiny clip"></span></span>
-    <button class="btn plain" data-do="open" data-tip="Open files" data-keys="Ctrl+O">${icon("open")}Open<span class="open-more" hidden>${CARET}</span></button>
+    <button class="btn plain" data-do="open" data-tip="Open files" data-keys="${keyOf("open")}">${icon("open")}Open<span class="open-more" hidden>${CARET}</span></button>
     <button class="btn plain with-design" data-menu="save" aria-haspopup="menu">${icon("save")}Save${CARET}</button>
     <span class="bar with-design wide"></span>
-    <button class="btn plain square with-design wide" data-do="undo" aria-label="Undo" data-tip="Undo" data-keys="Ctrl+Z">${icon("undo")}</button>
-    <button class="btn plain square with-design wide" data-do="redo" aria-label="Redo" data-tip="Redo" data-keys="Ctrl+Y">${icon("redo")}</button>
+    <button class="btn plain square with-design wide" data-do="undo" aria-label="Undo" data-tip="Undo" data-keys="${keyOf("undo")}">${icon("undo")}</button>
+    <button class="btn plain square with-design wide" data-do="redo" aria-label="Redo" data-tip="Redo" data-keys="${keyOf("redo")}">${icon("redo")}</button>
     <span class="grow"></span>
     <button class="btn square" data-menu="view" aria-haspopup="menu" aria-label="View and theme" data-tip="View and theme">${icon("settings")}</button>
     <span class="bar with-design wide"></span>
     <select class="select with-design wide" style="width:124px" aria-label="Samples"
       data-tip="How often the test is worked out, each time with other values for the uncertain inputs. More samples take longer and give steadier shares.">${DETAIL.map(
         ([n, text]) => `<option value="${n}">${text}</option>`).join("")}</select>
-    <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="Ctrl+Enter">${icon("play")}<span></span></button>`;
+    <button class="btn primary with-design" data-do="run" data-tip="Test the mechanism" data-keys="${keyOf("run")}">${icon("play")}<span></span></button>
+    <button class="btn square" data-menu="help" aria-haspopup="menu" aria-label="Help" data-tip="Help">?</button>`;
   const detail = $("select", head);
   detail.addEventListener("change", () => setSamples(Number(detail.value)));
   head.addEventListener("click", ({ target, detail: clicks }) => {
@@ -85,7 +89,7 @@ function header() {
       run.innerHTML = `${icon(testing ? "stop" : "play")}<span>${testing ? "Stop" : "Run test"}</span>`;
       run.dataset.tip = testing ? "Stop the test" : "Test the mechanism";
       if (testing) delete run.dataset.keys;
-      else run.dataset.keys = "Ctrl+Enter";
+      else run.dataset.keys = keyOf("run");
     }
     // The store takes no step back while a test runs.
     for (const [name, what] of [["undo", app.undoName()], ["redo", app.redoName()]]) {
@@ -127,7 +131,7 @@ function setSamples(n) {
 }
 
 const openItems = () => [
-  { icon: "open", text: "Choose files…", note: "Ctrl+O", run: () => picker.click() },
+  { icon: "open", text: "Choose files…", note: keyOf("open"), run: () => picker.click() },
   ...(opened.length
     ? [null, { label: "Recent" }, ...opened.map((entry) => ({
         text: entry.name, note: recent.ago(entry.at), run: () => app.openRecent(entry),
@@ -143,8 +147,8 @@ const MENUS = {
     const { result, stale, params, busy } = app.state;
     const sizes = Object.keys(params).length > 0;
     return [
-      { icon: "settings", text: "Save setup", note: "Ctrl+S", run: () => app.exportToml() },
-      { icon: "settings", text: "Save setup as…", note: "Ctrl+Shift+S", run: () => app.exportToml({ ask: true }) },
+      { icon: "settings", text: "Save setup", note: keyOf("save"), run: () => app.exportToml() },
+      { icon: "settings", text: "Save setup as…", note: keyOf("saveAs"), run: () => app.exportToml({ ask: true }) },
       { icon: "part", text: "Changed parts…", note: sizes ? ".zip" : "no sizes changed", disabled: !sizes,
         run: () => app.exportChanged() },
       null,
@@ -160,8 +164,8 @@ const MENUS = {
   view: () => [
     ...(app.state.design
       ? [
-          { text: "Parts and setup", ...side("left") },
-          { text: "Results", ...side("right") },
+          { text: "Parts and setup", note: keyOf("left"), ...side("left") },
+          { text: "Results", note: keyOf("right"), ...side("right") },
           {
             text: "Grid",
             checked: app.state.view.grid !== false,
@@ -183,60 +187,12 @@ const MENUS = {
     { text: "Dark", ...theme("dark") },
     { text: "Same as the system", ...theme("system") },
   ],
+  help: () => [
+    { text: "Keyboard shortcuts", note: keyOf("help"), run: showKeys },
+    { text: "How the checks work", run: () => open(CHECKS, "_blank", "noopener") },
+    { text: "About BeachMark3D", run: showAbout },
+  ],
 };
-
-/** Open a menu under `button`. Items are {text, icon, note, run, checked, disabled}, {label}, or null for a line, and may
- *  be for a `wide` or a `narrow` page only. */
-function menu(button, items) {
-  const box = document.createElement("div");
-  box.className = "menu";
-  box.popover = "auto";
-  box.setAttribute("role", "menu");
-  for (const item of items) {
-    if (!item) {
-      box.append(document.createElement("hr"));
-      continue;
-    }
-    if (item.label) {
-      const className = item.narrow ? "label narrow" : "label";
-      box.append(Object.assign(document.createElement("div"), { className, textContent: item.label }));
-      continue;
-    }
-    const row = document.createElement("button");
-    row.innerHTML = `${item.icon ? icon(item.icon) : ""}<span class="grow clip"></span><span class="quiet small"></span>`;
-    row.querySelector(".grow").textContent = item.text;
-    row.lastChild.textContent = item.note ?? "";
-    row.disabled = Boolean(item.disabled);
-    row.classList.toggle("wide", Boolean(item.wide));
-    row.classList.toggle("narrow", Boolean(item.narrow));
-    row.setAttribute("role", "checked" in item ? "menuitemcheckbox" : "menuitem");
-    if ("checked" in item) row.setAttribute("aria-checked", String(item.checked));
-    row.addEventListener("click", () => {
-      box.hidePopover();
-      item.run();
-    });
-    box.append(row);
-  }
-  document.body.append(box);
-  button.setAttribute("aria-expanded", "true");
-  box.addEventListener("toggle", ({ newState }) => {
-    if (newState !== "closed") return;
-    button.setAttribute("aria-expanded", "false");
-    box.remove();
-  });
-  box.addEventListener("keydown", (e) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const rows = [...box.querySelectorAll("button:not(:disabled)")];
-    rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length].focus();
-  });
-  box.showPopover();
-  const at = button.getBoundingClientRect();
-  box.style.left = `${Math.min(at.left, innerWidth - box.offsetWidth - 8)}px`;
-  box.style.top = `${at.bottom + 6}px`;
-  $("button:not(:disabled)", box)?.focus({ focusVisible: false });
-}
 
 // ---------------------------------------------------------------- typed values
 
@@ -347,6 +303,7 @@ function holdStill() {
   });
   addEventListener("keydown", (e) => {
     if (!app.state.filming) return;
+    if (e.key === "Escape") app.cancelFilm();
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
@@ -488,46 +445,6 @@ function keptBar() {
   app.on("design", update);
 }
 
-// ---------------------------------------------------------------- keys
-
-function keys() {
-  let uncommitted = null; // the field that holds typing not yet taken from it
-  addEventListener("input", (e) => (uncommitted = e.target), true);
-  addEventListener("change", () => (uncommitted = null), true);
-  /** Do `act` with the keyboard out of its field, because a panel drawn again leaves the field
-   *  that has it alone. */
-  const beside = (act) => {
-    const field = document.activeElement;
-    if (!field?.matches("input, textarea, select")) return act();
-    field.blur();
-    act();
-    setTimeout(() => field.focus()); // after its panel is drawn again, with the new value
-  };
-  addEventListener("keydown", (e) => {
-    if (document.querySelector("dialog[open]")) return; // it has the keyboard
-    // A field stores its value when it is left, so it is left before the test reads it.
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") beside(() => app.run());
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      if (app.state.design) beside(() => app.exportToml({ ask: e.shiftKey }));
-    }
-    // In a field, Ctrl+Z first takes back what is typed there and not yet in use.
-    const typing = e.target === uncommitted && e.target.value !== e.target.defaultValue;
-    const key = (e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase();
-    if (key === "z" || key === "y") {
-      e.preventDefault();
-      beside(key === "y" || e.shiftKey ? app.redo : app.undo);
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === "o") {
-      e.preventDefault();
-      picker.click();
-    }
-    if (e.target.closest("input, select, textarea, .menu, [contenteditable]")) return;
-    if (e.key === "Escape") app.select(null);
-    if (e.key === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) app.emit("fit");
-  });
-}
-
 // A setup that is not saved is not thrown away without asking: a browser asks before it
 // leaves the page, and the program's own window asks the page before it closes.
 globalThis.beachmarkUnsaved = () => app.unsaved();
@@ -545,7 +462,12 @@ timeline.mount($(".bottom"), app);
 keptBar();
 holdStill();
 dropping();
-keys();
+mountKeys(app, layout);
+mountMenus(app, {
+  showPanel(side) {
+    if (page.classList.contains(`no-${side}`)) layout.toggle(side);
+  },
+});
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (chosenTheme() !== "system") return;
   setTheme("system");

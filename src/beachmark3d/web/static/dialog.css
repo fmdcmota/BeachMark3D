@@ -15,6 +15,13 @@
 .menu { max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 64px); overflow: auto; }
 .menu button { flex: none; }
 
+.save-dialog.keys { width: 640px; max-height: calc(100vh - 48px); overflow: auto; }
+.key-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 32px; align-items: start; }
+.key-columns h3 { padding: 8px 0 4px; }
+.key-columns dl { margin: 0; }
+.key-columns dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; border-bottom: 1px solid var(--hair); }
+.key-columns dd { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
 .recent { width: 100%; min-width: 0; contain: inline-size; } /* a long name is cut, not let widen the page */
 .recent-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 8px 4px; }
 .recent ul { margin: 0; padding: 0; list-style: none; }
